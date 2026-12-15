@@ -1,0 +1,21 @@
+schema: spec-driven
+
+context: |
+  Opsmaru Desktop is the shared Rust and GPUI Kit application for Macus
+  on Apple Silicon and Omacus on x86-64 Linux, initially Omarchy.
+  This project owns client state, presentation, adapters and desktop archives.
+  Products own their runtime, owner endpoints, installation and updates.
+  Both products work locally without an Opsmaru account. Treat managed
+  sign-in, host registration, local enrollment and agent pairing separately.
+  Never infer authority from a visible control or fall back to another host.
+
+rules:
+  proposal:
+    - Identify the first usable behavior, dependencies and deferred work.
+  design:
+    - Describe platform boundaries, compatibility, failure modes and recovery.
+  specs:
+    - Include observable success and failure scenarios for each capability.
+  tasks:
+    - Use stable section.task numbers and give each task a verification method.
+    - Separate fixture checks, product integration, hardware and distribution evidence.
