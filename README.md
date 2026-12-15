@@ -4,6 +4,8 @@ The shared Rust and [GPUI Kit](https://gpui-kit.com/) application planned for [M
 
 **Planning stage.** This repository contains OpenSpec proposals. There is no installable desktop release yet.
 
+Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
+
 ## What ships where
 
 | Project | Responsibility |
