@@ -65,7 +65,7 @@ pub enum Event {
 #[derive(Debug, Clone)]
 pub struct Generation(Arc<()>);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Observation {
     product: Product,
     installation: String,
@@ -181,6 +181,20 @@ impl Observation {
         }
         true
     }
+}
+
+/// Rendered history is immutable so a background search can finish safely
+/// after a new batch or a change of identity. Row IDs survive rotation.
+#[derive(Clone, Default)]
+pub struct Access {
+    pub label: &'static str,
+    pub rows: Arc<[(String, String)]>,
+}
+
+pub struct Update {
+    pub observation: Observation,
+    pub detail: String,
+    pub access: Option<Access>,
 }
 
 #[cfg(test)]

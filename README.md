@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. Product adapters and installable bundles are still pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. The Omacus adapter and installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 
@@ -24,7 +24,7 @@ Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standa
 cargo run --locked -p opsmaru-desktop
 ```
 
-The production entry point opens Macus on macOS and Omacus on Linux. **Adapter unavailable** means this build has no live connection. It has not inspected your installation. Overview and Connection show the local selection, target verification, health, freshness and diagnostics. Use Up and Down to switch views, or Tab and Enter to choose a control. Close the window to quit.
+The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux **Adapter unavailable** means the build has no live connection and has not inspected your installation. Overview and Connection show the local selection, target verification, health, freshness and diagnostics. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
 
 ### Offline design review
 
