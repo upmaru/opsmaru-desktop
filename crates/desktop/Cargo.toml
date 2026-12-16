@@ -1,0 +1,9 @@
+[package]
+name = "opsmaru-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+observation.workspace = true
+workspace-ui.workspace = true
