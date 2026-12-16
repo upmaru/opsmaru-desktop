@@ -229,6 +229,7 @@ pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
     // Changing mode reloads the registered defaults. Apply our colors afterwards
     // through update so Base and Component also get the new background tokens.
     Theme::change(mode, None, cx);
+    let sidebar = sidebar(cx);
     Theme::update(cx, |theme| {
         theme.radius = px(CONTROL_RADIUS);
         theme.radius_lg = px(CARD_RADIUS);
@@ -242,12 +243,18 @@ pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
         c.sidebar_foreground = c.foreground;
         c.muted = c.sidebar;
         c.muted_foreground = rgb(p.secondary).into();
+        c.description_list_label_foreground = c.muted_foreground;
         c.border = rgb(p.divider).into();
         c.input = c.muted_foreground;
         c.primary = rgb(p.action).into();
         c.primary_foreground = rgb(p.on_action).into();
         c.selection = rgb(p.selection).into();
-        c.ring = rgb(p.selected_focus()).into();
+        c.ring = rgb(if sidebar.fill.a < 1. {
+            sidebar.focus
+        } else {
+            p.selected_focus()
+        })
+        .into();
         c.button = rgb(p.surface).into();
         c.button_foreground = c.foreground;
         c.button_hover = c.sidebar;

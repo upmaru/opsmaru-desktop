@@ -2,6 +2,8 @@
 mod appearance;
 pub use appearance::{Desktop, WindowLayout};
 mod history;
+mod navigation;
+mod panel;
 pub mod theme;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
@@ -58,6 +60,8 @@ pub fn launch<V: Render>(
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             cx.set_app_identity(id, title);
+            let material = theme::Material::at_launch();
+            cx.set_global(material);
             initialize(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -65,8 +69,6 @@ pub fn launch<V: Render>(
                 }
             })
             .detach();
-            let material = theme::Material::at_launch();
-            cx.set_global(material);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -128,7 +130,7 @@ fn diagnostic(connection: Connection) -> (&'static str, &'static str) {
         ),
         Connection::Stale => (
             "Connection lost",
-            "Showing the last verified status. It may have changed since the connection was lost.",
+            "The service disconnected. Last known health is stale until a new verified response arrives.",
         ),
         Connection::Denied => (
             "Access denied",
@@ -155,6 +157,9 @@ pub struct Workspace {
     history: history::History,
     observe: Option<Box<dyn Fn(bool, bool)>>,
     visible: bool,
+    removed: bool,
+    restore_focus: bool,
+    scroll: gpui_kit::ScrollHandle,
 }
 
 impl Workspace {
@@ -169,6 +174,9 @@ impl Workspace {
             history: history::History::default(),
             observe: None,
             visible: true,
+            removed: false,
+            restore_focus: false,
+            scroll: Default::default(),
         }
     }
 
@@ -196,30 +204,63 @@ impl Workspace {
         .detach();
     }
 
+    // The Mac adapter can present saved history even without a live join.
+    // Snapshot.access_history only describes the last verified scope.
+    fn page_count(&self) -> usize {
+        if self.observation.product() == Product::Macus && self.observe.is_some() {
+            3
+        } else {
+            2
+        }
+    }
+
     fn interest(&self) {
         if let Some(observe) = &self.observe {
-            observe(self.visible, self.page == 2);
+            observe(
+                self.visible && self.observation.product() == Product::Macus,
+                self.page == 2,
+            );
         }
     }
 
     pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
+        self.replace(update.observation, cx);
         self.detail = update.detail;
         if self.page == 2 && self.visible {
-            let access = match update.observation.connection() {
+            let access = match self.observation.connection() {
                 Connection::Denied | Connection::Incompatible => None,
                 _ => update.access,
             };
             self.history.update(access, cx);
         }
-        self.replace(update.observation, cx);
     }
 
     pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
+        let product_changed = self.observation.product() != observation.product();
+        let changed =
+            product_changed || self.observation.installation() != observation.installation();
         self.observation = observation;
+        self.detail.clear();
+        if changed {
+            self.history = history::History::default();
+            self.removed = self.page >= self.page_count();
+            if self.removed {
+                self.page = 0;
+                self.restore_focus = true;
+            }
+            if product_changed {
+                self.interest();
+            }
+        }
         cx.notify();
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.page_count() {
+            return;
+        }
+        self.removed = false;
+        self.scroll.set_offset(Default::default());
         self.page = index;
         if index != 2 {
             self.history = history::History::default();
@@ -228,215 +269,13 @@ impl Workspace {
         window.focus(&self.focus[index], cx);
         cx.notify();
     }
-
-    fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(cx);
-        let sidebar = theme::sidebar(cx);
-        let product = name(self.observation.product());
-        let tabs = TABS
-            .into_iter()
-            .take(if self.observe.is_some() { 3 } else { 2 })
-            .enumerate()
-            .map(|(index, label)| {
-                let active = index == self.page;
-                div()
-                    .id(label)
-                    .role(Role::Tab)
-                    .aria_label(label)
-                    .aria_selected(active)
-                    .track_focus(&self.focus[index])
-                    .cursor_pointer()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(theme::CONTROL_RADIUS))
-                    .when(active, |s| s.bg(rgb(p.selection)))
-                    .text_color(rgb(if active { p.action } else { sidebar.label }))
-                    .border_1()
-                    .border_color(gpui_kit::transparent_black())
-                    .when(active, |s| s.border_color(rgb(p.action)))
-                    .hover(|s| s.bg(rgb(p.surface)))
-                    .focus_visible(|s| {
-                        // Distinguish focus from the selected row's action edge.
-                        s.border_color(rgb(if active { p.text } else { sidebar.focus }))
-                    })
-                    .child(label)
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.select(index, window, cx)),
-                    )
-            });
-        div()
-            .debug_selector(|| "workspace-sidebar".into())
-            .w(px(theme::SIDEBAR))
-            .flex_shrink_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .px_4()
-            .py_6()
-            .bg(sidebar.fill)
-            .border_r_1()
-            .border_color(rgb(p.divider))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_2()
-                    .mb_8()
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(rgb(p.action))
-                            .rounded(px(theme::CARD_RADIUS))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(rgb(p.on_action))
-                            .font_weight(FontWeight::BOLD)
-                            .child(if product == "Macus" { "M" } else { "O" }),
-                    )
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(product),
-                    ),
-            )
-            .child(
-                div()
-                    .id("pages")
-                    .role(Role::TabList)
-                    .aria_label("Workspace")
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(tabs),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .px_3()
-                    .text_sm()
-                    .text_color(rgb(sidebar.label))
-                    .child("Local workspace"),
-            )
-    }
-
-    fn panel(&self, p: Palette) -> impl IntoElement + use<> {
-        let obs = &self.observation;
-        let (label, explanation) = diagnostic(obs.connection());
-        let (freshness, accent) = match obs.freshness() {
-            Freshness::Current => ("Current", p.current.text),
-            Freshness::Stale => ("Stale", p.stale.text),
-            Freshness::Unavailable => ("Unavailable", p.secondary),
-        };
-        let target = obs.snapshot().map_or("Unverified", |s| s.target.as_str());
-        let health = obs.snapshot().map_or("Unknown", |s| match s.health {
-            Health::Ready => "Ready",
-            Health::Starting => "Starting",
-            Health::Stopped => "Stopped",
-            Health::Failed => "Failed",
-        });
-        let rows = if self.page == 0 {
-            [
-                ("Installation", obs.installation()),
-                ("Target", target),
-                ("Service health", health),
-                ("Freshness", freshness),
-            ]
-        } else {
-            let access = match obs.snapshot() {
-                None => "Unavailable",
-                Some(s) if s.access_history => "Status and access history",
-                Some(_) => "Status only",
-            };
-            [
-                ("Installation", obs.installation()),
-                ("Target", target),
-                ("Last verified scope", access),
-                ("Connection", label),
-            ]
-        };
-        let status = format!("{label}. Service health: {health}. Freshness: {freshness}.");
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .p(px(theme::GUTTER))
-            .gap(px(theme::GAP))
-            .child(
-                div()
-                    .id("page")
-                    .role(Role::Heading)
-                    .aria_label(TABS[self.page])
-                    .aria_level(1)
-                    .text_size(px(theme::TITLE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(TABS[self.page]),
-            )
-            .child(
-                div()
-                    .id("status")
-                    .role(Role::Status)
-                    .aria_label(format!("{status} {explanation} {}", self.detail))
-                    .flex()
-                    .flex_col()
-                    .p_5()
-                    .gap_2()
-                    .rounded(px(theme::CARD_RADIUS))
-                    .bg(rgb(p.surface))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(div().size_2().rounded_full().bg(rgb(accent)))
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(p.secondary))
-                            .child(explanation),
-                    )
-                    .when(!self.detail.is_empty(), |panel| {
-                        panel.child(div().text_sm().child(self.detail.clone()))
-                    }),
-            )
-            .child(
-                div()
-                    .bg(rgb(p.surface))
-                    .border_1()
-                    .border_color(rgb(p.divider))
-                    .rounded(px(theme::CARD_RADIUS))
-                    .px_5()
-                    .children(rows.into_iter().enumerate().map(|(i, (field, value))| {
-                        div()
-                            .id(field)
-                            .role(Role::Group)
-                            .aria_label(format!("{field}: {value}"))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(theme::GAP))
-                            .py_3()
-                            .when(i > 0, |row| row.border_t_1().border_color(rgb(p.divider)))
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_color(rgb(p.secondary))
-                                    .child(field),
-                            )
-                            .child(div().min_w_0().truncate().child(value.to_owned()))
-                    })),
-            )
-    }
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.restore_focus) {
+            window.focus(&self.focus[0], cx);
+        }
         let p = palette(cx);
         let content = if self.page == 2 {
             if self.history.empty() && !self.detail.is_empty() {
@@ -463,11 +302,31 @@ impl Render for Workspace {
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.page == 2 && this.history.key(event, cx) {
+                if this.page == 2 && this.focus[2].is_focused(window) && this.history.key(event, cx)
+                {
                     cx.stop_propagation();
                     return;
                 }
-                let n = if this.observe.is_some() { 3 } else { 2 };
+                let n = this.page_count();
+                if this.page != 2 {
+                    let scroll = &this.scroll;
+                    let offset = scroll.offset();
+                    let height = scroll.bounds().size.height;
+                    let bottom = -scroll.max_offset().y;
+                    let y = match event.keystroke.key.as_str() {
+                        "pageup" => Some(offset.y + height),
+                        "pagedown" => Some(offset.y - height),
+                        "home" => Some(px(0.)),
+                        "end" => Some(bottom),
+                        _ => None,
+                    };
+                    if let Some(y) = y {
+                        scroll.set_offset(gpui_kit::point(px(0.), y.clamp(bottom, px(0.))));
+                        cx.notify();
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 match event.keystroke.key.as_str() {
                     "up" => this.select((this.page + n - 1) % n, window, cx),
                     "down" => this.select((this.page + 1) % n, window, cx),

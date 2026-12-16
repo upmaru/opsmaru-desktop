@@ -14,13 +14,31 @@ use workspace_ui::{
 
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
-const SCENARIOS: [&str; 6] = [
-    "Healthy",
-    "Starting",
-    "Disconnected",
-    "Denied",
-    "Missing",
-    "Offline",
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Healthy,
+    Starting,
+    Interrupted,
+    Recovered,
+    Missing,
+    Offline,
+    Unavailable,
+    Incompatible,
+    Denied,
+    Upgrading,
+}
+
+const SCENARIOS: [(&str, Scenario); 10] = [
+    ("Healthy", Scenario::Healthy),
+    ("Starting", Scenario::Starting),
+    ("Interrupted", Scenario::Interrupted),
+    ("Recovered", Scenario::Recovered),
+    ("Missing", Scenario::Missing),
+    ("Offline", Scenario::Offline),
+    ("Unavailable", Scenario::Unavailable),
+    ("Incompatible", Scenario::Incompatible),
+    ("Denied", Scenario::Denied),
+    ("Upgrading", Scenario::Upgrading),
 ];
 const NODES: [(&str, &str); 3] = [
     (
@@ -38,30 +56,50 @@ const NODES: [(&str, &str); 3] = [
 ];
 const ROWS: usize = 50_000;
 
-fn sample(index: usize) -> Observation {
-    let mut obs = Observation::new(Product::Macus, "Sample installation");
-    let generation = obs.begin();
-    let event = match index {
-        3 => Event::Denied,
-        4 => Event::Missing,
-        5 => Event::Offline,
-        _ => Event::Authenticated(Snapshot {
+fn sample(scenario: Scenario) -> observation::Update {
+    use Scenario::*;
+    let mut observation = Observation::new(Product::Macus, "Sample installation");
+    let verified = || {
+        Event::Authenticated(Snapshot {
             principal: "sample-owner".into(),
             target: "Cedar Lab 07".into(),
-            health: if index == 1 {
+            protocol: PROTOCOL,
+            health: if scenario == Starting {
                 Health::Starting
             } else {
                 Health::Ready
             },
-            protocol: PROTOCOL,
             access_history: false,
-        }),
+        })
     };
-    obs.apply(&generation, event);
-    if index == 2 {
-        obs.apply(&generation, Event::Offline);
+    if scenario != Unavailable {
+        let generation = observation.begin();
+        let event = match scenario {
+            Denied => Event::Denied,
+            Missing => Event::Missing,
+            Offline => Event::Offline,
+            Incompatible => Event::Incompatible,
+            _ => verified(),
+        };
+        observation.apply(&generation, event);
+        if matches!(scenario, Interrupted | Recovered) {
+            observation.apply(&generation, Event::Offline);
+            if scenario == Recovered {
+                let retry = observation.begin();
+                observation.apply(&retry, verified());
+            }
+        }
     }
-    obs
+    let detail = if scenario == Upgrading {
+        "Upgrade · verifying · Instance access closed · Resources unavailable"
+    } else {
+        ""
+    };
+    observation::Update {
+        observation,
+        detail: detail.into(),
+        access: None,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,7 +140,7 @@ fn button(
 impl Review {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            workspace: cx.new(|cx| Workspace::new(sample(0), window, cx)),
+            workspace: cx.new(|cx| Workspace::new(sample(SCENARIOS[0].1).observation, window, cx)),
             page: Page::Status,
             scenario: 0,
             node: 0,
@@ -325,6 +363,7 @@ impl Render for Review {
             .child(
                 div()
                     .id("sample")
+                    .debug_selector(|| "sample-banner".into())
                     .role(Role::Status)
                     .aria_label(LABEL)
                     .mr_3()
@@ -354,16 +393,17 @@ impl Render for Review {
                         div()
                             .id("scenario")
                             .role(Role::Status)
-                            .aria_label(SCENARIOS[self.scenario])
-                            .child(SCENARIOS[self.scenario]),
+                            .aria_label(SCENARIOS[self.scenario].0)
+                            .child(SCENARIOS[self.scenario].0),
                     )
                     .child(button(
                         "Next scenario",
                         None,
                         cx.listener(|this, _, _, cx| {
                             this.scenario = (this.scenario + 1) % SCENARIOS.len();
-                            this.workspace
-                                .update(cx, |view, cx| view.replace(sample(this.scenario), cx));
+                            this.workspace.update(cx, |view, cx| {
+                                view.receive(sample(SCENARIOS[this.scenario].1), cx)
+                            });
                             cx.notify();
                         }),
                     ));
@@ -393,25 +433,11 @@ fn main() {
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{SCENARIOS, sample};
-    use observation::Connection::*;
-
-    #[test]
-    fn states_are_distinct() {
-        assert_eq!(
-            std::array::from_fn::<_, { SCENARIOS.len() }, _>(|i| sample(i).connection()),
-            [Live, Live, Stale, Denied, Missing, Offline]
-        );
-        assert!(sample(3).snapshot().is_none());
-    }
-}
-
 // GPUI records button bounds only in debug builds with test support.
 #[cfg(all(test, debug_assertions))]
 mod interactions {
     use super::{LABEL, Review};
+    use gpui_kit::component::{Theme, ThemeMode};
     use gpui_kit::{TestAppContext, VisualTestContext, prelude::*};
 
     fn labels(window: &mut VisualTestContext) -> String {
@@ -471,10 +497,7 @@ mod interactions {
 
     #[gpui_kit::test]
     fn keyboard_pin_survives_appearance_changes(cx: &mut TestAppContext) {
-        use gpui_kit::{
-            KeyDownEvent, KeyUpEvent, Keystroke,
-            component::{Theme, ThemeMode},
-        };
+        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
         let window = open_review(cx);
         assert!(click(window, "Gallery").contains("Sample unpinned"));
         // Kit mouse clicks preserve focus. Traverse the three appearance
@@ -495,28 +518,84 @@ mod interactions {
         });
         window.simulate_event(KeyUpEvent { keystroke });
         assert!(labels(window).contains("Sample pinned"));
-        for (index, mode) in [(2, ThemeMode::Dark), (1, ThemeMode::Light)] {
-            let group = window.debug_bounds("appearance-buttons").unwrap();
-            let mut center = group.center();
-            center.x = group.left() + group.size.width * ((index as f32 + 0.5) / 3.);
-            window.simulate_click(center, Default::default());
-            let tree = labels(window);
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let tree = appearance(window, mode);
             assert!(tree.contains("Component gallery") && tree.contains("Sample pinned"));
-            window.update(|_, cx| assert_eq!(Theme::global(cx).mode, mode));
         }
     }
 
+    fn appearance(window: &mut VisualTestContext, mode: ThemeMode) -> String {
+        let group = window.debug_bounds("appearance-buttons").unwrap();
+        let mut center = group.center();
+        if mode == ThemeMode::Dark {
+            center.x += group.size.width / 3.;
+        }
+        window.simulate_click(center, Default::default());
+        let tree = labels(window);
+        window.update(|_, cx| assert_eq!(Theme::global(cx).mode, mode));
+        tree
+    }
+
     #[gpui_kit::test]
-    fn next_scenario_updates_the_workspace(cx: &mut TestAppContext) {
+    fn paired_scenarios_on_both_pages(cx: &mut TestAppContext) {
+        use super::{SCENARIOS, Scenario::*};
         let window = open_review(cx);
-        assert!(click(window, "Next scenario").contains("Service health: Starting"));
-        assert!(click(window, "Next scenario").contains("Freshness: Stale"));
-        let denied = click(window, "Next scenario");
-        assert!(denied.contains("Access denied") && !denied.contains("Cedar Lab 07"));
-        assert!(click(window, "Next scenario").contains("Setup required"));
-        assert!(click(window, "Next scenario").contains("Offline"));
-        let healthy = click(window, "Next scenario");
-        assert!(healthy.contains("Healthy") && healthy.contains("Service health: Ready"));
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
+        labels(window);
+        for page in ["Overview", "Connection"] {
+            click(window, page);
+            for (name, scenario) in SCENARIOS {
+                let status = match scenario {
+                    Starting => "Connected. Service health: Starting. Freshness: Current.",
+                    Healthy | Recovered | Upgrading => {
+                        "Connected. Service health: Ready. Freshness: Current."
+                    }
+                    Interrupted => "Connection lost. Last known health: Ready. Freshness: Stale.",
+                    Denied => "Access denied.",
+                    Missing => "Setup required.",
+                    Offline => "Offline.",
+                    Unavailable => "Adapter unavailable.",
+                    Incompatible => "Incompatible version.",
+                };
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    assert!(
+                        tree.contains(name) && tree.contains(status),
+                        "{name} {mode:?}"
+                    );
+                    let verified = matches!(
+                        scenario,
+                        Starting | Healthy | Recovered | Interrupted | Upgrading
+                    );
+                    assert_eq!(tree.contains("Target: Cedar Lab 07"), verified);
+                    assert_eq!(tree.contains("Target: Unverified"), !verified);
+                    assert_eq!(
+                        tree.contains("Service health: Unknown. Freshness: Unavailable."),
+                        !verified
+                    );
+                    assert_eq!(
+                        tree.contains(
+                            "Upgrade · verifying · Instance access closed · Resources unavailable"
+                        ),
+                        scenario == Upgrading
+                    );
+                    assert_eq!(
+                        window.debug_bounds("Freshness").is_some(),
+                        page == "Connection"
+                    );
+                    let banner = window.debug_bounds("sample-banner").unwrap();
+                    assert!(
+                        banner.size.width > gpui_kit::px(0.)
+                            && banner.bottom() <= window.debug_bounds("summary").unwrap().top()
+                    );
+                }
+                click(window, "Next scenario");
+            }
+        }
+        assert!(click(window, "Graph").contains("Accepts the local read request"));
+        assert!(click(window, "Runtime").contains("Reports service health"));
+        assert!(appearance(window, ThemeMode::Dark).contains("Reports service health"));
+        assert!(click(window, "Status").contains("Healthy"));
     }
 
     #[gpui_kit::test]

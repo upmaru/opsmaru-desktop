@@ -70,7 +70,7 @@ fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
         labels.contains("Status only") && !labels.contains("VM controls"),
         "{labels}"
     );
-    assert!(labels.contains("Connection") && labels.contains("TabList"));
+    assert!(labels.contains("Connection") && labels.contains("Navigation"));
     view.update(window, |v, cx| v.replace(status(Health::Ready), cx));
     let updated = tree(window);
     assert!(updated.contains("Connected. Service health: Ready. Freshness: Current."));
@@ -151,4 +151,194 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     let denied = tree(window);
     assert!(!denied.contains("/images") && !denied.contains("Filter · post"));
     assert!(denied.contains("Authorization refused"));
+}
+
+fn activate(window: &mut VisualTestContext, key: &str) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+    let keystroke =
+        window.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+    window.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    window.simulate_event(KeyUpEvent { keystroke });
+    window.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
+    use observation::{Access, Update};
+    use std::{cell::RefCell, rc::Rc};
+    cx.update(super::initialize);
+    let calls = Rc::new(RefCell::new(vec![]));
+    let record = calls.clone();
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut workspace = Workspace::new(observe(Event::Offline), w, cx);
+        workspace.bind(w, cx, move |visible, history| {
+            record.borrow_mut().push((visible, history))
+        });
+        workspace
+    });
+    w.simulate_accessibility_activation();
+    assert!(tree(w).contains("Access history"));
+    for (index, key) in [(1, "enter"), (2, "space")] {
+        w.update(|w, cx| w.focus_next(cx));
+        w.update(|w, cx| assert!(view.read(cx).focus[index].is_focused(w)));
+        activate(w, key);
+        w.update(|_, cx| assert_eq!(view.read(cx).page, index));
+    }
+    view.update(w, |v, cx| {
+        v.receive(
+            Update {
+                observation: observe(Event::Offline),
+                detail: String::new(),
+                access: Some(Access {
+                    label: "Saved history",
+                    rows: vec![("a".into(), "GET /prior".into())].into(),
+                }),
+            },
+            cx,
+        )
+    });
+    assert!(tree(w).contains("GET /prior"));
+    view.update(w, |v, cx| {
+        v.replace(Observation::new(Product::Omacus, "Other"), cx)
+    });
+    let labels = tree(w);
+    assert!(
+        labels.contains("History is unavailable") && labels.contains("Installation: Other"),
+        "{labels}"
+    );
+    assert!(!labels.contains("Access history") && !labels.contains("/prior"));
+    assert_eq!(calls.borrow().last(), Some(&(false, false)));
+    w.update(|w, cx| {
+        assert!(view.read(cx).focus[0].is_focused(w));
+        assert!(view.read(cx).history.empty());
+    });
+    w.simulate_keystrokes("up");
+    assert!(!tree(w).contains("History is unavailable"));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, 1));
+    w.update(|w, cx| w.focus_next(cx));
+    w.update(|w, cx| assert!(view.read(cx).focus[0].is_focused(w)));
+    activate(w, "enter");
+    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
+    use gpui_kit::{prelude::*, px, size};
+    cx.update(super::initialize);
+    for product in [Product::Macus, Product::Omacus] {
+        let installation = "Local installation for development ".repeat(16);
+        let target = "a-long-hostname-".repeat(38);
+        let mut obs = Observation::new(product, &installation);
+        let generation = obs.begin();
+        obs.apply(
+            &generation,
+            Event::Authenticated(Snapshot {
+                principal: "owner".into(),
+                target: target.clone(),
+                protocol: PROTOCOL,
+                health: Health::Ready,
+                access_history: false,
+            }),
+        );
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let workspace = cx.new(|cx| {
+                let mut v = Workspace::new(obs, w, cx);
+                if product == Product::Macus {
+                    v.bind(w, cx, |_, _| {});
+                }
+                v
+            });
+            super::window_root(workspace, super::WindowLayout::Sidebar, w, cx)
+        });
+        w.simulate_accessibility_activation();
+        for (width, height) in [(800., 540.), (960., 640.)] {
+            w.simulate_resize(size(px(width), px(height)));
+            w.simulate_keystrokes("home");
+            let labels = tree(w);
+            assert!(labels.contains(&installation) && labels.contains(&target));
+            assert_eq!(labels.contains("Access history"), product == Product::Macus);
+            let nav = w.debug_bounds("Connection").unwrap();
+            let summary = w.debug_bounds("summary").unwrap();
+            assert!(nav.right() < summary.left() && summary.right() <= px(width));
+            assert!(summary.top() >= w.debug_bounds("appearance-buttons").unwrap().bottom());
+            assert!(summary.bottom() < w.debug_bounds("Installation").unwrap().top());
+            let target_bounds = w.debug_bounds("Target").unwrap();
+            assert!(
+                target_bounds.size.height > px(32.) && target_bounds.right() <= px(width),
+                "{target_bounds:?}"
+            );
+            w.simulate_keystrokes("end");
+            tree(w);
+            let scope = w.debug_bounds("Last verified scope").unwrap();
+            assert!(
+                scope.bottom() <= px(height) && scope.top() > px(0.),
+                "{scope:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn interrupted_status_stays_stale_until_authenticated(cx: &mut TestAppContext) {
+    use gpui_kit::component::ThemeMode;
+    use std::{cell::Cell, rc::Rc};
+    cx.update(super::initialize);
+    let calls = Rc::new(Cell::new(0));
+    let record = calls.clone();
+    let mut obs = Observation::new(Product::Macus, "Studio");
+    let initial = obs.begin();
+    let snapshot = Snapshot {
+        principal: "owner".into(),
+        target: "Studio host".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: false,
+    };
+    obs.apply(&initial, Event::Authenticated(snapshot.clone()));
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut v = Workspace::new(obs.clone(), w, cx);
+        v.bind(w, cx, move |_, _| record.set(record.get() + 1));
+        v
+    });
+    w.simulate_accessibility_activation();
+    assert!(tree(w).contains("Freshness: Current."));
+    obs.apply(&initial, Event::Offline);
+    view.update(w, |v, cx| v.replace(obs.clone(), cx));
+    fn status_node(tree: &str) -> serde_json::Value {
+        let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+        let mut statuses = dump["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|n| n["aria"]["role"] == "Status");
+        let status = statuses.next().expect("workspace live region");
+        assert!(statuses.next().is_none());
+        assert_eq!(status["aria"]["label"], status["aria"]["value"]);
+        status.clone()
+    }
+
+    let stale = tree(w);
+    assert!(stale.contains("Connection lost. Last known health: Ready. Freshness: Stale."));
+    let stale_node = status_node(&stale);
+    let retry = obs.begin();
+    assert!(!obs.apply(&initial, Event::Authenticated(snapshot.clone())));
+    view.update(w, |v, cx| v.replace(obs.clone(), cx));
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        w.update(|_, cx| super::theme::apply(cx, mode, None));
+        assert_eq!(status_node(&tree(w)), stale_node);
+    }
+    assert_eq!(calls.get(), 1);
+    assert!(obs.apply(&retry, Event::Authenticated(snapshot)));
+    view.update(w, |v, cx| v.replace(obs, cx));
+    let current = tree(w);
+    assert_eq!(
+        status_node(&current)["accesskit_id"],
+        stale_node["accesskit_id"]
+    );
+    assert!(current.contains("Freshness: Current.") && !current.contains("Last known health"));
 }

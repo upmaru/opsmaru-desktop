@@ -34,6 +34,8 @@ On macOS the frosted sidebar continues behind the native window buttons in both 
 
 The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
 
+Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview.
+
 ### Offline design review
 
 ```sh
@@ -42,7 +44,13 @@ cargo run --locked -p design-review
 
 Look for **SAMPLE DATA** in the toolbar. Open **Gallery** to compare buttons, status tags, an empty result and a connection diagnostic. Hover over **Pin sample**, hold and release it, then try keyboard activation. Switch appearance with the sample pinned and check that the selection stays visible. **Unavailable** demonstrates a disabled action.
 
-Return to **Status**. Use **Next scenario** to cycle through healthy, starting, interrupted, denied, missing and offline examples. Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
+Compare the same workspace in both appearances without a running service.
+
+1. Return to **Status** and open **Connection**. In **Healthy**, switch between **Light** and **Dark**. Check that the target, health and freshness stay the same and **SAMPLE DATA** remains visible.
+2. Choose **Next scenario** twice to pass through **Starting** to **Interrupted**. Compare both appearances again. Both pages show the last known health and stale reading. **Recovered** restores current status after a new authenticated sample.
+3. Continue through **Missing**, **Offline**, **Unavailable**, **Incompatible** and **Denied**. None has a verified target. In **Upgrading**, check that the service is ready while instance access is closed. The next step returns to **Healthy**.
+
+Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
 
 Both executables use the same views and observation model. Keep all fixture producers in `design-review`. Future service and credential readers belong in separate adapter crates reachable only from the production entry point. The observation schema version is internal to this workspace. It makes no assumption about a product wire version.
 

@@ -9,9 +9,9 @@
 
 ## 2. Workspace and diagnostics
 
-- [ ] 2.1 Migrate navigation and grouped facts to Kit controls. Test 800 × 540 and 960 × 640 layouts, long names, keyboard activation, focus order, accessible labels and capability removal on Macus and status-only fixtures.
-- [ ] 2.2 Apply shared status styles to Overview and Connection. Replay starting, healthy, interrupted, recovered, missing, offline, unavailable, incompatible, denied and upgrading states in both themes. Verify stale announcements and no additional subscriptions during appearance changes.
-- [ ] 2.3 Expose paired workspace scenarios in design-review. Document the comparison steps and verify identical sample inputs in both modes, a visible sample banner and continued graph inspection without a service.
+- [x] 2.1 Migrate navigation and grouped facts to Kit controls. Test 800 × 540 and 960 × 640 layouts, long names, keyboard activation, focus order, accessible labels and capability removal on Macus and status-only fixtures.
+- [x] 2.2 Apply shared status styles to Overview and Connection. Replay starting, healthy, interrupted, recovered, missing, offline, unavailable, incompatible, denied and upgrading states in both themes. Verify stale announcements and no additional subscriptions during appearance changes.
+- [x] 2.3 Expose paired workspace scenarios in design-review. Document the comparison steps and verify identical sample inputs in both modes, a visible sample banner and continued graph inspection without a service.
 
 ## 3. Access history
 
