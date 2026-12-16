@@ -11,7 +11,7 @@ publish = false
 [workspace.dependencies]
 observation = { path = "crates/observation" }
 workspace-ui = { path = "crates/workspace-ui" }
-gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
 
 [profile.dev]
 debug = 0

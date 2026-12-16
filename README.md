@@ -26,13 +26,21 @@ cargo run --locked -p opsmaru-desktop
 
 The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux **Adapter unavailable** means the build has no live connection and has not inspected your installation. Overview and Connection show the local selection, target verification, health, freshness and diagnostics. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
 
+### Appearance
+
+Both executables start in **System**. The Appearance toolbar follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice.
+
+The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
+
 ### Offline design review
 
 ```sh
 cargo run --locked -p design-review
 ```
 
-Look for **SAMPLE DATA** in the toolbar. Use **Next scenario** to cycle through healthy, starting, interrupted, denied, missing and offline examples. Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
+Look for **SAMPLE DATA** in the toolbar. Open **Gallery** to compare buttons, status tags, an empty result and a connection diagnostic. Hover over **Pin sample**, hold and release it, then try keyboard activation. Switch appearance with the sample pinned and check that the selection stays visible. **Unavailable** demonstrates a disabled action.
+
+Return to **Status**. Use **Next scenario** to cycle through healthy, starting, interrupted, denied, missing and offline examples. Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
 
 Both executables use the same views and observation model. Keep all fixture producers in `design-review`. Future service and credential readers belong in separate adapter crates reachable only from the production entry point. The observation schema version is internal to this workspace. It makes no assumption about a product wire version.
 
@@ -49,7 +57,7 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-The isolation check audits workspace dependencies and markers in both debug executables. It does not sandbox the process. Tests inject observations and inspect the headless GPUI accessibility tree. Live connections, VoiceOver and Orca use, packaging and platform performance need separate verification.
+The isolation check audits the GPUI Kit features of each binary, workspace dependencies and markers in both debug executables. A separate test rasterizes the bundled checkmark offline. It does not sandbox the process. Tests inject observations and inspect the headless GPUI accessibility tree. Live connections, VoiceOver and Orca use, packaging and platform performance need separate verification.
 
 ## Review a proposal
 
