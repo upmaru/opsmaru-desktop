@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/*"]
+default-members = ["crates/desktop"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+observation = { path = "crates/observation" }
+workspace-ui = { path = "crates/workspace-ui" }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
+
+[profile.dev]
+debug = 0

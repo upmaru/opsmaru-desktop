@@ -1,0 +1,329 @@
+//! Shared presentation. Only the caller supplies observations.
+use gpui_kit::{
+    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
+};
+use observation::{Connection, Freshness, Health, Observation, Product};
+
+pub fn launch<V: Render>(
+    id: &'static str,
+    title: &'static str,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) {
+    gpui_kit::application().run(move |cx| {
+        cx.set_app_identity(id, title);
+        gpui_kit::init(cx);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit()
+            }
+        })
+        .detach();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(960.), px(640.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(800.), px(540.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.into()),
+                ..Default::default()
+            }),
+            app_id: Some(id.to_owned()),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, build).detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+
+pub fn open_local(product: Product) {
+    let id = match product {
+        Product::Macus => "com.upmaru.macus.app",
+        Product::Omacus => "com.upmaru.omacus.app",
+    };
+    launch(id, name(product), move |window, cx| {
+        cx.new(|cx| Workspace::new(Observation::new(product, "Default"), window, cx))
+    });
+}
+
+fn name(product: Product) -> &'static str {
+    match product {
+        Product::Macus => "Macus",
+        Product::Omacus => "Omacus",
+    }
+}
+
+fn diagnostic(connection: Connection) -> (&'static str, &'static str) {
+    match connection {
+        Connection::Unsupported => (
+            "Adapter unavailable",
+            "This build has no live adapter. The local installation has not been checked.",
+        ),
+        Connection::Missing => (
+            "Setup required",
+            "No service is configured for this installation. Complete setup in the host product.",
+        ),
+        Connection::Connecting => (
+            "Connecting",
+            "Waiting for a verified response from the selected installation.",
+        ),
+        Connection::Offline => (
+            "Offline",
+            "The local service is unreachable. Check its status on this machine.",
+        ),
+        Connection::Stale => (
+            "Connection lost",
+            "Showing the last verified status. It may have changed since the connection was lost.",
+        ),
+        Connection::Denied => (
+            "Access denied",
+            "The service refused access. Check your permissions for this installation.",
+        ),
+        Connection::Incompatible => (
+            "Incompatible version",
+            "This client cannot read the service version. Check the installed versions.",
+        ),
+        Connection::Live => (
+            "Connected",
+            "Receiving authenticated observations from the selected installation.",
+        ),
+    }
+}
+
+const INK: u32 = 0x18283b;
+const MUTED: u32 = 0x536578;
+const BRAND: u32 = 0x225ac8;
+const RULE: u32 = 0xdfe5ec;
+const TABS: [&str; 2] = ["Overview", "Connection"];
+
+pub struct Workspace {
+    observation: Observation,
+    page: usize,
+    focus: [FocusHandle; 2],
+}
+
+impl Workspace {
+    pub fn new(observation: Observation, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        window.focus(&focus[0], cx);
+        Self {
+            observation,
+            page: 0,
+            focus,
+        }
+    }
+
+    pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
+        self.observation = observation;
+        cx.notify();
+    }
+
+    fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = index;
+        window.focus(&self.focus[index], cx);
+        cx.notify();
+    }
+
+    fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let product = name(self.observation.product());
+        let tabs = TABS.into_iter().enumerate().map(|(index, label)| {
+            let active = index == self.page;
+            div()
+                .id(label)
+                .role(Role::Tab)
+                .aria_label(label)
+                .aria_selected(active)
+                .track_focus(&self.focus[index])
+                .cursor_pointer()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(rgb(if active { 0xdeeaff } else { 0xf2f5fa }))
+                .text_color(rgb(if active { 0x174ca9 } else { MUTED }))
+                .border_1()
+                .border_color(rgb(if active { 0xc9ddfe } else { 0xf2f5fa }))
+                .hover(|s| s.bg(rgb(0xe3ebf8)))
+                .focus_visible(|s| s.border_color(rgb(BRAND)))
+                .child(label)
+                .on_click(cx.listener(move |this, _, window, cx| this.select(index, window, cx)))
+        });
+        div()
+            .w(px(210.))
+            .flex_shrink_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .px_4()
+            .py_6()
+            .bg(rgb(0xf2f5fa))
+            .border_r_1()
+            .border_color(rgb(RULE))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_2()
+                    .mb_8()
+                    .child(
+                        div()
+                            .size_8()
+                            .bg(rgb(BRAND))
+                            .rounded_lg()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(0xffffff))
+                            .font_weight(FontWeight::BOLD)
+                            .child(if product == "Macus" { "M" } else { "O" }),
+                    )
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(product),
+                    ),
+            )
+            .child(
+                div()
+                    .id("pages")
+                    .role(Role::TabList)
+                    .aria_label("Workspace")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(tabs),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .px_3()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("Local workspace"),
+            )
+    }
+
+    fn panel(&self) -> impl IntoElement {
+        let obs = &self.observation;
+        let (label, explanation) = diagnostic(obs.connection());
+        let (freshness, accent) = match obs.freshness() {
+            Freshness::Current => ("Current", 0x08745a),
+            Freshness::Stale => ("Stale", 0x975300),
+            Freshness::Unavailable => ("Unavailable", MUTED),
+        };
+        let target = obs.snapshot().map_or("Unverified", |s| s.target.as_str());
+        let health = obs.snapshot().map_or("Unknown", |s| match s.health {
+            Health::Ready => "Ready",
+            Health::Starting => "Starting",
+            Health::Stopped => "Stopped",
+            Health::Failed => "Failed",
+        });
+        let rows = if self.page == 0 {
+            [
+                ("Installation", obs.installation()),
+                ("Target", target),
+                ("Service health", health),
+                ("Freshness", freshness),
+            ]
+        } else {
+            let access = match obs.snapshot() {
+                None => "Unavailable",
+                Some(s) if s.access_history => "Status and access history",
+                Some(_) => "Status only",
+            };
+            [
+                ("Installation", obs.installation()),
+                ("Target", target),
+                ("Last verified scope", access),
+                ("Connection", label),
+            ]
+        };
+        let status = format!("{label}. Service health: {health}. Freshness: {freshness}.");
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .p_8()
+            .gap_5()
+            .child(
+                div()
+                    .id("page")
+                    .role(Role::Heading)
+                    .aria_label(TABS[self.page])
+                    .aria_level(1)
+                    .text_2xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(TABS[self.page]),
+            )
+            .child(
+                div()
+                    .id("status")
+                    .role(Role::Status)
+                    .aria_label(format!("{status} {explanation}"))
+                    .flex()
+                    .flex_col()
+                    .p_5()
+                    .gap_2()
+                    .rounded_lg()
+                    .bg(rgb(0xf5f8fc))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(div().size_2().rounded_full().bg(rgb(accent)))
+                            .child(label),
+                    )
+                    .child(div().text_sm().text_color(rgb(MUTED)).child(explanation)),
+            )
+            .child(
+                div()
+                    .border_1()
+                    .border_color(rgb(RULE))
+                    .rounded_lg()
+                    .px_5()
+                    .children(rows.into_iter().enumerate().map(|(i, (field, value))| {
+                        div()
+                            .id(field)
+                            .role(Role::Group)
+                            .aria_label(format!("{field}: {value}"))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_5()
+                            .py_3()
+                            .when(i > 0, |row| row.border_t_1().border_color(rgb(RULE)))
+                            .child(div().flex_shrink_0().text_color(rgb(MUTED)).child(field))
+                            .child(div().min_w_0().truncate().child(value.to_owned()))
+                    })),
+            )
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .bg(rgb(0xffffff))
+            .text_color(rgb(INK))
+            .text_size(px(15.))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "up" | "down" => this.select(1 - this.page, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(self.navigation(cx))
+            .child(self.panel())
+    }
+}
+
+#[cfg(test)]
+mod tests;

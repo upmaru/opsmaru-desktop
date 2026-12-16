@@ -2,10 +2,10 @@
 
 ## 1. Shared application and review build
 
-- [ ] 1.1 Pin Rust, GPUI Kit and the dependency lockfile. Document and exercise clean locked builds for the macOS and Linux targets in native CI jobs.
-- [ ] 1.2 Define the observation model and context generation rules. Test delayed A → B → A replies, cancellation, denial, stale status and fresh recovery with injected events.
-- [ ] 1.3 Build the local overview, navigation and connection diagnostics. Test missing installation, offline startup, status-only capability sets, keyboard focus and semantic labels without network access.
-- [ ] 1.4 Add a labeled design review binary with synthetic status, graph inspection and log scenarios. Verify a production build excludes fixtures and review cannot access real endpoints or credentials. Document how to launch each safely.
+- [x] 1.1 Pin Rust, GPUI Kit and the dependency lockfile. Document and exercise clean locked builds for the macOS and Linux targets in native CI jobs.
+- [x] 1.2 Define the observation model and context generation rules. Test delayed A → B → A replies, cancellation, denial, stale status and fresh recovery with injected events.
+- [x] 1.3 Build the local overview, navigation and connection diagnostics. Test missing installation, offline startup, status-only capability sets, keyboard focus and semantic labels without network access.
+- [x] 1.4 Add a labeled design review binary with synthetic status, graph inspection and log scenarios. Verify a production build excludes fixtures and review cannot access real endpoints or credentials. Document how to launch each safely.
 
 ## 2. Macus observation
 
