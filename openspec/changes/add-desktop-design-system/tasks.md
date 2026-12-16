@@ -2,10 +2,10 @@
 
 ## 1. Theme and shared controls
 
-- [ ] 1.1 Enable GPUI Kit component and asset features in the shared launcher. Verify locked builds and feature trees on Apple Silicon and x86-64 Linux, and render a bundled icon offline in both executables.
-- [ ] 1.2 Define the semantic palette, typography and spacing in workspace-ui. Test every text, focus and meaningful indicator pair against the contrast thresholds in both modes, including interactive states and invalid palette fallback.
-- [ ] 1.3 Add the System, Light and Dark toolbar control. Test initial and unknown appearance, live system changes, explicit overrides, return to System, hide and show, and reset on launch. Document the session lifetime.
-- [ ] 1.4 Add the labeled offline component gallery and document how to open it. Exercise default, hover, pressed, focused, selected, disabled, empty and diagnostic examples where applicable. Run `python3 scripts/check-isolation.py` after a locked workspace build.
+- [x] 1.1 Enable GPUI Kit component and asset features in the shared launcher. Verify locked builds and feature trees on Apple Silicon and x86-64 Linux, and render a bundled icon offline in both executables.
+- [x] 1.2 Define the semantic palette, typography and spacing in workspace-ui. Test every text, focus and meaningful indicator pair against the contrast thresholds in both modes, including interactive states and invalid palette fallback.
+- [x] 1.3 Add the System, Light and Dark toolbar control. Test initial and unknown appearance, live system changes, explicit overrides, return to System, hide and show, and reset on launch. Document the session lifetime.
+- [x] 1.4 Add the labeled offline component gallery and document how to open it. Exercise default, hover, pressed, focused, selected, disabled, empty and diagnostic examples where applicable. Run `python3 scripts/check-isolation.py` after a locked workspace build.
 
 ## 2. Workspace and diagnostics
 
