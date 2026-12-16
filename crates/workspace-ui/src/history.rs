@@ -147,6 +147,10 @@ impl History {
     }
 
     pub(super) fn panel(&self, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+        let p = palette(cx);
+        let mono = gpui_kit::component::Theme::global(cx)
+            .mono_font_family
+            .clone();
         let rows = self.data.rows.clone();
         let indices = self.indices.clone();
         let selected = self.selected.clone();
@@ -199,7 +203,7 @@ impl History {
                     .id("filter")
                     .role(Role::Group)
                     .aria_label(search.clone())
-                    .bg(rgb(0xf2f5fa))
+                    .bg(rgb(p.sidebar))
                     .rounded_md()
                     .p_3()
                     .child(search),
@@ -207,7 +211,7 @@ impl History {
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(p.secondary))
                     .child("↑ ↓ Select request    ·    Esc Clear filter or return to overview"),
             )
             .child(
@@ -224,15 +228,17 @@ impl History {
                                 .aria_selected(active)
                                 .aria_label(line.clone())
                                 .h(px(34.))
+                                .font_family(mono.clone())
+                                .text_size(px(theme::RECORD))
                                 .px_2()
                                 .flex()
                                 .items_center()
                                 .bg(rgb(if active {
-                                    0xdeeaff
+                                    p.selection
                                 } else if i % 2 == 0 {
-                                    0xf5f8fc
+                                    p.canvas
                                 } else {
-                                    0xffffff
+                                    p.surface
                                 }))
                                 .cursor_pointer()
                                 .child(div().truncate().child(line.clone()))

@@ -8,44 +8,50 @@ fn main() {
     use gpui_kit::prelude::*;
     use observation::{Observation, Product};
     use workspace_ui::Workspace;
-    workspace_ui::launch("com.upmaru.macus.app", "Macus", |window, cx| {
-        let (client, updates) = macus_observer::start();
-        let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
-            .then(|| std::rc::Rc::new(menu::Status::new()));
-        if let Some(status) = menu.clone() {
-            client.menu(true);
-            // The observer may end on a bad launch argument. Keep the menu
-            // alive with the window so a hidden app can always be reopened.
-            window.on_window_should_close(cx, move |_, cx| {
-                if !status.visible() {
-                    return true;
-                }
-                cx.hide();
-                false
-            });
-        }
-        cx.new(|cx| {
-            let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), window, cx);
-            view.bind(window, cx, move |visible, history| {
-                client.window(visible, history)
-            });
-            cx.spawn(async move |view, cx| {
-                while let Ok(update) = updates.recv().await {
-                    if let Some(menu) = &menu {
-                        menu.refresh(&update);
+    workspace_ui::launch(
+        "com.upmaru.macus.app",
+        "Macus",
+        workspace_ui::WindowLayout::Sidebar,
+        |window, cx| {
+            let (client, updates) = macus_observer::start();
+            let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
+                .then(|| std::rc::Rc::new(menu::Status::new()));
+            if let Some(status) = menu.clone() {
+                client.menu(true);
+                // The observer may end on a bad launch argument. Keep the menu
+                // alive with the window so a hidden app can always be reopened.
+                window.on_window_should_close(cx, move |_, cx| {
+                    if !status.visible() {
+                        return true;
                     }
-                    if view
-                        .update(cx, |view, cx| view.receive(update, cx))
-                        .is_err()
-                    {
-                        break;
+                    cx.hide();
+                    false
+                });
+            }
+            cx.new(|cx| {
+                let mut view =
+                    Workspace::new(Observation::new(Product::Macus, "Local"), window, cx);
+                view.bind(window, cx, move |visible, history| {
+                    client.window(visible, history)
+                });
+                cx.spawn(async move |view, cx| {
+                    while let Ok(update) = updates.recv().await {
+                        if let Some(menu) = &menu {
+                            menu.refresh(&update);
+                        }
+                        if view
+                            .update(cx, |view, cx| view.receive(update, cx))
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
-                }
+                })
+                .detach();
+                view
             })
-            .detach();
-            view
-        })
-    });
+        },
+    );
 }
 
 #[cfg(target_os = "macos")]

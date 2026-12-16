@@ -19,6 +19,7 @@ fn tree(cx: &mut VisualTestContext) -> String {
 
 #[gpui_kit::test]
 fn startup_diagnostics(cx: &mut TestAppContext) {
+    cx.update(super::initialize);
     for (obs, label) in [
         (
             Observation::new(Product::Omacus, "Default"),
@@ -45,6 +46,7 @@ fn startup_diagnostics(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
+    cx.update(super::initialize);
     let status = |health| {
         observe(Event::Authenticated(Snapshot {
             principal: "owner".into(),
@@ -85,6 +87,7 @@ fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) {
+    cx.update(super::initialize);
     use observation::{Access, Update};
     let (view, window) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(observe(Event::Offline), w, cx);
