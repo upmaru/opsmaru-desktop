@@ -16,6 +16,14 @@ for package in workspace["packages"]:
     name = package["name"]
     if name in allowed:
         deps = {d["name"] for d in package["dependencies"] if d["kind"] != "dev"}
+        if name == "workspace-ui":
+            # Only the Mac sidebar reads AppKit accessibility preferences.
+            appkit = [d for d in package["dependencies"] if d["name"] == "objc2-app-kit"]
+            if (len(appkit) != 1 or appkit[0]["target"] != 'cfg(target_os = "macos")'
+                    or appkit[0]["uses_default_features"]
+                    or set(appkit[0]["features"]) != {"NSWorkspace", "NSAccessibility"}):
+                raise SystemExit("Unexpected AppKit dependency for workspace-ui")
+            deps.remove("objc2-app-kit")
         if deps != allowed.pop(name):
             raise SystemExit(f"Review dependency boundary changed for {name}: {deps}")
 if allowed:

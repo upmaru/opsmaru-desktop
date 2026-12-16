@@ -377,7 +377,7 @@ impl Render for Review {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(p.canvas))
+            .when(self.page != Page::Status, |s| s.bg(rgb(p.canvas)))
             .text_color(rgb(p.text))
             .child(bar)
             .child(div().flex().flex_1().min_h_0().child(content))

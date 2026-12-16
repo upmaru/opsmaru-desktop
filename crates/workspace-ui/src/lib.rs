@@ -16,11 +16,14 @@ pub fn initialize(cx: &mut App) {
     theme::apply(cx, Default::default(), None);
 }
 
-fn window_options(title: &'static str) -> WindowOptions {
+fn window_options(title: &'static str, material: theme::Material) -> WindowOptions {
     #[cfg(target_os = "macos")]
     let mut options = gpui_kit::component::TitleBar::window_options();
     #[cfg(not(target_os = "macos"))]
     let mut options = WindowOptions::default();
+    if material == theme::Material::Frosted {
+        options.window_background = gpui_kit::WindowBackgroundAppearance::Blurred;
+    }
     let titlebar = options
         .titlebar
         .get_or_insert_with(TitlebarOptions::default);
@@ -31,6 +34,18 @@ fn window_options(title: &'static str) -> WindowOptions {
         titlebar.traffic_light_position = Some(gpui_kit::point(px(16.), px(14.)));
     }
     options
+}
+
+fn window_root<V: Render>(
+    content: Entity<V>,
+    layout: WindowLayout,
+    window: &mut Window,
+    cx: &mut Context<gpui_kit::base::Root>,
+) -> gpui_kit::base::Root {
+    let view = cx.new(|cx| Desktop::new(content, layout, window, cx));
+    // Override Kit's opaque root fill only. The workspace paints
+    // the canvas and sidebar independently above the native blur.
+    gpui_kit::base::Root::new(view, window, cx).bg(gpui_kit::transparent_black())
 }
 
 pub fn launch<V: Render>(
@@ -50,6 +65,8 @@ pub fn launch<V: Render>(
                 }
             })
             .detach();
+            let material = theme::Material::at_launch();
+            cx.set_global(material);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -58,11 +75,11 @@ pub fn launch<V: Render>(
                 ))),
                 window_min_size: Some(size(px(800.), px(540.))),
                 app_id: Some(id.to_owned()),
-                ..window_options(title)
+                ..window_options(title, material)
             };
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.open_window(options, move |window, cx| {
                 let content = build(window, cx);
-                cx.new(|cx| Desktop::new(content, layout, window, cx))
+                cx.new(|cx| window_root(content, layout, window, cx))
             })
             .detach_and_log_err(cx);
             cx.activate(true);
@@ -214,6 +231,7 @@ impl Workspace {
 
     fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let sidebar = theme::sidebar(cx);
         let product = name(self.observation.product());
         let tabs = TABS
             .into_iter()
@@ -231,13 +249,15 @@ impl Workspace {
                     .px_3()
                     .py_2()
                     .rounded(px(theme::CONTROL_RADIUS))
-                    .bg(rgb(if active { p.selection } else { p.sidebar }))
-                    .text_color(rgb(if active { p.action } else { p.secondary }))
+                    .when(active, |s| s.bg(rgb(p.selection)))
+                    .text_color(rgb(if active { p.action } else { sidebar.label }))
                     .border_1()
-                    .border_color(rgb(if active { p.action } else { p.sidebar }))
+                    .border_color(gpui_kit::transparent_black())
+                    .when(active, |s| s.border_color(rgb(p.action)))
                     .hover(|s| s.bg(rgb(p.surface)))
                     .focus_visible(|s| {
-                        s.border_color(rgb(if active { p.selected_focus() } else { p.focus }))
+                        // Distinguish focus from the selected row's action edge.
+                        s.border_color(rgb(if active { p.text } else { sidebar.focus }))
                     })
                     .child(label)
                     .on_click(
@@ -253,7 +273,7 @@ impl Workspace {
             .flex_col()
             .px_4()
             .py_6()
-            .bg(rgb(p.sidebar))
+            .bg(sidebar.fill)
             .border_r_1()
             .border_color(rgb(p.divider))
             .child(
@@ -297,7 +317,7 @@ impl Workspace {
                 div()
                     .px_3()
                     .text_sm()
-                    .text_color(rgb(p.secondary))
+                    .text_color(rgb(sidebar.label))
                     .child("Local workspace"),
             )
     }
@@ -440,7 +460,6 @@ impl Render for Workspace {
         div()
             .size_full()
             .flex()
-            .bg(rgb(p.canvas))
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -458,7 +477,14 @@ impl Render for Workspace {
                 cx.stop_propagation();
             }))
             .child(self.navigation(cx))
-            .child(content)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .bg(rgb(p.canvas))
+                    .child(content),
+            )
     }
 }
 
