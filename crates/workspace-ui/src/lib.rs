@@ -1,5 +1,6 @@
 //! Shared presentation. Only the caller supplies observations.
 mod appearance;
+pub use appearance::{Desktop, WindowLayout};
 mod history;
 pub mod theme;
 use gpui_kit::{
@@ -15,9 +16,27 @@ pub fn initialize(cx: &mut App) {
     theme::apply(cx, Default::default(), None);
 }
 
+fn window_options(title: &'static str) -> WindowOptions {
+    #[cfg(target_os = "macos")]
+    let mut options = gpui_kit::component::TitleBar::window_options();
+    #[cfg(not(target_os = "macos"))]
+    let mut options = WindowOptions::default();
+    let titlebar = options
+        .titlebar
+        .get_or_insert_with(TitlebarOptions::default);
+    titlebar.title = Some(title.into());
+    #[cfg(target_os = "macos")]
+    {
+        // Center the 14 px native buttons in the shared 42 px header.
+        titlebar.traffic_light_position = Some(gpui_kit::point(px(16.), px(14.)));
+    }
+    options
+}
+
 pub fn launch<V: Render>(
     id: &'static str,
     title: &'static str,
+    layout: WindowLayout,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
 ) {
     gpui_kit::application()
@@ -38,16 +57,12 @@ pub fn launch<V: Render>(
                     cx,
                 ))),
                 window_min_size: Some(size(px(800.), px(540.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(title.into()),
-                    ..Default::default()
-                }),
                 app_id: Some(id.to_owned()),
-                ..Default::default()
+                ..window_options(title)
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 let content = build(window, cx);
-                cx.new(|cx| appearance::Desktop::new(content, window, cx))
+                cx.new(|cx| Desktop::new(content, layout, window, cx))
             })
             .detach_and_log_err(cx);
             cx.activate(true);
@@ -59,9 +74,14 @@ pub fn open_local(product: Product) {
         Product::Macus => "com.upmaru.macus.app",
         Product::Omacus => "com.upmaru.omacus.app",
     };
-    launch(id, name(product), move |window, cx| {
-        cx.new(|cx| Workspace::new(Observation::new(product, "Default"), window, cx))
-    });
+    launch(
+        id,
+        name(product),
+        WindowLayout::Sidebar,
+        move |window, cx| {
+            cx.new(|cx| Workspace::new(Observation::new(product, "Default"), window, cx))
+        },
+    );
 }
 
 fn name(product: Product) -> &'static str {
@@ -225,6 +245,7 @@ impl Workspace {
                     )
             });
         div()
+            .debug_selector(|| "workspace-sidebar".into())
             .w(px(theme::SIDEBAR))
             .flex_shrink_0()
             .h_full()

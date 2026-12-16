@@ -385,9 +385,12 @@ impl Render for Review {
 }
 
 fn main() {
-    launch("com.upmaru.opsmaru.design-review", TITLE, |w, cx| {
-        cx.new(|cx| Review::new(w, cx))
-    });
+    launch(
+        "com.upmaru.opsmaru.design-review",
+        TITLE,
+        workspace_ui::WindowLayout::Toolbar,
+        |w, cx| cx.new(|cx| Review::new(w, cx)),
+    );
 }
 
 #[cfg(test)]
@@ -409,7 +412,7 @@ mod tests {
 #[cfg(all(test, debug_assertions))]
 mod interactions {
     use super::{LABEL, Review};
-    use gpui_kit::{TestAppContext, VisualTestContext};
+    use gpui_kit::{TestAppContext, VisualTestContext, prelude::*};
 
     fn labels(window: &mut VisualTestContext) -> String {
         window.run_until_parked();
@@ -423,7 +426,10 @@ mod interactions {
 
     fn open_review(cx: &mut TestAppContext) -> &mut VisualTestContext {
         cx.update(workspace_ui::initialize);
-        let (_, window) = cx.add_window_view(Review::new);
+        let (_, window) = cx.add_window_view(|w, cx| {
+            let review = cx.new(|cx| Review::new(w, cx));
+            workspace_ui::Desktop::new(review, workspace_ui::WindowLayout::Toolbar, w, cx)
+        });
         window.simulate_accessibility_activation();
         let status = labels(window);
         assert!(status.contains("Healthy") && status.contains("Cedar Lab 07"));
@@ -461,6 +467,43 @@ mod interactions {
         click(window, "Graph");
         assert!(click(window, "Gallery").contains("Sample pinned"));
         assert!(click(window, "Pin sample").contains("Sample unpinned"));
+    }
+
+    #[gpui_kit::test]
+    fn keyboard_pin_survives_appearance_changes(cx: &mut TestAppContext) {
+        use gpui_kit::{
+            KeyDownEvent, KeyUpEvent, Keystroke,
+            component::{Theme, ThemeMode},
+        };
+        let window = open_review(cx);
+        assert!(click(window, "Gallery").contains("Sample unpinned"));
+        // Kit mouse clicks preserve focus. Traverse the three appearance
+        // choices and four page tabs to reach the first gallery control.
+        window.update(|w, cx| {
+            w.blur(cx);
+            for _ in 0..(3 + 4 + 1) {
+                w.focus_next(cx);
+            }
+        });
+        window.run_until_parked();
+        let keystroke = window
+            .update(|_, cx| Keystroke::parse_with_os("space", cx.platform_info().os).unwrap());
+        window.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        window.simulate_event(KeyUpEvent { keystroke });
+        assert!(labels(window).contains("Sample pinned"));
+        for (index, mode) in [(2, ThemeMode::Dark), (1, ThemeMode::Light)] {
+            let group = window.debug_bounds("appearance-buttons").unwrap();
+            let mut center = group.center();
+            center.x = group.left() + group.size.width * ((index as f32 + 0.5) / 3.);
+            window.simulate_click(center, Default::default());
+            let tree = labels(window);
+            assert!(tree.contains("Component gallery") && tree.contains("Sample pinned"));
+            window.update(|_, cx| assert_eq!(Theme::global(cx).mode, mode));
+        }
     }
 
     #[gpui_kit::test]

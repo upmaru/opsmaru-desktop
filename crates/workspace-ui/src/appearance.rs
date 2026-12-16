@@ -34,18 +34,32 @@ const OPTIONS: [(Choice, &str); 3] = [
     (Choice::Dark, "Dark"),
 ];
 
+/// The surface directly beneath the window controls.
+#[derive(Clone, Copy, PartialEq)]
+pub enum WindowLayout {
+    Sidebar,
+    Toolbar,
+}
+
 // The toolbar is a sibling of the content, so its keyboard events never
 // enter workspace navigation or the history filter.
-pub(crate) struct Desktop<V: Render> {
+pub struct Desktop<V: Render> {
     content: Entity<V>,
+    layout: WindowLayout,
     choice: Choice,
     focus: [FocusHandle; 3],
 }
 
 impl<V: Render> Desktop<V> {
-    pub(crate) fn new(content: Entity<V>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        content: Entity<V>,
+        layout: WindowLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let desktop = Self {
             content,
+            layout,
             choice: Choice::default(),
             focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
         };
@@ -88,30 +102,67 @@ impl<V: Render> Render for Desktop<V> {
                     cx.notify();
                 }
             }));
+        let controls = div()
+            .id("appearance")
+            .role(Role::Group)
+            .aria_label("Appearance")
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_end()
+            .gap(px(theme::GAP))
+            .pr(px(theme::GUTTER))
+            .text_size(px(theme::CONTROL))
+            .child("Appearance")
+            .child(
+                div()
+                    .debug_selector(|| "appearance-buttons".into())
+                    .child(selector),
+            );
+
+        let header =
+            div()
+                .relative()
+                .flex_shrink_0()
+                .bg(rgb(if self.layout == WindowLayout::Sidebar {
+                    p.canvas
+                } else {
+                    p.sidebar
+                }));
+        // Continue both surfaces up to the window edge. Kit handles dragging
+        // and double-clicks. AppKit owns the actual traffic lights.
+        #[cfg(target_os = "macos")]
+        let header = header
+            .when(self.layout == WindowLayout::Sidebar, |header| {
+                header.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(px(theme::SIDEBAR))
+                        .debug_selector(|| "title-sidebar".into())
+                        .bg(rgb(p.sidebar))
+                        .border_r_1()
+                        .border_color(rgb(p.divider)),
+                )
+            })
+            .child(
+                gpui_kit::component::TitleBar::new()
+                    .bg(gpui_kit::transparent_black())
+                    .border_b_0()
+                    .h(px(42.))
+                    .child(controls),
+            );
+        #[cfg(not(target_os = "macos"))]
+        let header = header.flex().py_2().child(controls);
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(rgb(p.canvas))
             .text_color(rgb(p.text))
-            .child(
-                div()
-                    .id("appearance")
-                    .role(Role::Group)
-                    .aria_label("Appearance")
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .flex_shrink_0()
-                    .gap(px(theme::GAP))
-                    .px(px(theme::GUTTER))
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(p.divider))
-                    .text_size(px(theme::CONTROL))
-                    .child("Appearance")
-                    .child(selector),
-            )
+            .child(header)
             .child(div().flex().flex_1().min_h_0().child(self.content.clone()))
     }
 }
@@ -125,6 +176,19 @@ mod tests {
         component::{IconNamed, Theme},
     };
     use std::sync::Arc;
+
+    #[test]
+    fn window_chrome_keeps_native_controls() {
+        let options = crate::window_options("Macus");
+        let titlebar = options.titlebar.unwrap();
+        assert_eq!(titlebar.title.as_deref(), Some("Macus"));
+        assert_eq!(titlebar.appears_transparent, cfg!(target_os = "macos"));
+        assert_eq!(options.app_owns_titlebar_drag, cfg!(target_os = "macos"));
+        assert_eq!(
+            titlebar.traffic_light_position.is_some(),
+            cfg!(target_os = "macos")
+        );
+    }
 
     #[test]
     fn selected_icon_renders_without_network() {
@@ -163,7 +227,7 @@ mod tests {
         let (desktop, window) = cx.add_window_view(|w, cx| {
             let content =
                 cx.new(|cx| Workspace::new(Observation::new(Product::Macus, "Local"), w, cx));
-            Desktop::new(content, w, cx)
+            Desktop::new(content, WindowLayout::Sidebar, w, cx)
         });
         window.simulate_accessibility_activation();
         let content = window.update(|w, cx| {
@@ -175,6 +239,14 @@ mod tests {
             assert_eq!(desktop.read(cx).choice, Choice::System);
             desktop.read(cx).content.clone()
         });
+        #[cfg(all(target_os = "macos", debug_assertions))]
+        {
+            let top = window.debug_bounds("title-sidebar").unwrap();
+            let side = window.debug_bounds("workspace-sidebar").unwrap();
+            assert_eq!(top.right(), side.right());
+            assert_eq!(top.bottom(), side.top());
+            assert!(top.right() < window.debug_bounds("appearance-buttons").unwrap().left());
+        }
         window.simulate_keystrokes("down");
         desktop.update(window, |view, cx| {
             view.refresh(Some(WindowAppearance::Dark), cx)
