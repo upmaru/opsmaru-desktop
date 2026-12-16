@@ -72,15 +72,17 @@ struct Review {
     errors: bool,
 }
 
-fn button(label: &'static str, active: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn button(label: &'static str, selected: Option<bool>) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(label)
         .role(Role::Button)
         .aria_label(label)
-        .aria_toggled(if active {
-            gpui_kit::Toggled::True
-        } else {
-            gpui_kit::Toggled::False
+        .when_some(selected, |button, active| {
+            button.aria_toggled(if active {
+                gpui_kit::Toggled::True
+            } else {
+                gpui_kit::Toggled::False
+            })
         })
         .focusable()
         .tab_stop(true)
@@ -89,8 +91,16 @@ fn button(label: &'static str, active: bool) -> gpui_kit::Stateful<gpui_kit::Div
         .py_1()
         .rounded_md()
         .border_1()
-        .border_color(rgb(if active { 0x7cc9ff } else { 0x475871 }))
-        .bg(rgb(if active { 0x225ac8 } else { 0x24354b }))
+        .border_color(rgb(if selected == Some(true) {
+            0x7cc9ff
+        } else {
+            0x475871
+        }))
+        .bg(rgb(if selected == Some(true) {
+            0x225ac8
+        } else {
+            0x24354b
+        }))
         .text_color(rgb(0xffffff))
         .hover(|s| s.bg(rgb(0x385f96)))
         .focus_visible(|s| s.border_color(rgb(0xffd666)))
@@ -114,7 +124,7 @@ impl Review {
             if i > 0 {
                 flow = flow.child("→");
             }
-            flow = flow.child(button(title, i == self.node).on_click(cx.listener(
+            flow = flow.child(button(title, Some(i == self.node)).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.node = i;
                     cx.notify();
@@ -158,13 +168,19 @@ impl Review {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(
-                        button("Errors only", errors).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("Errors only", Some(errors)).on_click(cx.listener(
+                        |this, _, _, cx| {
                             this.errors = !this.errors;
                             cx.notify();
-                        })),
-                    )
-                    .child(format!("{count} sample requests")),
+                        },
+                    )))
+                    .child(
+                        div()
+                            .id("count")
+                            .role(Role::Status)
+                            .aria_label(format!("{count} sample requests"))
+                            .child(format!("{count} sample requests")),
+                    ),
             )
             .child(
                 uniform_list(
@@ -181,6 +197,10 @@ impl Review {
                                 };
                                 div()
                                     .id(("request", id))
+                                    .role(Role::Group)
+                                    .aria_label(format!(
+                                        "Request {id}, GET /runtime, status {code}"
+                                    ))
                                     .h(px(30.))
                                     .px_3()
                                     .flex()
@@ -224,7 +244,7 @@ impl Render for Review {
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
         ] {
-            bar = bar.child(button(title, self.page == page).on_click(cx.listener(
+            bar = bar.child(button(title, Some(self.page == page)).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.page = page;
                     cx.notify();
@@ -235,8 +255,14 @@ impl Render for Review {
             Page::Status => {
                 bar = bar
                     .child(div().flex_1())
-                    .child(SCENARIOS[self.scenario])
-                    .child(button("Next scenario", false).on_click(cx.listener(
+                    .child(
+                        div()
+                            .id("scenario")
+                            .role(Role::Status)
+                            .aria_label(SCENARIOS[self.scenario])
+                            .child(SCENARIOS[self.scenario]),
+                    )
+                    .child(button("Next scenario", None).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.scenario = (this.scenario + 1) % SCENARIOS.len();
                             this.workspace
@@ -300,6 +326,11 @@ mod tests {
                 w.debug_a11y_tree_json().unwrap()
             });
             assert!(text.contains(LABEL) && text.contains(label), "{label}");
+            match page {
+                Page::Status => assert!(text.contains("Healthy")),
+                Page::Graph => assert!(text.contains("Accepts the local read request")),
+                Page::Logs => assert!(text.contains("50000 sample requests")),
+            }
         }
     }
 }
