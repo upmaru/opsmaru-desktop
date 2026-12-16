@@ -1,4 +1,5 @@
 //! Shared presentation. Only the caller supplies observations.
+mod history;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
     Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
@@ -96,12 +97,16 @@ const INK: u32 = 0x18283b;
 const MUTED: u32 = 0x536578;
 const BRAND: u32 = 0x225ac8;
 const RULE: u32 = 0xdfe5ec;
-const TABS: [&str; 2] = ["Overview", "Connection"];
+const TABS: [&str; 3] = ["Overview", "Connection", "Access history"];
 
 pub struct Workspace {
     observation: Observation,
     page: usize,
-    focus: [FocusHandle; 2],
+    focus: [FocusHandle; 3],
+    detail: String,
+    history: history::History,
+    observe: Option<Box<dyn Fn(bool, bool)>>,
+    visible: bool,
 }
 
 impl Workspace {
@@ -112,7 +117,53 @@ impl Workspace {
             observation,
             page: 0,
             focus,
+            detail: String::new(),
+            history: history::History::default(),
+            observe: None,
+            visible: true,
         }
+    }
+
+    pub fn bind(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        observe: impl Fn(bool, bool) + 'static,
+    ) {
+        self.observe = Some(Box::new(observe));
+        self.interest();
+        cx.observe_window_visibility(window, |this, v, _, cx| {
+            this.visible = v.is_visible();
+            this.interest();
+            if !this.visible {
+                this.history = history::History::default();
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.on_release(|this, _| {
+            this.visible = false;
+            this.interest();
+        })
+        .detach();
+    }
+
+    fn interest(&self) {
+        if let Some(observe) = &self.observe {
+            observe(self.visible, self.page == 2);
+        }
+    }
+
+    pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
+        self.detail = update.detail;
+        if self.page == 2 && self.visible {
+            let access = match update.observation.connection() {
+                Connection::Denied | Connection::Incompatible => None,
+                _ => update.access,
+            };
+            self.history.update(access, cx);
+        }
+        self.replace(update.observation, cx);
     }
 
     pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
@@ -122,33 +173,43 @@ impl Workspace {
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.page = index;
+        if index != 2 {
+            self.history = history::History::default();
+        }
+        self.interest();
         window.focus(&self.focus[index], cx);
         cx.notify();
     }
 
     fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let product = name(self.observation.product());
-        let tabs = TABS.into_iter().enumerate().map(|(index, label)| {
-            let active = index == self.page;
-            div()
-                .id(label)
-                .role(Role::Tab)
-                .aria_label(label)
-                .aria_selected(active)
-                .track_focus(&self.focus[index])
-                .cursor_pointer()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(rgb(if active { 0xdeeaff } else { 0xf2f5fa }))
-                .text_color(rgb(if active { 0x174ca9 } else { MUTED }))
-                .border_1()
-                .border_color(rgb(if active { 0xc9ddfe } else { 0xf2f5fa }))
-                .hover(|s| s.bg(rgb(0xe3ebf8)))
-                .focus_visible(|s| s.border_color(rgb(BRAND)))
-                .child(label)
-                .on_click(cx.listener(move |this, _, window, cx| this.select(index, window, cx)))
-        });
+        let tabs = TABS
+            .into_iter()
+            .take(if self.observe.is_some() { 3 } else { 2 })
+            .enumerate()
+            .map(|(index, label)| {
+                let active = index == self.page;
+                div()
+                    .id(label)
+                    .role(Role::Tab)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .track_focus(&self.focus[index])
+                    .cursor_pointer()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(rgb(if active { 0xdeeaff } else { 0xf2f5fa }))
+                    .text_color(rgb(if active { 0x174ca9 } else { MUTED }))
+                    .border_1()
+                    .border_color(rgb(if active { 0xc9ddfe } else { 0xf2f5fa }))
+                    .hover(|s| s.bg(rgb(0xe3ebf8)))
+                    .focus_visible(|s| s.border_color(rgb(BRAND)))
+                    .child(label)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.select(index, window, cx)),
+                    )
+            });
         div()
             .w(px(210.))
             .flex_shrink_0()
@@ -206,7 +267,7 @@ impl Workspace {
             )
     }
 
-    fn panel(&self) -> impl IntoElement {
+    fn panel(&self) -> impl IntoElement + use<> {
         let obs = &self.observation;
         let (label, explanation) = diagnostic(obs.connection());
         let (freshness, accent) = match obs.freshness() {
@@ -263,7 +324,7 @@ impl Workspace {
                 div()
                     .id("status")
                     .role(Role::Status)
-                    .aria_label(format!("{status} {explanation}"))
+                    .aria_label(format!("{status} {explanation} {}", self.detail))
                     .flex()
                     .flex_col()
                     .p_5()
@@ -279,7 +340,10 @@ impl Workspace {
                             .child(div().size_2().rounded_full().bg(rgb(accent)))
                             .child(label),
                     )
-                    .child(div().text_sm().text_color(rgb(MUTED)).child(explanation)),
+                    .child(div().text_sm().text_color(rgb(MUTED)).child(explanation))
+                    .when(!self.detail.is_empty(), |panel| {
+                        panel.child(div().text_sm().child(self.detail.clone()))
+                    }),
             )
             .child(
                 div()
@@ -307,6 +371,25 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = if self.page == 2 {
+            if self.history.empty() && !self.detail.is_empty() {
+                div()
+                    .flex_1()
+                    .p_8()
+                    .child(
+                        div()
+                            .id("history-diagnostic")
+                            .role(Role::Status)
+                            .aria_label(self.detail.clone())
+                            .child(self.detail.clone()),
+                    )
+                    .into_any_element()
+            } else {
+                self.history.panel(cx).into_any_element()
+            }
+        } else {
+            self.panel().into_any_element()
+        };
         div()
             .size_full()
             .flex()
@@ -314,14 +397,21 @@ impl Render for Workspace {
             .text_color(rgb(INK))
             .text_size(px(15.))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.page == 2 && this.history.key(event, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                let n = if this.observe.is_some() { 3 } else { 2 };
                 match event.keystroke.key.as_str() {
-                    "up" | "down" => this.select(1 - this.page, window, cx),
+                    "up" => this.select((this.page + n - 1) % n, window, cx),
+                    "down" => this.select((this.page + 1) % n, window, cx),
+                    "escape" if this.page == 2 => this.select(0, window, cx),
                     _ => return,
                 }
                 cx.stop_propagation();
             }))
             .child(self.navigation(cx))
-            .child(self.panel())
+            .child(content)
     }
 }
 

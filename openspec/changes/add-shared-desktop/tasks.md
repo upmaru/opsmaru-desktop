@@ -9,12 +9,12 @@
 
 ## 2. Macus observation
 
-- [ ] 2.1 Pin the Macus discovery and channel fixture revision. Document reuse and verify synthetic or redacted inputs against the Swift tests before importing them.
-- [ ] 2.2 Implement selection, ownership checks, endpoint watching and pinned TLS. Exercise absent state, delayed publication, unsafe paths, wrong pins and credential failures without state writes or secret disclosure.
-- [ ] 2.3 Implement read-only runtime and access subscriptions. Replay join, heartbeat loss, bounded backoff, out-of-order frames, topic denial and revocation. Assert no polling or credential substitution.
-- [ ] 2.4 Bind the overview and menu to shared runtime observations. Verify upgrade phases with closed instance access and exactly one subscription until the last visible consumer leaves.
-- [ ] 2.5 Implement safe history reading and file-to-live handoff. Test rotation, missing and unsafe files, 5,000 initial records, a 305-record burst, duplicates, dropped records, boot changes and the 50,000-row bound.
-- [ ] 2.6 Add virtualized rows and asynchronous filtering. Test selection retention, cancellation and rejection of obsolete search results after scope changes. Document saved versus live history.
+- [x] 2.1 Pin the Macus discovery and channel fixture revision. Document reuse and verify synthetic or redacted inputs against the Swift tests before importing them.
+- [x] 2.2 Implement selection, ownership checks, endpoint watching and pinned TLS. Exercise absent state, delayed publication, unsafe paths, wrong pins and credential failures without state writes or secret disclosure.
+- [x] 2.3 Implement read-only runtime and access subscriptions. Replay join, heartbeat loss, bounded backoff, out-of-order frames, topic denial and revocation. Assert no polling or credential substitution.
+- [x] 2.4 Bind the overview and menu to shared runtime observations. Verify upgrade phases with closed instance access and exactly one subscription until the last visible consumer leaves.
+- [x] 2.5 Implement safe history reading and file-to-live handoff. Test rotation, missing and unsafe files, 5,000 initial records, a 305-record burst, duplicates, dropped records, boot changes and the 50,000-row bound.
+- [x] 2.6 Add virtualized rows and asynchronous filtering. Test selection retention, cancellation and rejection of obsolete search results after scope changes. Document saved versus live history.
 
 ## 3. Omacus observation
 

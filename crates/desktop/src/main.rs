@@ -1,9 +1,115 @@
-use observation::Product;
-
+#[cfg(target_os = "linux")]
 fn main() {
-    #[cfg(target_os = "macos")]
-    let product = Product::Macus;
-    #[cfg(target_os = "linux")]
-    let product = Product::Omacus;
-    workspace_ui::open_local(product);
+    workspace_ui::open_local(observation::Product::Omacus);
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    use gpui_kit::prelude::*;
+    use observation::{Observation, Product};
+    use workspace_ui::Workspace;
+    workspace_ui::launch("com.upmaru.macus.app", "Macus", |window, cx| {
+        let (client, updates) = macus_observer::start();
+        let menu = (!std::env::args_os().any(|arg| arg == "--no-menu")).then(menu::Status::new);
+        if menu.is_some() {
+            client.menu(true);
+            window.on_window_should_close(cx, |_, cx| {
+                cx.hide();
+                false
+            });
+        }
+        cx.new(|cx| {
+            let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), window, cx);
+            view.bind(window, cx, move |visible, history| {
+                client.window(visible, history)
+            });
+            cx.spawn(async move |view, cx| {
+                while let Ok(update) = updates.recv().await {
+                    if let Some(menu) = &menu {
+                        menu.refresh(&update);
+                    }
+                    if view
+                        .update(cx, |view, cx| view.receive(update, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            view
+        })
+    });
+}
+
+#[cfg(target_os = "macos")]
+mod menu {
+    use objc2::{MainThreadMarker, rc::Retained, sel};
+    use objc2_app_kit::{
+        NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    };
+    use objc2_foundation::NSString;
+    use observation::{Connection, Update};
+
+    pub struct Status {
+        item: Retained<NSStatusItem>,
+        summary: Retained<NSMenuItem>,
+        detail: Retained<NSMenuItem>,
+        main: MainThreadMarker,
+    }
+
+    impl Status {
+        pub fn new() -> Self {
+            let main = MainThreadMarker::new().expect("GPUI main thread");
+            let item =
+                NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+            let menu = NSMenu::new(main);
+            let summary = NSMenuItem::new(main);
+            let detail = NSMenuItem::new(main);
+            menu.addItem(&summary);
+            menu.addItem(&detail);
+            menu.addItem(&NSMenuItem::separatorItem(main));
+            // SAFETY: standard one-sender NSApplication actions, dispatched by
+            // AppKit through the responder chain on its main thread.
+            unsafe {
+                let empty = NSString::from_str("");
+                let _ = menu.addItemWithTitle_action_keyEquivalent(
+                    &NSString::from_str("Show Macus"),
+                    Some(sel!(unhide:)),
+                    &empty,
+                );
+                let _ = menu.addItemWithTitle_action_keyEquivalent(
+                    &NSString::from_str("Quit Macus"),
+                    Some(sel!(terminate:)),
+                    &NSString::from_str("q"),
+                );
+            }
+            item.setMenu(Some(&menu));
+            Self {
+                item,
+                summary,
+                detail,
+                main,
+            }
+        }
+        pub fn refresh(&self, update: &Update) {
+            let obs = &update.observation;
+            let label = match (obs.connection(), obs.snapshot()) {
+                (Connection::Live, Some(s)) => format!("{:?}", s.health),
+                (state, _) => format!("{state:?}"),
+            };
+            let title = NSString::from_str(&format!("Macus · {label}"));
+            if let Some(button) = self.item.button(self.main) {
+                button.setTitle(&title);
+            }
+            self.summary.setTitle(&title);
+            self.detail.setTitle(&NSString::from_str(&update.detail));
+        }
+    }
+
+    impl Drop for Status {
+        fn drop(&mut self) {
+            NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
+        }
+    }
 }
