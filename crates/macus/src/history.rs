@@ -3,11 +3,13 @@
 use crate::discovery::{Error, log_file, private_dir, state_dir};
 use serde_json::Value;
 use std::{
+    cell::OnceCell,
     collections::{HashMap, HashSet, VecDeque},
     fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     os::unix::fs::MetadataExt,
     path::Path,
+    sync::Arc,
 };
 
 const INITIAL: usize = 5000;
@@ -15,6 +17,7 @@ const CAP: usize = 50_000;
 const MAX_LINE: u64 = 64 * 1024;
 const FILE: &str = "gateway-access.log";
 type FileId = (u64, u64);
+type PublishedRows = Arc<[(String, String)]>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Position {
@@ -86,6 +89,7 @@ impl Row {
 #[derive(Default)]
 pub struct History {
     rows: VecDeque<Row>,
+    published: OnceCell<PublishedRows>,
     ids: HashSet<String>,
     offsets: HashMap<FileId, u64>,
     started: bool,
@@ -98,6 +102,19 @@ impl History {
     pub fn rows(&self) -> impl Iterator<Item = &Row> {
         self.rows.iter()
     }
+
+    /// The UI uses the snapshot identity to decide whether to refilter.
+    /// Duplicate frames and changes to the live label keep the same rows.
+    pub fn published_rows(&self) -> PublishedRows {
+        self.published
+            .get_or_init(|| {
+                self.rows()
+                    .map(|r| (r.id.clone(), r.text.clone()))
+                    .collect()
+            })
+            .clone()
+    }
+
     pub fn is_live(&self) -> bool {
         self.overlap
     }
@@ -130,6 +147,11 @@ impl History {
                 }
             }
         }
+        if at == 0 && self.rows.len() == CAP {
+            self.ids.remove(&row.id);
+            return;
+        }
+        self.published.take();
         self.rows.insert(at, row);
         self.gap(at);
         self.gap(at + 1);

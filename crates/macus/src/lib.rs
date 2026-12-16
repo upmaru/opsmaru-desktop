@@ -195,11 +195,7 @@ impl Driver {
             } else {
                 "Saved history"
             },
-            rows: self
-                .history
-                .rows()
-                .map(|r| (r.id.clone(), r.text.clone()))
-                .collect(),
+            rows: self.history.published_rows(),
         });
     }
 

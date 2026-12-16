@@ -114,7 +114,10 @@ impl History {
             "backspace" => {
                 self.query.pop();
             }
-            "up" | "down" if !self.indices.is_empty() => {
+            "up" | "down" => {
+                if self.indices.is_empty() {
+                    return true;
+                }
                 let index = match self.position() {
                     None => 0,
                     Some(i) if key.key == "up" => i.saturating_sub(1),

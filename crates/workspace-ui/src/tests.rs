@@ -116,6 +116,18 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
         saved.contains("Saved history · 2 requests") && saved.contains("GET /instances"),
         "{saved}"
     );
+    window.simulate_keystrokes("z z");
+    assert!(tree(window).contains("0 requests"));
+    for arrow in ["up", "down"] {
+        window.simulate_keystrokes(arrow);
+        let empty = tree(window);
+        assert!(
+            empty.contains("Filter · zz") && empty.contains("0 requests"),
+            "{arrow}"
+        );
+    }
+    window.simulate_keystrokes("escape");
+    assert!(tree(window).contains("Saved history · 2 requests"));
     window.simulate_keystrokes("p o s t");
     let filtered = tree(window);
     assert!(

@@ -118,3 +118,41 @@ fn retained_rows_are_bounded() {
     assert_eq!(h.rows().next().unwrap().pos.unwrap().seq, 6);
     assert_eq!(h.ids.len(), CAP);
 }
+
+#[test]
+fn unchanged_notifications_keep_the_published_rows_until_a_real_change() {
+    use std::sync::Arc;
+
+    let (root, file) = setup();
+    append(&file, 1..=1);
+    let (tx, _) = async_channel::bounded(1);
+    let mut driver = crate::Driver::new(root.path().to_owned(), tx);
+    driver.interest.window = true;
+    driver.interest.history = true;
+    driver.apply(observation::Event::Offline);
+    driver.update_history(None);
+    let saved = driver.access.clone().unwrap();
+    assert_eq!(saved.rows.len(), 1);
+
+    driver.joined = true;
+    driver.update_history(Some(vec![record(1)]));
+    let live = driver.access.as_ref().unwrap();
+    assert_eq!(live.label, "Live history");
+    assert!(Arc::ptr_eq(&saved.rows, &live.rows));
+
+    append(&file, 2..=2);
+    driver.update_history(None);
+    assert!(Arc::ptr_eq(
+        &saved.rows,
+        &driver.access.as_ref().unwrap().rows
+    ));
+    driver.update_history(Some(vec![record(2)]));
+    let updated = driver.access.as_ref().unwrap();
+    assert!(!Arc::ptr_eq(&saved.rows, &updated.rows));
+    assert_eq!(updated.rows.len(), 2);
+
+    // A cached result cannot bypass the ownership check.
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
+    driver.update_history(None);
+    assert!(driver.access.as_ref().unwrap().rows.is_empty());
+}
