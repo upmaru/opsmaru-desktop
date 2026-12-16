@@ -134,18 +134,27 @@ impl<V: Render> Render for Desktop<V> {
         #[cfg(target_os = "macos")]
         let header = header
             .when(self.layout == WindowLayout::Sidebar, |header| {
-                header.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left_0()
-                        .w(px(theme::SIDEBAR))
-                        .debug_selector(|| "title-sidebar".into())
-                        .bg(rgb(p.sidebar))
-                        .border_r_1()
-                        .border_color(rgb(p.divider)),
-                )
+                header
+                    .bg(gpui_kit::transparent_black())
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .left(px(theme::SIDEBAR))
+                            .bg(rgb(p.canvas)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(px(theme::SIDEBAR))
+                            .debug_selector(|| "title-sidebar".into())
+                            .bg(theme::sidebar(cx).fill)
+                            .border_r_1()
+                            .border_color(rgb(p.divider)),
+                    )
             })
             .child(
                 gpui_kit::component::TitleBar::new()
@@ -160,7 +169,6 @@ impl<V: Render> Render for Desktop<V> {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(p.canvas))
             .text_color(rgb(p.text))
             .child(header)
             .child(div().flex().flex_1().min_h_0().child(self.content.clone()))
@@ -179,7 +187,14 @@ mod tests {
 
     #[test]
     fn window_chrome_keeps_native_controls() {
-        let options = crate::window_options("Macus");
+        let options = crate::window_options("Macus", theme::Material::Solid);
+        use gpui_kit::WindowBackgroundAppearance;
+        assert_eq!(
+            options.window_background,
+            WindowBackgroundAppearance::Opaque
+        );
+        let glass = crate::window_options("Macus", theme::Material::Frosted);
+        assert_eq!(glass.window_background, WindowBackgroundAppearance::Blurred);
         let titlebar = options.titlebar.unwrap();
         assert_eq!(titlebar.title.as_deref(), Some("Macus"));
         assert_eq!(titlebar.appears_transparent, cfg!(target_os = "macos"));
@@ -216,6 +231,46 @@ mod tests {
             assert_eq!(Choice::default().resolve(appearance), expected);
             assert_eq!(Choice::Light.resolve(appearance), ThemeMode::Light);
             assert_eq!(Choice::Dark.resolve(appearance), ThemeMode::Dark);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn sidebar_has_one_tint_from_title_to_body(cx: &mut TestAppContext) {
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        cx.update(|cx| cx.set_global(theme::Material::Frosted));
+        let (_, window) = cx.add_window_view(|w, cx| {
+            let workspace = cx
+                .new(|cx| crate::Workspace::new(Observation::new(Product::Macus, "Local"), w, cx));
+            crate::window_root(workspace, WindowLayout::Sidebar, w, cx)
+        });
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            window.update(|w, cx| {
+                theme::apply(cx, mode, None);
+                w.draw(cx).clear(cx);
+                let quads = w.painted_quads();
+                let fills = |x, y| {
+                    let point = gpui_kit::point(px(x), px(y)).scale(w.scale_factor());
+                    quads
+                        .iter()
+                        .filter(|q| {
+                            q.bounds.contains(&point) && q.content_mask.bounds.contains(&point)
+                        })
+                        .filter_map(|q| q.background.as_solid())
+                        .filter(|fill| fill.a > 0.)
+                        .collect::<Vec<_>>()
+                };
+                let tint = theme::sidebar(cx).fill;
+                assert!(tint.a < 1.);
+                for y in [20., 48.] {
+                    assert_eq!(fills(150., y), vec![gpui_kit::Hsla::from(tint)]);
+                    assert_eq!(
+                        fills(theme::SIDEBAR + 20., y),
+                        vec![gpui_kit::Hsla::from(rgb(palette(cx).canvas))]
+                    );
+                }
+            });
         }
     }
 

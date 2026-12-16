@@ -30,7 +30,7 @@ The production entry point opens Macus on macOS and Omacus on Linux. On macOS th
 
 Both executables start in **System**. The Appearance toolbar follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice.
 
-On macOS the sidebar continues behind the native window buttons. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux keeps its platform window decorations.
+On macOS the frosted sidebar continues behind the native window buttons in both Light and Dark. Only the sidebar shows the blurred backdrop. Launch with Reduce Transparency or Increase Contrast enabled for a solid sidebar. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux uses a solid sidebar and keeps its platform window decorations.
 
 The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
 

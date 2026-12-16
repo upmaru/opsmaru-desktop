@@ -40,6 +40,56 @@ pub struct Palette {
 
 impl Global for Palette {}
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Material {
+    Solid,
+    Frosted,
+}
+
+impl Global for Material {}
+
+impl Material {
+    pub(crate) fn for_platform(
+        blur: bool,
+        reduce_transparency: bool,
+        increase_contrast: bool,
+    ) -> Self {
+        if blur && !reduce_transparency && !increase_contrast {
+            Self::Frosted
+        } else {
+            Self::Solid
+        }
+    }
+
+    pub(crate) fn at_launch() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+            Self::for_platform(
+                true,
+                workspace.accessibilityDisplayShouldReduceTransparency(),
+                workspace.accessibilityDisplayShouldIncreaseContrast(),
+            )
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::for_platform(false, false, false)
+    }
+}
+
+pub(crate) struct Sidebar {
+    pub fill: gpui_kit::Rgba,
+    pub label: u32,
+    pub focus: u32,
+}
+
+pub(crate) fn sidebar(cx: &App) -> Sidebar {
+    let material = cx
+        .try_global::<Material>()
+        .copied()
+        .unwrap_or(Material::Solid);
+    palette(cx).sidebar_style(material)
+}
+
 const LIGHT: Palette = Palette {
     canvas: 0xf5f7fa,
     sidebar: 0xedf1f6,
@@ -93,23 +143,46 @@ pub fn palette(cx: &App) -> Palette {
     *cx.global::<Palette>()
 }
 
+fn luminance(rgb: u32) -> f64 {
+    let channel = |shift: u32| {
+        let c = f64::from((rgb >> shift) & 255) / 255.;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
 fn contrast(a: u32, b: u32) -> f64 {
-    fn luminance(rgb: u32) -> f64 {
-        let channel = |shift: u32| {
-            let c = f64::from((rgb >> shift) & 255) / 255.;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-    }
-    let (a, b) = (luminance(a), luminance(b));
+    ratio(luminance(a), luminance(b))
+}
+
+fn ratio(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 impl Palette {
+    fn sidebar_style(self, material: Material) -> Sidebar {
+        let mut fill = rgb(self.sidebar);
+        // Only these tints have been qualified over arbitrary backdrops.
+        if material == Material::Frosted && matches!(self, LIGHT | DARK) {
+            fill.a = if self == LIGHT { 0.78 } else { 0.89 };
+            Sidebar {
+                fill,
+                label: self.text,
+                focus: self.action,
+            }
+        } else {
+            Sidebar {
+                fill,
+                label: self.secondary,
+                focus: self.focus,
+            }
+        }
+    }
+
     // A selected light row needs a stronger edge than the usual focus ring.
     pub fn selected_focus(self) -> u32 {
         if contrast(self.focus, self.selection) >= 3. {
@@ -187,6 +260,54 @@ pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_respects_accessibility_and_platform_support() {
+        assert_eq!(
+            Material::for_platform(true, false, false),
+            Material::Frosted
+        );
+        for (blur, reduce, increase) in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            let material = Material::for_platform(blur, reduce, increase);
+            assert_eq!(material, Material::Solid);
+            for p in [LIGHT, DARK] {
+                assert_eq!(p.sidebar_style(material).fill, rgb(p.sidebar));
+            }
+        }
+        let custom = Palette {
+            sidebar: 0xf0f2f6,
+            ..LIGHT
+        };
+        assert_eq!(custom.sidebar_style(Material::Frosted).fill.a, 1.);
+    }
+
+    #[test]
+    fn glass_labels_and_focus_survive_extreme_backdrops() {
+        for p in [LIGHT, DARK] {
+            let bar = p.sidebar_style(Material::Frosted);
+            let alpha = f64::from(bar.fill.a);
+            assert!(alpha > 0. && alpha < 1.);
+            for backdrop in [0., 1.] {
+                // Bound both sRGB and linear compositing at black and white.
+                let channel = |v: f32| {
+                    (255. * (alpha * f64::from(v) + (1. - alpha) * backdrop)).round() as u32
+                };
+                let srgb =
+                    (channel(bar.fill.r) << 16) | (channel(bar.fill.g) << 8) | channel(bar.fill.b);
+                let linear = alpha * luminance(p.sidebar) + (1. - alpha) * backdrop;
+                for bg in [luminance(srgb), linear] {
+                    assert!(ratio(luminance(bar.label), bg) >= 4.5);
+                    assert!(ratio(luminance(bar.focus), bg) >= 3.);
+                    assert!(ratio(luminance(p.action), bg) >= 3.);
+                    assert!(ratio(luminance(p.text), bg) >= 4.5);
+                }
+            }
+        }
+    }
 
     #[test]
     fn built_in_pairs_and_platform_fallback() {

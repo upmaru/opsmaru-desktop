@@ -30,6 +30,18 @@ The desktop SHALL offer System, Light and Dark through a keyboard-accessible app
 
 The workspace SHALL use consistent navigation, grouped facts, typography and state indicators in both appearances. Text MUST have at least 4.5:1 contrast against its actual background. Focus and meaningful non-text indicators MUST have at least 3:1 contrast against adjacent colors. Controls SHALL expose accessible names, roles, states and visible keyboard focus.
 
+The macOS workspace sidebar SHALL use the same frosted material up to the window edge in both appearances. The content pane MUST remain opaque. The sidebar MUST fall back to a solid surface when the platform lacks native blur or requests reduced transparency or increased contrast at launch.
+
+#### Scenario: Change appearance with the sidebar visible
+
+- **WHEN** the owner switches between Light and Dark on macOS with transparency enabled
+- **THEN** the navigation and the area behind the native window controls use the same tint over native blur, with readable labels and visible focus on bright and dark backdrops
+
+#### Scenario: Use solid navigation
+
+- **WHEN** the app starts on Linux or with Reduce Transparency or Increase Contrast enabled on macOS
+- **THEN** the sidebar uses the solid sidebar color for the current appearance
+
 #### Scenario: Narrow window with a long target
 
 - **WHEN** an owner navigates at 800 by 540 logical pixels with a long installation or target name

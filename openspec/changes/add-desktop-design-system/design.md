@@ -38,6 +38,8 @@ Use these starting values in one semantic palette. Views consume roles so a chan
 | Stale text / fill | `#8A4A04` / `#FFF0D6` | `#FFD28A` / `#49341A` |
 | Denied text / fill | `#AE3045` / `#FDE9EC` | `#FFADB7` / `#532734` |
 
+Use frosted glass for the macOS workspace sidebar in both appearances. Extend the same tint under the window buttons. Apply the sidebar color at 78% opacity in Light and 89% in Dark over native blur. Keep text, keyboard focus, selected and hover fills, and the main canvas opaque. Use the solid sidebar on Linux or when reduced transparency or increased contrast is requested at launch. Test contrast against both black and white backdrops.
+
 Use a 2 px focus ring with a 2 px surface gap. In light mode the default ring reaches only 2.80:1 against selection fill. Where they touch, use the action color for the ring to reach 5.05:1. Pair selection with a leading bar and accessible selected state. Pair each status with text and a distinct icon. Check actual foreground and background pairs, including hover, pressed, selected and focused combinations. Use a contrasting edge for controls whose shape conveys meaning.
 
 Use system type with 28–30 px page titles, 18 px group headings, 14 px controls and 13 px monospaced record values. Start with a 224 px sidebar, 22 px gutters, 12 px gaps, 11 px card corners and 7 px controls. Treat these as logical pixels. Keep the 960 × 640 default and 800 × 540 minimum. At narrow widths, stack fact groups, wrap identities and allow content scrolling. Confine horizontal scrolling to the table and keep the focused cell in view.
