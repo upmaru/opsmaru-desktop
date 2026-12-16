@@ -10,10 +10,16 @@ fn main() {
     use workspace_ui::Workspace;
     workspace_ui::launch("com.upmaru.macus.app", "Macus", |window, cx| {
         let (client, updates) = macus_observer::start();
-        let menu = (!std::env::args_os().any(|arg| arg == "--no-menu")).then(menu::Status::new);
-        if menu.is_some() {
+        let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
+            .then(|| std::rc::Rc::new(menu::Status::new()));
+        if let Some(status) = menu.clone() {
             client.menu(true);
-            window.on_window_should_close(cx, |_, cx| {
+            // The observer may end on a bad launch argument. Keep the menu
+            // alive with the window so a hidden app can always be reopened.
+            window.on_window_should_close(cx, move |_, cx| {
+                if !status.visible() {
+                    return true;
+                }
                 cx.hide();
                 false
             });
@@ -92,6 +98,10 @@ mod menu {
                 main,
             }
         }
+        pub fn visible(&self) -> bool {
+            self.item.isVisible()
+        }
+
         pub fn refresh(&self, update: &Update) {
             let obs = &update.observation;
             let label = match (obs.connection(), obs.snapshot()) {

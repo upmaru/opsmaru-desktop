@@ -155,7 +155,15 @@ impl History {
         let summary = if self.pending.is_some() {
             format!("{label} · Filtering…")
         } else {
-            format!("{label} · {} requests", indices.len())
+            format!(
+                "{label} · {} {}",
+                indices.len(),
+                if indices.len() == 1 {
+                    "request"
+                } else {
+                    "requests"
+                }
+            )
         };
         let search = if self.query.is_empty() {
             "Type to filter requests".to_owned()
