@@ -10,7 +10,7 @@ use gpui_kit::{
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
-use observation::{Access, AccessSource, Request, Requests};
+use observation::{Access, AccessSource, RequestFields, Requests};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -33,7 +33,7 @@ const COLUMNS: [(&str, f32); 8] = [
     ("Loss", 264.),
 ];
 
-fn cell(row: &Request, column: usize) -> String {
+fn cell(row: &RequestFields, column: usize) -> String {
     let field = match column {
         0 => &row.time,
         1 => &row.protocol,
@@ -66,7 +66,7 @@ impl TableDelegate for Results {
         Column::new(name, name).width(px(width))
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
-        Some(cell(self.rows.get(row)?, col).into())
+        Some(cell(self.rows.get(row)?.fields(), col).into())
     }
     fn render_td(
         &mut self,
@@ -79,7 +79,7 @@ impl TableDelegate for Results {
         {
             self.rendered += 1;
         }
-        let r = &self.rows[row];
+        let r = self.rows[row].fields();
         let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
         div()
             .truncate()
@@ -150,11 +150,11 @@ impl Controls {
             // time, since the user can navigate while filtering.
             let old = state.selected_row();
             let next = old.and_then(|i| {
-                let request = state.delegate().rows.get(i)?;
-                if rows.get(i).is_some_and(|r| r.id == request.id) {
+                let request = state.delegate().rows.get(i)?.fields();
+                if rows.get(i).is_some_and(|r| r.fields().id == request.id) {
                     Some(i)
                 } else {
-                    rows.iter().position(|r| r.id == request.id)
+                    rows.iter().position(|r| r.fields().id == request.id)
                 }
             });
             state.delegate_mut().rows = rows;
@@ -184,7 +184,7 @@ fn filter(rows: &Requests, query: &str, cancelled: &AtomicBool) -> Option<Reques
         if cancelled.load(Ordering::Relaxed) {
             return None;
         }
-        if row.search_text().to_lowercase().contains(&needle) {
+        if row.normalized_search_text().contains(&needle) {
             matches.push(row.clone());
         }
     }
@@ -391,7 +391,7 @@ impl History {
             panel
                 .when_some(table.selected_row(), |panel, i| {
                     let row = &table.delegate().rows[i];
-                    let detail = format!("Selected {} · {}", i + 1, row.search_text());
+                    let detail = format!("Selected {} · {}", i + 1, row.fields().search_text());
                     panel.child(
                         div()
                             .id("selected-request")

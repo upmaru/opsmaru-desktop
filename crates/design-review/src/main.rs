@@ -60,7 +60,7 @@ fn sample_history() -> observation::Access {
     let rows = (0..ROWS)
         .map(|i| {
             let error = i % 10 == 1;
-            observation::Request {
+            observation::RequestFields {
                 id: format!("sample-{i}"),
                 time: Some(format!(
                     "10:{:02}:{:02}.{:03}",
@@ -77,7 +77,7 @@ fn sample_history() -> observation::Access {
                 dropped_before: (i == 2).then_some(3),
                 sequence_gap: (i == 4).then_some(2),
             }
-            .into()
+            .into_shared()
         })
         .collect();
     observation::Access {

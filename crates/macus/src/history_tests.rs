@@ -38,9 +38,13 @@ fn file_fills_a_burst_larger_than_the_join_ring() {
     history.follow(root.path()).unwrap();
     assert!(history.is_live());
     assert_eq!(history.rows().count(), 306);
-    assert!(history.rows().enumerate().all(
-        |(n, r)| r.pos.unwrap().seq == n as u64 + 1 && !r.request.search_text().contains("gap")
-    ));
+    assert!(
+        history
+            .rows()
+            .enumerate()
+            .all(|(n, r)| r.pos.unwrap().seq == n as u64 + 1
+                && !r.request.fields().search_text().contains("gap"))
+    );
     history.disconnected();
     assert!(!history.is_live());
     history.live(vec![record(306), record(307)]);
@@ -85,11 +89,9 @@ fn loss_order_redaction_and_boot_identity() {
     let rows = history.rows().collect::<Vec<_>>();
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[2].pos.unwrap().seq, 10);
-    assert!(
-        rows[2].request.search_text().contains("Sequence gap: 7")
-            && rows[2].request.search_text().contains("7 dropped")
-    );
-    assert!(!rows[2].request.search_text().contains("ignored-field"));
+    let text = rows[2].request.fields().search_text();
+    assert!(text.contains("Sequence gap: 7") && text.contains("7 dropped"));
+    assert!(!text.contains("ignored-field"));
     assert_eq!(rows[3].pos.unwrap().boot, 1);
 }
 
@@ -172,6 +174,7 @@ fn structured_fields_preserve_legacy_search_and_loss_without_parsing_display_tex
     let value = json!({"v":1, "path":"/one   two · Sequence gap: literal", "method":"GET",
         "admitted_as":"local owner", "outcome":"not found", "dropped_before":3, "headers":"secret"});
     let row = Row::parse(&value, Some("legacy".into())).unwrap().request;
+    let row = row.fields();
     assert_eq!(row.id, "legacy");
     assert_eq!(
         row.path.as_deref(),
@@ -189,15 +192,24 @@ fn structured_fields_preserve_legacy_search_and_loss_without_parsing_display_tex
     third["outcome"] = json!("ok · Sequence gap: literal");
     h.live(vec![record(1), third]);
     let original = h.published_rows();
-    assert_eq!(original[1].sequence_gap, Some(1));
+    assert_eq!(original[1].fields().sequence_gap, Some(1));
+    let cached = original[1].normalized_search_text();
+    assert!(cached.ends_with("sequence gap: 1"));
     h.live(vec![record(2), record(3)]);
     let current = h.published_rows();
     assert_eq!(current.len(), 3);
-    assert_eq!(current[2].id, original[1].id);
-    assert_eq!(current[2].sequence_gap, None);
-    assert_eq!(original[1].sequence_gap, Some(1));
+    assert!(Arc::ptr_eq(&original[0], &current[0]));
+    assert!(std::ptr::eq(cached, original[1].normalized_search_text()));
+    assert!(
+        current[2]
+            .normalized_search_text()
+            .ends_with("sequence gap: literal")
+    );
+    assert_eq!(current[2].fields().id, original[1].fields().id);
+    assert_eq!(current[2].fields().sequence_gap, None);
+    assert_eq!(original[1].fields().sequence_gap, Some(1));
     assert_eq!(
-        current[2].search_text(),
+        current[2].fields().search_text(),
         "2026-01-01T00:00:00Z   incus   GET   /1.0   200   ok · Sequence gap: literal"
     );
 }

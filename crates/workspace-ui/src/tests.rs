@@ -350,11 +350,11 @@ pub(super) fn sample_row(
     method: &str,
     path: &str,
 ) -> std::sync::Arc<observation::Request> {
-    observation::Request {
+    observation::RequestFields {
         id: id.into(),
         method: Some(method.into()),
         path: Some(path.into()),
         ..Default::default()
     }
-    .into()
+    .into_shared()
 }

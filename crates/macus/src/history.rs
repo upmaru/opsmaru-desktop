@@ -1,7 +1,7 @@
 //! The file watcher and channel share one ordered, bounded history. Only
 //! approved fields cross into the UI, never raw JSON or arbitrary headers.
 use crate::discovery::{Error, log_file, private_dir, state_dir};
-use observation::{Request, Requests};
+use observation::{Request, RequestFields, Requests};
 use serde_json::Value;
 use std::{
     cell::OnceCell,
@@ -65,7 +65,7 @@ impl Row {
         let field = |key: &str| value[key].as_str().map(str::to_owned);
         Some(Self {
             pos,
-            request: Arc::new(Request {
+            request: RequestFields {
                 id,
                 time: field("time"),
                 protocol: field("protocol"),
@@ -76,7 +76,8 @@ impl Row {
                 outcome: field("outcome"),
                 dropped_before: value["dropped_before"].as_u64().filter(|n| *n > 0),
                 sequence_gap: None,
-            }),
+            }
+            .into_shared(),
         })
     }
 }
@@ -116,7 +117,7 @@ impl History {
     }
 
     fn add(&mut self, row: Row) {
-        if !self.ids.insert(row.request.id.clone()) {
+        if !self.ids.insert(row.request.fields().id.clone()) {
             return;
         }
         let mut at = self.rows.len();
@@ -140,7 +141,7 @@ impl History {
             }
         }
         if at == 0 && self.rows.len() == CAP {
-            self.ids.remove(&row.request.id);
+            self.ids.remove(&row.request.fields().id);
             return;
         }
         self.published.take();
@@ -150,7 +151,7 @@ impl History {
         if self.rows.len() > CAP
             && let Some(old) = self.rows.pop_front()
         {
-            self.ids.remove(&old.request.id);
+            self.ids.remove(&old.request.fields().id);
         }
     }
 
@@ -165,8 +166,13 @@ impl History {
         let Some(b) = row.pos else { return };
         let distance = b.seq.saturating_sub(a.seq);
         let gap = (a.boot == b.boot && distance > 1).then(|| distance - 1);
-        if row.request.sequence_gap != gap {
-            Arc::make_mut(&mut row.request).sequence_gap = gap;
+        let fields = row.request.fields();
+        if fields.sequence_gap != gap {
+            row.request = RequestFields {
+                sequence_gap: gap,
+                ..fields.clone()
+            }
+            .into_shared();
         }
     }
 

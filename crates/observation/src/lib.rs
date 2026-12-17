@@ -1,7 +1,7 @@
 //! Pure state for a single selected installation. Adapters authenticate their own
 //! transport and translate product responses into this internal contract.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Internal observation schema version, independent of product wire protocols.
 pub const PROTOCOL: u16 = 1;
@@ -186,7 +186,7 @@ impl Observation {
 /// Whitelisted gateway fields. Strings are never reconstructed from a
 /// formatted log line. A missing value is distinct from a literal dash.
 #[derive(Clone, Debug, Default)]
-pub struct Request {
+pub struct RequestFields {
     pub id: String,
     pub time: Option<String>,
     pub protocol: Option<String>,
@@ -199,7 +199,14 @@ pub struct Request {
     pub sequence_gap: Option<u64>,
 }
 
-impl Request {
+impl RequestFields {
+    pub fn into_shared(self) -> Arc<Request> {
+        Arc::new(Request {
+            fields: self,
+            normalized: OnceLock::new(),
+        })
+    }
+
     /// Keep the previous case-insensitive search surface, including separators.
     pub fn search_text(&self) -> String {
         let mut text = format!(
@@ -221,6 +228,26 @@ impl Request {
             text.push_str(&format!(" · Sequence gap: {n}"));
         }
         text
+    }
+}
+
+/// Immutable after publication. A corrected row gets its own search cache,
+/// while snapshots that share an unchanged row also share its cache.
+#[derive(Debug)]
+pub struct Request {
+    fields: RequestFields,
+    normalized: OnceLock<String>,
+}
+
+impl Request {
+    pub fn fields(&self) -> &RequestFields {
+        &self.fields
+    }
+
+    /// Built on the filtering worker only when a nonempty query needs it.
+    pub fn normalized_search_text(&self) -> &str {
+        self.normalized
+            .get_or_init(|| self.fields.search_text().to_lowercase())
     }
 }
 
@@ -266,6 +293,26 @@ pub struct Update {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_requests_reuse_the_normalized_search_text() {
+        let request = RequestFields {
+            method: Some("GET".into()),
+            path: Some("/MÜNCHEN   East".into()),
+            admitted_as: Some("Local Owner".into()),
+            dropped_before: Some(2),
+            ..Default::default()
+        }
+        .into_shared();
+        let snapshot = request.clone();
+        assert!(request.normalized.get().is_none());
+        let first = request.normalized_search_text();
+        assert_eq!(
+            first,
+            "—   —   get   /münchen   east   —   local owner · 2 dropped before"
+        );
+        assert!(std::ptr::eq(first, snapshot.normalized_search_text()));
+    }
 
     fn snapshot(health: Health) -> Snapshot {
         Snapshot {

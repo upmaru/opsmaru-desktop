@@ -31,7 +31,7 @@ fn selected(table: &Entity<TableState<Results>>, cx: &App) -> Option<String> {
     let state = table.read(cx);
     state
         .selected_row()
-        .map(|i| state.delegate().rows[i].id.clone())
+        .map(|i| state.delegate().rows[i].fields().id.clone())
 }
 
 fn many() -> Requests {
@@ -191,7 +191,7 @@ fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search
 fn source_handoff_preserves_filtered_selection_and_announces_loss(cx: &mut TestAppContext) {
     let (view, w) = open(cx);
     let context = prime(&view, w);
-    let mut request = (*prior()[0]).clone();
+    let mut request = prior()[0].fields().clone();
     request.dropped_before = Some(3);
     request.sequence_gap = Some(7);
     request.admitted_as = Some("local owner".into());
@@ -201,7 +201,7 @@ fn source_handoff_preserves_filtered_selection_and_announces_loss(cx: &mut TestA
     ] {
         let mut update = saved(
             vec![
-                Arc::new(request.clone()),
+                request.clone().into_shared(),
                 sample_row("other", "GET", "/new"),
             ]
             .into(),
