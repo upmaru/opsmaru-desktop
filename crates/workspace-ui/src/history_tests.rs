@@ -1,0 +1,312 @@
+use super::*;
+use crate::tests::{observe, sample_row, tree};
+use gpui_kit::{TestAppContext, VisualTestContext};
+use observation::{Event, Update};
+
+fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+    cx.update(crate::initialize);
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut view = Workspace::new(observe(Event::Offline), w, cx);
+        view.bind(w, cx, |_, _| {});
+        view.select(2, w, cx);
+        view
+    });
+    w.simulate_accessibility_activation();
+    (view, w)
+}
+
+fn saved(rows: Requests, context: &observation::AccessContext) -> Update {
+    Update {
+        observation: observe(Event::Offline),
+        detail: String::new(),
+        access: Some(Access {
+            source: AccessSource::Saved,
+            context: context.clone(),
+            rows,
+        }),
+    }
+}
+
+fn selected(table: &Entity<TableState<Results>>, cx: &App) -> Option<String> {
+    let state = table.read(cx);
+    state
+        .selected_row()
+        .map(|i| state.delegate().rows[i].id.clone())
+}
+
+fn many() -> Requests {
+    (0..50_000)
+        .map(|i| sample_row(&i.to_string(), "GET", &format!("/instances/{i}")))
+        .collect()
+}
+
+#[gpui_kit::test]
+fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let rows = many();
+    let context = Default::default();
+    view.update(w, |v, cx| v.receive(saved(rows.clone(), &context), cx));
+    let labels = tree(w);
+    assert!(labels.contains("50000 requests") && labels.contains("/instances/0"));
+    assert!(!labels.contains("/instances/49999"));
+    let table = w.update(|_, cx| {
+        view.read(cx)
+            .history
+            .controls
+            .as_ref()
+            .unwrap()
+            .table
+            .clone()
+    });
+    w.update(|_, cx| {
+        let state = table.read(cx);
+        assert!((1..100).contains(&state.visible_range().rows().len()));
+        assert!((1..2000).contains(&state.delegate().rendered));
+    });
+    w.simulate_keystrokes("down down down up");
+    w.update(|_, cx| assert_eq!(selected(&table, cx).as_deref(), Some("1")));
+    for offset in 1..=2 {
+        let mut batch = rows[offset..].to_vec();
+        batch.push(sample_row("new", "GET", "/new"));
+        view.update(w, |v, cx| v.receive(saved(batch.into(), &context), cx));
+        tree(w);
+        w.update(|_, cx| {
+            assert_eq!(
+                selected(&table, cx).as_deref(),
+                (offset == 1).then_some("1")
+            );
+            assert_eq!(table.read(cx).selected_row(), (offset == 1).then_some(0));
+        });
+    }
+    w.simulate_keystrokes("down z");
+    assert!(tree(w).contains("No matching requests"));
+    w.update(|_, cx| assert_eq!(selected(&table, cx), None));
+    w.simulate_keystrokes("escape");
+    view.update(w, |v, cx| v.receive(saved(Arc::default(), &context), cx));
+    let empty = tree(w);
+    assert!(empty.contains("No requests recorded") && !empty.contains("No matching requests"));
+    w.simulate_keystrokes("escape");
+    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+}
+
+// Start a real replacement search, then simulate a result already in flight
+// before cancellation. The ticket must fail even after returning to A.
+fn pending(view: &mut Workspace, cx: &mut Context<Workspace>) -> Arc<AtomicBool> {
+    let c = view.history.controls.as_ref().unwrap();
+    assert_eq!(c.input.read(cx).value().as_ref(), "prior");
+    assert_eq!(selected(&c.table, cx).as_deref(), Some("id"));
+    view.history.search(cx);
+    view.history.pending.clone().unwrap()
+}
+
+fn prior() -> Requests {
+    vec![sample_row("id", "GET", "/prior-record")].into()
+}
+
+fn prime(view: &Entity<Workspace>, w: &mut VisualTestContext) -> observation::AccessContext {
+    let context = Default::default();
+    view.update(w, |v, cx| v.receive(saved(prior(), &context), cx));
+    assert!(tree(w).contains("/prior-record"));
+    w.simulate_keystrokes("p r i o r down");
+    assert!(tree(w).contains("Selected 1"));
+    context
+}
+
+#[gpui_kit::test]
+fn unauthorized_sources_discard_rows_controls_and_delayed_results(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    for (source, diagnostic) in [
+        (AccessSource::Checking, "Checking access"),
+        (AccessSource::Unsafe, "Cannot verify local history"),
+        (AccessSource::Denied, "Access denied"),
+    ] {
+        let context = prime(&view, w);
+        view.update(w, |v, cx| {
+            let ticket = pending(v, cx);
+            let mut update = saved(prior(), &context);
+            update.access.as_mut().unwrap().source = source;
+            v.receive(update, cx);
+            assert!(ticket.load(Ordering::Relaxed));
+            assert!(filter(&prior(), "prior", &ticket).is_none());
+            v.history.finish(&ticket, prior(), cx);
+            assert!(v.history.controls.is_none() && v.history.data.rows.is_empty());
+        });
+        let labels = tree(w);
+        assert!(labels.contains(diagnostic));
+        for forbidden in ["prior", "Selected 1", "Filter requests", "0 requests"] {
+            assert!(!labels.contains(forbidden), "{forbidden}");
+        }
+        w.update(|w, cx| assert!(view.read(cx).focus[2].is_focused(w)));
+    }
+}
+
+#[gpui_kit::test]
+fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search(
+    cx: &mut TestAppContext,
+) {
+    let (view, w) = open(cx);
+    for visit_b in [true, false] {
+        let context = prime(&view, w);
+        let ticket = view.update(w, pending);
+        if visit_b {
+            let mut b = saved(
+                vec![sample_row("id", "GET", "/other-record")].into(),
+                &context,
+            );
+            b.observation = Observation::new(Product::Macus, "B");
+            view.update(w, |v, cx| v.receive(b, cx));
+            let labels = tree(w);
+            assert!(labels.contains("/other-record") && !labels.contains("prior"));
+            w.simulate_keystrokes("o t h e r down");
+            tree(w);
+        }
+        view.update(w, |v, cx| {
+            let reader = if visit_b { context } else { Default::default() };
+            v.receive(
+                saved(
+                    vec![sample_row("id", "GET", "/fresh-record")].into(),
+                    &reader,
+                ),
+                cx,
+            );
+            assert!(ticket.load(Ordering::Relaxed));
+            v.history.finish(&ticket, prior(), cx);
+        });
+        let labels = tree(w);
+        assert!(labels.contains("/fresh-record"));
+        assert!(
+            !labels.contains("prior")
+                && !labels.contains("other")
+                && !labels.contains("Selected 1")
+        );
+        w.update(|_, cx| {
+            let c = view.read(cx).history.controls.as_ref().unwrap();
+            assert!(c.input.read(cx).value().is_empty());
+            assert_eq!(selected(&c.table, cx), None);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn source_handoff_preserves_filtered_selection_and_announces_loss(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let context = prime(&view, w);
+    let mut request = (*prior()[0]).clone();
+    request.dropped_before = Some(3);
+    request.sequence_gap = Some(7);
+    request.admitted_as = Some("local owner".into());
+    for (source, expected) in [
+        (AccessSource::CatchingUp, "Catching up with local history"),
+        (AccessSource::Live, "Live history"),
+    ] {
+        let mut update = saved(
+            vec![
+                Arc::new(request.clone()),
+                sample_row("other", "GET", "/new"),
+            ]
+            .into(),
+            &context,
+        );
+        update.access.as_mut().unwrap().source = source;
+        view.update(w, |v, cx| v.receive(update, cx));
+        let labels = tree(w);
+        for marker in [
+            expected,
+            "Selected 1",
+            "local owner",
+            "3 dropped before",
+            "Sequence gap: 7",
+        ] {
+            assert!(labels.contains(marker), "{marker}");
+        }
+        assert!(!labels.contains("/new"));
+    }
+}
+
+#[gpui_kit::test]
+fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut TestAppContext) {
+    use gpui_kit::component::ThemeMode;
+    let (view, w) = open(cx);
+    let rows = many();
+    let context = Default::default();
+    view.update(w, |v, cx| v.receive(saved(rows.clone(), &context), cx));
+    tree(w);
+    w.simulate_keystrokes("g e t");
+    assert!(tree(w).contains("50000 requests"));
+    let table = w.update(|_, cx| {
+        let table = view
+            .read(cx)
+            .history
+            .controls
+            .as_ref()
+            .unwrap()
+            .table
+            .clone();
+        table.update(cx, |state, cx| {
+            state.set_selected_row(25_000, cx);
+            state.scroll_to_row(25_000, cx);
+        });
+        table
+    });
+    tree(w);
+    let visible = w.update(|_, cx| table.read(cx).visible_range().rows().clone());
+    assert!(
+        visible.start > 0 && visible.contains(&25_000),
+        "{visible:?}"
+    );
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        let old = view.update(w, |v, cx| {
+            let h = &mut v.history;
+            h.search(cx);
+            let old = h.pending.clone().unwrap();
+            h.search(cx);
+            let current = h.pending.clone().unwrap();
+            theme::apply(cx, mode, None);
+            assert_eq!(Theme::global(cx).mode, mode);
+            assert!(!current.load(Ordering::Relaxed));
+            h.finish(&old, Arc::default(), cx);
+            assert!(Arc::ptr_eq(h.pending.as_ref().unwrap(), &current));
+            old
+        });
+        assert!(old.load(Ordering::Relaxed));
+        let labels = tree(w);
+        assert!(labels.contains("50000 requests") && labels.contains("Selected 25001"));
+        w.update(|w, cx| {
+            let h = &view.read(cx).history;
+            assert!(h.pending.is_none());
+            let c = h.controls.as_ref().unwrap();
+            assert!(c.input.focus_handle(cx).is_focused(w));
+            assert_eq!(c.input.read(cx).value().as_ref(), "get");
+            assert_eq!(c.table, table);
+            assert_eq!(selected(&table, cx).as_deref(), Some("25000"));
+            assert_eq!(table.read(cx).visible_range().rows(), &visible);
+        });
+    }
+    w.simulate_keystrokes("escape 4 9 9 9 9");
+    let last = tree(w);
+    assert!(last.contains("1 request") && last.contains("/instances/49999"));
+    assert!(!last.contains("Selected 25001"));
+}
+
+#[gpui_kit::test]
+fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    view.update(w, |v, cx| {
+        v.receive(saved(prior(), &Default::default()), cx)
+    });
+    tree(w);
+    w.simulate_keystrokes("p r i o r");
+    tree(w);
+    let cell = w.debug_bounds("history-first-cell").unwrap().center();
+    w.simulate_click(cell, Default::default());
+    assert!(tree(w).contains("Selected 1"));
+    w.simulate_keystrokes("escape");
+    let labels = tree(w);
+    assert!(labels.contains("Saved history") && labels.contains("Selected 1"));
+    w.update(|w, cx| {
+        let c = view.read(cx).history.controls.as_ref().unwrap();
+        assert!(c.input.read(cx).value().is_empty() && c.input.focus_handle(cx).is_focused(w));
+    });
+    w.simulate_keystrokes("escape");
+    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+}

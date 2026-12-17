@@ -109,10 +109,9 @@ async fn exercise_session() {
             ws.send(Message::text(json!(["2","2","access","phx_reply",{"status":"error","response":{"reason":"unauthorized"}}]).to_string())).await.unwrap();
             loop {
                 let update = updates.recv().await.unwrap();
-                if update
-                    .access
-                    .is_some_and(|a| a.label == "Access denied" && a.rows.is_empty())
-                {
+                if update.access.is_some_and(|a| {
+                    a.source == observation::AccessSource::Denied && a.rows.is_empty()
+                }) {
                     break;
                 }
             }

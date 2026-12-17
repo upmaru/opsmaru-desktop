@@ -183,12 +183,78 @@ impl Observation {
     }
 }
 
+/// Whitelisted gateway fields. Strings are never reconstructed from a
+/// formatted log line. A missing value is distinct from a literal dash.
+#[derive(Clone, Debug, Default)]
+pub struct Request {
+    pub id: String,
+    pub time: Option<String>,
+    pub protocol: Option<String>,
+    pub method: Option<String>,
+    pub path: Option<String>,
+    pub status: Option<u64>,
+    pub admitted_as: Option<String>,
+    pub outcome: Option<String>,
+    pub dropped_before: Option<u64>,
+    pub sequence_gap: Option<u64>,
+}
+
+impl Request {
+    /// Keep the previous case-insensitive search surface, including separators.
+    pub fn search_text(&self) -> String {
+        let mut text = format!(
+            "{}   {}   {}   {}   {}",
+            self.time.as_deref().unwrap_or("—"),
+            self.protocol.as_deref().unwrap_or("—"),
+            self.method.as_deref().unwrap_or("—"),
+            self.path.as_deref().unwrap_or("—"),
+            self.status.map_or_else(|| "—".into(), |s| s.to_string())
+        );
+        for value in [&self.admitted_as, &self.outcome].into_iter().flatten() {
+            text.push_str("   ");
+            text.push_str(value);
+        }
+        if let Some(n) = self.dropped_before {
+            text.push_str(&format!(" · {n} dropped before"));
+        }
+        if let Some(n) = self.sequence_gap {
+            text.push_str(&format!(" · Sequence gap: {n}"));
+        }
+        text
+    }
+}
+
+pub type Requests = Arc<[Arc<Request>]>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccessSource {
+    #[default]
+    Checking,
+    Saved,
+    CatchingUp,
+    Live,
+    Unsafe,
+    Denied,
+}
+
+/// One owner-checked reader lifetime. A replacement at the same path must
+/// still invalidate UI state if intermediate updates were coalesced.
+#[derive(Clone, Default)]
+pub struct AccessContext(Arc<()>);
+
+impl AccessContext {
+    pub fn same_reader(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Rendered history is immutable so a background search can finish safely
 /// after a new batch or a change of identity. Row IDs survive rotation.
 #[derive(Clone, Default)]
 pub struct Access {
-    pub label: &'static str,
-    pub rows: Arc<[(String, String)]>,
+    pub source: AccessSource,
+    pub context: AccessContext,
+    pub rows: Requests,
 }
 
 pub struct Update {

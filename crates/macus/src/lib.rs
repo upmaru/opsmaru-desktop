@@ -11,7 +11,7 @@ use channels::{Channels, Event as Frame, Topic};
 use discovery::{Endpoint, Error};
 use futures_util::{SinkExt, StreamExt};
 use history::History;
-use observation::{Access, Event, Observation, Product, Update};
+use observation::{Access, AccessSource, Event, Observation, Product, Update};
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     sync::watch as signal,
@@ -153,7 +153,7 @@ impl Driver {
         }
         if self.access_denied.is_some() {
             self.access = Some(Access {
-                label: "Access denied",
+                source: AccessSource::Denied,
                 ..Default::default()
             });
             return;
@@ -163,7 +163,7 @@ impl Driver {
         if self.history.follow(&self.state).is_err() {
             self.history = History::default();
             self.access = Some(Access {
-                label: "Cannot verify local history",
+                source: AccessSource::Unsafe,
                 ..Default::default()
             });
             return;
@@ -182,18 +182,19 @@ impl Driver {
             )
         {
             self.access = Some(Access {
-                label: "Checking access",
+                source: AccessSource::Checking,
                 ..Default::default()
             });
             return;
         }
         self.access = Some(Access {
-            label: if self.history.is_live() {
-                "Live history"
+            context: self.history.context.clone(),
+            source: if self.history.is_live() {
+                AccessSource::Live
             } else if self.joined {
-                "Catching up with local history"
+                AccessSource::CatchingUp
             } else {
-                "Saved history"
+                AccessSource::Saved
             },
             rows: self.history.published_rows(),
         });
@@ -382,7 +383,7 @@ impl Driver {
                 self.access_denied = Some(endpoint.clone());
                 self.history = History::default();
                 self.access = Some(Access {
-                    label: "Access denied",
+                    source: AccessSource::Denied,
                     ..Default::default()
                 });
                 self.joined = false;

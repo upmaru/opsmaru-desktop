@@ -10,7 +10,18 @@ Use `--state-dir PATH` or `--state-dir=PATH` once. The selection function accept
 
 The window and Mac menu share a runtime subscription. Close the window to keep the menu status, choose **Show Macus** to return, or **Quit Macus** to end observation. Launch with `--no-menu` for a window alone. When the runtime is ready during an upgrade, check the phase and instance access separately. A stale snapshot is the previous authenticated reading.
 
-Select **Access history** to observe gateway requests. Type to filter the displayed fields, use Up and Down to select a result and Escape to clear the filter or return to Overview. Saved history comes from the selected owner's files. It can remain available while the gateway is offline. The first read takes at most 5,000 recent records. During connection the reader follows rotation until the file and stream overlap. Live history includes the gateway's recent batch and subsequent pushes, with at most 50,000 rows retained. Loss indicators identify missing records. An unsafe history file or access refusal clears the affected view.
+Select **Access history** to focus the request filter once access is verified. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Overview.
+
+| Source | What you can see |
+| --- | --- |
+| Checking access | The initial owner check is pending. Requests stay hidden. |
+| Saved history | The selected owner's files are readable, including offline. The first read loads up to 5,000 recent records. |
+| Catching up with local history | The reader follows rotation while it waits for file and stream records to overlap. |
+| Live history | The gateway's recent batch and pushes join saved records. The table retains up to 50,000 requests. |
+| Cannot verify local history | Ownership or file checks failed. |
+| Access denied | Authorization was refused or revoked. |
+
+A warning by the time marks loss. The Loss column distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
 
 ## Contract and test provenance
 

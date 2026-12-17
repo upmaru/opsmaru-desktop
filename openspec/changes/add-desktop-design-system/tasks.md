@@ -15,10 +15,10 @@
 
 ## 3. Access history
 
-- [ ] 3.1 Preserve structured request fields and stable IDs through the existing adapter. Test legacy records, spaces, missing fields, loss markers, rotation, deduplication and search parity with current fixtures.
-- [ ] 3.2 Bind Kit Input and DataTable to the existing cancellable search and virtualized results. Test the 5,000 initial and 50,000 retained limits, bounded rendering, arrow selection, empty searches, Escape and selection by ID across appends and eviction.
-- [ ] 3.3 Exercise pending, saved, catching-up, live, unsafe and denied states. Test revocation and A to B to A switches during filtering. Assert no superseded rows, query, selection or accessible values survive. Document source labels and keyboard behavior.
-- [ ] 3.4 Add the shared history view to the offline scenarios. Switch themes during a 50,000-row search and verify focus, query, selected ID, scroll position and cancellation. Retain the existing log stress exercise.
+- [x] 3.1 Preserve structured request fields and stable IDs through the existing adapter. Test legacy records, spaces, missing fields, loss markers, rotation, deduplication and search parity with current fixtures.
+- [x] 3.2 Bind Kit Input and DataTable to the existing cancellable search and virtualized results. Test the 5,000 initial and 50,000 retained limits, bounded rendering, arrow selection, empty searches, Escape and selection by ID across appends and eviction.
+- [x] 3.3 Exercise pending, saved, catching-up, live, unsafe and denied states. Test revocation and A to B to A switches during filtering. Assert no superseded rows, query, selection or accessible values survive. Document source labels and keyboard behavior.
+- [x] 3.4 Add the shared history view to the offline scenarios. Switch themes during a 50,000-row search and verify focus, query, selected ID, scroll position and cancellation. Retain the existing log stress exercise.
 
 ## 4. Integrated verification
 

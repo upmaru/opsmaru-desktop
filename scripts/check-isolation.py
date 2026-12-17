@@ -54,7 +54,7 @@ for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
             raise SystemExit(f"Missing appearance toolbar resource in {name}: {marker!r}")
-for marker in (b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review"):
+for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):

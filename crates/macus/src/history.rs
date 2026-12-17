@@ -1,6 +1,7 @@
 //! The file watcher and channel share one ordered, bounded history. Only
 //! approved fields cross into the UI, never raw JSON or arbitrary headers.
 use crate::discovery::{Error, log_file, private_dir, state_dir};
+use observation::{Request, Requests};
 use serde_json::Value;
 use std::{
     cell::OnceCell,
@@ -17,7 +18,6 @@ const CAP: usize = 50_000;
 const MAX_LINE: u64 = 64 * 1024;
 const FILE: &str = "gateway-access.log";
 type FileId = (u64, u64);
-type PublishedRows = Arc<[(String, String)]>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Position {
@@ -46,8 +46,7 @@ fn position(id: &str) -> Option<Position> {
 
 #[derive(Debug)]
 pub struct Row {
-    pub id: String,
-    pub text: String,
+    request: Arc<Request>,
     pos: Option<Position>,
 }
 
@@ -63,33 +62,30 @@ impl Row {
             }
             None => (legacy?, None),
         };
-        let mut text = format!(
-            "{}   {}   {}   {}   {}",
-            value["time"].as_str().unwrap_or("—"),
-            value["protocol"].as_str().unwrap_or("—"),
-            value["method"].as_str().unwrap_or("—"),
-            value["path"].as_str().unwrap_or("—"),
-            value["status"]
-                .as_u64()
-                .map_or_else(|| "—".into(), |s| s.to_string())
-        );
-        for key in ["admitted_as", "outcome"] {
-            if let Some(field) = value[key].as_str() {
-                text.push_str("   ");
-                text.push_str(field);
-            }
-        }
-        if let Some(n) = value["dropped_before"].as_u64().filter(|n| *n > 0) {
-            text.push_str(&format!(" · {n} dropped before"));
-        }
-        Some(Self { id, text, pos })
+        let field = |key: &str| value[key].as_str().map(str::to_owned);
+        Some(Self {
+            pos,
+            request: Arc::new(Request {
+                id,
+                time: field("time"),
+                protocol: field("protocol"),
+                method: field("method"),
+                path: field("path"),
+                status: value["status"].as_u64(),
+                admitted_as: field("admitted_as"),
+                outcome: field("outcome"),
+                dropped_before: value["dropped_before"].as_u64().filter(|n| *n > 0),
+                sequence_gap: None,
+            }),
+        })
     }
 }
 
 #[derive(Default)]
 pub struct History {
+    pub context: observation::AccessContext,
     rows: VecDeque<Row>,
-    published: OnceCell<PublishedRows>,
+    published: OnceCell<Requests>,
     ids: HashSet<String>,
     offsets: HashMap<FileId, u64>,
     started: bool,
@@ -105,13 +101,9 @@ impl History {
 
     /// The UI uses the snapshot identity to decide whether to refilter.
     /// Duplicate frames and changes to the live label keep the same rows.
-    pub fn published_rows(&self) -> PublishedRows {
+    pub fn published_rows(&self) -> Requests {
         self.published
-            .get_or_init(|| {
-                self.rows()
-                    .map(|r| (r.id.clone(), r.text.clone()))
-                    .collect()
-            })
+            .get_or_init(|| self.rows().map(|r| r.request.clone()).collect())
             .clone()
     }
 
@@ -124,7 +116,7 @@ impl History {
     }
 
     fn add(&mut self, row: Row) {
-        if !self.ids.insert(row.id.clone()) {
+        if !self.ids.insert(row.request.id.clone()) {
             return;
         }
         let mut at = self.rows.len();
@@ -148,7 +140,7 @@ impl History {
             }
         }
         if at == 0 && self.rows.len() == CAP {
-            self.ids.remove(&row.id);
+            self.ids.remove(&row.request.id);
             return;
         }
         self.published.take();
@@ -158,7 +150,7 @@ impl History {
         if self.rows.len() > CAP
             && let Some(old) = self.rows.pop_front()
         {
-            self.ids.remove(&old.id);
+            self.ids.remove(&old.request.id);
         }
     }
 
@@ -171,12 +163,10 @@ impl History {
         };
         let row = &mut self.rows[i];
         let Some(b) = row.pos else { return };
-        if let Some((prefix, _)) = row.text.rsplit_once(" · Sequence gap: ") {
-            row.text.truncate(prefix.len());
-        }
-        if a.boot == b.boot && b.seq.saturating_sub(a.seq) > 1 {
-            row.text
-                .push_str(&format!(" · Sequence gap: {}", b.seq - a.seq - 1));
+        let distance = b.seq.saturating_sub(a.seq);
+        let gap = (a.boot == b.boot && distance > 1).then(|| distance - 1);
+        if row.request.sequence_gap != gap {
+            Arc::make_mut(&mut row.request).sequence_gap = gap;
         }
     }
 
