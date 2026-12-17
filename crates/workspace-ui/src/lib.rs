@@ -307,21 +307,20 @@ impl Render for Workspace {
         }
         let p = palette(cx);
         let content = if self.page == 2 {
-            if matches!(
-                self.observation.connection(),
-                Connection::Denied | Connection::Incompatible
-            ) && !self.detail.is_empty()
-            {
+            let connection = self.observation.connection();
+            if matches!(connection, Connection::Denied | Connection::Incompatible) {
+                let message = if self.detail.is_empty() {
+                    diagnostic(connection).0.to_owned()
+                } else {
+                    self.detail.clone()
+                };
                 div()
                     .flex_1()
                     .p(px(theme::GUTTER))
-                    .child(
-                        div()
-                            .id("history-diagnostic")
-                            .role(Role::Status)
-                            .aria_label(self.detail.clone())
-                            .child(self.detail.clone()),
-                    )
+                    .child(gpui_kit::component::live_region::LiveRegion::new(
+                        "history-diagnostic",
+                        message,
+                    ))
                     .into_any_element()
             } else {
                 self.history.panel(window, cx).into_any_element()

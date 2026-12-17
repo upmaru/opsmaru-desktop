@@ -7,6 +7,7 @@ use gpui_kit::{
         empty::Empty,
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
+        live_region::LiveRegion,
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
@@ -128,7 +129,7 @@ impl Controls {
                     .as_ref()
                     .is_some_and(|c| c.input == input)
             {
-                view.history.search(cx);
+                view.history.filter_changed(cx);
             }
         });
         let selection = cx.subscribe(&table, |_, _, event: &TableEvent, cx| {
@@ -170,8 +171,21 @@ impl Controls {
     }
 }
 
+// Only announce a result count or cursor position in response to the user.
+// Passive log traffic must not speak every append or read request data aloud.
+#[derive(Default)]
+enum Feedback {
+    #[default]
+    Source,
+    Filter,
+    Selection,
+    Silent,
+}
+
 #[derive(Default)]
 pub(super) struct History {
+    feedback: Feedback,
+    filter_timer: Option<gpui_kit::Task<()>>,
     data: Access,
     controls: Option<Controls>,
     pending: Option<Arc<AtomicBool>>,
@@ -227,16 +241,52 @@ impl History {
         if !self.data.context.same_reader(&data.context) {
             *self = Self::default();
         }
+        let source_changed = self.data.source != data.source;
         self.data = data;
         if self.blocked() {
+            self.filter_timer = None;
+            self.feedback = Feedback::Silent;
             self.cancel();
             self.data.rows = Arc::default();
             self.controls = None;
             return;
         }
+        if source_changed {
+            // Give the source announcement room before the requested count,
+            // even if the typing pause ended while the search was running.
+            if self.filter_timer.is_some()
+                || (matches!(self.feedback, Feedback::Filter) && self.pending.is_some())
+            {
+                self.schedule_filter_feedback(cx);
+            }
+            self.feedback = Feedback::Source;
+        } else if changed && self.pending.is_none() {
+            self.feedback = Feedback::Silent;
+        }
         if changed {
             self.search(cx);
         }
+    }
+
+    fn filter_changed(&mut self, cx: &mut Context<Workspace>) {
+        self.feedback = Feedback::Silent;
+        self.schedule_filter_feedback(cx);
+        self.search(cx);
+    }
+
+    // Orca coalesces rapid announcements. Delay only the spoken count.
+    fn schedule_filter_feedback(&mut self, cx: &mut Context<Workspace>) {
+        let delay = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(250));
+        self.filter_timer = Some(cx.spawn(async move |view, cx| {
+            delay.await;
+            let _ = view.update(cx, |view, cx| {
+                view.history.filter_timer = None;
+                view.history.feedback = Feedback::Filter;
+                cx.notify();
+            });
+        }));
     }
 
     fn search(&mut self, cx: &mut Context<Workspace>) {
@@ -286,7 +336,7 @@ impl History {
         }
         c.input.update(cx, |input, cx| input.set_value("", w, cx));
         w.focus(&c.input.focus_handle(cx), cx);
-        self.search(cx);
+        self.filter_changed(cx);
         true
     }
 
@@ -302,6 +352,8 @@ impl History {
             if n == 0 {
                 return;
             }
+            self.filter_timer = None;
+            self.feedback = Feedback::Selection;
             let index = match state.selected_row() {
                 None => 0,
                 Some(i) if key == "up" => i.saturating_sub(1),
@@ -335,13 +387,7 @@ impl History {
             );
         if self.blocked() {
             let diagnostic = label(self.data.source);
-            return panel.child(
-                div()
-                    .id("history-diagnostic")
-                    .role(Role::Status)
-                    .aria_label(diagnostic)
-                    .child(diagnostic),
-            );
+            return panel.child(LiveRegion::new("history-diagnostic", diagnostic));
         }
         let controls = self
             .controls
@@ -360,11 +406,27 @@ impl History {
             format!("{count} requests")
         };
         let summary = format!("{} · {status}", label(self.data.source));
+        let announcement = match self.feedback {
+            Feedback::Source => label(self.data.source).to_owned(),
+            Feedback::Filter if self.pending.is_none() => status.clone(),
+            Feedback::Selection if controls.input.focus_handle(cx).is_focused(w) => {
+                table.selected_row().map_or_else(String::new, |i| {
+                    format!("Selected request {} of {count}", i + 1)
+                })
+            }
+            _ => String::new(),
+        };
         panel = panel
+            .child(
+                LiveRegion::new("history-feedback", announcement)
+                    .absolute()
+                    .size_0()
+                    .overflow_hidden(),
+            )
             .child(
                 div()
                     .id("history-status")
-                    .role(Role::Status)
+                    .role(Role::Label)
                     .aria_label(summary.clone())
                     .child(summary),
             )

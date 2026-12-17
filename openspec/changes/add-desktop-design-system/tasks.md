@@ -22,6 +22,6 @@
 
 ## 4. Integrated verification
 
-- [ ] 4.1 Run the documented locked workspace build, tests, formatting, Clippy and isolation checks on both native targets. Record fixture results separately from installed product evidence.
+- [x] 4.1 Run the documented locked workspace build, tests, formatting, Clippy and isolation checks on both native targets. Record fixture results separately from installed product evidence.
 - [ ] 4.2 On Apple Silicon, check the synthetic views with VoiceOver, including appearance changes, contrast, focus and status announcements. Record OS and revision, and compare filtering and graph interaction with the previous build on identical inputs.
-- [ ] 4.3 On x86-64 Linux, repeat the review with Orca on native Wayland without XWayland or a shell plugin. Record fallback behavior, font layout, focus and announcements independently of live Omacus support.
+- [x] 4.3 On x86-64 Linux, repeat the review with Orca on native Wayland without XWayland or a shell plugin. Record fallback behavior, font layout, focus and announcements independently of live Omacus support.

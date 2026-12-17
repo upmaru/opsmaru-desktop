@@ -1,7 +1,7 @@
 //! All scenarios are generated in memory. There is no product adapter here.
 use gpui_kit::component::{
     Disableable, IconName, Selectable, Sizable, alert::Alert, button::Button, empty::Empty,
-    tag::Tag,
+    live_region::LiveRegion, tag::Tag,
 };
 use gpui_kit::{
     Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb, uniform_list,
@@ -339,9 +339,12 @@ impl Review {
             .child(flow)
             .child(
                 div()
-                    .id("inspector")
-                    .role(Role::Status)
-                    .aria_label(format!("{name}. {detail}"))
+                    .child(
+                        LiveRegion::new("inspector", format!("{name}. {detail}"))
+                            .absolute()
+                            .size_0()
+                            .overflow_hidden(),
+                    )
                     .bg(rgb(p.surface))
                     .rounded_lg()
                     .p_5()
@@ -375,13 +378,7 @@ impl Review {
                             cx.notify();
                         }),
                     ))
-                    .child(
-                        div()
-                            .id("count")
-                            .role(Role::Status)
-                            .aria_label(format!("{count} sample requests"))
-                            .child(format!("{count} sample requests")),
-                    ),
+                    .child(LiveRegion::new("count", format!("{count} sample requests"))),
             )
             .child(
                 uniform_list(
