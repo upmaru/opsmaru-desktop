@@ -279,9 +279,15 @@ mod tests {
         use crate::Workspace;
         use observation::{Observation, Product};
         cx.update(crate::initialize);
+        let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+        let record = notifications.clone();
         let (desktop, window) = cx.add_window_view(|w, cx| {
-            let content =
-                cx.new(|cx| Workspace::new(Observation::new(Product::Macus, "Local"), w, cx));
+            let content = cx.new(|cx| {
+                let mut workspace =
+                    Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
+                workspace.bind(w, cx, move |_, _| record.set(record.get() + 1));
+                workspace
+            });
             Desktop::new(content, WindowLayout::Sidebar, w, cx)
         });
         window.simulate_accessibility_activation();
@@ -314,6 +320,7 @@ mod tests {
         });
         for (i, expected) in [(1, Choice::Light), (2, Choice::Dark), (0, Choice::System)] {
             window.update(|w, cx| w.focus(&desktop.read(cx).focus[i].clone(), cx));
+            let before = notifications.get();
             // Kit commits keyboard clicks on release. Dispatch both halves.
             let keystroke = window.update(|_, cx| {
                 gpui_kit::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap()
@@ -325,6 +332,7 @@ mod tests {
             });
             window.simulate_event(gpui_kit::KeyUpEvent { keystroke });
             window.run_until_parked();
+            assert_eq!(notifications.get(), before);
             window.simulate_visibility_change(WindowVisibility::Hidden);
             window.simulate_visibility_change(WindowVisibility::Visible);
             window.run_until_parked();
