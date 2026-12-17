@@ -42,7 +42,8 @@ fn file_fills_a_burst_larger_than_the_join_ring() {
         history
             .rows()
             .enumerate()
-            .all(|(n, r)| r.pos.unwrap().seq == n as u64 + 1 && !r.text.contains("gap"))
+            .all(|(n, r)| r.pos.unwrap().seq == n as u64 + 1
+                && !r.request.fields().search_text().contains("gap"))
     );
     history.disconnected();
     assert!(!history.is_live());
@@ -88,8 +89,9 @@ fn loss_order_redaction_and_boot_identity() {
     let rows = history.rows().collect::<Vec<_>>();
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[2].pos.unwrap().seq, 10);
-    assert!(rows[2].text.contains("Sequence gap: 7") && rows[2].text.contains("7 dropped"));
-    assert!(!rows[2].text.contains("ignored-field"));
+    let text = rows[2].request.fields().search_text();
+    assert!(text.contains("Sequence gap: 7") && text.contains("7 dropped"));
+    assert!(!text.contains("ignored-field"));
     assert_eq!(rows[3].pos.unwrap().boot, 1);
 }
 
@@ -137,7 +139,8 @@ fn unchanged_notifications_keep_the_published_rows_until_a_real_change() {
     driver.joined = true;
     driver.update_history(Some(vec![record(1)]));
     let live = driver.access.as_ref().unwrap();
-    assert_eq!(live.label, "Live history");
+    assert_eq!(live.source, observation::AccessSource::Live);
+    assert!(saved.context.same_reader(&live.context));
     assert!(Arc::ptr_eq(&saved.rows, &live.rows));
 
     append(&file, 2..=2);
@@ -154,5 +157,59 @@ fn unchanged_notifications_keep_the_published_rows_until_a_real_change() {
     // A cached result cannot bypass the ownership check.
     fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
     driver.update_history(None);
-    assert!(driver.access.as_ref().unwrap().rows.is_empty());
+    let unsafe_access = driver.access.as_ref().unwrap();
+    assert_eq!(unsafe_access.source, observation::AccessSource::Unsafe);
+    assert!(unsafe_access.rows.is_empty());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    driver.update_history(None);
+    assert!(
+        !saved
+            .context
+            .same_reader(&driver.access.as_ref().unwrap().context)
+    );
+}
+
+#[test]
+fn structured_fields_preserve_legacy_search_and_loss_without_parsing_display_text() {
+    let value = json!({"v":1, "path":"/one   two · Sequence gap: literal", "method":"GET",
+        "admitted_as":"local owner", "outcome":"not found", "dropped_before":3, "headers":"secret"});
+    let row = Row::parse(&value, Some("legacy".into())).unwrap().request;
+    let row = row.fields();
+    assert_eq!(row.id, "legacy");
+    assert_eq!(
+        row.path.as_deref(),
+        Some("/one   two · Sequence gap: literal")
+    );
+    assert!(row.time.is_none() && row.status.is_none() && row.protocol.is_none());
+    assert_eq!(
+        row.search_text(),
+        "—   —   GET   /one   two · Sequence gap: literal   —   local owner   not found · 3 dropped before"
+    );
+    assert!(Row::parse(&value, None).is_none());
+
+    let mut h = History::default();
+    let mut third = record(3);
+    third["outcome"] = json!("ok · Sequence gap: literal");
+    h.live(vec![record(1), third]);
+    let original = h.published_rows();
+    assert_eq!(original[1].fields().sequence_gap, Some(1));
+    let cached = original[1].normalized_search_text();
+    assert!(cached.ends_with("sequence gap: 1"));
+    h.live(vec![record(2), record(3)]);
+    let current = h.published_rows();
+    assert_eq!(current.len(), 3);
+    assert!(Arc::ptr_eq(&original[0], &current[0]));
+    assert!(std::ptr::eq(cached, original[1].normalized_search_text()));
+    assert!(
+        current[2]
+            .normalized_search_text()
+            .ends_with("sequence gap: literal")
+    );
+    assert_eq!(current[2].fields().id, original[1].fields().id);
+    assert_eq!(current[2].fields().sequence_gap, None);
+    assert_eq!(original[1].fields().sequence_gap, Some(1));
+    assert_eq!(
+        current[2].fields().search_text(),
+        "2026-01-01T00:00:00Z   incus   GET   /1.0   200   ok · Sequence gap: literal"
+    );
 }

@@ -6,7 +6,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb, uniform_list,
 };
-use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot};
+use observation::{AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot};
 use workspace_ui::{
     Workspace, launch,
     theme::{self, palette},
@@ -56,6 +56,36 @@ const NODES: [(&str, &str); 3] = [
 ];
 const ROWS: usize = 50_000;
 
+fn sample_history() -> observation::Access {
+    let rows = (0..ROWS)
+        .map(|i| {
+            let error = i % 10 == 1;
+            observation::RequestFields {
+                id: format!("sample-{i}"),
+                time: Some(format!(
+                    "10:{:02}:{:02}.{:03}",
+                    i / 6000,
+                    i / 100 % 60,
+                    i % 100 * 10
+                )),
+                protocol: Some(if i % 2 == 0 { "incus" } else { "docker" }.into()),
+                method: Some(if error { "POST" } else { "GET" }.into()),
+                path: Some(format!("/sample-instances/{i}")),
+                status: Some(if error { 403 } else { 200 }),
+                outcome: Some(if error { "denied" } else { "ok" }.into()),
+                admitted_as: Some("sample owner".into()),
+                dropped_before: (i == 2).then_some(3),
+                sequence_gap: (i == 4).then_some(2),
+            }
+            .into_shared()
+        })
+        .collect();
+    observation::Access {
+        rows,
+        ..Default::default()
+    }
+}
+
 fn sample(scenario: Scenario) -> observation::Update {
     use Scenario::*;
     let mut observation = Observation::new(Product::Macus, "Sample installation");
@@ -69,7 +99,7 @@ fn sample(scenario: Scenario) -> observation::Update {
             } else {
                 Health::Ready
             },
-            access_history: false,
+            access_history: matches!(scenario, Healthy | Starting | Recovered | Upgrading),
         })
     };
     if scenario != Unavailable {
@@ -112,6 +142,7 @@ enum Page {
 
 struct Review {
     workspace: Entity<Workspace>,
+    history: Option<observation::Access>,
     page: Page,
     scenario: usize,
     node: usize,
@@ -139,14 +170,55 @@ fn button(
 
 impl Review {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Mirror the adapter's interest signal. Deliver the fixture after the
+        // workspace update, so opening history uses the production navigation.
+        let requested = std::rc::Rc::new(std::cell::Cell::new(false));
+        let interest = requested.clone();
+        let workspace = cx.new(|cx| {
+            let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
+            view.bind(window, cx, move |visible, history| {
+                interest.set(visible && history)
+            });
+            view
+        });
+        cx.observe(&workspace, move |this, _, cx| {
+            if requested.take() {
+                this.history.get_or_insert_with(sample_history);
+                this.publish(cx);
+            }
+        })
+        .detach();
         Self {
-            workspace: cx.new(|cx| Workspace::new(sample(SCENARIOS[0].1).observation, window, cx)),
+            workspace,
+            history: None,
             page: Page::Status,
             scenario: 0,
             node: 0,
             errors: false,
             pinned: false,
         }
+    }
+
+    fn publish(&self, cx: &mut Context<Self>) {
+        use Scenario::*;
+        let scenario = SCENARIOS[self.scenario].1;
+        let mut update = sample(scenario);
+        if let Some(history) = &self.history {
+            let source = match scenario {
+                Healthy | Recovered | Upgrading => AccessSource::Live,
+                Starting => AccessSource::CatchingUp,
+                Interrupted | Offline => AccessSource::Saved,
+                Missing => AccessSource::Unsafe,
+                Unavailable => AccessSource::Checking,
+                Incompatible | Denied => AccessSource::Denied,
+            };
+            update.access = Some(observation::Access {
+                source,
+                ..history.clone()
+            });
+        }
+        self.workspace
+            .update(cx, |view, cx| view.receive(update, cx));
     }
 
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -401,9 +473,7 @@ impl Render for Review {
                         None,
                         cx.listener(|this, _, _, cx| {
                             this.scenario = (this.scenario + 1) % SCENARIOS.len();
-                            this.workspace.update(cx, |view, cx| {
-                                view.receive(sample(SCENARIOS[this.scenario].1), cx)
-                            });
+                            this.publish(cx);
                             cx.notify();
                         }),
                     ));
@@ -596,6 +666,42 @@ mod interactions {
         assert!(click(window, "Runtime").contains("Reports service health"));
         assert!(appearance(window, ThemeMode::Dark).contains("Reports service health"));
         assert!(click(window, "Status").contains("Healthy"));
+    }
+
+    #[gpui_kit::test]
+    fn history_uses_the_shared_filter_and_selection_in_both_appearances(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
+        labels(window);
+        assert!(click(window, "Access history").contains("Live history · 50000 requests"));
+        window.simulate_keystrokes("p o s t");
+        assert!(labels(window).contains("5000 requests"));
+        window.simulate_keystrokes("down");
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let tree = appearance(window, mode);
+            for label in [
+                "SAMPLE DATA",
+                "5000 requests",
+                "Selected 1",
+                "/sample-instances/1",
+                "post",
+            ] {
+                assert!(tree.contains(label), "{label}");
+            }
+        }
+        for source in [
+            "Catching up with local history",
+            "Saved history",
+            "Live history",
+        ] {
+            let tree = click(window, "Next scenario");
+            assert!(tree.contains(source) && tree.contains("Selected 1"));
+        }
+        let blocked = click(window, "Next scenario");
+        assert!(blocked.contains("Cannot verify local history"));
+        assert!(!blocked.contains("post") && !blocked.contains("/sample-instances/"));
+        window.simulate_keystrokes("escape");
+        assert!(labels(window).contains("Setup required"));
     }
 
     #[gpui_kit::test]

@@ -257,6 +257,13 @@ pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
         .into();
         c.button = rgb(p.surface).into();
         c.button_foreground = c.foreground;
+        c.table_head = c.sidebar;
+        c.table_head_foreground = c.foreground;
+        c.table_even = c.button;
+        c.table_hover = c.sidebar;
+        c.table_active = c.selection;
+        c.table_active_border = rgb(p.selected_focus()).into();
+        c.table_row_border = c.border;
         c.button_hover = c.sidebar;
         c.button_active = c.selection;
         c.group_box = c.button;

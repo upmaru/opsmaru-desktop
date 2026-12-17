@@ -228,20 +228,42 @@ impl Workspace {
         self.detail = update.detail;
         if self.page == 2 && self.visible {
             let access = match self.observation.connection() {
-                Connection::Denied | Connection::Incompatible => None,
+                Connection::Denied | Connection::Incompatible => Some(observation::Access {
+                    source: observation::AccessSource::Denied,
+                    ..Default::default()
+                }),
                 _ => update.access,
             };
+            let had_controls = !self.history.blocked();
             self.history.update(access, cx);
+            if had_controls && self.history.blocked() {
+                self.restore_focus = true;
+            }
         }
     }
 
     pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
         let product_changed = self.observation.product() != observation.product();
-        let changed =
-            product_changed || self.observation.installation() != observation.installation();
+        let changed = product_changed
+            || self.observation.installation() != observation.installation()
+            || self
+                .observation
+                .snapshot()
+                .zip(observation.snapshot())
+                .is_some_and(|(old, new)| {
+                    old.principal != new.principal || old.target != new.target
+                });
         self.observation = observation;
         self.detail.clear();
-        if changed {
+        if changed
+            || matches!(
+                self.observation.connection(),
+                Connection::Denied | Connection::Incompatible
+            )
+        {
+            if self.page == 2 && !self.history.blocked() {
+                self.restore_focus = true;
+            }
             self.history = history::History::default();
             self.removed = self.page >= self.page_count();
             if self.removed {
@@ -253,6 +275,13 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    fn escape_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.history.clear_filter(w, cx) {
+            self.select(0, w, cx);
+        }
+        cx.stop_propagation();
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -274,11 +303,15 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.restore_focus) {
-            window.focus(&self.focus[0], cx);
+            window.focus(&self.focus[self.page], cx);
         }
         let p = palette(cx);
         let content = if self.page == 2 {
-            if self.history.empty() && !self.detail.is_empty() {
+            if matches!(
+                self.observation.connection(),
+                Connection::Denied | Connection::Incompatible
+            ) && !self.detail.is_empty()
+            {
                 div()
                     .flex_1()
                     .p(px(theme::GUTTER))
@@ -291,7 +324,7 @@ impl Render for Workspace {
                     )
                     .into_any_element()
             } else {
-                self.history.panel(cx).into_any_element()
+                self.history.panel(window, cx).into_any_element()
             }
         } else {
             self.panel(p).into_any_element()
@@ -301,12 +334,29 @@ impl Render for Workspace {
             .flex()
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.page == 2 && this.focus[2].is_focused(window) && this.history.key(event, cx)
-                {
-                    cx.stop_propagation();
+            // A focused Kit table dispatches Cancel before raw key events.
+            // Use the same two-step Escape behavior as the search field.
+            .capture_action(
+                cx.listener(|this, _: &gpui_kit::base::actions::Cancel, w, cx| {
+                    if this.page == 2 {
+                        this.escape_history(w, cx);
+                    }
+                }),
+            )
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.page != 2 {
                     return;
                 }
+                match event.keystroke.key.as_str() {
+                    "escape" => this.escape_history(window, cx),
+                    key @ ("up" | "down") if this.history.arrow(key, window, cx) => {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let n = this.page_count();
                 if this.page != 2 {
                     let scroll = &this.scroll;
@@ -330,7 +380,6 @@ impl Render for Workspace {
                 match event.keystroke.key.as_str() {
                     "up" => this.select((this.page + n - 1) % n, window, cx),
                     "down" => this.select((this.page + 1) % n, window, cx),
-                    "escape" if this.page == 2 => this.select(0, window, cx),
                     _ => return,
                 }
                 cx.stop_propagation();

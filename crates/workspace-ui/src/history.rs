@@ -1,35 +1,194 @@
 use super::*;
-use gpui_kit::{ScrollStrategy, UniformListScrollHandle, uniform_list};
-use observation::Access;
+use gpui_kit::Focusable;
+use gpui_kit::{
+    SharedString, Subscription,
+    component::{
+        Theme,
+        empty::Empty,
+        input::{Input, InputEvent, InputState},
+        kbd::Kbd,
+        table::{Column, DataTable, TableDelegate, TableEvent, TableState},
+    },
+};
+use observation::{Access, AccessSource, RequestFields, Requests};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
-type Rows = Arc<[(String, String)]>;
+struct Results {
+    rows: Requests,
+    #[cfg(test)]
+    rendered: usize,
+}
+
+const COLUMNS: [(&str, f32); 8] = [
+    ("Time", 202.),
+    ("Protocol", 96.),
+    ("Method", 88.),
+    ("Path", 258.),
+    ("Status", 76.),
+    ("Outcome", 122.),
+    ("Admitted as", 156.),
+    ("Loss", 264.),
+];
+
+fn cell(row: &RequestFields, column: usize) -> String {
+    let field = match column {
+        0 => &row.time,
+        1 => &row.protocol,
+        2 => &row.method,
+        3 => &row.path,
+        4 => return row.status.map_or_else(|| "—".into(), |s| s.to_string()),
+        5 => &row.outcome,
+        6 => &row.admitted_as,
+        _ => {
+            return match (row.dropped_before, row.sequence_gap) {
+                (Some(d), Some(g)) => format!("{d} dropped before · Sequence gap: {g}"),
+                (Some(d), None) => format!("{d} dropped before"),
+                (None, Some(g)) => format!("Sequence gap: {g}"),
+                _ => String::new(),
+            };
+        }
+    };
+    field.as_deref().unwrap_or("—").to_owned()
+}
+
+impl TableDelegate for Results {
+    fn columns_count(&self, _: &App) -> usize {
+        COLUMNS.len()
+    }
+    fn rows_count(&self, _: &App) -> usize {
+        self.rows.len()
+    }
+    fn column(&self, i: usize, _: &App) -> Column {
+        let (name, width) = COLUMNS[i];
+        Column::new(name, name).width(px(width))
+    }
+    fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
+        Some(cell(self.rows.get(row)?.fields(), col).into())
+    }
+    fn render_td(
+        &mut self,
+        row: usize,
+        col: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.rendered += 1;
+        }
+        let r = self.rows[row].fields();
+        let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
+        div()
+            .truncate()
+            .font_family(Theme::global(cx).mono_font_family.clone())
+            .text_size(px(theme::RECORD))
+            .when(row == 0 && col == 0, |d| {
+                d.debug_selector(|| "history-first-cell".into())
+            })
+            .when(loss && col == 0, |d| d.child("⚠ "))
+            .child(cell(r, col))
+    }
+}
+
+struct Controls {
+    input: Entity<InputState>,
+    table: Entity<TableState<Results>>,
+    _changes: Subscription,
+    _selection: Subscription,
+}
+
+impl Controls {
+    fn new(rows: Requests, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let input = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("Filter requests")
+                .validate(|s, _| s.len() <= 256)
+        });
+        let table = cx.new(|cx| {
+            TableState::new(
+                Results {
+                    rows,
+                    #[cfg(test)]
+                    rendered: 0,
+                },
+                w,
+                cx,
+            )
+            .loop_selection(false)
+            .col_selectable(false)
+        });
+        let changes = cx.subscribe(&input, |view, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change)
+                && view
+                    .history
+                    .controls
+                    .as_ref()
+                    .is_some_and(|c| c.input == input)
+            {
+                view.history.search(cx);
+            }
+        });
+        let selection = cx.subscribe(&table, |_, _, event: &TableEvent, cx| {
+            if matches!(event, TableEvent::SelectRow(_) | TableEvent::ClearSelection) {
+                cx.notify();
+            }
+        });
+        w.focus(&input.focus_handle(cx), cx);
+        Self {
+            input,
+            table,
+            _changes: changes,
+            _selection: selection,
+        }
+    }
+    fn publish(&self, rows: Requests, cx: &mut Context<Workspace>) {
+        self.table.update(cx, |state, cx| {
+            // Kit selects by index. Reconcile against the selection at publication
+            // time, since the user can navigate while filtering.
+            let old = state.selected_row();
+            let next = old.and_then(|i| {
+                let request = state.delegate().rows.get(i)?.fields();
+                if rows.get(i).is_some_and(|r| r.fields().id == request.id) {
+                    Some(i)
+                } else {
+                    rows.iter().position(|r| r.fields().id == request.id)
+                }
+            });
+            state.delegate_mut().rows = rows;
+            if next != old {
+                if let Some(i) = next {
+                    state.set_selected_row(i, cx);
+                } else {
+                    state.clear_selection(cx);
+                }
+            }
+            cx.notify();
+        });
+    }
+}
 
 #[derive(Default)]
 pub(super) struct History {
     data: Access,
-    query: String,
-    selected: Option<String>,
-    indices: Arc<[usize]>,
+    controls: Option<Controls>,
     pending: Option<Arc<AtomicBool>>,
-    scroll: UniformListScrollHandle,
 }
 
-fn filter(rows: &Rows, query: &str, cancelled: &AtomicBool) -> Option<Vec<usize>> {
+fn filter(rows: &Requests, query: &str, cancelled: &AtomicBool) -> Option<Requests> {
     let needle = query.to_lowercase();
     let mut matches = Vec::new();
-    for (i, (_, line)) in rows.iter().enumerate() {
+    for row in rows.iter() {
         if cancelled.load(Ordering::Relaxed) {
             return None;
         }
-        if needle.is_empty() || line.to_lowercase().contains(&needle) {
-            matches.push(i);
+        if row.normalized_search_text().contains(&needle) {
+            matches.push(row.clone());
         }
     }
-    Some(matches)
+    Some(matches.into())
 }
 
 impl Drop for History {
@@ -38,9 +197,23 @@ impl Drop for History {
     }
 }
 
+fn label(source: AccessSource) -> &'static str {
+    match source {
+        AccessSource::Checking => "Checking access",
+        AccessSource::Saved => "Saved history",
+        AccessSource::CatchingUp => "Catching up with local history",
+        AccessSource::Live => "Live history",
+        AccessSource::Unsafe => "Cannot verify local history",
+        AccessSource::Denied => "Access denied",
+    }
+}
+
 impl History {
-    pub(super) fn empty(&self) -> bool {
-        self.data.label.is_empty()
+    pub(super) fn blocked(&self) -> bool {
+        !matches!(
+            self.data.source,
+            AccessSource::Saved | AccessSource::CatchingUp | AccessSource::Live
+        )
     }
     fn cancel(&mut self) {
         if let Some(ticket) = self.pending.take() {
@@ -49,148 +222,145 @@ impl History {
     }
 
     pub(super) fn update(&mut self, data: Option<Access>, cx: &mut Context<Workspace>) {
-        let Some(data) = data else {
-            *self = Self::default();
-            return;
-        };
+        let data = data.unwrap_or_default();
         let changed = !Arc::ptr_eq(&self.data.rows, &data.rows);
+        if !self.data.context.same_reader(&data.context) {
+            *self = Self::default();
+        }
         self.data = data;
+        if self.blocked() {
+            self.cancel();
+            self.data.rows = Arc::default();
+            self.controls = None;
+            return;
+        }
         if changed {
-            self.indices = Arc::default();
             self.search(cx);
         }
     }
 
     fn search(&mut self, cx: &mut Context<Workspace>) {
         self.cancel();
+        let Some(controls) = &self.controls else {
+            return;
+        };
+        let query = controls.input.read(cx).value();
+        let rows = self.data.rows.clone();
+        cx.notify();
+        if query.is_empty() {
+            controls.publish(rows, cx);
+            return;
+        }
         let ticket = Arc::new(AtomicBool::new(false));
         self.pending = Some(ticket.clone());
-        let rows = self.data.rows.clone();
-        let query = self.query.clone();
         let cancel = ticket.clone();
         let job = cx.background_spawn(async move { filter(&rows, &query, &cancel) });
         cx.spawn(async move |view, cx| {
-            if let Some(indices) = job.await {
-                let _ = view.update(cx, |view, cx| {
-                    if view.history.finish(&ticket, indices) {
-                        cx.notify();
-                    }
-                });
+            if let Some(rows) = job.await {
+                let _ = view.update(cx, |view, cx| view.history.finish(&ticket, rows, cx));
             }
         })
         .detach();
-        cx.notify();
     }
 
-    fn finish(&mut self, ticket: &Arc<AtomicBool>, indices: Vec<usize>) -> bool {
-        if !self
+    fn finish(&mut self, ticket: &Arc<AtomicBool>, rows: Requests, cx: &mut Context<Workspace>) {
+        if self
             .pending
             .as_ref()
             .is_some_and(|t| Arc::ptr_eq(t, ticket))
         {
+            self.pending = None;
+            if let Some(controls) = &self.controls {
+                controls.publish(rows, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn clear_filter(&mut self, w: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        let Some(c) = &self.controls else {
+            return false;
+        };
+        if c.input.read(cx).value().is_empty() {
             return false;
         }
-        self.pending = None;
-        self.indices = indices.into();
-        if let Some(i) = self.position() {
-            self.scroll.scroll_to_item(i, ScrollStrategy::Top);
-        } else {
-            self.selected = None;
-        }
-        true
-    }
-
-    fn position(&self) -> Option<usize> {
-        let selected = self.selected.as_ref()?;
-        self.indices
-            .iter()
-            .position(|&i| &self.data.rows[i].0 == selected)
-    }
-
-    pub(super) fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Workspace>) -> bool {
-        let key = &event.keystroke;
-        match key.key.as_str() {
-            "escape" if !self.query.is_empty() => self.query.clear(),
-            "backspace" => {
-                self.query.pop();
-            }
-            "up" | "down" => {
-                if self.indices.is_empty() {
-                    return true;
-                }
-                let index = match self.position() {
-                    None => 0,
-                    Some(i) if key.key == "up" => i.saturating_sub(1),
-                    Some(i) => (i + 1).min(self.indices.len() - 1),
-                };
-                self.selected = Some(self.data.rows[self.indices[index]].0.clone());
-                self.scroll.scroll_to_item(index, ScrollStrategy::Center);
-                cx.notify();
-                return true;
-            }
-            _ if !key.modifiers.platform && !key.modifiers.control => {
-                let Some(text) = key
-                    .key_char
-                    .as_deref()
-                    .filter(|s| !s.chars().any(char::is_control))
-                else {
-                    return false;
-                };
-                if self.query.len() < 256 {
-                    self.query.push_str(text);
-                }
-            }
-            _ => return false,
-        }
+        c.input.update(cx, |input, cx| input.set_value("", w, cx));
+        w.focus(&c.input.focus_handle(cx), cx);
         self.search(cx);
         true
     }
 
-    pub(super) fn panel(&self, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+    pub(super) fn arrow(&mut self, key: &str, w: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        let Some(c) = &self.controls else {
+            return false;
+        };
+        if !c.input.focus_handle(cx).is_focused(w) {
+            return false;
+        }
+        c.table.update(cx, |state, cx| {
+            let n = state.delegate().rows.len();
+            if n == 0 {
+                return;
+            }
+            let index = match state.selected_row() {
+                None => 0,
+                Some(i) if key == "up" => i.saturating_sub(1),
+                Some(i) => (i + 1).min(n - 1),
+            };
+            state.set_selected_row(index, cx);
+            state.scroll_to_row(index, cx);
+        });
+        true
+    }
+
+    pub(super) fn panel(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
-        let mono = gpui_kit::component::Theme::global(cx)
-            .mono_font_family
-            .clone();
-        let rows = self.data.rows.clone();
-        let indices = self.indices.clone();
-        let selected = self.selected.clone();
-        let label = if self.data.label.is_empty() {
-            "Checking local history"
-        } else {
-            self.data.label
-        };
-        let summary = if self.pending.is_some() {
-            format!("{label} · Filtering…")
-        } else {
-            format!(
-                "{label} · {} {}",
-                indices.len(),
-                if indices.len() == 1 {
-                    "request"
-                } else {
-                    "requests"
-                }
-            )
-        };
-        let search = if self.query.is_empty() {
-            "Type to filter requests".to_owned()
-        } else {
-            format!("Filter · {}", self.query)
-        };
-        let view = cx.entity().downgrade();
-        div()
+        let mut panel = div()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
-            .p_8()
-            .gap_3()
+            .p(px(theme::GUTTER))
+            .gap(px(theme::GAP))
             .child(
                 div()
-                    .text_2xl()
+                    .text_size(px(theme::TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Access history"),
-            )
+            );
+        if self.blocked() {
+            let diagnostic = label(self.data.source);
+            return panel.child(
+                div()
+                    .id("history-diagnostic")
+                    .role(Role::Status)
+                    .aria_label(diagnostic)
+                    .child(diagnostic),
+            );
+        }
+        let controls = self
+            .controls
+            .get_or_insert_with(|| Controls::new(self.data.rows.clone(), w, cx));
+        let table = controls.table.read(cx);
+        let count = table.delegate().rows.len();
+        let status = if self.pending.is_some() {
+            "Filtering…".into()
+        } else if count == 0 && controls.input.read(cx).value().is_empty() {
+            "0 requests · No requests recorded".into()
+        } else if count == 0 {
+            "0 requests · No matching requests".into()
+        } else if count == 1 {
+            "1 request".into()
+        } else {
+            format!("{count} requests")
+        };
+        let summary = format!("{} · {status}", label(self.data.source));
+        panel = panel
             .child(
                 div()
                     .id("history-status")
@@ -199,85 +369,50 @@ impl History {
                     .child(summary),
             )
             .child(
-                div()
-                    .id("filter")
-                    .role(Role::Group)
-                    .aria_label(search.clone())
-                    .bg(rgb(p.sidebar))
-                    .rounded_md()
-                    .p_3()
-                    .child(search),
+                Input::new(&controls.input)
+                    .aria_label("Filter requests")
+                    .cleanable(true),
             )
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .text_sm()
                     .text_color(rgb(p.secondary))
-                    .child("↑ ↓ Select request    ·    Esc Clear filter or return to overview"),
-            )
-            .child(
-                uniform_list("access-rows", indices.len(), move |range, _, _| {
-                    range
-                        .map(|i| {
-                            let (id, line) = &rows[indices[i]];
-                            let active = selected.as_ref() == Some(id);
-                            let id = id.clone();
-                            let weak = view.clone();
-                            div()
-                                .id(gpui_kit::SharedString::from(id.clone()))
-                                .role(Role::ListBoxOption)
-                                .aria_selected(active)
-                                .aria_label(line.clone())
-                                .h(px(34.))
-                                .font_family(mono.clone())
-                                .text_size(px(theme::RECORD))
-                                .px_2()
-                                .flex()
-                                .items_center()
-                                .bg(rgb(if active {
-                                    p.selection
-                                } else if i % 2 == 0 {
-                                    p.canvas
-                                } else {
-                                    p.surface
-                                }))
-                                .cursor_pointer()
-                                .child(div().truncate().child(line.clone()))
-                                .on_click(move |_, _, cx| {
-                                    let _ = weak.update(cx, |view, cx| {
-                                        view.history.selected = Some(id.clone());
-                                        cx.notify();
-                                    });
-                                })
-                        })
-                        .collect()
+                    .child(Kbd::label("↑ ↓"))
+                    .child("Select request")
+                    .child(Kbd::label("Esc"))
+                    .child("Clear filter, then return to Overview"),
+            );
+        if count == 0 {
+            panel.child(Empty::new().child(status))
+        } else {
+            panel
+                .when_some(table.selected_row(), |panel, i| {
+                    let row = &table.delegate().rows[i];
+                    let detail = format!("Selected {} · {}", i + 1, row.fields().search_text());
+                    panel.child(
+                        div()
+                            .id("selected-request")
+                            .role(Role::Group)
+                            .aria_label(detail.clone())
+                            .text_size(px(theme::RECORD))
+                            .truncate()
+                            .child(detail),
+                    )
                 })
-                .track_scroll(&self.scroll)
-                .flex_1(),
-            )
+                .child(
+                    div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
+                        DataTable::new(&controls.table)
+                            .accessibility_label("Requests")
+                            .stripe(true),
+                    ),
+                )
+        }
     }
 }
 
-#[test]
-fn selection_follows_identity_and_cancelled_search_cannot_publish() {
-    let mut h = History::default();
-    h.data.rows = vec![
-        ("a".into(), "GET /a".into()),
-        ("b".into(), "POST /b".into()),
-    ]
-    .into();
-    h.selected = Some("b".into());
-    let old = Arc::new(AtomicBool::new(false));
-    h.pending = Some(old.clone());
-    let hits = filter(&h.data.rows, "post", &old).unwrap();
-    assert_eq!(hits, [1]);
-    h.cancel();
-    assert!(filter(&h.data.rows, "", &old).is_none());
-    let current = Arc::new(AtomicBool::new(false));
-    h.pending = Some(current.clone());
-    assert!(!h.finish(&old, vec![0]));
-    assert!(h.finish(&current, hits));
-    assert_eq!(h.position(), Some(0));
-    h = History::default();
-    assert!(!h.finish(&current, vec![1]));
-    assert!(h.indices.is_empty());
-}
+#[cfg(test)]
+#[path = "history_tests.rs"]
+mod tests;

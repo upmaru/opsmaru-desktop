@@ -2,14 +2,14 @@ use super::Workspace;
 use gpui_kit::{TestAppContext, VisualTestContext};
 use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot};
 
-fn observe(event: Event) -> Observation {
+pub(super) fn observe(event: Event) -> Observation {
     let mut obs = Observation::new(Product::Macus, "Test installation");
     let generation = obs.begin();
     assert!(obs.apply(&generation, event));
     obs
 }
 
-fn tree(cx: &mut VisualTestContext) -> String {
+pub(super) fn tree(cx: &mut VisualTestContext) -> String {
     cx.run_until_parked();
     cx.update(|window, app| {
         window.draw(app).clear(app);
@@ -103,10 +103,11 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
                 observation: observe(Event::Offline),
                 detail: String::new(),
                 access: Some(Access {
-                    label: "Saved history",
+                    source: observation::AccessSource::Saved,
+                    context: Default::default(),
                     rows: vec![
-                        ("a".into(), "GET /instances".into()),
-                        ("b".into(), "POST /images".into()),
+                        sample_row("a", "GET", "/instances"),
+                        sample_row("b", "POST", "/images"),
                     ]
                     .into(),
                 }),
@@ -116,7 +117,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     });
     let saved = tree(window);
     assert!(
-        saved.contains("Saved history · 2 requests") && saved.contains("GET /instances"),
+        saved.contains("Saved history · 2 requests") && saved.contains("/instances"),
         "{saved}"
     );
     window.simulate_keystrokes("z z");
@@ -125,7 +126,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
         window.simulate_keystrokes(arrow);
         let empty = tree(window);
         assert!(
-            empty.contains("Filter · zz") && empty.contains("0 requests"),
+            empty.contains("zz") && empty.contains("0 requests"),
             "{arrow}"
         );
     }
@@ -134,7 +135,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     window.simulate_keystrokes("p o s t");
     let filtered = tree(window);
     assert!(
-        filtered.contains("POST /images") && !filtered.contains("GET /instances"),
+        filtered.contains("/images") && !filtered.contains("/instances"),
         "{filtered}"
     );
     window.simulate_keystrokes("down");
@@ -149,7 +150,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
         )
     });
     let denied = tree(window);
-    assert!(!denied.contains("/images") && !denied.contains("Filter · post"));
+    assert!(!denied.contains("/images") && !denied.contains("post"));
     assert!(denied.contains("Authorization refused"));
 }
 
@@ -194,14 +195,15 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
                 observation: observe(Event::Offline),
                 detail: String::new(),
                 access: Some(Access {
-                    label: "Saved history",
-                    rows: vec![("a".into(), "GET /prior".into())].into(),
+                    source: observation::AccessSource::Saved,
+                    context: Default::default(),
+                    rows: vec![sample_row("a", "GET", "/prior")].into(),
                 }),
             },
             cx,
         )
     });
-    assert!(tree(w).contains("GET /prior"));
+    assert!(tree(w).contains("/prior"));
     view.update(w, |v, cx| {
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
     });
@@ -214,7 +216,7 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     assert_eq!(calls.borrow().last(), Some(&(false, false)));
     w.update(|w, cx| {
         assert!(view.read(cx).focus[0].is_focused(w));
-        assert!(view.read(cx).history.empty());
+        assert!(view.read(cx).history.blocked());
     });
     w.simulate_keystrokes("up");
     assert!(!tree(w).contains("History is unavailable"));
@@ -341,4 +343,18 @@ fn interrupted_status_stays_stale_until_authenticated(cx: &mut TestAppContext) {
         stale_node["accesskit_id"]
     );
     assert!(current.contains("Freshness: Current.") && !current.contains("Last known health"));
+}
+
+pub(super) fn sample_row(
+    id: &str,
+    method: &str,
+    path: &str,
+) -> std::sync::Arc<observation::Request> {
+    observation::RequestFields {
+        id: id.into(),
+        method: Some(method.into()),
+        path: Some(path.into()),
+        ..Default::default()
+    }
+    .into_shared()
 }
