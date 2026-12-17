@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -55,6 +56,18 @@ class Consumer(unittest.TestCase):
         self.package = package
         self.info["sha256"] = self.pin["sha256"] = c.sha(package)
         self.pin["manifest_sha256"] = c.sha(self.manifest())
+
+    def test_header_tampering(self):
+        # Even a correctly checksummed tar must not change path, type or mode.
+        original = self.package
+        for change in ({"name": "../service"}, {"mode": 0o644},
+                       {"type": b"2", "linkname": "other"}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "inventory"):
+                entry = tarfile.TarInfo.frombuf(original[:512], "ascii", "strict")
+                for field, value in change.items():
+                    setattr(entry, field, value)
+                self.repin(entry.tobuf(format=tarfile.USTAR_FORMAT) + original[512:])
+                self.verify()
 
     def test_inventory(self):
         with self.assertRaisesRegex(ValueError, "inventory"):

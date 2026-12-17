@@ -14,14 +14,14 @@ python3 scripts/candidate.py build aarch64-apple-darwin
 python3 scripts/candidate.py build x86_64-unknown-linux-gnu
 ```
 
-Each [native CI job](../.github/workflows/desktop.yml) builds its own locked release, checks a round trip against the executable and retains its own artifact for 14 days. Find the versioned tar and sibling JSON manifest in `dist/<full Git revision>/` or download the artifact for that revision and target. The outer CI download contains the pair. Pin the inner tar and JSON bytes. A rebuild of the same revision may produce different bytes.
+Each [native CI job](../.github/workflows/desktop.yml) builds its own locked release, checks a round trip against the executable and retains its own artifact for five days. Find the versioned tar and sibling JSON manifest in `dist/<full Git revision>/` or download the artifact for that revision and target. The outer CI download contains the pair. Pin the inner tar and JSON bytes. A rebuild of the same revision may produce different bytes.
 
 | Target | Baseline and runtime | Accepted consumer protocol |
 | --- | --- | --- |
 | `aarch64-apple-darwin` | macOS 15.0 or later on Apple Silicon. The builder sets and checks the deployment target. System frameworks including AppKit, Metal and Security, and system dylibs only. | `macus-live-v1` covers the [Macus adapter](macus.md) with endpoint schema 1, Phoenix 2.0.0 framing and runtime and access payloads at v1. |
 | `x86_64-unknown-linux-gnu` | Ubuntu 24.04 build baseline, glibc 2.39, native Wayland, xkbcommon, fontconfig, fonts and a Vulkan driver. No shell plugin required. | `offline` explicitly accepts a workspace with no live adapter. The supported protocol map is empty. An Omacus live pin must fail. |
 
-Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. This does not qualify a particular driver or distribution.
+Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
 
 The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. GPUI Kit embeds the assets. The manifest lists each workspace icon by path, byte offset, size and SHA-256 from the locked asset crate. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
 
