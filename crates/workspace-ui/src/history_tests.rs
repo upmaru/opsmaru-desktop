@@ -310,3 +310,61 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
     w.simulate_keystrokes("escape");
     w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
 }
+
+#[gpui_kit::test]
+fn history_live_feedback_tracks_user_actions_without_speaking_log_traffic(cx: &mut TestAppContext) {
+    fn feedback(tree: &str) -> String {
+        let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+        let mut live = dump["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|node| node["aria"]["role"] == "Status");
+        let node = live.next().expect("history live region");
+        assert!(live.next().is_none());
+        assert_eq!(node["aria"]["label"], node["aria"]["value"]);
+        node["aria"]["value"].as_str().unwrap_or_default().into()
+    }
+    let (view, w) = open(cx);
+    let context = Default::default();
+    view.update(w, |v, cx| v.receive(saved(prior(), &context), cx));
+    assert_eq!(feedback(&tree(w)), "Saved history");
+    w.simulate_keystrokes("p r i o r");
+    let pause = std::time::Duration::from_millis(300);
+    assert_eq!(feedback(&tree(w)), "");
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "1 request");
+    w.simulate_keystrokes("down");
+    assert_eq!(feedback(&tree(w)), "Selected request 1 of 1");
+    w.update(|_, cx| theme::apply(cx, gpui_kit::component::ThemeMode::Dark, None));
+    assert_eq!(feedback(&tree(w)), "Selected request 1 of 1");
+    let rows = vec![prior()[0].clone(), sample_row("next", "GET", "/prior-two")].into();
+    view.update(w, |v, cx| v.receive(saved(rows, &context), cx));
+    let updated = tree(w);
+    assert!(updated.contains("2 requests"));
+    assert_eq!(feedback(&updated), "");
+    w.simulate_keystrokes("z");
+    w.executor().advance_clock(pause);
+    assert!(feedback(&tree(w)).contains("No matching requests"));
+    w.simulate_keystrokes("backspace");
+    view.update(w, |v, cx| {
+        let mut revoked = saved(prior(), &context);
+        revoked.access.as_mut().unwrap().source = AccessSource::Denied;
+        v.receive(revoked, cx);
+    });
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "Access denied");
+    for (event, label) in [
+        (Event::Incompatible, "Incompatible version"),
+        (Event::Denied, "Access denied"),
+    ] {
+        view.update(w, |v, cx| {
+            let mut update = saved(prior(), &context);
+            update.observation = observe(event);
+            v.receive(update, cx);
+        });
+        let state = tree(w);
+        assert_eq!(feedback(&state), label);
+        assert!(!state.contains("prior"));
+    }
+}
