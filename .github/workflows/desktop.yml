@@ -58,7 +58,7 @@ jobs:
         with:
           name: opsmaru-desktop-${{ matrix.host }}-${{ github.sha }}
           path: |
-            dist/opsmaru-desktop-*-${{ matrix.host }}.tar
-            dist/opsmaru-desktop-*-${{ matrix.host }}.json
+            dist/${{ github.sha }}/opsmaru-desktop-*-${{ matrix.host }}.tar
+            dist/${{ github.sha }}/opsmaru-desktop-*-${{ matrix.host }}.json
           if-no-files-found: error
           retention-days: 14

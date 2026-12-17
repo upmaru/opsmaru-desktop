@@ -15,6 +15,8 @@ LINUX = "x86_64-unknown-linux-gnu"
 BASELINES = {MAC: "macOS 15.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan"}
 # These are gateway payload versions, independent of the internal observation schema.
 PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}}, LINUX: {}}
+# Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
+LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 ICONS = ("check", "circle-check", "circle-x", "triangle-alert", "info",
          "layout-dashboard", "globe", "file-text")
 RESOURCES = [f"icons/{name}.svg" for name in ICONS]
@@ -53,10 +55,10 @@ def check_binary(binary, target, resources):
     for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA",
                    b"Component gallery", b"com.upmaru.opsmaru.design-review"):
         require(marker not in binary, "design review data in production")
-    require(set(resources) == set(RESOURCES), "unexpected resource inventory")
+    require(isinstance(resources, dict) and set(resources) == set(RESOURCES), "unexpected resource inventory")
     for name, item in resources.items():
         offset, size = item["offset"], item["size"]
-        require(0 <= offset < offset + size <= len(binary)
+        require(type(offset) is int and type(size) is int and 0 <= offset < offset + size <= len(binary)
                 and name.encode() in binary
                 and sha(binary[offset:offset + size]) == item["sha256"],
                 f"missing or damaged resource: {name}")
@@ -67,7 +69,7 @@ def verify(package, manifest, pin):
     require(sha(package) == pin["sha256"], "archive digest mismatch")
     require(sha(manifest) == pin["manifest_sha256"], "manifest digest mismatch")
     data = json.loads(manifest)
-    require(data["schema"] == 1, "unknown manifest schema")
+    require(type(data["schema"]) is int and data["schema"] == 1, "unknown manifest schema")
     for key in ("target", "revision", "version", "sha256"):
         require(data[key] == pin[key], f"{key} mismatch")
     require(re.fullmatch("[0-9a-f]{40}", data["revision"]), "expected full Git revision")
@@ -75,10 +77,13 @@ def verify(package, manifest, pin):
     target = data["target"]
     require(target in BASELINES and data["minimum_platform"] == BASELINES[target],
             "unexpected platform baseline")
-    require(data["libraries"] and all(isinstance(lib, str) and lib for lib in data["libraries"]),
+    libs = data["libraries"]
+    require(isinstance(libs, list) and libs and all(isinstance(lib, str) and lib for lib in libs),
             "missing runtime libraries")
-    require(data["protocols"] == PROTOCOLS[target], "unexpected protocol range")
+    require(json.dumps(data["protocols"], sort_keys=True) == json.dumps(PROTOCOLS[target], sort_keys=True),
+            "unexpected protocol range")
     if target == LINUX:
+        require(LINUX_LOADERS.issubset(libs), "missing runtime loaders")
         require(pin["protocol"] == "offline", "no live Omacus protocol")
     else:
         require(pin["protocol"] == "macus-live-v1", "incompatible Macus protocol")
@@ -110,7 +115,7 @@ def libraries(path, target):
         require(versions and max((int(a), int(b)) for a, b in versions) <= (2, 39),
                 "unsupported glibc requirement")
     require(names, "cannot determine linked libraries")
-    return sorted(set(names))
+    return sorted(set(names) | LINUX_LOADERS if target == LINUX else set(names))
 
 
 def clean_revision():
@@ -150,6 +155,7 @@ def build(target, output):
     }
     manifest = (json.dumps(info, sort_keys=True, indent=2) + "\n").encode()
     require(clean_revision() == revision, "checkout changed during build")
+    output = output / revision
     output.mkdir(parents=True, exist_ok=True)
     stem = f"{APP}-{version}-{target}"
     for suffix, content in ((".tar", package), (".json", manifest)):

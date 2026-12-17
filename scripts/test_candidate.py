@@ -22,9 +22,11 @@ class Consumer(unittest.TestCase):
                           for name in c.RESOURCES},
             "executable_size": len(self.binary), "sha256": c.sha(self.package),
         }
+        # Reviewed fixture pins. Never derive the accepted values from the download.
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
-            "sha256": c.sha(self.package), "manifest_sha256": c.sha(self.manifest()),
+            "sha256": "9ea97fdd879e144a8ad8767e374c17b87bf0a254dc8f141dda75dec45b14148a",
+            "manifest_sha256": "e3467241b458ba3b9999bdc2a0899da433a5a44ee75108b16ea3f0be9c9000dc",
             "protocol": "macus-live-v1",
         }
 
@@ -73,7 +75,8 @@ class Consumer(unittest.TestCase):
             self.verify()
 
     def test_linux_requires_explicit_offline_selection(self):
-        self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX], protocols={})
+        self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX], protocols={},
+                         libraries=["libc.so.6", "libvulkan.so.1", "libwayland-client.so.0"])
         self.pin.update(target=c.LINUX, protocol="omacus-v1")
         elf = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00>\x00" + self.binary[16:]
         self.info["executable_size"] = len(elf)
@@ -84,6 +87,10 @@ class Consumer(unittest.TestCase):
             self.verify()
         self.pin["protocol"] = "offline"
         self.assertEqual(self.verify(), elf)
+        self.info["libraries"].remove("libvulkan.so.1")
+        self.repin(self.package)
+        with self.assertRaisesRegex(ValueError, "runtime loaders"):
+            self.verify()
         self.info["protocols"] = {"omacus": {"min": 1, "max": 1}}
         self.repin(self.package)
         with self.assertRaisesRegex(ValueError, "protocol range"):
