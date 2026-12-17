@@ -311,20 +311,78 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
     w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
 }
 
+fn feedback(tree: &str) -> String {
+    let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+    let mut live = dump["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|node| node["aria"]["role"] == "Status");
+    let node = live.next().expect("history live region");
+    assert!(live.next().is_none());
+    assert_eq!(node["aria"]["label"], node["aria"]["value"]);
+    node["aria"]["value"].as_str().unwrap_or_default().into()
+}
+
+#[gpui_kit::test]
+fn filter_announcement_survives_source_changes(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let context = Default::default();
+    let update = |source, rows| {
+        let mut data = saved(rows, &context);
+        data.access.as_mut().unwrap().source = source;
+        data
+    };
+    let rows = prior();
+    view.update(w, |v, cx| {
+        v.receive(update(AccessSource::CatchingUp, rows.clone()), cx)
+    });
+    assert_eq!(feedback(&tree(w)), "Catching up with local history");
+    w.simulate_keystrokes("p r i o r");
+    assert_eq!(feedback(&tree(w)), "");
+    w.executor()
+        .advance_clock(std::time::Duration::from_millis(240));
+    view.update(w, |v, cx| v.receive(update(AccessSource::Live, rows), cx));
+    // Let the original deadline pass. Orca needs a pause after the source change.
+    w.executor()
+        .advance_clock(std::time::Duration::from_millis(20));
+    assert_eq!(feedback(&tree(w)), "Live history");
+    let pause = std::time::Duration::from_millis(300);
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "1 request");
+
+    // A replacement search during the pause must speak the latest result.
+    w.simulate_keystrokes("z");
+    assert!(tree(w).contains("No matching requests"));
+    let fresh = vec![
+        sample_row("a", "GET", "/priorz/1"),
+        sample_row("b", "GET", "/priorz/2"),
+    ]
+    .into();
+    view.update(w, |v, cx| v.receive(update(AccessSource::Saved, fresh), cx));
+    assert_eq!(feedback(&tree(w)), "Saved history");
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "2 requests");
+
+    // Restoring access must not resurrect a revoked announcement.
+    w.simulate_keystrokes("backspace");
+    view.update(w, |v, cx| {
+        v.receive(update(AccessSource::Denied, prior()), cx)
+    });
+    assert_eq!(feedback(&tree(w)), "Access denied");
+    view.update(w, |v, cx| {
+        v.receive(update(AccessSource::Live, prior()), cx)
+    });
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "Live history");
+
+    w.simulate_keystrokes("p down");
+    w.executor().advance_clock(pause);
+    assert_eq!(feedback(&tree(w)), "Selected request 1 of 1");
+}
+
 #[gpui_kit::test]
 fn history_live_feedback_tracks_user_actions_without_speaking_log_traffic(cx: &mut TestAppContext) {
-    fn feedback(tree: &str) -> String {
-        let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
-        let mut live = dump["nodes"]
-            .as_object()
-            .unwrap()
-            .values()
-            .filter(|node| node["aria"]["role"] == "Status");
-        let node = live.next().expect("history live region");
-        assert!(live.next().is_none());
-        assert_eq!(node["aria"]["label"], node["aria"]["value"]);
-        node["aria"]["value"].as_str().unwrap_or_default().into()
-    }
     let (view, w) = open(cx);
     let context = Default::default();
     view.update(w, |v, cx| v.receive(saved(prior(), &context), cx));

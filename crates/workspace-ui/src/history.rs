@@ -177,9 +177,6 @@ impl Controls {
 enum Feedback {
     #[default]
     Source,
-    Waiting {
-        _timer: gpui_kit::Task<()>,
-    },
     Filter,
     Selection,
     Silent,
@@ -188,6 +185,7 @@ enum Feedback {
 #[derive(Default)]
 pub(super) struct History {
     feedback: Feedback,
+    filter_timer: Option<gpui_kit::Task<()>>,
     data: Access,
     controls: Option<Controls>,
     pending: Option<Arc<AtomicBool>>,
@@ -243,20 +241,27 @@ impl History {
         if !self.data.context.same_reader(&data.context) {
             *self = Self::default();
         }
-        if self.data.source != data.source {
-            self.feedback = Feedback::Source;
-        } else if changed
-            && self.pending.is_none()
-            && !matches!(self.feedback, Feedback::Waiting { .. })
-        {
-            self.feedback = Feedback::Silent;
-        }
+        let source_changed = self.data.source != data.source;
         self.data = data;
         if self.blocked() {
+            self.filter_timer = None;
+            self.feedback = Feedback::Silent;
             self.cancel();
             self.data.rows = Arc::default();
             self.controls = None;
             return;
+        }
+        if source_changed {
+            // Give the source announcement room before the requested count,
+            // even if the typing pause ended while the search was running.
+            if self.filter_timer.is_some()
+                || (matches!(self.feedback, Feedback::Filter) && self.pending.is_some())
+            {
+                self.schedule_filter_feedback(cx);
+            }
+            self.feedback = Feedback::Source;
+        } else if changed && self.pending.is_none() {
+            self.feedback = Feedback::Silent;
         }
         if changed {
             self.search(cx);
@@ -264,22 +269,24 @@ impl History {
     }
 
     fn filter_changed(&mut self, cx: &mut Context<Workspace>) {
-        // Orca coalesces rapid announcements. Filter immediately, but wait for
-        // a pause in typing before speaking the latest completed result.
-        // Replacing this state (including revocation) drops the previous task.
+        self.feedback = Feedback::Silent;
+        self.schedule_filter_feedback(cx);
+        self.search(cx);
+    }
+
+    // Orca coalesces rapid announcements. Delay only the spoken count.
+    fn schedule_filter_feedback(&mut self, cx: &mut Context<Workspace>) {
         let delay = cx
             .background_executor()
             .timer(std::time::Duration::from_millis(250));
-        self.feedback = Feedback::Waiting {
-            _timer: cx.spawn(async move |view, cx| {
-                delay.await;
-                let _ = view.update(cx, |view, cx| {
-                    view.history.feedback = Feedback::Filter;
-                    cx.notify();
-                });
-            }),
-        };
-        self.search(cx);
+        self.filter_timer = Some(cx.spawn(async move |view, cx| {
+            delay.await;
+            let _ = view.update(cx, |view, cx| {
+                view.history.filter_timer = None;
+                view.history.feedback = Feedback::Filter;
+                cx.notify();
+            });
+        }));
     }
 
     fn search(&mut self, cx: &mut Context<Workspace>) {
@@ -345,6 +352,7 @@ impl History {
             if n == 0 {
                 return;
             }
+            self.filter_timer = None;
             self.feedback = Feedback::Selection;
             let index = match state.selected_row() {
                 None => 0,
