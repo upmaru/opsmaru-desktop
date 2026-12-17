@@ -16,6 +16,8 @@ Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md)
 
 Users install their platform's product. Closing the desktop leaves the local service and its work running. Future access to an Opsmaru organization requires a separate managed session. Signing in never registers the local machine.
 
+[Build and verify a desktop candidate](docs/candidates.md) before handing it to a product packager. The Linux candidate currently supports offline review only.
+
 ## Run the workspace
 
 Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standard backend and includes the lockfile. Use Apple Silicon macOS with Xcode and its command line tools, or x86-64 Linux with a native Wayland session. See [native CI](.github/workflows/desktop.yml) for Ubuntu build packages. The launch commands below use the repository toolchain. Unset any shell-wide `RUSTUP_TOOLCHAIN` override first.

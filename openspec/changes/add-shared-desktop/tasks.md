@@ -24,8 +24,8 @@
 
 ## 4. Candidate archives and consumer checks
 
-- [ ] 4.1 Build each target's candidate independently. Check the executable and resource inventory excludes fixtures, installers, runtime services and an independent updater. Document target baselines and required libraries.
-- [ ] 4.2 Generate a manifest and external archive digest. Verify an independently pinned candidate and reject changed bytes, wrong revision or architecture, missing assets and incompatible contracts in consumer tests.
+- [x] 4.1 Build each target's candidate independently. Check the executable and resource inventory excludes fixtures, installers, runtime services and an independent updater. Document target baselines and required libraries.
+- [x] 4.2 Generate a manifest and external archive digest. Verify an independently pinned candidate and reject changed bytes, wrong revision or architecture, missing assets and incompatible contracts in consumer tests.
 - [ ] 4.3 Test each available candidate with the corresponding product assembly workflow. Record the exact pair and demonstrate that an invalid candidate leaves the prior pair intact. Keep public release approval separate.
 
 ## 5. Opt-in platform qualification
