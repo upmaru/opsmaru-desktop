@@ -71,6 +71,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 The isolation check audits the GPUI Kit features of each binary, workspace dependencies and markers in both debug executables. A separate test rasterizes the bundled checkmark offline. It does not sandbox the process. Tests inject observations and inspect the headless GPUI accessibility tree. Live connections, VoiceOver and Orca use, packaging and platform performance need separate verification.
 
+See the [design verification results](docs/design-verification.md) for native builds, Orca observations, performance comparisons and the remaining VoiceOver check.
+
 ## Review a proposal
 
 Browse [active changes](openspec/changes) or [open pull requests](https://github.com/upmaru/opsmaru-desktop/pulls). Each change includes a proposal, design, capability requirements and verification tasks. Accepted specs live under [openspec/specs](openspec/specs) after archival.
