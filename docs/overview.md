@@ -33,3 +33,12 @@ cargo run --locked -p design-review --example overview -- target/overview
 The example uses GPUI's headless renderer and bundled icons. It writes 16 PNGs covering Healthy, Interrupted, Missing and Denied at both sizes in Light and Dark. File names use logical width. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances, then check the stacked cards by scrolling in the interactive review.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
+
+## Comparison at `88c66c8`
+
+The [native checks](https://github.com/upmaru/opsmaru-desktop/actions/runs/50366811054) cover locked workspace builds and tests, formatting, Clippy and isolation on Apple Silicon macOS and x86-64 Linux. The local macOS run passed 68 tests. The following comparison used GPUI's Metal renderer and the [reference layout](../openspec/changes/align-workspace-overview/design.md).
+
+- Rendered Healthy, Interrupted, Missing and Denied at 960 × 640 and 800 × 540 in both appearances. All 16 frames reproduced byte for byte in a second render. Each retained the sample label, local context, selected row and footer. The initial footer divider stopped short and the ready explanation repeated the badge. The final frames use the full footer width and a single short summary.
+- At standard width the readings, Workspace facts and two Inspect cards follow the reference without overlap. At compact width the cards stack below the facts and need vertical scrolling. The interrupted explanation wraps. The last known target and health remain labeled, while Missing and Denied show no target. The header can shorten a long target. Layout and accessibility tests retain its full value in Workspace, including after a resize or appearance change.
+- GPUI interaction tests reached the last action by keyboard, scrolled focus into view, activated both destinations, recovered focus after loss of history and kept history inactive on Overview. Palette tests passed the 4.5:1 text and 3:1 focus and indicator thresholds. Chrome tests preserved native control space, continuous sidebar tint and opaque content. Binary checks kept the sample controls in the offline reviewer.
+- These are synthetic layout, accessibility tree and palette checks. They do not qualify native compositor blur, screen reader speech, a live runtime, installed hardware or distribution.
