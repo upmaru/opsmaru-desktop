@@ -16,5 +16,5 @@
 ## 3. Packaged compatibility
 
 - [x] 3.1 Add the explicit read-only diagnostic and document its output and exit behavior. In a synthetic bundle, verify it uses the same adapter, rejects extra arguments, reports incompatible helpers and never opens a window, reads credentials or starts services.
-- [ ] 3.2 Run the locked build, tests, formatting, Clippy and isolation checks on both native targets. Produce and verify the Apple Silicon candidate from a clean revision. Record fixture coverage separately from product results.
-- [ ] 3.3 With Macus, qualify the exact candidate in the product assembly check. Record the desktop and Macus revisions, target, reviewed digests, helper and server identity, diagnostic result and failed replacement preserving the previous pair. Leave Macus task 4.1 open until the product verifies the pair and CLI fixtures. Track installed hardware and distribution acceptance separately.
+- [x] 3.2 Run the locked build, tests, formatting, Clippy and isolation checks on both native targets. Produce and verify the Apple Silicon candidate from a clean revision. Record fixture coverage separately from product results.
+- [x] 3.3 With Macus, qualify the exact candidate in the product assembly check. Record the desktop and Macus revisions, target, reviewed digests, helper and server identity, diagnostic result and failed replacement preserving the previous pair. Leave Macus task 4.1 open until the product verifies the pair and CLI fixtures. Track installed hardware and distribution acceptance separately.
