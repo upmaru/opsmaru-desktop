@@ -6,7 +6,7 @@ The desktop observes a Macus runtime but cannot yet ask its own installation to 
 
 ## What Changes
 
-- Add a macOS adapter for a small set of typed requests to the enclosing application's `Contents/Helpers/macus`. The first usable result is a qualified call from a packaged test client to its own helper.
+- Add a macOS adapter for a small set of typed requests to the enclosing application's `Contents/Helpers/macus`. The first usable result is a qualified call from the packaged desktop to its own helper.
 - Decode command-specific JSON, keep progress separate, bound both output streams and support cancellation without blocking the UI.
 - Give Macus a repeatable way to test the adapter in an exact desktop and helper pair. Keep observation independent of helper availability.
 

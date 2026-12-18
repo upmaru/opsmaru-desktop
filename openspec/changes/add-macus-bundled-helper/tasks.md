@@ -2,7 +2,7 @@
 
 ## 1. Executable and request boundary
 
-- [ ] 1.1 Add a macOS-only adapter with fixed request types and document their arguments and allowed environment. Test both setup modes, both removal modes and capabilities with a recording fixture. Verify no caller-supplied path, state, shell, arbitrary arguments or fixture switches reach the child.
+- [ ] 1.1 Add a macOS-only adapter with fixed request types and document their arguments and allowed environment. Test refusal of a non-default selection. Test both setup modes, both removal modes and capabilities with a recording fixture. Verify no caller-supplied path, state, shell, arbitrary arguments or fixture switches reach the child.
 - [ ] 1.2 Resolve and bind the enclosing helper on Apple Silicon. Exercise a bundle with spaces, a hostile PATH, a second installed copy, missing or non-executable files, links, traversal and executable replacement. Verify every refusal leaves the substitute unexecuted.
 - [ ] 1.3 Extend dependency isolation checks and verify the Linux, offline review and shared presentation builds have no helper access. Test that opening a window, subscribing and reconnecting never spawn a child.
 

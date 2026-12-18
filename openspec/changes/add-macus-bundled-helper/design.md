@@ -14,7 +14,7 @@ Give the production macOS adapter a narrow interface for an explicitly requested
 
 Use a macOS-only adapter outside the observer and shared views. Take the physical application executable as the anchor. Require the installed layout `<name>.app/Contents/MacOS/Macus` and derive the sibling `Contents/Helpers/macus`. Validate the bundle components and helper without following links. Require a regular executable within the same bundle. Reject redirects, traversal, missing files and changes of identity between validation and launch. Bind execution to the verified file identity and fail closed if the platform cannot do so. A path prefix or a one-time check at app startup can accept a replacement.
 
-Use a typed request with no executable, shell, environment override or free-form arguments from the caller. Start with closed stdin and a minimal environment. Exclude state overrides (`MACUS_STATE_DIR`, `TIM_STATE_DIR`), fixture and draft flags, loader overrides and credentials. Preserve the owner's normal CLI discovery for standard setup without ever using PATH to locate the helper. Validate the returned state against the default state selected for this action. No app launch, observation event or reconnect triggers a child.
+Use a typed request with no executable, shell, environment override or free-form arguments from the caller. Reject a mutation for a non-default selection before launch. Silently redirecting it to the default state would affect a different runtime. Start with closed stdin and a minimal environment. Exclude state overrides (`MACUS_STATE_DIR`, `TIM_STATE_DIR`), fixture and draft flags, loader overrides and credentials. Preserve the owner's normal CLI discovery for standard setup without ever using PATH to locate the helper. Validate the returned state against the default state selected for this action. Opening a window, receiving an observation or reconnecting never triggers a child.
 
 ### Bind each result to one request
 
@@ -24,11 +24,11 @@ Use the [CLI contract](https://github.com/upmaru/macus/blob/80dc95b2113f00b78c3b
 | --- | --- | --- |
 | Explicit compatibility check | `capabilities --json` | `platform` equal to `darwin`, matching `architecture`, `virtualization` equal to `apple-vz` and boolean `supported`, `nested_virtualization` and `virtiofs` |
 | Standard setup | `start --json --progress plain` | Ready and connected, matching default state and client result |
-| Setup without local client configuration | `start --without-client --json --progress plain` | Ready, disconnected, no installation, `client_setup` equal to `skipped` and setup guidance |
+| Setup without local client configuration | `start --without-client --json --progress plain` | Ready, `connected` and `installed` both false, matching default state, `client_setup` equal to `skipped` and setup guidance |
 | Remove owned services | `services remove --json` | Matching state and boolean `removed`, including false on a no-op |
 | Recover moved bundle | `services remove --stale --json` | Same result contract, available only as a distinct request |
 
-Decode exactly one JSON object on stdout for exit 0. Accept additive fields while requiring the expected types and mutually consistent fields. For failure, require empty stdout and parse the final error envelope on stderr after any plain progress. Never parse progress text as a result. Map the code rather than matching a localized message.
+Decode exactly one JSON object on stdout for exit 0. Accept additive fields while requiring the expected types and mutually consistent fields. For failure, require empty stdout and parse the final error envelope on stderr after any plain progress. Never parse progress text as a result. Use the stable code for classification. Messages can vary by locale.
 
 | Helper signal | Adapter outcome |
 | --- | --- |
@@ -45,7 +45,7 @@ Accept operational errors on exit 1 and usage errors with `invalid_request` on e
 
 ### Own the process to completion
 
-Run off the GPUI thread. Serialize operations for the default state. Give each request a generation and one terminal result. Drain stdout and stderr concurrently with independent 1 MiB byte ceilings per invocation, counted before decoding. Use bounded progress delivery so a slow consumer cannot stall the child. Enforce a monotonic deadline covering launch and output, using 10 seconds for the check, 1,800 for setup and 650 for removal.
+Run off the GPUI thread. Reject overlapping operations for the default state. Give each request a generation and one terminal result. Drain stdout and stderr concurrently with independent 1 MiB byte ceilings per invocation, counted before decoding. Use bounded progress delivery so a slow consumer cannot stall the child. Enforce a monotonic deadline covering launch and output, using 10 seconds for the check, 1,800 for setup and 650 for removal.
 
 On owner cancellation, context loss, deadline or excess output, stop accepting events, signal the owned child, and reap it. Allow a bounded five-second grace period before terminating a nonresponsive child. Bound pipe cleanup even when descendants hold descriptors. Never send signals to launchd services or unrelated processes. Cancellation cannot undo completed service changes. Observe the current state afresh before offering another operation. Closing an idle window has no effect on the runtime.
 

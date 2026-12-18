@@ -12,8 +12,13 @@ The macOS desktop SHALL execute only its own `Contents/Helpers/macus` for an exp
 
 #### Scenario: Another installation is first on PATH
 
-- **WHEN** a valid bundle requests an operation with another copy of Macus on PATH and environment variables selecting a different state
+- **WHEN** a valid bundle requests a default-state operation with another copy of Macus on PATH and environment variables selecting a different state
 - **THEN** only the enclosing helper receives the fixed arguments and the request targets the default state
+
+#### Scenario: A different state is selected
+
+- **WHEN** a mutation is requested while the app is observing a non-default state
+- **THEN** the adapter rejects the request without launching a child or changing the default runtime
 
 #### Scenario: A helper cannot be trusted
 
