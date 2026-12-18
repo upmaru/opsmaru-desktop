@@ -6,7 +6,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb, uniform_list,
 };
-use observation::{AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot};
+use observation::AccessSource;
 use workspace_ui::{
     Workspace, launch,
     theme::{self, palette},
@@ -14,32 +14,8 @@ use workspace_ui::{
 
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Scenario {
-    Healthy,
-    Starting,
-    Interrupted,
-    Recovered,
-    Missing,
-    Offline,
-    Unavailable,
-    Incompatible,
-    Denied,
-    Upgrading,
-}
-
-const SCENARIOS: [(&str, Scenario); 10] = [
-    ("Healthy", Scenario::Healthy),
-    ("Starting", Scenario::Starting),
-    ("Interrupted", Scenario::Interrupted),
-    ("Recovered", Scenario::Recovered),
-    ("Missing", Scenario::Missing),
-    ("Offline", Scenario::Offline),
-    ("Unavailable", Scenario::Unavailable),
-    ("Incompatible", Scenario::Incompatible),
-    ("Denied", Scenario::Denied),
-    ("Upgrading", Scenario::Upgrading),
-];
+mod sample;
+use sample::{SCENARIOS, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
         "Gateway",
@@ -83,52 +59,6 @@ fn sample_history() -> observation::Access {
     observation::Access {
         rows,
         ..Default::default()
-    }
-}
-
-fn sample(scenario: Scenario) -> observation::Update {
-    use Scenario::*;
-    let mut observation = Observation::new(Product::Macus, "Sample installation");
-    let verified = || {
-        Event::Authenticated(Snapshot {
-            principal: "sample-owner".into(),
-            target: "Cedar Lab 07".into(),
-            protocol: PROTOCOL,
-            health: if scenario == Starting {
-                Health::Starting
-            } else {
-                Health::Ready
-            },
-            access_history: matches!(scenario, Healthy | Starting | Recovered | Upgrading),
-        })
-    };
-    if scenario != Unavailable {
-        let generation = observation.begin();
-        let event = match scenario {
-            Denied => Event::Denied,
-            Missing => Event::Missing,
-            Offline => Event::Offline,
-            Incompatible => Event::Incompatible,
-            _ => verified(),
-        };
-        observation.apply(&generation, event);
-        if matches!(scenario, Interrupted | Recovered) {
-            observation.apply(&generation, Event::Offline);
-            if scenario == Recovered {
-                let retry = observation.begin();
-                observation.apply(&retry, verified());
-            }
-        }
-    }
-    let detail = if scenario == Upgrading {
-        "Upgrade · verifying · Instance access closed · Resources unavailable"
-    } else {
-        ""
-    };
-    observation::Update {
-        observation,
-        detail: detail.into(),
-        access: None,
     }
 }
 
@@ -634,7 +564,14 @@ mod interactions {
                         scenario,
                         Starting | Healthy | Recovered | Interrupted | Upgrading
                     );
-                    assert_eq!(tree.contains("Target: Cedar Lab 07"), verified);
+                    assert_eq!(
+                        tree.contains("Target: Cedar Lab 07"),
+                        verified && scenario != Interrupted
+                    );
+                    assert_eq!(
+                        tree.contains("Target: Last known · Cedar Lab 07"),
+                        scenario == Interrupted
+                    );
                     assert_eq!(tree.contains("Target: Unverified"), !verified);
                     assert_eq!(
                         tree.contains("Service health: Unknown. Freshness: Unavailable."),
