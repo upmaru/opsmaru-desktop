@@ -8,6 +8,8 @@ cargo run --locked -p opsmaru-desktop -- --state-dir "$HOME/.tama/incus-mac"
 
 Use `--state-dir PATH` or `--state-dir=PATH` once. The selection function accepts a saved Settings path after that override. This build has no Settings editor. With neither, the client checks `MACUS_STATE_DIR`, then `TIM_STATE_DIR`, then the home default shown above. An invalid selection stops discovery. It never chooses a different installation, creates state, runs the CLI or starts the service.
 
+The packaged app also exposes a separate [read-only helper diagnostic](macus-helper.md). Opening or reconnecting the workspace never runs that check.
+
 The window and Mac menu share a runtime subscription. Close the window to keep the menu status, choose **Show Macus** to return, or **Quit Macus** to end observation. Launch with `--no-menu` for a window alone. When the runtime is ready during an upgrade, check the phase and instance access separately. A stale snapshot is the previous authenticated reading.
 
 Select **Access history** to focus the request filter once access is verified. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Overview.
