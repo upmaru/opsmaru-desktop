@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 workspace = json.loads(subprocess.check_output([
     "cargo", "metadata", "--format-version", "1", "--locked", "--no-deps"
@@ -47,9 +48,26 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
+# The only production consumer of the new adapter is the macOS desktop.
+for package in workspace["packages"]:
+    deps = [d for d in package["dependencies"] if d["name"] == "macus-helper"]
+    if package["name"] == "opsmaru-desktop":
+        if len(deps) != 1 or deps[0]["target"] != 'cfg(target_os = "macos")':
+            raise SystemExit("Helper dependency must be macOS-only")
+    elif deps:
+        raise SystemExit(f"Unexpected helper dependency in {package['name']}")
+
+host = subprocess.check_output(["rustc", "-vV"], text=True)
+mac = "apple-darwin" in host
+if any(line.startswith("macus-helper ") for line in tree.splitlines()) != mac:
+    raise SystemExit("Helper linked on wrong platform")
+
 build = Path(workspace["target_directory"]) / "debug"
 production = (build / "opsmaru-desktop").read_bytes()
 review = (build / "design-review").read_bytes()
+marker = b"--check-macus-helper"
+if marker in review or (marker in production) != mac:
+    raise SystemExit("Helper diagnostic in wrong binary")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
@@ -60,4 +78,7 @@ for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Compone
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):
     if marker in review:
         raise SystemExit(f"Product path in review: {marker!r}")
+if mac:
+    subprocess.run([sys.executable, "-B", "scripts/check-diagnostic.py", build / "opsmaru-desktop"],
+                   check=True)
 print("Desktop dependency and binary separation checks passed.")

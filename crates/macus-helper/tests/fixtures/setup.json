@@ -1,0 +1,1 @@
+{"capabilities":{"host":{"platform":"darwin"}},"connected":true,"incus":"/opt/homebrew/bin/incus","installed":false,"next_commands":["incus list macus:"],"ready":true,"remote":"macus","server_ownership":"launchd","service_ownership":"launchd","state_directory":"/Users/example/.tama/incus-mac"}

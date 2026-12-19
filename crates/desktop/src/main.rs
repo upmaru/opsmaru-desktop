@@ -8,6 +8,26 @@ fn main() {
     use gpui_kit::prelude::*;
     use observation::{Observation, Product};
     use workspace_ui::Workspace;
+    // Dispatch before constructing GPUI or starting the observer. This is the
+    // sole CLI entry to the adapter. Mutations have no CLI forwarding path.
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if args
+        .iter()
+        .any(|arg| arg.as_encoded_bytes().starts_with(b"--check-macus-helper"))
+    {
+        let (status, code) = if args.len() != 1 || args[0] != "--check-macus-helper" {
+            ("invalid_request", 2)
+        } else {
+            match macus_helper::check() {
+                Ok(true) => ("compatible", 0),
+                Ok(false) => ("unsupported_host", 1),
+                Err(macus_helper::Error::Refused) => ("refused", 1),
+                Err(_) => ("incompatible", 1),
+            }
+        };
+        println!(r#"{{"status":"{status}"}}"#);
+        std::process::exit(code);
+    }
     workspace_ui::launch(
         "com.upmaru.macus.app",
         "Macus",
