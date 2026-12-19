@@ -18,7 +18,7 @@ Copy the files below into `crates/workspace-ui/assets/` and record the tag and s
 
 | File | Source |
 | --- | --- |
-| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.2.0 |
+| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.2.1 |
 | Host Grotesk 400, 500 and 600, JetBrains Mono 400 | Full TTF files from each font project, with its OFL text |
 
 `upmaru/design` is private, so a Cargo or Git dependency would break builds for anyone outside Upmaru and in CI. This repository is public and has no license yet. Add a notice that the names and logos identify Upmaru products and are not covered by any license the project adopts.
@@ -27,7 +27,7 @@ Copy the files below into `crates/workspace-ui/assets/` and record the tag and s
 
 Register `upmaru.json`, set its two entries as the Kit light and dark themes, then change the mode. Registering alone has no effect. This replaces the copied color assignments.
 
-Keep the small semantic palette for views, because Kit has no slot for status tints. Take its values from `tokens.json` and test that they match the theme file. The current `action` role does two jobs and must split. `action` becomes the ink fill of a primary button. `link` takes links, and `focus` takes the focus ring and the selected row's bar. Selected text and icons use ink.
+Keep the small semantic palette for views, because Kit has no slot for status tints. Take its values from `tokens.json` and test that they match the theme file. The current `action` role does two jobs and must split. `action` becomes the ink fill of a primary button. `link` takes links, and `focus` takes the focus ring and the bar of a selected history row. Selected text and icons use ink.
 
 Keep the rule that a supplied palette is accepted or rejected as a unit. A rejected palette falls back to the Upmaru theme for that mode.
 
@@ -64,7 +64,7 @@ AppKit rounds the macOS window and the compositor decides on Linux, so the app d
 
 ### Keep the frosted sidebar
 
-Keep the 78% light and 89% dark tint, now over `panel`, and take both values from the `glass` token. Labels on frosted glass must use `ink`. Over the worst backdrop `muted` reaches only 3.91:1 in Light and 2.94:1 in Dark, while `ink` reaches 9.57:1 and 5.67:1. On a solid sidebar, labels use `muted`. The status icon beside the connection may use its status color, which stays above 3:1 there.
+Keep the 78% light and 89% dark tint, now over `panel`, and take both values from the `glass` token. Labels on frosted glass must use `ink`. macOS blends the tint over the blur in sRGB, which we measured on a disposable window. Over the worst backdrop `muted` then reaches only 3.91:1 in Light, while `ink` reaches 9.57:1 in Light and 11.18:1 in Dark. On a solid sidebar, labels use `muted`. The status icon beside the connection may use its status color, which stays above 3:1 there.
 
 GPUI blurs what is behind the window, not content inside it. Anything that floats within the window stays solid `raised` with `radius-xl` corners.
 
@@ -109,11 +109,17 @@ Connection lost still shows retained facts, so it is stale. Offline has nothing 
 
 Show the flat mark beside the product name on both platforms, without a box, ring or recoloring. It is decorative. The product name stays the accessible heading. The mark has gradients, so draw it as an image. GPUI's `svg` element uses a single color.
 
+### Mark the open page in gray
+
+Fill the open page with `nav-selected` and set its label in semibold `ink`. Remove today's blue bar and blue label. The fill is `ink` at 8% in Light and 11% in Dark, so it works on the frosted and the solid sidebar. A page under the pointer gets half that strength. The label reaches 8.22:1 in Light and 8.08:1 in Dark over the worst backdrop.
+
+The fill is soft, so the weight carries the state without color, and assistive technology still hears which page is open. The blue `selected` fill with a bar was the alternative. It stays in Access history, but in the sidebar it competes with the content and looks foreign on macOS.
+
 ### Draw our own ring on sidebar pages
 
 Kit 1.0.0 draws its focus ring at a fixed 50% opacity. In Light that gives about 2.3:1, below the required 3:1. Controls with a border also get a solid border in the `focus` color and pass. Sidebar pages have no border, and the sidebar clips the sides of their ring.
 
-Turn off Kit's ring on sidebar pages and draw a solid 2 px `focus` ring inside the row, shown only for keyboard focus as Kit does. It reaches 5.41:1 in Light and 6.56:1 in Dark against the selected fill. Inset the selected bar so it stays distinct from the ring. Check every other borderless control for the same problem. A darker `ring` color was the alternative, but it would tint every input border too.
+Turn off Kit's ring on sidebar pages and draw a solid 2 px `focus` ring inside the row, shown only for keyboard focus as Kit does. On the open page it reaches 5.12:1 in Light and 6.56:1 in Dark on a solid sidebar, and 3.06:1 and 4.66:1 over the worst backdrop on the frosted one. A stronger fill in Light would fall below 3:1. Check every other borderless control for the same problem. A darker `ring` color was the alternative, but it would tint every input border too.
 
 ### Show the full request time
 

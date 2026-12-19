@@ -110,6 +110,15 @@ The sidebar SHALL show the flat Upmaru mark beside the product name on both plat
 - **WHEN** an owner opens Macus or Omacus in either appearance
 - **THEN** the sidebar shows the unaltered mark and the product name, and a screen reader announces only the name
 
+### Requirement: Open page in the sidebar
+
+The sidebar SHALL mark the open page with a neutral fill and a heavier label, without a bar or an accent color. The label MUST have at least 4.5:1 contrast on the solid and the frosted sidebar over light and dark backdrops. Assistive technology SHALL still be told which page is open.
+
+#### Scenario: Open a page
+
+- **WHEN** the owner opens another page in either appearance
+- **THEN** its label becomes heavier on a neutral fill, the previous page returns to normal, and only the new page is announced as open
+
 ### Requirement: Visible keyboard focus
 
 Every focusable control SHALL show keyboard focus with a solid indicator of at least 3:1 contrast against the colors beside it. The indicator MUST NOT be clipped and MUST stay distinct from selection.
