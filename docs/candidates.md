@@ -23,7 +23,7 @@ Each [native CI job](../.github/workflows/desktop.yml) builds its own locked rel
 
 Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
 
-The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. GPUI Kit embeds the assets. The manifest lists each workspace icon by path, byte offset, size and SHA-256 from the locked asset crate. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
+The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. GPUI Kit embeds the assets. The manifest lists each workspace icon by path, byte offset, size and SHA-256 from the locked asset crate. Consumers updating to the workspace header, readings and device footer must also verify `chevron-right`, `refresh-cw` and `square-terminal` in the icon inventory. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
 
 ## Verify before assembly
 

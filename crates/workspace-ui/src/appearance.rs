@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Choice {
+pub enum Choice {
     #[default]
     System,
     Light,
@@ -75,6 +75,12 @@ impl<V: Render> Desktop<V> {
         desktop
     }
 
+    pub fn choose(&mut self, choice: Choice, window: &Window, cx: &mut Context<Self>) {
+        self.choice = choice;
+        self.refresh(Some(window.appearance()), cx);
+        cx.notify();
+    }
+
     fn refresh(&self, appearance: Option<WindowAppearance>, cx: &mut Context<Self>) {
         theme::apply(cx, self.choice.resolve(appearance), None);
     }
@@ -97,9 +103,7 @@ impl<V: Render> Render for Desktop<V> {
             .children(buttons)
             .on_click(cx.listener(|this, indices: &Vec<usize>, w, cx| {
                 if let Some(&i) = indices.first() {
-                    this.choice = OPTIONS[i].0;
-                    this.refresh(Some(w.appearance()), cx);
-                    cx.notify();
+                    this.choose(OPTIONS[i].0, w, cx);
                 }
             }));
         let controls = div()

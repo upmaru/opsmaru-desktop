@@ -85,15 +85,33 @@ impl SidebarItem for Pages {
             .flex()
             .flex_col()
             .gap_1()
+            .child(
+                div()
+                    .px_3()
+                    .pb_1()
+                    .text_size(px(12.))
+                    .text_color(rgb(sidebar.label))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Workspace"),
+            )
             .children(pages)
     }
 }
 
 impl Workspace {
-    pub(super) fn navigation(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn navigation(
+        &self,
+        status: &panel::Status,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
         let sidebar = theme::sidebar(cx);
         let product = self.observation.product();
+        let device = if cfg!(target_os = "macos") {
+            "This Mac"
+        } else {
+            "This device"
+        };
         let brand = div()
             .flex()
             .items_center()
@@ -136,11 +154,36 @@ impl Workspace {
                     .child(Pages(cx.weak_entity()))
                     .footer(
                         div()
+                            .id("local-device")
+                            .w_full()
+                            .debug_selector(|| "local-device".into())
+                            .role(Role::Group)
+                            .aria_label(format!("{} · {}", device, status.connection))
+                            .border_t_1()
+                            .border_color(rgb(p.divider))
                             .px_3()
-                            .py_2()
-                            .text_sm()
+                            .py_3()
+                            .flex()
+                            .gap_3()
+                            .items_center()
                             .text_color(rgb(sidebar.label))
-                            .child("Local workspace"),
+                            .child(Icon::new(IconName::SquareTerminal))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(div().font_weight(FontWeight::MEDIUM).child(device))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap_1()
+                                            .items_center()
+                                            .text_sm()
+                                            .child(Icon::new(status.icon.clone()).size(px(14.)))
+                                            .child(status.connection),
+                                    ),
+                            ),
                     ),
             )
     }

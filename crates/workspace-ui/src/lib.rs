@@ -1,6 +1,6 @@
 //! Shared presentation. Only the caller supplies observations.
 mod appearance;
-pub use appearance::{Desktop, WindowLayout};
+pub use appearance::{Choice, Desktop, WindowLayout};
 mod history;
 mod navigation;
 mod panel;
@@ -153,6 +153,7 @@ pub struct Workspace {
     observation: Observation,
     page: usize,
     focus: [FocusHandle; 3],
+    inspect: [FocusHandle; 2],
     detail: String,
     history: history::History,
     observe: Option<Box<dyn Fn(bool, bool)>>,
@@ -165,8 +166,19 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(observation: Observation, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        let inspect = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        for handle in &inspect {
+            cx.on_focus(handle, window, |this, _, cx| {
+                // The last row includes both buttons even when the cards stack.
+                this.scroll
+                    .set_offset(gpui_kit::point(px(0.), -this.scroll.max_offset().y));
+                cx.notify();
+            })
+            .detach();
+        }
         window.focus(&focus[0], cx);
         Self {
+            inspect,
             observation,
             page: 0,
             focus,
@@ -302,10 +314,16 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.page_count() < 3 && self.inspect[1].is_focused(window) {
+            self.restore_focus = true;
+            self.removed = true;
+            self.scroll.set_offset(Default::default());
+        }
         if std::mem::take(&mut self.restore_focus) {
             window.focus(&self.focus[self.page], cx);
         }
         let p = palette(cx);
+        let status = panel::Status::new(&self.observation, p);
         let content = if self.page == 2 {
             let connection = self.observation.connection();
             if matches!(connection, Connection::Denied | Connection::Incompatible) {
@@ -326,7 +344,7 @@ impl Render for Workspace {
                 self.history.panel(window, cx).into_any_element()
             }
         } else {
-            self.panel(p).into_any_element()
+            self.panel(&status, p, cx).into_any_element()
         };
         div()
             .size_full()
@@ -383,14 +401,16 @@ impl Render for Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .child(self.navigation(cx))
+            .child(self.navigation(&status, cx))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_w_0()
                     .bg(rgb(p.canvas))
-                    .child(content),
+                    .flex_col()
+                    .child(status.header(TABS[self.page], p))
+                    .child(div().flex().flex_1().min_h_0().min_w_0().child(content)),
             )
     }
 }

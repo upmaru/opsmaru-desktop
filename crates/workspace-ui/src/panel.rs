@@ -4,6 +4,7 @@ use gpui_kit::{
     component::{
         Icon, IconName, Sizable,
         alert::Alert,
+        button::Button,
         description_list::DescriptionList,
         group_box::{GroupBox, GroupBoxVariants},
         live_region::LiveRegion,
@@ -12,17 +13,19 @@ use gpui_kit::{
 };
 use theme::Pair;
 
-struct Status {
-    connection: &'static str,
+pub(super) struct Status {
+    target: String,
+    health_label: &'static str,
+    pub(super) connection: &'static str,
     message: &'static str,
     health: &'static str,
     freshness: &'static str,
     tone: Pair,
-    icon: IconName,
+    pub(super) icon: IconName,
 }
 
 impl Status {
-    fn new(obs: &Observation, p: Palette) -> Self {
+    pub(super) fn new(obs: &Observation, p: Palette) -> Self {
         let (connection, message) = diagnostic(obs.connection());
         let health = obs.snapshot().map_or("Unknown", |s| match s.health {
             Health::Ready => "Ready",
@@ -47,7 +50,19 @@ impl Status {
                 IconName::Info,
             ),
         };
+        let stale = obs.freshness() == Freshness::Stale;
+        let target = match obs.snapshot() {
+            Some(s) if stale => format!("Last known · {}", s.target),
+            Some(s) => s.target.clone(),
+            None => "Unverified".into(),
+        };
         Self {
+            health_label: if stale {
+                "Last known health"
+            } else {
+                "Service health"
+            },
+            target,
             connection,
             message,
             health,
@@ -56,6 +71,127 @@ impl Status {
             icon,
         }
     }
+    pub(super) fn header(&self, page: &'static str, p: Palette) -> impl IntoElement + use<> {
+        div()
+            .id("context")
+            .debug_selector(|| "context".into())
+            .role(Role::Group)
+            .aria_label(format!("Local workspace, {page}, {}", self.target))
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(px(40.))
+            .px(px(theme::GUTTER))
+            .gap_2()
+            .border_b_1()
+            .border_color(rgb(p.divider))
+            .text_color(rgb(p.secondary))
+            .child("Local workspace")
+            .child(Icon::new(IconName::ChevronRight).xsmall())
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(p.text))
+                    .child(page),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_right()
+                    .truncate()
+                    .child(self.target.clone()),
+            )
+    }
+    fn badge(&self) -> impl IntoElement + use<> {
+        Tag::custom(
+            rgb(self.tone.fill).into(),
+            rgb(self.tone.text).into(),
+            rgb(self.tone.fill).into(),
+        )
+        .rounded_full()
+        .gap_1()
+        .text_size(px(12.))
+        .child(Icon::new(self.icon.clone()).small())
+        .child(self.connection)
+    }
+
+    fn readings(&self, p: Palette) -> impl IntoElement + use<> {
+        let reading = |label: &'static str, value: &'static str, icon: IconName, color: u32| {
+            div()
+                .id(label)
+                .role(Role::Group)
+                .aria_label(format!("{label}: {value}"))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_color(rgb(p.secondary))
+                        .child(Icon::new(icon).small())
+                        .child(div().text_sm().child(label)),
+                )
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(theme::HEADING))
+                        .text_color(rgb(color))
+                        .child(value),
+                )
+        };
+        let rule = || div().w_px().bg(rgb(p.divider));
+        div()
+            .debug_selector(|| "summary".into())
+            .flex()
+            .gap_3()
+            .child(reading(
+                self.health_label,
+                self.health,
+                IconName::LayoutDashboard,
+                p.text,
+            ))
+            .child(rule())
+            .child(reading(
+                "Connection",
+                self.connection,
+                IconName::Globe,
+                p.text,
+            ))
+            .child(rule())
+            .child(reading(
+                "Freshness",
+                self.freshness,
+                IconName::RefreshCw,
+                self.tone.text,
+            ))
+    }
+}
+
+fn group(id: &'static str, p: Palette) -> GroupBox {
+    GroupBox::new().id(id).fill().flex_shrink_0().content_style(
+        StyleRefinement::default()
+            .rounded(px(theme::CARD_RADIUS))
+            .border_1()
+            .border_color(rgb(p.divider)),
+    )
+}
+
+fn section(name: &'static str) -> impl IntoElement {
+    div()
+        .id(name)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(name)
+        .debug_selector(|| name.to_owned())
+        .flex_shrink_0()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(theme::HEADING))
+        .child(name)
 }
 
 fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
@@ -71,105 +207,130 @@ fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
 }
 
 impl Workspace {
-    pub(super) fn panel(&self, p: Palette) -> impl IntoElement + use<> {
+    fn inspect(&self, cx: &Context<Self>, p: Palette) -> impl IntoElement + use<> {
+        let card = |index: usize,
+                    icon: IconName,
+                    description: &'static str,
+                    action: &'static str| {
+            let button = Button::new(action)
+                .label(action)
+                .small()
+                .outline()
+                .track_focus(&self.inspect[index - 1])
+                .on_click(cx.listener(move |this, _, w, cx| this.select(index, w, cx)));
+            div()
+                .debug_selector(|| format!("card-{index}"))
+                .flex_1()
+                .min_w(px(280.))
+                .child(
+                    group(action, p).child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(Icon::new(icon).text_color(rgb(p.action)))
+                                    .child(
+                                        div().font_weight(FontWeight::SEMIBOLD).child(TABS[index]),
+                                    ),
+                            )
+                            .child(div().text_color(rgb(p.secondary)).child(description))
+                            .child(div().debug_selector(|| action.to_owned()).child(button)),
+                    ),
+                )
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap(px(theme::GAP))
+            .child(card(
+                1,
+                IconName::Globe,
+                "Check the local service and its access scope.",
+                "View connection",
+            ))
+            .when(self.page_count() == 3, |row| {
+                row.child(card(
+                    2,
+                    IconName::FileText,
+                    "Review requests recorded on this Mac.",
+                    "View history",
+                ))
+            })
+    }
+
+    pub(super) fn panel(
+        &self,
+        status: &Status,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let obs = &self.observation;
-        let status = Status::new(obs, p);
-        let target = obs.snapshot().map_or("Unverified", |s| s.target.as_str());
         let scope = match obs.snapshot() {
             None => "Unavailable",
             Some(s) if s.access_history => "Status and access history",
             Some(_) => "Status only",
         };
-        let health_label = if obs.freshness() == Freshness::Stale {
-            "Last known health"
-        } else {
-            "Service health"
-        };
         let announcement = format!(
-            "{}. {health_label}: {}. Freshness: {}. {} {}",
-            status.connection, status.health, status.freshness, status.message, self.detail
+            "{}. {}: {}. Freshness: {}. {} {}",
+            status.connection,
+            status.health_label,
+            status.health,
+            status.freshness,
+            status.message,
+            self.detail
         );
-        let tag = Tag::custom(
-            rgb(status.tone.fill).into(),
-            rgb(status.tone.text).into(),
-            rgb(status.tone.fill).into(),
-        )
-        .rounded_full()
-        .gap_1()
-        .text_size(px(12.))
-        .child(Icon::new(status.icon).small())
-        .child(status.connection);
-        let metric = |label, value: gpui_kit::AnyElement| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .items_start()
-                .flex_1()
-                .child(div().text_sm().text_color(rgb(p.secondary)).child(label))
-                .child(value)
+        let explanation = match (
+            self.page,
+            obs.connection(),
+            obs.snapshot().map(|s| s.health),
+        ) {
+            (0, Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
+                if cfg!(target_os = "macos") {
+                    "The local service is ready on this Mac."
+                } else {
+                    "The local service is ready on this device."
+                }
+            }
+            _ => status.message,
         };
-        let summary = div()
-            .debug_selector(|| "summary".into())
+        let message = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
-                LiveRegion::new("workspace-status", announcement.trim().to_owned())
-                    .absolute()
-                    .size_0()
-                    .overflow_hidden(),
-            )
-            .child(if self.page == 0 {
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(metric(
-                        health_label,
-                        div()
-                            .text_size(px(theme::HEADING))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(status.health)
-                            .into_any_element(),
-                    ))
-                    .child(metric("Connection", tag.into_any_element()))
-                    .child(metric(
-                        "Freshness",
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(status.tone.text))
-                            .child(status.freshness)
-                            .into_any_element(),
-                    ))
-            } else {
-                div().flex().items_center().child(tag)
-            })
-            .child(div().text_color(rgb(p.secondary)).child(status.message))
+            .gap_1()
+            .text_color(rgb(p.secondary))
+            .child(explanation)
             .when(!self.detail.is_empty(), |s| {
-                s.child(div().child(self.detail.clone()))
+                s.child(div().text_color(rgb(p.text)).child(self.detail.clone()))
             });
         let mut facts = DescriptionList::horizontal()
             .columns(1)
             .bordered(false)
             .label_width(px(150.))
             .item("Installation", fact("Installation", obs.installation()), 1)
-            .item("Target", fact("Target", target), 1);
+            .item("Target", fact("Target", &status.target), 1);
         if self.page == 1 {
             facts = facts
-                .item(health_label, fact(health_label, status.health), 1)
+                .item(
+                    status.health_label,
+                    fact(status.health_label, status.health),
+                    1,
+                )
                 .item("Freshness", fact("Freshness", status.freshness), 1);
         }
         let facts = facts.item("Last verified scope", fact("Last verified scope", scope), 1);
-        let group = |id| {
-            GroupBox::new().id(id).fill().flex_shrink_0().content_style(
-                StyleRefinement::default()
-                    .rounded(px(theme::CARD_RADIUS))
-                    .border_1()
-                    .border_color(rgb(p.divider)),
-            )
+        let title = match (self.page, obs.product()) {
+            (0, Product::Macus) => "Runtime overview",
+            (0, Product::Omacus) => "Service overview",
+            _ => TABS[self.page],
         };
-        div()
+        let page = div()
             .id("workspace-panel")
             .flex()
             .flex_col()
@@ -178,19 +339,50 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .p(px(theme::GUTTER))
+            .px(px(theme::GUTTER))
+            .py_4()
             .gap(px(theme::GAP))
             .child(
-                div()
-                    .id("page")
-                    .role(Role::Heading)
-                    .aria_label(TABS[self.page])
-                    .aria_level(1)
-                    .flex_shrink_0()
-                    .text_size(px(theme::TITLE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(TABS[self.page]),
+                LiveRegion::new("workspace-status", announcement.trim().to_owned())
+                    .absolute()
+                    .size_0()
+                    .overflow_hidden(),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .id("page")
+                            .debug_selector(|| "page".into())
+                            .role(Role::Heading)
+                            .aria_label(title)
+                            .aria_level(1)
+                            .text_size(px(theme::TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .when(self.page == 0, |row| row.child(status.badge())),
+            );
+        if self.page == 1 {
+            return page
+                .child(
+                    group("health", p)
+                        .child(
+                            div()
+                                .debug_selector(|| "summary".into())
+                                .flex()
+                                .items_center()
+                                .child(status.badge()),
+                        )
+                        .child(message),
+                )
+                .child(group("identity", p).child(facts));
+        }
+        page.child(message.flex_shrink_0())
             .when(self.removed, |s| {
                 s.child(
                     Alert::info(
@@ -200,7 +392,10 @@ impl Workspace {
                     .small(),
                 )
             })
-            .child(group("health").child(summary))
-            .child(group("identity").child(facts))
+            .child(group("health", p).child(status.readings(p)))
+            .child(section("Workspace"))
+            .child(group("identity", p).child(facts))
+            .child(section("Inspect"))
+            .child(self.inspect(cx, p))
     }
 }

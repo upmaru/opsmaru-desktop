@@ -26,7 +26,7 @@ Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standa
 cargo run --locked -p opsmaru-desktop
 ```
 
-The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux **Adapter unavailable** means the build has no live connection and has not inspected your installation. Overview and Connection show the local selection, target verification, health, freshness and diagnostics. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
+The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux **Adapter unavailable** means the build has no live connection and has not inspected your installation. The [workspace guide](docs/overview.md) explains the Overview readings, Inspect shortcuts, history access and synthetic screen comparisons. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
 
 ### Appearance
 

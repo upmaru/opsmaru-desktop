@@ -18,7 +18,8 @@ PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}}, LINUX: {}}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 ICONS = ("check", "circle-check", "circle-x", "triangle-alert", "info",
-         "layout-dashboard", "globe", "file-text")
+         "layout-dashboard", "globe", "file-text", "chevron-right", "refresh-cw",
+         "square-terminal")
 RESOURCES = [f"icons/{name}.svg" for name in ICONS]
 
 
