@@ -64,6 +64,33 @@ impl Bundle {
 }
 
 #[test]
+fn restored_path_cannot_hide_a_substituted_launch_image() {
+    let b = Bundle::new();
+    let contents = b.dir.parent().unwrap();
+    let substitute = contents.join("Substitute");
+    fs::create_dir(&substitute).unwrap();
+    let helper = b.dir.join("macus");
+    fs::copy(&helper, substitute.join("macus")).unwrap();
+
+    let test = contents.join("launch-swap");
+    assert!(
+        Command::new("/usr/bin/cc")
+            .args(["tests/launch_swap.c", "-o"])
+            .arg(&test)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = Command::new(test)
+        .current_dir(contents)
+        .arg(helper)
+        .status()
+        .unwrap();
+    assert!(!b.dir.join("calls").exists() && !substitute.join("calls").exists());
+    assert!(status.success(), "launch swap check failed: {status}");
+}
+
+#[test]
 fn only_the_original_native_image_can_run() {
     let b = Bundle::new();
     let path = b.dir.join("macus");
