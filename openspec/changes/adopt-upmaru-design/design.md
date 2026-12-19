@@ -1,0 +1,118 @@
+# Design
+
+## Context
+
+At `b219e8d`, `crates/workspace-ui/src/theme.rs` holds a hand-written light and dark palette and copies it over about 30 GPUI Kit colors. Text uses the system fonts. The views, appearance control and frosted sidebar already take their colors from that one palette.
+
+We tried the v0.1.1 files in a disposable copy of that revision on Apple Silicon with sample data. The themes loaded and rendered in both appearances at 960 × 640 and 800 × 540. Of 29 `workspace-ui` and `design-review` tests, 27 passed. The other two assert values of the old palette. Linux, native blur, screen readers and a packaged app were not covered.
+
+## Goals / Non-Goals
+
+Make the desktop recognizably Upmaru while keeping its layout, navigation, observation and access rules. Keep platform integration in this repository and shared visual choices in `upmaru/design`. Product packaging stays with Macus and Omacus.
+
+## Decisions
+
+### Copy files from a version tag
+
+Copy the files below into `crates/workspace-ui/assets/` and record the tag and source path of each beside them. Add a script that takes a tag, copies the `upmaru/design` files and changes nothing else, as the website does.
+
+| File | Source |
+| --- | --- |
+| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.1.1 |
+| Host Grotesk 400, 500 and 600, JetBrains Mono 400 | Full TTF files from each font project, with its OFL text |
+
+`upmaru/design` is private, so a Cargo or Git dependency would break builds for anyone outside Upmaru and in CI. This repository is public and has no license yet. Add a notice that the names and logos identify Upmaru products and are not covered by any license the project adopts.
+
+### Let the theme file drive GPUI Kit
+
+Register `upmaru.json`, set its two entries as the Kit light and dark themes, then change the mode. Registering alone has no effect. This replaces the copied color assignments.
+
+Keep the small semantic palette for views, because Kit has no slot for status tints. Take its values from `tokens.json` and test that they match the theme file. The current `action` role does two jobs and must split. `action` becomes the ink fill of a primary button. `link` takes links, and `focus` takes the focus ring and the selected row's bar. Selected text and icons use ink.
+
+Keep the rule that a supplied palette is accepted or rejected as a unit. A rejected palette falls back to the Upmaru theme for that mode.
+
+| Size | Now | New |
+| --- | ---: | ---: |
+| Page title | 29 | 20 |
+| Group heading and reading | 18 | 15 |
+| Text / records / small labels | 14 / 13 / 12 | unchanged |
+| Gutter | 22 | 16 |
+| Gap | 12 | unchanged |
+| Card / control radius | 11 / 7 | 12 / 8 |
+| Sidebar row height | 34 | 32 |
+
+The Overview breakpoint still works. Two cards need 572 px. The pane offers 704 px at 960 and 544 px at 800, so cards sit side by side and stack as before.
+
+### Keep the frosted sidebar
+
+Keep the 78% light and 89% dark tint, now over `panel`. Labels on frosted glass must use `ink`. Over the worst backdrop `muted` reaches only 3.91:1 in Light and 2.94:1 in Dark, while `ink` reaches 9.57:1 and 5.67:1. On a solid sidebar, labels use `muted`.
+
+When macOS asks for increased contrast at launch, also draw `line` as `control` and `muted` as `ink`.
+
+### Embed fonts under one family name
+
+Register the fonts before the first window opens. Two failures are silent, so test for both.
+
+- Some packages name each weight as a separate family, such as `Host Grotesk SemiBold`. GPUI then finds only the regular weight. The website's font files do this.
+- If JetBrains Mono is missing, records fall back to a proportional font.
+
+Use the full files so names and paths in other scripts still display, with the platform font as a fallback for anything they lack. Turn ligatures off in record values and paths.
+
+### Compose one asset source
+
+Kit's `Assets` embeds 101 icons. An icon outside that set draws nothing and reports no error. Embed only the extra icons we use with `icon_assets!` and fall back to `Assets`. `AllAssets` would add about 1 MB for icons we never show.
+
+| Thing | Icon | In `Assets` |
+| --- | --- | --- |
+| Access history | `rotate-ccw-clock` | No |
+| This Mac / this Linux device | `laptop` / `monitor` | No |
+| Stale | `clock-alert` | No |
+| Failed, denied, offline | `circle-x` | Yes |
+| Lost records | `triangle-alert` | Yes |
+
+Use the same source in production, design review and the headless renderer. Test that every icon the views name loads and draws at least one visible pixel.
+
+### Give each state one color
+
+| Connection | Color | Icon |
+| --- | --- | --- |
+| Connected | `ok` | `circle-check` |
+| Connecting | `live` | `info` |
+| Connection lost | `warn` | `clock-alert` |
+| Offline, access denied, incompatible version | `danger` | `circle-x` |
+| Setup required, adapter unavailable | `muted` on `panel` with a `line` border | `info` |
+
+Connection lost still shows retained facts, so it is stale. Offline has nothing to show and the service is unreachable. Setup and adapter states are neither progress nor failure and stay neutral. Text and icon continue to carry the meaning without color. Wording, announcements and access rules do not change. Do not use `ask` in this change, because nothing here waits for an approval.
+
+### Replace the letter with the mark
+
+Show the flat mark beside the product name on both platforms, without a box, ring or recoloring. It is decorative. The product name stays the accessible heading. The mark has gradients, so draw it as an image. GPUI's `svg` element uses a single color.
+
+### Draw our own ring on sidebar pages
+
+Kit 1.0.0 draws its focus ring at a fixed 50% opacity. In Light that gives about 2.3:1, below the required 3:1. Controls with a border also get a solid border in the `focus` color and pass. Sidebar pages have no border, and the sidebar clips the sides of their ring.
+
+Turn off Kit's ring on sidebar pages and draw a solid 2 px `focus` ring inside the row, shown only for keyboard focus as Kit does. It reaches 5.41:1 in Light and 6.56:1 in Dark against the selected fill. Inset the selected bar so it stays distinct from the ring. Check every other borderless control for the same problem. A darker `ring` color was the alternative, but it would tint every input border too.
+
+### Keep the time on the marker's line
+
+Lay out the loss marker and the time in a row and let only the time truncate. Use the `triangle-alert` icon in `warn` instead of a text symbol, whose shape depends on the font. Keep the accessible cell value and search text as they are. The marker needs its own accessible label.
+
+### Change the candidate inventory with its consumer
+
+List every embedded icon, font, theme and mark in the candidate manifest. The verifier looks for each path and its exact bytes in the executable, so serve them all through the asset source by path. Remove icons the views no longer use.
+
+Macus accepts only its own exact list and its own pinned hashes. An old pin keeps working with an old archive. A new archive fails until Macus updates its list and pin together, which is the intended result. Product bundles also need the OFL texts, because the archive holds only the executable.
+
+## Risks / Trade-offs
+
+- Font metrics can wrap or clip text that fits today. Check long names and the history columns at both sizes on both platforms.
+- Full fonts make the executable larger. Record the size before and after.
+- Linux resolves fonts differently from macOS. Test weights there before migrating the views.
+- A future design tag can change contrast. Keep the contrast tests here, including the frosted sidebar cases that `upmaru/design` does not check.
+
+## Migration Plan
+
+Land the design files, fonts and themes first, then icons, mark and status colors, then the ring and loss marker, then the candidate inventory. Each step leaves a working app and can be reverted alone. Compare the same synthetic scenarios before and after each step. Macus takes the result in a separate pull request and can return to its previous pin.
+
+Run the open [VoiceOver check](../add-desktop-design-system/tasks.md) (4.2) on the finished result so it covers the colors and focus ring that ship.
