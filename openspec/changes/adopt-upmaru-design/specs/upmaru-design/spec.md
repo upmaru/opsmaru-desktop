@@ -95,9 +95,19 @@ Every focusable control SHALL show keyboard focus with a solid indicator of at l
 - **WHEN** the owner moves focus to a selected or unselected sidebar page by keyboard in either appearance
 - **THEN** a complete ring surrounds the page, and the selected page can still be identified without color
 
-### Requirement: Readable loss marker
+### Requirement: Readable request times
 
-A request that follows lost records SHALL show the loss marker and its full time on one line in Access history. The marker MUST have an accessible label. Alternate rows SHALL remain distinguishable in both appearances.
+Access history SHALL show the complete time of every request in the format the Macus gateway writes, at the default column width. A request that follows lost records SHALL show the loss marker and its time on one line. The marker MUST have an accessible label. Alternate rows SHALL remain distinguishable in both appearances.
+
+#### Scenario: Gateway time
+
+- **WHEN** a request has a UTC time with milliseconds, such as `2026-11-23T10:15:02.412Z`
+- **THEN** every character is visible without resizing the column, with and without a loss marker
+
+#### Scenario: Longer time
+
+- **WHEN** a record holds a time longer than the gateway format
+- **THEN** the table marks it as shortened on the same line, widening the column reveals it in full, and assistive technology reads the complete value
 
 #### Scenario: Records were lost
 

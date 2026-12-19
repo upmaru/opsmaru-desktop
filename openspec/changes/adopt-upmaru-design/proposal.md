@@ -2,14 +2,14 @@
 
 ## Why
 
-The Upmaru website already uses the colors, type and logo from [upmaru/design](https://github.com/upmaru/design). The desktop has its own palette, system fonts and a letter in place of a logo, so Macus and Omacus look unrelated to the product they belong to. Two existing defects also make the workspace harder to use. The focus ring on a sidebar page is too faint in Light, and Access history cuts off the time of any request that follows lost records.
+The Upmaru website already uses the colors, type and logo from [upmaru/design](https://github.com/upmaru/design). The desktop has its own palette, system fonts and a letter in place of a logo, so Macus and Omacus look unrelated to the product they belong to. Two existing defects also make the workspace harder to use. The focus ring on a sidebar page is too faint in Light, and Access history cuts off the end of every request time, or most of it beside a loss marker.
 
 ## What Changes
 
 - Use the Upmaru Light and Upmaru Dark themes, Host Grotesk, JetBrains Mono and the flat mark from `upmaru/design` v0.1.1. Copy the files into this repository so builds stay offline and a design change arrives only with a reviewed update.
 - Give each color one meaning. Cyan is work in progress, green is healthy, amber is stale, red is failed, denied or offline. **Offline** changes from amber to red. **Connection lost** stays amber because it still shows last known facts.
 - Use the shared icon for each thing, including this device, history and stale data.
-- Draw a solid focus ring on sidebar pages. Keep the time readable beside the loss marker in Access history.
+- Draw a solid focus ring on sidebar pages. Show the full request time in Access history, with or without a loss marker.
 - Add the new icons, fonts, themes and mark to the candidate inventory that Macus checks.
 
 The first usable result is the existing workspace in the new themes and fonts, in both appearances and on both platforms.
@@ -18,7 +18,7 @@ The first usable result is the existing workspace in the new themes and fonts, i
 
 ### New Capabilities
 
-- `upmaru-design` covers the pinned design files, themes, type, status colors, product mark, focus ring and loss marker.
+- `upmaru-design` covers the pinned design files, themes, type, status colors, product mark, focus ring and request times.
 
 ### Modified Capabilities
 

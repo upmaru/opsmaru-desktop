@@ -16,7 +16,7 @@
 ## 3. Focus and Access history
 
 - [ ] 3.1 Draw the solid ring on sidebar pages and inset the selected bar. Audit the remaining focusable controls in production and the gallery. Measure rendered ring pixels at 3:1 or better in both appearances and check that no edge is clipped, with the solid and frosted sidebar.
-- [ ] 3.2 Put the loss marker and time on one line with an accessible label. Test dropped records, sequence gaps and both together at both window sizes. Verify unchanged search text, order, selection and bounded rendering with 50,000 rows.
+- [ ] 3.2 Put the loss marker and time on one line with an accessible label and widen the Time column. Give the sample history full gateway times. Test that a 24-character time is complete with and without a marker, in the bundled font on both platforms, and that a longer time is shortened with its full accessible value. Cover dropped records, sequence gaps and both together at both window sizes. Verify unchanged search text, order, selection and bounded rendering with 50,000 rows.
 
 ## 4. Candidate inventory
 

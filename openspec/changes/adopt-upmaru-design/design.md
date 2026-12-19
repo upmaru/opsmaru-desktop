@@ -94,9 +94,15 @@ Kit 1.0.0 draws its focus ring at a fixed 50% opacity. In Light that gives about
 
 Turn off Kit's ring on sidebar pages and draw a solid 2 px `focus` ring inside the row, shown only for keyboard focus as Kit does. It reaches 5.41:1 in Light and 6.56:1 in Dark against the selected fill. Inset the selected bar so it stays distinct from the ring. Check every other borderless control for the same problem. A darker `ring` color was the alternative, but it would tint every input border too.
 
-### Keep the time on the marker's line
+### Show the full request time
 
-Lay out the loss marker and the time in a row and let only the time truncate. Use the `triangle-alert` icon in `warn` instead of a text symbol, whose shape depends on the font. Keep the accessible cell value and search text as they are. The marker needs its own accessible label.
+The Macus gateway writes every time in one form, UTC with milliseconds, such as `2026-11-23T10:15:02.412Z`. That is 24 characters, about 187 px in the record font. With 16 px of cell padding it already exceeds the 202 px Time column, so each time loses its end today. Beside a loss marker the time also wraps to a second line and is cut off.
+
+Lay out the marker and the time in a row. Size the column for the marker, its gap, a 24-character time and the padding, which comes to 222 px. Use 224 px, which showed both cases in full in the trial. Reserve the marker's space in the column width only, so times without a marker keep their left edge. The table already scrolls sideways for the columns this moves.
+
+The adapter passes the time through unchanged, so an older or unexpected record can hold a longer value. Shorten that with an ellipsis. The owner can widen the column, and assistive technology reads the whole value. Measuring 50,000 rows to fit a value the gateway never writes is not worth the cost.
+
+Use the `triangle-alert` icon in `warn` instead of a text symbol, whose shape depends on the font. Keep the accessible cell value and search text as they are. The marker needs its own accessible label.
 
 ### Change the candidate inventory with its consumer
 
@@ -113,6 +119,6 @@ Macus accepts only its own exact list and its own pinned hashes. An old pin keep
 
 ## Migration Plan
 
-Land the design files, fonts and themes first, then icons, mark and status colors, then the ring and loss marker, then the candidate inventory. Each step leaves a working app and can be reverted alone. Compare the same synthetic scenarios before and after each step. Macus takes the result in a separate pull request and can return to its previous pin.
+Land the design files, fonts and themes first, then icons, mark and status colors, then the ring and request times, then the candidate inventory. Each step leaves a working app and can be reverted alone. Compare the same synthetic scenarios before and after each step. Macus takes the result in a separate pull request and can return to its previous pin.
 
 Run the open [VoiceOver check](../add-desktop-design-system/tasks.md) (4.2) on the finished result so it covers the colors and focus ring that ship.
