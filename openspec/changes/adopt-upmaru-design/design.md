@@ -2,13 +2,13 @@
 
 ## Context
 
-At `b219e8d`, `crates/workspace-ui/src/theme.rs` holds a hand-written light and dark palette and copies it over about 30 GPUI Kit colors. Text uses the system fonts. The views, appearance control and frosted sidebar already take their colors from that one palette.
+At `b219e8d`, `crates/workspace-ui/src/theme.rs` holds a hand-written light and dark palette and copies it over about 30 GPUI Kit colors. Text uses the system fonts. The views, appearance control and frosted sidebar already take their colors from that one palette. Above each page sit a 42 px strip with the appearance selector, a context line and the page title.
 
-We tried the v0.1.1 files in a disposable copy of that revision on Apple Silicon with sample data. The themes loaded and rendered in both appearances at 960 × 640 and 800 × 540. Of 29 `workspace-ui` and `design-review` tests, 27 passed. The other two assert values of the old palette. Linux, native blur, screen readers and a packaged app were not covered.
+We tried the v0.1.1 files in a disposable copy of that revision on Apple Silicon with sample data. The themes loaded and rendered in both appearances at 960 × 640 and 800 × 540. Of 29 `workspace-ui` and `design-review` tests, 27 passed. The other two assert values of the old palette. Linux, native blur, screen readers and a packaged app were not covered. Version 0.2.0 adds the window and glass rules, the `glass` and `radius-xl` tokens and new title bar colors. The trial did not cover those or the new header.
 
 ## Goals / Non-Goals
 
-Make the desktop recognizably Upmaru while keeping its layout, navigation, observation and access rules. Keep platform integration in this repository and shared visual choices in `upmaru/design`. Product packaging stays with Macus and Omacus.
+Make the desktop recognizably Upmaru and at home on each platform, while keeping its pages, navigation, observation and access rules. Keep platform integration in this repository and shared visual choices in `upmaru/design`. Product packaging stays with Macus and Omacus.
 
 ## Decisions
 
@@ -18,7 +18,7 @@ Copy the files below into `crates/workspace-ui/assets/` and record the tag and s
 
 | File | Source |
 | --- | --- |
-| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.1.1 |
+| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.2.0 |
 | Host Grotesk 400, 500 and 600, JetBrains Mono 400 | Full TTF files from each font project, with its OFL text |
 
 `upmaru/design` is private, so a Cargo or Git dependency would break builds for anyone outside Upmaru and in CI. This repository is public and has no license yet. Add a notice that the names and logos identify Upmaru products and are not covered by any license the project adopts.
@@ -40,12 +40,33 @@ Keep the rule that a supplied palette is accepted or rejected as a unit. A rejec
 | Gap | 12 | unchanged |
 | Card / control radius | 11 / 7 | 12 / 8 |
 | Sidebar row height | 34 | 32 |
+| Header | 42, then a context line and a title | 52 |
 
 The Overview breakpoint still works. Two cards need 572 px. The pane offers 704 px at 960 and 544 px at 800, so cards sit side by side and stack as before.
 
+### Put one header on the content
+
+Join the title strip, context line and page title into one 52 px header.
+
+| Part | Content |
+| --- | --- |
+| Title | The page heading in use today, such as Runtime overview |
+| Subtitle | Local workspace and the target, with **Last known** or **Unverified** as now |
+| Right side | The System, Light and Dark selector, without its visible "Appearance" label |
+
+The header uses `page`, like the content below it, with no border. It stays in place while the page scrolls. Its accessible name still gives the local workspace, page and target, and the selector keeps the name Appearance. The explanatory line and connection badge stay at the top of Overview. The subtitle can shorten a long target, because Workspace shows it in full.
+
+On macOS keep Kit's `TitleBar` without a fill or border, so empty space still drags the window and a double-click still follows the system setting. Center the native buttons in the new height, over the sidebar. On Linux the header does not move the window, and the window manager's decorations stay as they are.
+
+Keep this device and its connection at the bottom of the sidebar, without the divider above it. There is no status bar to remove, and none is added.
+
+AppKit rounds the macOS window and the compositor decides on Linux, so the app draws no window radius. A custom frame was the alternative, but it would fight both.
+
 ### Keep the frosted sidebar
 
-Keep the 78% light and 89% dark tint, now over `panel`. Labels on frosted glass must use `ink`. Over the worst backdrop `muted` reaches only 3.91:1 in Light and 2.94:1 in Dark, while `ink` reaches 9.57:1 and 5.67:1. On a solid sidebar, labels use `muted`.
+Keep the 78% light and 89% dark tint, now over `panel`, and take both values from the `glass` token. Labels on frosted glass must use `ink`. Over the worst backdrop `muted` reaches only 3.91:1 in Light and 2.94:1 in Dark, while `ink` reaches 9.57:1 and 5.67:1. On a solid sidebar, labels use `muted`. The status icon beside the connection may use its status color, which stays above 3:1 there.
+
+GPUI blurs what is behind the window, not content inside it. Anything that floats within the window stays solid `raised` with `radius-xl` corners.
 
 When macOS asks for increased contrast at launch, also draw `line` as `control` and `muted` as `ink`.
 
@@ -115,10 +136,11 @@ Macus accepts only its own exact list and its own pinned hashes. An old pin keep
 - Font metrics can wrap or clip text that fits today. Check long names and the history columns at both sizes on both platforms.
 - Full fonts make the executable larger. Record the size before and after.
 - Linux resolves fonts differently from macOS. Test weights there before migrating the views.
-- A future design tag can change contrast. Keep the contrast tests here, including the frosted sidebar cases that `upmaru/design` does not check.
+- The title and target now share a row with the selector. Check long names at 800 × 540, and that each page shows at least as much as before.
+- A future design tag can change contrast. Keep the contrast tests here, because the app blends the glass itself.
 
 ## Migration Plan
 
-Land the design files, fonts and themes first, then icons, mark and status colors, then the ring and request times, then the candidate inventory. Each step leaves a working app and can be reverted alone. Compare the same synthetic scenarios before and after each step. Macus takes the result in a separate pull request and can return to its previous pin.
+Land the design files, fonts and themes first, then icons, mark and status colors, then the header, then the ring and request times, then the candidate inventory. Each step leaves a working app and can be reverted alone. Compare the same synthetic scenarios before and after each step. Macus takes the result in a separate pull request and can return to its previous pin.
 
 Run the open [VoiceOver check](../add-desktop-design-system/tasks.md) (4.2) on the finished result so it covers the colors and focus ring that ship.
