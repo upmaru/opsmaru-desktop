@@ -2,8 +2,10 @@
 
 ## 1. Independent checks
 
-- [ ] 1.1 Implement native location classification for the running Macus app. Test both Applications folders, lookalike paths, redirected roots, Downloads, translocation, read-only volumes, disk images and uncertain results. Verify the packaged helper diagnostic still works in a temporary directory.
-- [ ] 1.2 Add the fixed read-only inspection request and typed decoder. Test recorded arguments, account default selection, every installation kind, mismatched identities, malformed paths, conflicting output, incompatible helpers, cancellation and deadlines. Verify a hostile PATH cannot select another helper.
+- [x] 1.1 Implement native location classification for the running Macus app. Test both Applications folders, lookalike paths, redirected roots, Downloads, translocation, read-only volumes, disk images and uncertain results. Verify the packaged helper diagnostic still works in a temporary directory.
+- [x] 1.2 Add the fixed read-only inspection request and typed decoder. Test recorded arguments, account default selection, every installation kind, mismatched identities, malformed paths, conflicting output, incompatible helpers, cancellation and deadlines. Verify a hostile PATH cannot select another helper.
+
+[Location and inspection evidence](../../../docs/macus-helper.md#location-and-inspection-verification) covers fixtures, synthetic file systems and local disk images. Real translocation and the packaged pair remain with task 3.1.
 
 ## 2. Desktop integration
 

@@ -54,8 +54,10 @@ pub struct Operation {
 }
 
 impl Operation {
-    /// Call only after product eligibility and owner confirmation. Selection
-    /// is checked against the account home, never forwarded to the child.
+    /// Call a mutation only after product eligibility and owner confirmation.
+    /// `Inspect` reads only, but still needs an explicit owner request: never
+    /// start it on launch, observation or reconnection. Selection is checked
+    /// against the account home, never forwarded to the child.
     pub fn start(request: Request, selected: &Path) -> Result<Self> {
         Self::begin(request, Some(selected.to_owned()))
     }
@@ -147,7 +149,7 @@ fn run(
     helper.execute(request, &home, cancel, progress, deadline)
 }
 
-fn account_home() -> Result<PathBuf> {
+pub(crate) fn account_home() -> Result<PathBuf> {
     let mut buffer = vec![0; 16 * 1024];
     let mut entry = std::mem::MaybeUninit::uninit();
     let mut result = std::ptr::null_mut();
@@ -292,6 +294,7 @@ impl Helper {
         protocol::decode(
             request,
             &home.join(".tama/incus-mac"),
+            &self.path,
             exit,
             &streams[0].bytes,
             &streams[1].bytes,

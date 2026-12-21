@@ -1,13 +1,21 @@
 use super::*;
 
 const STATE: &str = "/Users/example/.tama/incus-mac";
+const HELPER: &str = "/Applications/Macus.app/Contents/Helpers/macus";
 const HOST: &str = include_str!("../../tests/fixtures/capabilities.json");
 const SETUP: &str = include_str!("../../tests/fixtures/setup.json");
 const SKIPPED: &str = include_str!("../../tests/fixtures/skipped.json");
 const REMOVED: &str = include_str!("../../tests/fixtures/removed.json");
 
 fn success(request: Request, body: &str) -> Result<Outcome, Failure> {
-    decode(request, Path::new(STATE), Some(0), body.as_bytes(), b"")
+    decode(
+        request,
+        Path::new(STATE),
+        Path::new(HELPER),
+        Some(0),
+        body.as_bytes(),
+        b"",
+    )
 }
 
 #[test]
@@ -22,6 +30,7 @@ fn fixed_requests_and_deadlines() {
         ),
         (Request::Remove, "services remove --json", 650),
         (Request::Recover, "services remove --stale --json", 650),
+        (Request::Inspect, "services inspect --json", 15),
     ] {
         assert_eq!(op.args(), args.split_whitespace().collect::<Vec<_>>());
         assert_eq!(op.timeout(), Duration::from_secs(seconds));
@@ -48,6 +57,7 @@ fn accepts_typed_results_and_additive_fields() {
         decode(
             Request::SetupWithoutClient,
             Path::new(STATE),
+            Path::new(HELPER),
             Some(0),
             SKIPPED.as_bytes(),
             b"Skipped client setup\n9/9 stages resolved\n"
@@ -165,7 +175,14 @@ fn rejects_duplicate_missing_and_mixed_envelopes() {
         ),
     ] {
         assert_eq!(
-            decode(Request::Setup, state, code, stdout, stderr),
+            decode(
+                Request::Setup,
+                state,
+                Path::new(HELPER),
+                code,
+                stdout,
+                stderr
+            ),
             Err(Failure::Protocol)
         );
     }
@@ -195,6 +212,7 @@ fn classifies_terminal_errors_after_progress_by_exit_and_code_only() {
         let result = decode(
             Request::Setup,
             Path::new(STATE),
+            Path::new(HELPER),
             Some(exit),
             b"",
             stderr.as_bytes(),
@@ -202,4 +220,298 @@ fn classifies_terminal_errors_after_progress_by_exit_and_code_only() {
         assert_eq!(result, Err(expected));
         assert!(!format!("{result:?}").contains("canary"));
     }
+}
+
+const NONE: &str = include_str!("../../tests/fixtures/inspect-none.json");
+const CURRENT: &str = include_str!("../../tests/fixtures/inspect-current.json");
+const FORMULA: &str = include_str!("../../tests/fixtures/inspect-homebrew.json");
+const MISSING: &str = include_str!("../../tests/fixtures/inspect-missing.json");
+
+fn inspect(body: &str) -> Result<Outcome, Failure> {
+    success(Request::Inspect, body)
+}
+
+/// A fixture with one field replaced or, for `null`, removed.
+fn edit(body: &str, key: &str, value: serde_json::Value) -> String {
+    let mut object: Map<String, Value> = serde_json::from_str(body).unwrap();
+    if value.is_null() {
+        object.remove(key);
+    } else {
+        object.insert(key.into(), value);
+    }
+    serde_json::to_string(&object).unwrap()
+}
+
+fn path(outcome: Result<Outcome, Failure>) -> String {
+    match outcome {
+        Ok(Outcome::Installation(
+            Installation::Homebrew(p) | Installation::Other(p) | Installation::MissingBundle(p),
+        )) => p.as_str().to_owned(),
+        other => panic!("no foreign installation: {other:?}"),
+    }
+}
+
+#[test]
+fn identifies_each_installation_kind() {
+    use serde_json::json;
+    assert_eq!(inspect(NONE), Ok(Outcome::Installation(Installation::None)));
+    assert_eq!(
+        inspect(CURRENT),
+        Ok(Outcome::Installation(Installation::Current))
+    );
+    // Swift escapes slashes. The same reply without escapes is identical.
+    assert_eq!(
+        inspect(&CURRENT.replace(r"\/", "/")),
+        Ok(Outcome::Installation(Installation::Current))
+    );
+    assert!(matches!(
+        inspect(FORMULA),
+        Ok(Outcome::Installation(Installation::Homebrew(_)))
+    ));
+    assert_eq!(path(inspect(FORMULA)), "/opt/homebrew/opt/macus/bin/macus");
+    for cellar in [
+        "/opt/homebrew/Cellar/macus/0.2.0/bin/macus",
+        "/usr/local/Cellar/macus/0.1.0_1/bin/macus",
+        "/home/linuxbrew/.linuxbrew/opt/macus/bin/macus",
+    ] {
+        let reply = edit(FORMULA, "executable", json!(cellar));
+        assert!(matches!(
+            inspect(&reply),
+            Ok(Outcome::Installation(Installation::Homebrew(_)))
+        ));
+        assert_eq!(path(inspect(&reply)), cellar);
+    }
+    for other in [
+        "/Applications/Macus Copy.app/Contents/Helpers/macus",
+        "/Users/example/src/macus/.build/release/macus",
+        "/usr/local/bin/macus",
+    ] {
+        let reply = edit(
+            &edit(CURRENT, "installation", json!("other")),
+            "executable",
+            json!(other),
+        );
+        assert!(matches!(
+            inspect(&reply),
+            Ok(Outcome::Installation(Installation::Other(_)))
+        ));
+        assert_eq!(path(inspect(&reply)), other);
+    }
+    assert!(matches!(
+        inspect(MISSING),
+        Ok(Outcome::Installation(Installation::MissingBundle(_)))
+    ));
+    assert_eq!(
+        path(inspect(MISSING)),
+        "/Users/example/Downloads/Macus.app/Contents/Helpers/macus"
+    );
+    // Display paths are redacted from debug output.
+    assert!(!format!("{:?}", inspect(MISSING)).contains("Downloads"));
+}
+
+#[test]
+fn rejects_mismatched_identities_and_contradictions() {
+    use serde_json::json;
+    let kind = |body: &str, value: &str| edit(body, "installation", json!(value));
+    let other_app = "/Applications/Other.app/Contents/Helpers/macus";
+    for reply in [
+        // This copy must be named exactly, and only as the current one.
+        edit(CURRENT, "executable", json!(other_app)),
+        edit(CURRENT, "executable", json!(format!("{HELPER}2"))),
+        edit(CURRENT, "executable", Value::Null),
+        kind(CURRENT, "other"),
+        kind(CURRENT, "homebrew"),
+        kind(CURRENT, "missing_bundle"),
+        // A kind its path contradicts.
+        kind(FORMULA, "other"),
+        kind(FORMULA, "missing_bundle"),
+        edit(FORMULA, "executable", json!(other_app)),
+        edit(MISSING, "executable", json!("/usr/local/bin/macus")),
+        edit(
+            MISSING,
+            "executable",
+            json!("/Users/example/Macus.app/Contents/MacOS/macus"),
+        ),
+        // None names no executable. Unknown or missing kinds fail.
+        edit(NONE, "executable", json!(other_app)),
+        kind(CURRENT, "unknown"),
+        kind(NONE, "Current"),
+        edit(CURRENT, "installation", Value::Null),
+        edit(CURRENT, "installation", json!(true)),
+        edit(CURRENT, "executable", json!(42)),
+        edit(CURRENT, "executable", json!([HELPER])),
+    ] {
+        assert_eq!(inspect(&reply), Err(Failure::Protocol), "{reply}");
+    }
+}
+
+#[test]
+fn rejects_unsafe_or_malformed_paths() {
+    use serde_json::json;
+    let long = format!("/{}/macus", "a".repeat(1020));
+    for bad in [
+        "",
+        "macus",
+        "relative/bin/macus",
+        "/usr/local/bin/macus-other",
+        "/usr/local/bin/",
+        "/usr//local/bin/macus",
+        "/usr/./bin/macus",
+        "/usr/local/../bin/macus",
+        "/usr/local/bin/../macus",
+        "/usr/local/bin\n/macus",
+        "/usr/local/bin\u{7}/macus",
+        "/usr/local/\u{1b}[31mbin/macus",
+        "/usr/local/bin\u{85}/macus",
+        "/Applications/\u{202E}ppa.Macus/macus",
+        "/Applications/Ma\u{200B}cus/macus",
+        "/Applications/Macus\u{2066}/macus",
+        "/Applications/\u{FEFF}Macus/macus",
+        "/Applications/Ma\u{AD}cus/macus",
+        "/Applications/Macus\u{2028}/macus",
+        "/Applications/Ma\u{E0061}cus.app/Contents/Helpers/macus",
+        "/Applications/Ma\u{E0001}cus/macus",
+        "/Applications/Ma\u{E0100}cus/macus",
+        "/Applications/Ma\u{FE0F}cus/macus",
+        "/Applications/Ma\u{034F}cus/macus",
+        "/Applications/Ma\u{0600}cus/macus",
+        "/Applications/Ma\u{08E2}cus/macus",
+        "/Applications/Ma\u{115F}cus/macus",
+        "/Applications/Ma\u{3164}cus/macus",
+        "/Applications/Ma\u{FFA0}cus/macus",
+        "/Applications/Ma\u{110BD}cus/macus",
+        "/Applications/Ma\u{13430}cus/macus",
+        "/Applications/Ma\u{1BCA0}cus/macus",
+        "/Applications/Ma\u{1D173}cus/macus",
+        &long,
+    ] {
+        for body in [
+            edit(FORMULA, "executable", json!(bad)),
+            edit(&kind_other(), "executable", json!(bad)),
+        ] {
+            assert_eq!(inspect(&body), Err(Failure::Protocol), "{bad:?}");
+        }
+    }
+    // Unicode letters and spaces remain valid display text.
+    let accepted = "/Users/例え/Applications/Macus Ünïcode.app/Contents/Helpers/macus";
+    let reply = edit(&kind_other(), "executable", json!(accepted));
+    assert_eq!(path(inspect(&reply)), accepted);
+    let limit = format!("/{}/macus", "a".repeat(1017));
+    assert_eq!(limit.len(), 1024);
+    let reply = edit(&kind_other(), "executable", json!(limit));
+    assert_eq!(path(inspect(&reply)), limit);
+}
+
+fn kind_other() -> String {
+    edit(
+        &edit(CURRENT, "installation", serde_json::json!("other")),
+        "executable",
+        serde_json::json!("/usr/local/bin/macus"),
+    )
+}
+
+#[test]
+fn rejects_conflicting_extended_or_cross_state_inspections() {
+    use serde_json::json;
+    for reply in [
+        edit(CURRENT, "state_directory", json!("/other")),
+        edit(CURRENT, "state_directory", Value::Null),
+        edit(NONE, "removed", json!(false)),
+        edit(NONE, "ready", json!(true)),
+        edit(NONE, "supported", json!(true)),
+        edit(NONE, "error", json!({"code": "io", "message": "failed"})),
+        edit(NONE, "registered", json!(true)),
+        format!("{NONE}{NONE}"),
+        NONE.replacen('{', r#"{"installation":"current","#, 1),
+        "[]".into(),
+    ] {
+        assert_eq!(inspect(&reply), Err(Failure::Protocol), "{reply}");
+    }
+    // Success needs exit zero, empty stderr and exactly one reply on stdout.
+    let state = Path::new(STATE);
+    let helper = Path::new(HELPER);
+    let error = b"{\"error\":{\"code\":\"conflict\",\"message\":\"canary\"}}\n";
+    for (exit, stdout, stderr) in [
+        (Some(0), NONE.as_bytes(), &b"warning\n"[..]),
+        (Some(0), NONE.as_bytes(), b"\n"),
+        (Some(0), NONE.as_bytes(), error),
+        (Some(0), b"", b""),
+        (None, NONE.as_bytes(), b""),
+        (Some(1), NONE.as_bytes(), error),
+        (Some(1), b"", b"progress\n{\"error\":{\"code\":\"conflict\",\"message\":\"canary\"}}\n"),
+        (
+            Some(1),
+            b"",
+            b"{\"error\":{\"code\":\"conflict\",\"message\":\"canary\"},\"installation\":\"none\"}\n",
+        ),
+    ] {
+        assert_eq!(
+            decode(Request::Inspect, state, helper, exit, stdout, stderr),
+            Err(Failure::Protocol)
+        );
+    }
+    // Inspection results never satisfy another request, or the reverse.
+    for request in [
+        Request::Capabilities,
+        Request::Remove,
+        Request::Recover,
+        Request::Setup,
+        Request::SetupWithoutClient,
+    ] {
+        for body in [NONE, CURRENT, FORMULA, MISSING] {
+            assert_eq!(success(request, body), Err(Failure::Protocol));
+        }
+    }
+    for body in [HOST, SETUP, SKIPPED, REMOVED] {
+        assert_eq!(inspect(body), Err(Failure::Protocol));
+    }
+    // A combined removal and inspection reply is ambiguous for removal too.
+    assert_eq!(
+        success(
+            Request::Remove,
+            &edit(REMOVED, "installation", json!("none"))
+        ),
+        Err(Failure::Protocol)
+    );
+}
+
+#[test]
+fn reports_failed_and_incompatible_helpers_without_their_text() {
+    let state = Path::new(STATE);
+    let helper = Path::new(HELPER);
+    for (exit, code, expected) in [
+        // Ambiguous or inconsistent registrations.
+        (1, "conflict", Failure::Conflict),
+        (1, "io", Failure::Io),
+        (1, "timeout", Failure::Timeout),
+        (1, "invalid_configuration", Failure::InvalidConfiguration),
+        // An older helper without `services inspect`.
+        (2, "invalid_request", Failure::InvalidRequest),
+        (130, "interrupted", Failure::Interrupted),
+        (2, "conflict", Failure::Protocol),
+    ] {
+        let stderr = format!("{{\"error\":{{\"code\":\"{code}\",\"message\":\"canary\"}}}}\n");
+        let result = decode(
+            Request::Inspect,
+            state,
+            helper,
+            Some(exit),
+            b"",
+            stderr.as_bytes(),
+        );
+        assert_eq!(result, Err(expected));
+        assert!(!format!("{result:?}").contains("canary"));
+    }
+    // An older helper that prints usage text instead of an envelope.
+    assert_eq!(
+        decode(
+            Request::Inspect,
+            state,
+            helper,
+            Some(2),
+            b"",
+            b"Usage: macus\n"
+        ),
+        Err(Failure::Protocol)
+    );
 }

@@ -10,7 +10,7 @@ The desktop handles this option before creating GPUI, the menu or the observer. 
 
 ## Internal operations
 
-The macOS desktop is the only consumer of `macus-helper`. There are no setup or removal buttons or CLI forwarding options. A future caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. Mutations require the account default `~/.tama/incus-mac`.
+The macOS desktop is the only consumer of `macus-helper`. There are no setup or removal buttons or CLI forwarding options. A future caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. Mutations and inspection require the account default `~/.tama/incus-mac`.
 
 | Request | Fixed arguments | Deadline | Success |
 | --- | --- | --- | --- |
@@ -19,10 +19,29 @@ The macOS desktop is the only consumer of `macus-helper`. There are no setup or 
 | SetupWithoutClient | `start --without-client --json --progress plain` | 1,800 s | Ready, skipped client, no remote, setup guidance present |
 | Remove | `services remove --json` | 650 s | Removed or no-op |
 | Recover | `services remove --stale --json` | 650 s | Removed or no-op |
+| Inspect | `services inspect --json` | 15 s | Registered installation of the default state |
 
 The running executable must resolve to `<name>.app/Contents/MacOS/Macus`. Open the sibling `Helpers/macus` without following any links. Require a singly linked executable owned by root or the user without set-id or group/other write permissions. Darwin starts it suspended. Its kernel-reported path, mapped device and inode and reopened identity must agree with the pinned file before resume. Failure terminates the suspended child. Product signing and verification remain responsible for the authenticity of files already in the bundle.
 
 The child gets EOF on stdin, the account home from the password database, the owner's PATH for CLI discovery (with a system fallback), `LANG=en_US.UTF-8` and `NO_COLOR=1`. No shell, PATH lookup of the helper, state or loader overrides, fixture switches or credential variables are involved.
+
+## Location
+
+`Location::current()` classifies the running copy without the helper, so it can run on launch and while disconnected. The physical path of the executable must be `<name>.app/Contents/MacOS/Macus`, strictly below `/Applications` or the `Applications` folder of the account home from the password database, through plain folders only. Either folder must itself resolve to that path, so a linked or redirected folder, a lookalike such as `/Applications2` or a copy inside another bundle is outside Applications. macOS must confirm the bundle is not translocated (`SecTranslocateIsTranslocatedURL`, looked up at run time) and that its file system is writable and the same one that holds the folder, so a disk image or another volume mounted inside the folder is refused. Any probe that fails gives `Uncertain`. A stable result grants nothing by itself.
+
+| Result | Meaning |
+| --- | --- |
+| `Stable(System)`, `Stable(Account)` | In `/Applications` or `~/Applications` on a writable volume |
+| `NotBundled` | Not running as `Macus.app/Contents/MacOS/Macus` |
+| `Translocated` | macOS runs a quarantined copy from a randomized read-only mount |
+| `ReadOnlyVolume` | A read-only volume, such as a mounted disk image |
+| `MountedVolume` | Another volume mounted inside an Applications folder |
+| `OutsideApplications` | Downloads, a writable disk image, a lookalike or linked folder |
+| `Uncertain` | macOS could not confirm the location |
+
+## Inspection
+
+`Request::Inspect` reads which installation registered the default state's services. The bundled helper interprets both launchd jobs and their saved property lists. Only an explicit owner request may start it, never launch, observation or reconnection. The reply must contain exactly `installation`, `state_directory` and, except for `none`, `executable`. `current` must name this app's helper path exactly, and the other kinds must name another executable consistent with their kind: a Homebrew `opt/macus` or `Cellar/macus/<version>` path for `homebrew`, any other path for `other`, and an `.app/Contents/Helpers/macus` path for `missing_bundle`. Paths must be absolute, end in `/macus`, have no empty, `.` or `..` components, stay within 1,024 bytes and contain no control, format or direction characters. `Executable` is display text only. Its debug form is redacted, and it is never run, linked, logged or used in a command. An error, including an older helper's `invalid_request`, is a typed failure. A result is a snapshot and never authorizes a change.
 
 ## Results and cancellation
 
@@ -32,7 +51,7 @@ A worker drains both streams fairly with 1 MiB per stream. Each handle has a sin
 
 ## Verification
 
-Run `cargo test --locked -p macus-helper` and, after a locked workspace build, `python3 -B scripts/check-isolation.py`. [Protocol fixtures](../crates/macus-helper/tests/fixtures/README.md) use synthetic identities. Native child tests cover image substitution, redirection, all five argument vectors, flooding, stalled readers, cancellation, reaping and inherited pipes. The isolation check verifies dependency and binary boundaries and runs the production diagnostic with a recording test double on Apple Silicon. The observer and shared views have no dependency on the adapter.
+Run `cargo test --locked -p macus-helper` and, after a locked workspace build, `python3 -B scripts/check-isolation.py`. [Protocol fixtures](../crates/macus-helper/tests/fixtures/README.md) use synthetic identities. Native child tests cover image substitution, redirection, all six argument vectors, a hostile PATH, flooding, stalled readers, cancellation, reaping and inherited pipes. The isolation check verifies dependency and binary boundaries and runs the production diagnostic with a recording test double on Apple Silicon. The observer and shared views have no dependency on the adapter. Location tests use a synthetic file system for every refusal and the real probes for a temporary account folder. Run `cargo test --locked -p macus-helper -- --ignored disk_images` to mount real read-only and writable disk images with `hdiutil`.
 
 A real pair also requires independent [candidate verification](candidates.md) and Macus assembly checks. Keep service activation, installed hardware, signing for distribution and notarization separate.
 
@@ -54,3 +73,9 @@ The following evidence applies only to the local combined development pair. The 
 Both verifiers recovered the clean release executable. The receipt, embedded helper identity and server build matched. The packaged desktop returned `compatible` with exit 0, the server launcher evaluated OTP 27 and 20 selected Macus CLI and service fixture tests passed. A corrupt input failed before staging and the original executable and resource seal hashes stayed unchanged. Deep strict signature verification and the pair check passed again after ZIP extraction. A brief launch with the menu disabled left an empty temporary state directory unchanged.
 
 These local revisions are verification inputs only. Macus retains its existing product pin until a merged candidate passes its own review. No registered service, real VM, installed lifecycle, Developer ID signing or notarization was tested.
+
+### Location and inspection verification
+
+On Apple Silicon, the locked workspace build, formatting, Clippy with warnings denied and the isolation check passed, and 93 workspace tests passed. The isolation check ran the production `--check-macus-helper` diagnostic in a temporary synthetic bundle. Location tests cover both Applications folders and subfolders, lookalike, linked and redirected folders, Downloads, nested bundles, translocation, read-only and mounted volumes and every failed probe with a synthetic file system, plus the real probes on a temporary account folder. The opt-in `hdiutil` test mounted a read-only image, a writable image and an image inside a temporary account `Applications` folder, and they were refused as `ReadOnlyVolume`, `OutsideApplications` and `MountedVolume`. Inspection tests use the Macus `f717d0d` fixtures through the native test double and cover the recorded arguments, refused non-default selections, every installation kind, mismatched identities, unsafe paths, conflicting output, older helpers, overlap, cancellation, late replies, deadlines and a decoy first on PATH.
+
+Real translocation was not exercised. No window shows these results yet, and no packaged pair or registered service was inspected. Product qualification remains task 3.1 of `check-macus-installation`.
