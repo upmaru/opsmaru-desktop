@@ -172,7 +172,7 @@ impl Status {
     }
 }
 
-fn group(id: &'static str, p: Palette) -> GroupBox {
+pub(super) fn group(id: &'static str, p: Palette) -> GroupBox {
     GroupBox::new().id(id).fill().flex_shrink_0().content_style(
         StyleRefinement::default()
             .rounded(px(theme::CARD_RADIUS))
@@ -181,7 +181,7 @@ fn group(id: &'static str, p: Palette) -> GroupBox {
     )
 }
 
-fn section(name: &'static str) -> impl IntoElement {
+pub(super) fn section(name: &'static str) -> impl IntoElement {
     div()
         .id(name)
         .role(Role::Heading)
@@ -194,7 +194,7 @@ fn section(name: &'static str) -> impl IntoElement {
         .child(name)
 }
 
-fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
+pub(super) fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
     div()
         .id(field)
         .role(Role::Group)
@@ -383,6 +383,7 @@ impl Workspace {
                 .child(group("identity", p).child(facts));
         }
         page.child(message.flex_shrink_0())
+            .children(self.location_warning())
             .when(self.removed, |s| {
                 s.child(
                     Alert::info(
@@ -397,5 +398,6 @@ impl Workspace {
             .child(group("identity", p).child(facts))
             .child(section("Inspect"))
             .child(self.inspect(cx, p))
+            .children(self.installation_section(p, cx))
     }
 }

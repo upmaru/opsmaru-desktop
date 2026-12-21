@@ -3,6 +3,8 @@ mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod fonts;
 mod history;
+mod installation;
+pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
 mod panel;
 pub mod theme;
@@ -163,15 +165,18 @@ pub struct Workspace {
     removed: bool,
     restore_focus: bool,
     scroll: gpui_kit::ScrollHandle,
+    check: installation::Check,
+    check_focus: FocusHandle,
 }
 
 impl Workspace {
     pub fn new(observation: Observation, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let inspect = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        for handle in &inspect {
+        let inspect: [FocusHandle; 2] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        let check_focus = cx.focus_handle().tab_stop(true);
+        for handle in inspect.iter().chain([&check_focus]) {
             cx.on_focus(handle, window, |this, _, cx| {
-                // The last row includes both buttons even when the cards stack.
+                // The last rows hold these buttons, even when the cards stack.
                 this.scroll
                     .set_offset(gpui_kit::point(px(0.), -this.scroll.max_offset().y));
                 cx.notify();
@@ -191,6 +196,8 @@ impl Workspace {
             removed: false,
             restore_focus: false,
             scroll: Default::default(),
+            check: Default::default(),
+            check_focus,
         }
     }
 
@@ -267,8 +274,15 @@ impl Workspace {
                 .is_some_and(|(old, new)| {
                     old.principal != new.principal || old.target != new.target
                 });
+        let context =
+            product_changed || self.observation.installation() != observation.installation();
         self.observation = observation;
         self.detail.clear();
+        if changed {
+            // A registration describes one selection. Forget it, and the
+            // request itself when the selection changes.
+            self.check.reset(context);
+        }
         if changed
             || matches!(
                 self.observation.connection(),

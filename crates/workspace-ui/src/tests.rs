@@ -173,7 +173,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     assert!(denied.contains("Authorization refused"));
 }
 
-fn activate(window: &mut VisualTestContext, key: &str) {
+pub(super) fn activate(window: &mut VisualTestContext, key: &str) {
     use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
     let keystroke =
         window.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
