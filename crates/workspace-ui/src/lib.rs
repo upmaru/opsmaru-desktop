@@ -166,6 +166,10 @@ pub struct Workspace {
     restore_focus: bool,
     scroll: gpui_kit::ScrollHandle,
     check: installation::Check,
+    /// The principal and target last authenticated for this selection. A
+    /// reconnect can pass through updates without a snapshot, so a new
+    /// target is compared with this rather than with the previous update.
+    identity: Option<(String, String)>,
     check_focus: FocusHandle,
 }
 
@@ -184,8 +188,10 @@ impl Workspace {
             .detach();
         }
         window.focus(&focus[0], cx);
+        let identity = identity(&observation);
         Self {
             inspect,
+            identity,
             observation,
             page: 0,
             focus,
@@ -265,17 +271,19 @@ impl Workspace {
 
     pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
         let product_changed = self.observation.product() != observation.product();
-        let changed = product_changed
-            || self.observation.installation() != observation.installation()
-            || self
-                .observation
-                .snapshot()
-                .zip(observation.snapshot())
-                .is_some_and(|(old, new)| {
-                    old.principal != new.principal || old.target != new.target
-                });
         let context =
             product_changed || self.observation.installation() != observation.installation();
+        let identity = identity(&observation);
+        let changed = context
+            || identity
+                .as_ref()
+                .zip(self.identity.as_ref())
+                .is_some_and(|(new, old)| new != old);
+        // Another selection starts afresh. Otherwise keep the last identity
+        // through updates that carry no snapshot.
+        if context || identity.is_some() {
+            self.identity = identity;
+        }
         self.observation = observation;
         self.detail.clear();
         if changed {
@@ -429,6 +437,12 @@ impl Render for Workspace {
                     .child(div().flex().flex_1().min_h_0().min_w_0().child(content)),
             )
     }
+}
+
+fn identity(observation: &Observation) -> Option<(String, String)> {
+    observation
+        .snapshot()
+        .map(|s| (s.principal.clone(), s.target.clone()))
 }
 
 #[cfg(test)]

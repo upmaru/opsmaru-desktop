@@ -408,6 +408,39 @@ fn context_changes_cancel_work_and_ignore_late_replies(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_new_target_after_a_reconnect_without_a_snapshot_resets(cx: &mut TestAppContext) {
+    let helper = Helper::new();
+    let (view, w) = open(cx, live("Host A"), helper.installation(Location::System));
+    focus_check(&view, w);
+    activate(w, "enter");
+    helper.last().reply(Registration::None);
+    w.run_until_parked();
+
+    // Reconnecting to the same target keeps the result.
+    view.update(w, |v, cx| v.replace(observe(Event::Offline), cx));
+    assert!(view.read_with(w, |v, _| v.observation.snapshot().is_none()));
+    view.update(w, |v, cx| v.replace(live("Host A"), cx));
+    w.update(|_, cx| assert!(view.read(cx).check.eligible()));
+
+    // A check pending through an update without a snapshot is still bound
+    // to Host A, so Host B cancels it and clears the result.
+    activate(w, "enter");
+    let pending = helper.last();
+    let token = view.read_with(w, |v, _| v.check.token);
+    view.update(w, |v, cx| v.replace(observe(Event::Offline), cx));
+    w.run_until_parked();
+    assert!(!pending.dropped.get());
+    view.update(w, |v, cx| v.replace(live("Host B"), cx));
+    w.run_until_parked();
+    assert!(pending.dropped.get());
+    pending.reply(Registration::Current);
+    view.update(w, |v, cx| v.finish_check(token, Registration::Current, cx));
+    let labels = tree(w);
+    assert!(labels.contains("Registration: Not checked"), "{labels}");
+    w.update(|_, cx| assert!(!view.read(cx).check.eligible()));
+}
+
+#[gpui_kit::test]
 fn disposal_cancels_the_check(cx: &mut TestAppContext) {
     let helper = Helper::new();
     let (view, w) = open(cx, live("Host A"), helper.installation(Location::System));
