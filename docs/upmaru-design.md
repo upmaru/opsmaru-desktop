@@ -31,3 +31,22 @@ CI run [50811163786](https://github.com/upmaru/opsmaru-desktop/actions/runs/5081
 - The workspace built offline after fetching crates. Formatting, Clippy, workspace tests, isolation, both script tests and candidate verification passed.
 
 Not covered here: installed products, VoiceOver and Orca, native Wayland on hardware and the views in the new fonts, which follow from task 1.3.
+
+## Themes and palette (1.3)
+
+Apple Silicon results are from `d1f9d8d`. These are fixture and build results on one machine. Linux results follow from CI.
+
+| Item | Result |
+| --- | --- |
+| Theme file | `theme::apply` registers `upmaru.json` with Kit, makes Upmaru Light and Upmaru Dark the Kit light and dark themes and changes the mode. The copied color assignments are gone. Kit takes its colors and both font families from the file. Radius and type sizes still come from `theme.rs` until task 1.4. |
+| View palette | Values come from `tokens.json`. `action` is the ink fill of a primary button, `link` takes links, and `focus` takes the focus ring and the bar of a selected history row. Selected text and icons use ink. |
+| Match | A test reads `tokens.json` and checks every palette role and the `glass` token against it. Another loads the file into Kit and checks each Kit color a role stands for, 73 in all, against the palette in both modes. |
+| Contrast | Ink, muted and focus on `page`, `panel`, `raised` and `selected`. Link and the three status colors on `page`, `panel` and `raised`, and each status color on its tint, at 4.5:1. Focus, `control` and `action` at 3:1, and `on-action` on `action` at 4.5:1. All pass in both modes, with and without increased contrast. A failing pair is reported by name and value. |
+| Frosted sidebar | The tint is `panel` at 78% in Light and 89% in Dark, as the `glass` token says. Over black and white backdrops, with sRGB and linear blending, ink labels stay at 4.5:1, and focus and the status icons at 3:1. Other palettes and reduced transparency get a solid sidebar with muted labels. |
+| Increased contrast | Requested at launch, it gives a solid sidebar and draws `line` as `control` and `muted` as `ink`, in the view palette and in Kit, including when Kit reloads the theme after registration. |
+| Supplied palettes | An unreadable palette falls back to the Upmaru theme for that mode in full, views and Kit. An accepted one is written over the matching Kit colors, so views and controls change together. |
+| Appearance changes | Switching between System, Light and Dark keeps the open page, its focus and its scroll offset. In Access history the filter text, its focus, the selected request and the visible rows stay the same. |
+| Offline review | Healthy, Interrupted, Missing and Denied rendered in both modes at 960 × 640 and 800 × 540 in the new colors and fonts. Sizes are unchanged until task 1.4. |
+| Checks | Locked offline build, formatting, Clippy, workspace tests, isolation, both script tests and strict OpenSpec validation passed. The candidate built and verified, with a 35,189,664-byte executable. |
+
+Not covered here: Linux, native blur on a real backdrop, a launch with Increase Contrast or Reduce Transparency, screen readers and the rendered focus ring, which Kit draws at half opacity until task 3.2.
