@@ -27,12 +27,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install native Wayland build dependencies
+      - name: Install native Wayland build dependencies and fallback fonts
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake pkg-config libwayland-dev libxkbcommon-dev \
             libfontconfig1-dev libfreetype-dev libvulkan-dev libssl-dev libzstd-dev
+          # Thai and Japanese fallback, as on a Linux desktop. The font test needs both.
+          sudo apt-get install -y fonts-thai-tlwg fonts-noto-cjk
       - name: Check pinned native toolchain
         run: |
           rustup show active-toolchain
@@ -41,7 +43,9 @@ jobs:
       - name: Build from a clean checkout
         run: |
           cargo clean
-          cargo build --locked --workspace
+          # Only crates are fetched. The build itself reads committed design files.
+          cargo fetch --locked
+          cargo build --locked --offline --workspace
           python3 scripts/check-isolation.py
       - name: Test without product services
         run: |
@@ -51,6 +55,7 @@ jobs:
       - name: Build and verify native desktop candidate
         run: |
           python3 -B scripts/test_candidate.py
+          python3 -B scripts/test_copy_design.py
           python3 scripts/candidate.py build "${{ matrix.host }}"
           python3 -B scripts/check-candidate.py "${{ matrix.host }}" "$GITHUB_SHA"
       - name: Retain candidate for product review

@@ -1,0 +1,48 @@
+{
+  "HostGrotesk-Medium.ttf": {
+    "archive": "HostGrotesk-1.002.zip",
+    "commit": "4f267d366fec1961bb219fe156fe7b4821ce8a15",
+    "repository": "Element-Type/HostGrotesk",
+    "sha256": "19f07daa27d549321e364d3e5947b4e6585612b25094400d67da6a51c57d7aa4",
+    "source": "HostGrotesk-1.002/fonts/ttf/HostGrotesk-Medium.ttf",
+    "tag": "1.002"
+  },
+  "HostGrotesk-OFL.txt": {
+    "archive": "HostGrotesk-1.002.zip",
+    "commit": "4f267d366fec1961bb219fe156fe7b4821ce8a15",
+    "repository": "Element-Type/HostGrotesk",
+    "sha256": "386b93abff8765eeae26a8e4cf58421e724e15cd5317cec8101df84e4693687e",
+    "source": "HostGrotesk-1.002/OFL.txt",
+    "tag": "1.002"
+  },
+  "HostGrotesk-Regular.ttf": {
+    "archive": "HostGrotesk-1.002.zip",
+    "commit": "4f267d366fec1961bb219fe156fe7b4821ce8a15",
+    "repository": "Element-Type/HostGrotesk",
+    "sha256": "0983ae45c50c69bbc3271a58c70d550133b23d601d90835a696bd65547642b88",
+    "source": "HostGrotesk-1.002/fonts/ttf/HostGrotesk-Regular.ttf",
+    "tag": "1.002"
+  },
+  "HostGrotesk-SemiBold.ttf": {
+    "archive": "HostGrotesk-1.002.zip",
+    "commit": "4f267d366fec1961bb219fe156fe7b4821ce8a15",
+    "repository": "Element-Type/HostGrotesk",
+    "sha256": "c2ffcfdbcccec647358f8cd61b211b460952ba6899e01b65d2268900a8dca7a5",
+    "source": "HostGrotesk-1.002/fonts/ttf/HostGrotesk-SemiBold.ttf",
+    "tag": "1.002"
+  },
+  "JetBrainsMono-OFL.txt": {
+    "commit": "cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9",
+    "repository": "JetBrains/JetBrainsMono",
+    "sha256": "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad",
+    "source": "OFL.txt",
+    "tag": "v2.304"
+  },
+  "JetBrainsMono-Regular.ttf": {
+    "commit": "cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9",
+    "repository": "JetBrains/JetBrainsMono",
+    "sha256": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
+    "source": "fonts/ttf/JetBrainsMono-Regular.ttf",
+    "tag": "v2.304"
+  }
+}
