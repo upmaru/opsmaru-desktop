@@ -78,7 +78,7 @@ These local revisions are verification inputs only. Macus retains its existing p
 
 On Apple Silicon, the locked workspace build, formatting, Clippy with warnings denied and the isolation check passed, and 93 workspace tests passed. The isolation check ran the production `--check-macus-helper` diagnostic in a temporary synthetic bundle. Location tests cover both Applications folders and subfolders, lookalike, linked and redirected folders, Downloads, nested bundles, translocation, read-only and mounted volumes and every failed probe with a synthetic file system, plus the real probes on a temporary account folder. The opt-in `hdiutil` test mounted a read-only image, a writable image and an image inside a temporary account `Applications` folder, and they were refused as `ReadOnlyVolume`, `OutsideApplications` and `MountedVolume`. Inspection tests use the Macus `f717d0d` fixtures through the native test double and cover the recorded arguments, refused non-default selections, every installation kind, mismatched identities, unsafe paths, conflicting output, older helpers, overlap, cancellation, late replies, deadlines and a decoy first on PATH.
 
-Real translocation was not exercised. No window shows these results yet, and no packaged pair or registered service was inspected. Product qualification remains task 3.1 of `check-macus-installation`.
+Real translocation was not exercised. At that revision no window showed these results (see [window integration verification](#window-integration-verification)), and no packaged pair or registered service was inspected. Product qualification remains task 3.1 of `check-macus-installation`.
 
 ### Window integration verification
 
