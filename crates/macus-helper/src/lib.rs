@@ -1,9 +1,13 @@
 //! Typed operations on the helper packaged with the Macus desktop.
 //! No caller can select a program, pass raw arguments or override the state.
 #[cfg(any(target_os = "macos", test))]
+mod location;
+#[cfg(any(target_os = "macos", test))]
 mod protocol;
 #[cfg(any(target_os = "macos", test))]
-pub use protocol::{Failure, Outcome, Request};
+pub use location::{Folder, Location, Refusal};
+#[cfg(any(target_os = "macos", test))]
+pub use protocol::{Executable, Failure, Installation, Outcome, Request};
 
 #[cfg(target_os = "macos")]
 mod runner;

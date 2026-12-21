@@ -7,6 +7,7 @@ These synthetic examples match [Macus at 80dc95b](https://github.com/upmaru/macu
 | `capabilities.json` | `HostCapabilities` in `RuntimeState.swift` and `capabilitiesUsesSuppliedOutputStream` in `MacusCLITests.swift` |
 | `setup.json`, `skipped.json` | `resultObject` in `MacusStart.swift` and `StartReportTests.swift` |
 | `removed.json` | `servicesRemove` in `MacusCLI.swift` and `ServiceRemovalTests.swift` |
+| `inspect-none.json`, `inspect-current.json`, `inspect-homebrew.json`, `inspect-missing.json` | `servicesInspect` in `MacusCLI.swift` and `servicesInspectDistinguishesInstallationsWithoutChangingThem` in `ServiceRemovalTests.swift` at [Macus f717d0d](https://github.com/upmaru/macus/tree/f717d0d0ae73b7bc072500132baedfbe82bba1de), with slashes escaped as `JSONSerialization` writes them |
 | Error envelopes constructed in the protocol tests | `RuntimeError.Code`, `emit` and `emitInterrupted` in Macus, checked against `StartReportTests.swift` |
 
 Keep the command vectors and expected results in `src/protocol/tests.rs` in sync with these fixtures on a pin update. Real product assembly is a separate check.
