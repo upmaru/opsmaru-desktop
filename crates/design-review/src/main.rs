@@ -366,7 +366,7 @@ impl Render for Review {
                     .role(Role::Status)
                     .aria_label(LABEL)
                     .mr_3()
-                    .text_color(rgb(p.action))
+                    .text_color(rgb(p.text))
                     .child(LABEL),
             );
         for (title, page) in [

@@ -41,7 +41,7 @@ impl SidebarItem for Pages {
             .map(|(index, (label, icon))| {
                 let view = self.0.clone();
                 let selected = workspace.page == index;
-                let color = if selected { p.action } else { sidebar.label };
+                let color = if selected { p.text } else { sidebar.label };
                 let style = ButtonCustomVariant::new(cx)
                     .foreground(rgb(color).into())
                     .hover(rgb(p.surface).into())
@@ -57,7 +57,7 @@ impl SidebarItem for Pages {
                             .h(px(34.))
                             .rounded(px(theme::CONTROL_RADIUS))
                             .when(selected, |b| b.bg(rgb(p.selection)))
-                            .icon(Icon::new(icon).text_color(rgb(p.action)))
+                            .icon(Icon::new(icon).text_color(rgb(p.text)))
                             .label(label)
                             .child(div().flex_1())
                             .toggled(selected)
@@ -74,7 +74,7 @@ impl SidebarItem for Pages {
                                 .bottom_2()
                                 .w(px(3.))
                                 .rounded_full()
-                                .bg(rgb(p.action)),
+                                .bg(rgb(p.text)),
                         )
                     })
             });

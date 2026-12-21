@@ -1,7 +1,9 @@
-//! The two renderers share the same colors as GPUI Component.
+//! The Upmaru theme file drives GPUI Kit. Views also read a small semantic
+//! palette, because Kit has no slot for status tints. Its values come from
+//! `tokens.json`, and the tests check that they match the theme file.
 use gpui_kit::{
-    App, Global,
-    component::{Theme, ThemeMode},
+    App, Global, Hsla,
+    component::{Theme, ThemeColor, ThemeMode, ThemeRegistry},
     px, rgb,
 };
 
@@ -15,26 +17,53 @@ pub const GAP: f32 = 12.;
 pub const CARD_RADIUS: f32 = 11.;
 pub const CONTROL_RADIUS: f32 = 7.;
 
+/// Upmaru Light and Upmaru Dark, copied from `upmaru/design`.
+const THEMES: &str = include_str!("../assets/upmaru.json");
+const LIGHT_THEME: &str = "Upmaru Light";
+const DARK_THEME: &str = "Upmaru Dark";
+
+/// The `glass` token: how much of `panel` the frosted sidebar keeps.
+const LIGHT_GLASS: f32 = 0.78;
+const DARK_GLASS: f32 = 0.89;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pair {
     pub text: u32,
     pub fill: u32,
 }
 
+/// Each role names the design token it takes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
+    /// `page`
     pub canvas: u32,
+    /// `panel`
     pub sidebar: u32,
+    /// `raised`
     pub surface: u32,
+    /// `ink`: text, and the text and icons of a selected item.
     pub text: u32,
+    /// `muted`
     pub secondary: u32,
+    /// `line`
     pub divider: u32,
+    /// `control`: borders of inputs and outline buttons.
+    pub control: u32,
+    /// `link`: links and inline actions.
+    pub link: u32,
+    /// `action`: the ink fill of a primary button.
     pub action: u32,
+    /// `selected`
     pub selection: u32,
+    /// `focus`: the focus ring and the bar of a selected history row.
     pub focus: u32,
+    /// `on-action`
     pub on_action: u32,
+    /// `ok` and `ok-tint`
     pub current: Pair,
+    /// `warn` and `warn-tint`
     pub stale: Pair,
+    /// `danger` and `danger-tint`
     pub denied: Pair,
 }
 
@@ -44,6 +73,8 @@ impl Global for Palette {}
 pub(crate) enum Material {
     Solid,
     Frosted,
+    /// Solid, with dividers drawn as `control` and secondary text as `ink`.
+    Contrast,
 }
 
 impl Global for Material {}
@@ -54,7 +85,9 @@ impl Material {
         reduce_transparency: bool,
         increase_contrast: bool,
     ) -> Self {
-        if blur && !reduce_transparency && !increase_contrast {
+        if increase_contrast {
+            Self::Contrast
+        } else if blur && !reduce_transparency {
             Self::Frosted
         } else {
             Self::Solid
@@ -79,65 +112,74 @@ impl Material {
 pub(crate) struct Sidebar {
     pub fill: gpui_kit::Rgba,
     pub label: u32,
-    pub focus: u32,
+}
+
+fn material(cx: &App) -> Material {
+    cx.try_global::<Material>()
+        .copied()
+        .unwrap_or(Material::Solid)
 }
 
 pub(crate) fn sidebar(cx: &App) -> Sidebar {
-    let material = cx
-        .try_global::<Material>()
-        .copied()
-        .unwrap_or(Material::Solid);
-    palette(cx).sidebar_style(material)
+    palette(cx).sidebar_style(material(cx))
 }
 
 const LIGHT: Palette = Palette {
-    canvas: 0xf5f7fa,
-    sidebar: 0xedf1f6,
+    canvas: 0xffffff,
+    sidebar: 0xf1f3f8,
     surface: 0xffffff,
-    text: 0x18283b,
-    secondary: 0x536578,
-    divider: 0xd9e1eb,
-    action: 0x225ac8,
-    selection: 0xdbe8ff,
-    focus: 0x4e84ff,
+    text: 0x0f1630,
+    secondary: 0x4c5673,
+    divider: 0xdce1eb,
+    control: 0x7c879f,
+    link: 0x2450d3,
+    action: 0x0f1630,
+    selection: 0xdfe8ff,
+    focus: 0x2450d3,
     on_action: 0xffffff,
     current: Pair {
-        text: 0x08745a,
-        fill: 0xe0f5ed,
+        text: 0x0d6b4c,
+        fill: 0xe0f4ec,
     },
     stale: Pair {
-        text: 0x8a4a04,
-        fill: 0xfff0d6,
+        text: 0x875000,
+        fill: 0xfdf0da,
     },
     denied: Pair {
-        text: 0xae3045,
-        fill: 0xfde9ec,
+        text: 0xb3261e,
+        fill: 0xfdeae8,
     },
 };
 const DARK: Palette = Palette {
-    canvas: 0x191f29,
-    sidebar: 0x151b25,
-    surface: 0x232c39,
-    text: 0xf0f4fb,
-    secondary: 0xafbed1,
-    divider: 0x394558,
-    action: 0x98c0ff,
-    selection: 0x213d65,
-    focus: 0x82b3ff,
-    on_action: 0x102643,
+    canvas: 0x0e131f,
+    sidebar: 0x161d2c,
+    surface: 0x1c2538,
+    text: 0xf3f6fc,
+    secondary: 0xa9b4ca,
+    divider: 0x2a354d,
+    control: 0x66769a,
+    link: 0x8fc8ff,
+    action: 0xf3f6fc,
+    selection: 0x20345c,
+    focus: 0x7cc4ff,
+    on_action: 0x0e131f,
     current: Pair {
-        text: 0x70dfb7,
-        fill: 0x143f38,
+        text: 0x6cd9ae,
+        fill: 0x103a2e,
     },
     stale: Pair {
-        text: 0xffd28a,
-        fill: 0x49341a,
+        text: 0xf3bd68,
+        fill: 0x3d2c10,
     },
     denied: Pair {
-        text: 0xffadb7,
-        fill: 0x532734,
+        text: 0xffa39b,
+        fill: 0x451d1b,
     },
 };
+
+fn upmaru(mode: ThemeMode) -> Palette {
+    if mode.is_dark() { DARK } else { LIGHT }
+}
 
 pub fn palette(cx: &App) -> Palette {
     *cx.global::<Palette>()
@@ -163,209 +205,274 @@ fn ratio(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// Text needs 4.5:1. Focus, borders, fills and status icons need 3:1.
+const TEXT: f64 = 4.5;
+const INDICATOR: f64 = 3.;
+
 impl Palette {
     fn sidebar_style(self, material: Material) -> Sidebar {
         let mut fill = rgb(self.sidebar);
-        // Only these tints have been qualified over arbitrary backdrops.
-        if material == Material::Frosted && matches!(self, LIGHT | DARK) {
-            fill.a = if self == LIGHT { 0.78 } else { 0.89 };
-            Sidebar {
-                fill,
-                label: self.text,
-                focus: self.action,
+        match self.glass() {
+            Some(alpha) if material == Material::Frosted => {
+                fill.a = alpha;
+                // Over the worst backdrop only ink stays readable on glass.
+                Sidebar {
+                    fill,
+                    label: self.text,
+                }
             }
-        } else {
-            Sidebar {
+            _ => Sidebar {
                 fill,
                 label: self.secondary,
-                focus: self.focus,
+            },
+        }
+    }
+
+    /// Only the Upmaru tints have been qualified over arbitrary backdrops.
+    fn glass(self) -> Option<f32> {
+        match self {
+            LIGHT => Some(LIGHT_GLASS),
+            DARK => Some(DARK_GLASS),
+            _ => None,
+        }
+    }
+
+    fn increased(self) -> Self {
+        Self {
+            divider: self.control,
+            secondary: self.text,
+            ..self
+        }
+    }
+
+    /// Every text and indicator pair below its threshold, named.
+    fn failures(self) -> Vec<String> {
+        let mut failed = vec![];
+        let mut need = |what: &str, fg: u32, on: &str, bg: u32, min: f64| {
+            let got = contrast(fg, bg);
+            if got < min {
+                failed.push(format!(
+                    "{what} {fg:06x} on {on} {bg:06x}: {got:.2} < {min}"
+                ));
+            }
+        };
+        let surfaces = [
+            ("page", self.canvas),
+            ("panel", self.sidebar),
+            ("raised", self.surface),
+        ];
+        let statuses = [
+            ("ok", self.current),
+            ("warn", self.stale),
+            ("danger", self.denied),
+        ];
+        // Hovered, pressed and selected controls reuse these backgrounds.
+        for (on, bg) in surfaces.into_iter().chain([("selected", self.selection)]) {
+            need("ink", self.text, on, bg, TEXT);
+            need("muted", self.secondary, on, bg, TEXT);
+            need("focus", self.focus, on, bg, INDICATOR);
+        }
+        for (on, bg) in surfaces {
+            need("link", self.link, on, bg, TEXT);
+            need("control", self.control, on, bg, INDICATOR);
+            need("action", self.action, on, bg, INDICATOR);
+            for (what, pair) in statuses {
+                need(what, pair.text, on, bg, TEXT);
             }
         }
-    }
-
-    // A selected light row needs a stronger edge than the usual focus ring.
-    pub fn selected_focus(self) -> u32 {
-        if contrast(self.focus, self.selection) >= 3. {
-            self.focus
-        } else {
-            self.action
+        need("on-action", self.on_action, "action", self.action, TEXT);
+        for (what, pair) in statuses {
+            need(what, pair.text, "its tint", pair.fill, TEXT);
         }
-    }
-
-    fn readable(self) -> bool {
-        let surfaces = [self.surface, self.canvas, self.sidebar];
-        // Default, hover, pressed and selected controls reuse these backgrounds.
-        surfaces.into_iter().chain([self.selection]).all(|bg| {
-            [self.text, self.secondary, self.action]
-                .into_iter()
-                .all(|fg| contrast(fg, bg) >= 4.5)
-        }) && surfaces
-            .into_iter()
-            .all(|bg| contrast(self.focus, bg) >= 3.)
-            && contrast(self.selected_focus(), self.selection) >= 3.
-            && contrast(self.on_action, self.action) >= 4.5
-            && [self.current, self.stale, self.denied]
-                .into_iter()
-                .all(|pair| {
-                    contrast(pair.text, pair.fill) >= 4.5
-                        && contrast(pair.text, self.canvas) >= 4.5
-                        && contrast(pair.text, self.surface) >= 4.5
-                })
+        failed
     }
 }
 
-fn resolve(mode: ThemeMode, candidate: Option<Palette>) -> Palette {
-    candidate
-        .filter(|p| p.readable())
-        .unwrap_or(if mode.is_dark() { DARK } else { LIGHT })
+/// A supplied palette is accepted or rejected as a unit. A rejected one falls
+/// back to the Upmaru theme for that mode.
+fn resolve(mode: ThemeMode, candidate: Option<Palette>, material: Material) -> Palette {
+    let p = candidate
+        .filter(|p| p.failures().is_empty())
+        .unwrap_or_else(|| upmaru(mode));
+    if material == Material::Contrast {
+        p.increased()
+    } else {
+        p
+    }
 }
 
-pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
-    let p = resolve(mode, candidate);
-    if cx.try_global::<Palette>() == Some(&p) && Theme::global(cx).mode == mode {
-        return;
+/// The Kit colors each palette role stands for. The theme file gives every
+/// one of them the role's token, so writing the Upmaru palette changes nothing.
+fn kit_slots<'a>(c: &'a mut ThemeColor, p: &Palette) -> Vec<(&'a mut Hsla, u32)> {
+    let mut slots = vec![];
+    let mut role = |value: u32, colors: Vec<&'a mut Hsla>| {
+        slots.extend(colors.into_iter().map(|slot| (slot, value)));
+    };
+    role(
+        p.canvas,
+        vec![
+            &mut c.background,
+            &mut c.accordion,
+            &mut c.list,
+            &mut c.list_even,
+            &mut c.table,
+            &mut c.tab_active,
+            &mut c.title_bar,
+            &mut c.title_bar_border,
+        ],
+    );
+    role(
+        p.sidebar,
+        vec![
+            &mut c.muted,
+            &mut c.secondary,
+            &mut c.sidebar,
+            &mut c.group_box,
+            &mut c.description_list_label,
+            &mut c.list_head,
+            &mut c.table_even,
+            &mut c.table_head,
+            &mut c.table_foot,
+            &mut c.tab,
+            &mut c.tab_bar,
+            &mut c.tab_bar_segmented,
+            &mut c.status_bar,
+        ],
+    );
+    role(p.surface, vec![&mut c.button, &mut c.popover]);
+    role(
+        p.text,
+        vec![
+            &mut c.foreground,
+            &mut c.accent_foreground,
+            &mut c.button_foreground,
+            &mut c.secondary_foreground,
+            &mut c.popover_foreground,
+            &mut c.group_box_foreground,
+            &mut c.sidebar_foreground,
+            &mut c.sidebar_accent_foreground,
+            &mut c.tab_active_foreground,
+            &mut c.link_hover,
+            &mut c.link_active,
+        ],
+    );
+    role(
+        p.secondary,
+        vec![
+            &mut c.muted_foreground,
+            &mut c.description_list_label_foreground,
+            &mut c.table_head_foreground,
+            &mut c.table_foot_foreground,
+            &mut c.tab_foreground,
+        ],
+    );
+    role(
+        p.divider,
+        vec![
+            &mut c.border,
+            &mut c.window_border,
+            &mut c.sidebar_border,
+            &mut c.table_row_border,
+            &mut c.status_bar_border,
+            &mut c.chart_grid,
+        ],
+    );
+    role(
+        p.control,
+        vec![&mut c.input, &mut c.switch, &mut c.scrollbar_thumb],
+    );
+    role(
+        p.link,
+        vec![&mut c.link, &mut c.list_highlight_foreground, &mut c.blue],
+    );
+    role(p.action, vec![&mut c.primary, &mut c.sidebar_primary]);
+    role(
+        p.on_action,
+        vec![&mut c.primary_foreground, &mut c.sidebar_primary_foreground],
+    );
+    role(
+        p.selection,
+        vec![
+            &mut c.selection,
+            &mut c.button_active,
+            &mut c.secondary_active,
+            &mut c.list_active,
+            &mut c.table_active,
+        ],
+    );
+    role(
+        p.focus,
+        vec![
+            &mut c.ring,
+            &mut c.list_active_border,
+            &mut c.table_active_border,
+            &mut c.drag_border,
+        ],
+    );
+    role(p.current.text, vec![&mut c.success, &mut c.green]);
+    role(p.current.fill, vec![&mut c.green_light]);
+    role(p.stale.text, vec![&mut c.warning, &mut c.yellow]);
+    role(p.stale.fill, vec![&mut c.yellow_light]);
+    role(p.denied.text, vec![&mut c.danger, &mut c.red]);
+    role(p.denied.fill, vec![&mut c.red_light]);
+    slots
+}
+
+/// Makes the Upmaru themes Kit's light and dark themes. Returns whether this
+/// call registered them.
+fn install(cx: &mut App) -> bool {
+    let theme = Theme::global(cx);
+    if theme.light_theme.name == LIGHT_THEME && theme.dark_theme.name == DARK_THEME {
+        return false;
     }
-    cx.set_global(p);
-    // Changing mode reloads the registered defaults. Apply our colors afterwards
-    // through update so Base and Component also get the new background tokens.
-    Theme::change(mode, None, cx);
-    let sidebar = sidebar(cx);
+    if !ThemeRegistry::global(cx).themes().contains_key(LIGHT_THEME) {
+        ThemeRegistry::global_mut(cx)
+            .load_themes_from_str(THEMES)
+            .expect("assets/upmaru.json is a theme set; the workspace-ui tests load it");
+    }
+    let themes = ThemeRegistry::global(cx).themes();
+    let light = themes[LIGHT_THEME].clone();
+    let dark = themes[DARK_THEME].clone();
+    let theme = Theme::global_mut(cx);
+    theme.light_theme = light;
+    theme.dark_theme = dark;
+    true
+}
+
+/// The sizes Kit takes from this module, and a supplied or increased-contrast
+/// palette written over the theme file's colors.
+fn refine(cx: &mut App) {
+    let p = palette(cx);
     Theme::update(cx, |theme| {
         theme.radius = px(CONTROL_RADIUS);
         theme.radius_lg = px(CARD_RADIUS);
         theme.font_size = px(CONTROL);
         theme.mono_font_size = px(RECORD);
         theme.focus_ring = true;
-        let c = &mut theme.colors;
-        c.background = rgb(p.canvas).into();
-        c.foreground = rgb(p.text).into();
-        c.sidebar = rgb(p.sidebar).into();
-        c.sidebar_foreground = c.foreground;
-        c.muted = c.sidebar;
-        c.muted_foreground = rgb(p.secondary).into();
-        c.description_list_label_foreground = c.muted_foreground;
-        c.border = rgb(p.divider).into();
-        c.input = c.muted_foreground;
-        c.primary = rgb(p.action).into();
-        c.primary_foreground = rgb(p.on_action).into();
-        c.selection = rgb(p.selection).into();
-        c.ring = rgb(if sidebar.fill.a < 1. {
-            sidebar.focus
-        } else {
-            p.selected_focus()
-        })
-        .into();
-        c.button = rgb(p.surface).into();
-        c.button_foreground = c.foreground;
-        c.table_head = c.sidebar;
-        c.table_head_foreground = c.foreground;
-        c.table_even = c.button;
-        c.table_hover = c.sidebar;
-        c.table_active = c.selection;
-        c.table_active_border = rgb(p.selected_focus()).into();
-        c.table_row_border = c.border;
-        c.button_hover = c.sidebar;
-        c.button_active = c.selection;
-        c.group_box = c.button;
-        c.group_box_foreground = c.foreground;
+        for (slot, value) in kit_slots(&mut theme.colors, &p) {
+            *slot = rgb(value).into();
+        }
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sidebar_respects_accessibility_and_platform_support() {
-        assert_eq!(
-            Material::for_platform(true, false, false),
-            Material::Frosted
-        );
-        for (blur, reduce, increase) in [
-            (false, false, false),
-            (true, true, false),
-            (true, false, true),
-        ] {
-            let material = Material::for_platform(blur, reduce, increase);
-            assert_eq!(material, Material::Solid);
-            for p in [LIGHT, DARK] {
-                assert_eq!(p.sidebar_style(material).fill, rgb(p.sidebar));
-            }
-        }
-        let custom = Palette {
-            sidebar: 0xf0f2f6,
-            ..LIGHT
-        };
-        assert_eq!(custom.sidebar_style(Material::Frosted).fill.a, 1.);
+pub(crate) fn apply(cx: &mut App, mode: ThemeMode, candidate: Option<Palette>) {
+    let p = resolve(mode, candidate, material(cx));
+    if cx.try_global::<Palette>() == Some(&p) && Theme::global(cx).mode == mode {
+        return;
     }
-
-    #[test]
-    fn glass_labels_and_focus_survive_extreme_backdrops() {
-        for p in [LIGHT, DARK] {
-            let bar = p.sidebar_style(Material::Frosted);
-            let alpha = f64::from(bar.fill.a);
-            assert!(alpha > 0. && alpha < 1.);
-            for backdrop in [0., 1.] {
-                // Bound both sRGB and linear compositing at black and white.
-                let channel = |v: f32| {
-                    (255. * (alpha * f64::from(v) + (1. - alpha) * backdrop)).round() as u32
-                };
-                let srgb =
-                    (channel(bar.fill.r) << 16) | (channel(bar.fill.g) << 8) | channel(bar.fill.b);
-                let linear = alpha * luminance(p.sidebar) + (1. - alpha) * backdrop;
-                for bg in [luminance(srgb), linear] {
-                    assert!(ratio(luminance(bar.label), bg) >= 4.5);
-                    assert!(ratio(luminance(bar.focus), bg) >= 3.);
-                    assert!(ratio(luminance(p.action), bg) >= 3.);
-                    assert!(ratio(luminance(p.text), bg) >= 4.5);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn built_in_pairs_and_platform_fallback() {
-        for (mode, p) in [(ThemeMode::Light, LIGHT), (ThemeMode::Dark, DARK)] {
-            assert!(p.readable());
-            assert_eq!(resolve(mode, None), p);
-            for invalid in [
-                Palette {
-                    text: p.canvas,
-                    ..p
-                },
-                Palette {
-                    secondary: p.sidebar,
-                    ..p
-                },
-                Palette {
-                    action: p.selection,
-                    ..p
-                },
-                Palette {
-                    on_action: p.action,
-                    ..p
-                },
-                Palette {
-                    focus: p.surface,
-                    ..p
-                },
-                Palette {
-                    denied: Pair {
-                        text: p.denied.fill,
-                        ..p.denied
-                    },
-                    ..p
-                },
-            ] {
-                assert_eq!(resolve(mode, Some(invalid)), p);
-            }
-            let valid = Palette {
-                divider: 0x777777,
-                ..p
-            };
-            assert_eq!(resolve(mode, Some(valid)), valid);
-        }
-        assert_eq!(LIGHT.selected_focus(), LIGHT.action);
-        assert_eq!(DARK.selected_focus(), DARK.focus);
+    cx.set_global(p);
+    let registered = install(cx);
+    // Changing the mode loads the registered theme for it. Registering alone
+    // has no effect.
+    Theme::change(mode, None, cx);
+    refine(cx);
+    if registered {
+        // When Kit observes the new registry it reloads the active theme,
+        // which drops the refinements. Repeat them after that.
+        cx.defer(refine);
     }
 }
+
+#[cfg(test)]
+#[path = "theme_tests.rs"]
+mod tests;
