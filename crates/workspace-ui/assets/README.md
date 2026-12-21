@@ -23,4 +23,18 @@ The script fetches and checks every file before writing any. An unknown tag leav
 
 The static Host Grotesk files name each weight as its own legacy family, such as `Host Grotesk SemiBold`, and give all three the typographic family `Host Grotesk`. The tests in `workspace-ui` check that each weight resolves under that one family on the build platform.
 
+## Icons
+
+The icons are Lucide 1.43.0 SVGs bundled with the `gpui-kit-assets` 1.0.0 crate, which `Cargo.lock` pins by checksum. Nothing is downloaded. `workspace_ui::assets::Source` serves Kit's default component icons (`Assets`) and adds only the extra icons the views use, embedded with Kit's `icon_assets!` macro:
+
+| Icon | Use |
+| --- | --- |
+| `rotate-ccw-clock` | Access history |
+| `laptop` / `monitor` | This Mac / this Linux device |
+| `clock-alert` | Stale connection |
+
+The launcher, design review and the headless renderer all use this source. [`icons.json`](icons.json) records the crate, its version and checksum, the path of each extra icon in the crate and its SHA-256. The tests in `workspace-ui` check those digests against the embedded bytes and the lock file, and check that every icon the views name loads and draws visible pixels.
+
+Lucide is licensed under the ISC License. Icons derived from Feather, such as `monitor`, `check`, `info` and `chevron-right`, are also under the MIT License. [`Lucide-LICENSE.txt`](Lucide-LICENSE.txt) is the crate's unmodified `LICENSE-LUCIDE` with both texts. Products that ship the desktop must also ship it.
+
 See [NOTICE](NOTICE) for the names and mark.

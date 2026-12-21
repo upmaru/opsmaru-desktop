@@ -1,0 +1,37 @@
+{
+  "checksum": "7bf6f23ad9a0092be888e41ae8d9b7f4eba4d269353c0e26490ed9e4aba0a874",
+  "crate": "gpui-kit-assets",
+  "icons": {
+    "icons/clock-alert.svg": {
+      "license": "ISC",
+      "sha256": "da86b2e333c5954e6457fb5797988e6573e32c2b297ec3018ab8c8f0467901eb",
+      "source": "assets/icons/clock-alert.svg",
+      "use": "Stale connection"
+    },
+    "icons/laptop.svg": {
+      "license": "ISC",
+      "sha256": "b8389056d3b7125670b60a4bd03e6d4ecc440e228f4140e7b66c4e97dcb0dc70",
+      "source": "assets/icons/laptop.svg",
+      "use": "This Mac"
+    },
+    "icons/monitor.svg": {
+      "license": "ISC AND MIT",
+      "sha256": "d1a443233345724859de8e4fb48968ba91e885e12ddbd710701548bd91b39428",
+      "source": "assets/icons/monitor.svg",
+      "use": "This Linux device"
+    },
+    "icons/rotate-ccw-clock.svg": {
+      "license": "ISC",
+      "sha256": "a98ff758157910b9fc9d42d5d5dc80c2f4e037afa5f8ea4dee5f5649f03d438d",
+      "source": "assets/icons/rotate-ccw-clock.svg",
+      "use": "Access history"
+    }
+  },
+  "license": {
+    "file": "Lucide-LICENSE.txt",
+    "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+    "source": "LICENSE-LUCIDE"
+  },
+  "lucide": "1.43.0",
+  "version": "1.0.0"
+}
