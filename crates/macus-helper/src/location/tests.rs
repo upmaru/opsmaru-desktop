@@ -67,6 +67,8 @@ fn accepts_both_applications_folders_and_plain_subfolders() {
         ("/Applications/Tools/Macus Beta.app", Folder::System),
         ("/Users/owner/Applications/Macus.app", Folder::Account),
         ("/Users/owner/Applications/Work/Macus.app", Folder::Account),
+        ("/Applications/Macus.APP", Folder::System),
+        ("/Applications/Apps/Macus.App", Folder::System),
     ] {
         assert_eq!(check(bundle, &fake), Location::Stable(folder), "{bundle}");
         assert!(check(bundle, &fake).is_stable());
@@ -90,6 +92,8 @@ fn refuses_lookalikes_temporary_folders_and_other_accounts() {
         // Nested in another bundle rather than in the folder itself.
         "/Applications/Other.app/Contents/Resources/Macus.app",
         "/Applications/Other.app/Macus.app",
+        "/Applications/Other.APP/Contents/Resources/Macus.app",
+        "/Users/owner/Applications/Other.App/Macus.app",
     ] {
         assert_eq!(
             check(bundle, &fake),

@@ -119,7 +119,13 @@ fn enclosing_bundle(executable: &Path) -> Option<&Path> {
         return None;
     }
     let bundle = executable.parent()?.parent()?.parent()?;
-    (bundle.extension()? == "app").then_some(bundle)
+    is_app(bundle).then_some(bundle)
+}
+
+/// macOS treats the extension without regard to case.
+fn is_app(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"))
 }
 
 /// Strictly below `root`, through plain folders only. A copy nested in another
@@ -131,7 +137,7 @@ fn inside(bundle: &Path, root: &Path) -> bool {
     let mut parts = rest.components().collect::<Vec<_>>();
     parts.pop().is_some()
         && parts.iter().all(|part| match part {
-            Component::Normal(name) => Path::new(name).extension().is_none_or(|e| e != "app"),
+            Component::Normal(name) => !is_app(Path::new(name)),
             _ => false,
         })
 }
