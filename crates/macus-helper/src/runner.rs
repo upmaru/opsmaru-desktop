@@ -140,13 +140,22 @@ fn run(
     deadline: Instant,
 ) -> Result<Outcome> {
     let home = account_home()?;
-    let state = home.join(".tama/incus-mac");
+    let state = home.join(DEFAULT_STATE);
     if selected.as_ref().is_some_and(|path| path != &state) {
         return Err(Error::Refused);
     }
     let helper = Helper::resolve(app)?;
     check_budget(cancel, deadline)?;
     helper.execute(request, &home, cancel, progress, deadline)
+}
+
+const DEFAULT_STATE: &str = ".tama/incus-mac";
+
+/// The only state a request accepts: `~/.tama/incus-mac` in the account home
+/// from the password database. Compare the observer's own selection with it
+/// before offering an inspection. Reads no files and starts nothing.
+pub fn default_state() -> Result<PathBuf> {
+    Ok(account_home()?.join(DEFAULT_STATE))
 }
 
 pub(crate) fn account_home() -> Result<PathBuf> {
@@ -293,7 +302,7 @@ impl Helper {
             .and_then(|s| libc::WIFEXITED(s).then(|| libc::WEXITSTATUS(s)));
         protocol::decode(
             request,
-            &home.join(".tama/incus-mac"),
+            &home.join(DEFAULT_STATE),
             &self.path,
             exit,
             &streams[0].bytes,
