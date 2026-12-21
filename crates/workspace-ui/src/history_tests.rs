@@ -1,5 +1,6 @@
 use super::*;
 use crate::tests::{observe, sample_row, tree};
+use gpui_kit::component::Theme;
 use gpui_kit::{TestAppContext, VisualTestContext};
 use observation::{Event, Update};
 
@@ -297,7 +298,7 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
     tree(w);
     w.simulate_keystrokes("p r i o r");
     tree(w);
-    let cell = w.debug_bounds("history-first-cell").unwrap().center();
+    let cell = w.debug_bounds("history-time-0").unwrap().center();
     w.simulate_click(cell, Default::default());
     assert!(tree(w).contains("Selected 1"));
     w.simulate_keystrokes("escape");
@@ -424,5 +425,88 @@ fn history_live_feedback_tracks_user_actions_without_speaking_log_traffic(cx: &m
         let state = tree(w);
         assert_eq!(feedback(&state), label);
         assert!(!state.contains("prior"));
+    }
+}
+
+/// Gateway times, with dropped records, a sequence gap or both on alternate rows.
+fn gateway_rows() -> Requests {
+    (0..50_000)
+        .map(|i| {
+            let mut row = sample_row(&i.to_string(), "GET", &format!("/instances/{i}"))
+                .fields()
+                .clone();
+            row.time = Some(format!(
+                "2026-11-23T{:02}:{:02}:{:02}.{:03}Z",
+                10 + i / 3_600_000,
+                i / 60_000 % 60,
+                i / 1000 % 60,
+                i % 1000
+            ));
+            row.dropped_before = (i % 4 == 1 || i % 4 == 3).then_some(3);
+            row.sequence_gap = (i % 4 >= 2).then_some(7);
+            row.into_shared()
+        })
+        .collect()
+}
+
+#[gpui_kit::test]
+fn loss_markers_keep_search_text_order_selection_and_bounded_rendering(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let rows = gateway_rows();
+    // The marker's label stays out of the search text.
+    assert_eq!(
+        rows[3].fields().search_text(),
+        "2026-11-23T10:00:00.003Z   —   GET   /instances/3   — · 3 dropped before · Sequence gap: 7"
+    );
+    for (width, height) in [(960., 640.), (800., 540.)] {
+        let (view, w) = open(cx);
+        w.simulate_resize(size(px(width), px(height)));
+        view.update(w, |v, cx| {
+            v.receive(saved(rows.clone(), &Default::default()), cx)
+        });
+        let labels = tree(w);
+        let table = w.update(|_, cx| {
+            view.read(cx)
+                .history
+                .controls
+                .as_ref()
+                .unwrap()
+                .table
+                .clone()
+        });
+        let visible = w.update(|_, cx| {
+            let state = table.read(cx);
+            assert!((1..2000).contains(&state.delegate().rendered));
+            state.visible_range().rows().clone()
+        });
+        assert!((4..100).contains(&visible.len()), "{visible:?}");
+        // One labelled marker per visible request that follows lost records.
+        let lost = visible.clone().filter(|i| i % 4 != 0).count();
+        assert_eq!(labels.matches(LOSS_LABEL).count(), lost);
+        assert!(labels.contains("2026-11-23T10:00:00.003Z"));
+        assert!(!labels.contains("/instances/49999"));
+
+        w.simulate_keystrokes("d r o p p e d");
+        let filtered = tree(w);
+        assert!(filtered.contains("25000 requests"), "{width}");
+        w.update(|_, cx| {
+            let state = table.read(cx);
+            let ids: Vec<_> = state.delegate().rows[..4]
+                .iter()
+                .map(|r| r.fields().id.clone())
+                .collect();
+            assert_eq!(ids, ["1", "3", "5", "7"]);
+        });
+        w.simulate_keystrokes("down down");
+        assert!(tree(w).contains(
+            "Selected 2 · 2026-11-23T10:00:00.003Z   —   GET   /instances/3   — · 3 dropped before · Sequence gap: 7"
+        ));
+        w.update(|_, cx| assert_eq!(selected(&table, cx).as_deref(), Some("3")));
+        // A marker label is not searchable.
+        w.simulate_keystrokes("escape r e c o r d s");
+        assert!(tree(w).contains("No matching requests"));
+        w.update(|_, cx| assert_eq!(selected(&table, cx), None));
+        w.simulate_keystrokes("escape");
+        w.update(|_, cx| assert!(table.read(cx).delegate().rendered < 4000));
     }
 }

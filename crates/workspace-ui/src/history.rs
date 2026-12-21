@@ -3,7 +3,7 @@ use gpui_kit::Focusable;
 use gpui_kit::{
     SharedString, Subscription,
     component::{
-        Theme,
+        Icon, IconName,
         empty::Empty,
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
@@ -23,8 +23,16 @@ struct Results {
     rendered: usize,
 }
 
+// The gateway writes UTC with milliseconds, such as 2026-11-23T10:15:02.412Z:
+// 24 record characters, about 187 px. The Time column holds the loss marker,
+// its gap, that time and the cell padding. Only the column reserves the
+// marker's space, so times without a marker keep their left edge.
+const MARKER: f32 = 14.;
+const MARKER_GAP: f32 = 4.;
+const LOSS_LABEL: &str = "Records lost before this request";
+
 const COLUMNS: [(&str, f32); 8] = [
-    ("Time", 202.),
+    ("Time", 224.),
     ("Protocol", 96.),
     ("Method", 88.),
     ("Path", 258.),
@@ -81,18 +89,47 @@ impl TableDelegate for Results {
             self.rendered += 1;
         }
         let r = self.rows[row].fields();
-        let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
-        div()
-            .truncate()
-            .font_family(Theme::global(cx).mono_font_family.clone())
+        let record = div()
+            // The bundled record font, whatever the platform's monospace
+            // default, so the Time column fits the same text everywhere.
+            .font_family(crate::fonts::RECORDS)
             // Show record values and paths as written, without ligatures.
             .font_features(gpui_kit::FontFeatures::disable_ligatures())
-            .text_size(px(theme::RECORD))
-            .when(row == 0 && col == 0, |d| {
-                d.debug_selector(|| "history-first-cell".into())
+            .text_size(px(theme::RECORD));
+        if col != 0 {
+            return record.truncate().child(cell(r, col));
+        }
+        let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
+        // The marker and the time share one line. A value longer than the
+        // gateway writes ends in an ellipsis; the cell label keeps it whole.
+        record
+            .debug_selector(|| format!("history-time-{row}"))
+            .flex()
+            .items_center()
+            .gap(px(MARKER_GAP))
+            .when(loss, |d| {
+                d.child(
+                    div()
+                        .id(("history-loss", row))
+                        .debug_selector(|| format!("history-loss-{row}"))
+                        .role(Role::Image)
+                        .aria_label(LOSS_LABEL)
+                        .flex_shrink_0()
+                        .child(
+                            // The palette's warn colour, as for stale status.
+                            Icon::new(IconName::TriangleAlert)
+                                .size(px(MARKER))
+                                .text_color(rgb(palette(cx).stale.text)),
+                        ),
+                )
             })
-            .when(loss && col == 0, |d| d.child("⚠ "))
-            .child(cell(r, col))
+            .child(
+                div()
+                    .debug_selector(|| format!("history-time-text-{row}"))
+                    .min_w_0()
+                    .truncate()
+                    .child(cell(r, col)),
+            )
     }
 }
 

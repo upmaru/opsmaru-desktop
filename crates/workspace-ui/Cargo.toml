@@ -21,3 +21,7 @@ ttf-parser = "0.25"
 [[test]]
 name = "fonts"
 harness = false
+
+[[test]]
+name = "history_times"
+harness = false
