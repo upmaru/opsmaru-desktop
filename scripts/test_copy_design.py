@@ -85,6 +85,14 @@ class CopyDesign(unittest.TestCase):
         self.assertIn("no changes", again.stdout)
         self.assertEqual(self.snapshot(), before)
 
+    def test_accepts_a_declaration_and_comment_before_the_svg(self):
+        mark = ('<?xml version="1.0" encoding="UTF-8"?>\n<!-- Upmaru -->\n'
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>\n')
+        (self.design / "repo" / "logo" / "mark.svg").write_text(mark)
+        result = self.run_copy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.assets / "mark.svg").read_text(), mark)
+
     def test_failures_leave_the_files_alone(self):
         self.assertEqual(self.run_copy().returncode, 0)
         before = self.snapshot()
@@ -92,14 +100,23 @@ class CopyDesign(unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertNotEqual(self.run_copy(tag).returncode, 0)
                 self.assertEqual(self.snapshot(), before)
-        broken = {"gpui/upmaru.json": "{", "logo/mark.svg": "<html/>"}
-        for name, text in broken.items():
-            with self.subTest(file=name):
-                original = (self.design / "repo" / name).read_text()
-                (self.design / "repo" / name).write_text(text)
-                self.assertNotEqual(self.run_copy().returncode, 0)
-                self.assertEqual(self.snapshot(), before)
-                (self.design / "repo" / name).write_text(original)
+        broken = {
+            "gpui/upmaru.json": ["{"],
+            "logo/mark.svg": [
+                "<html/>",
+                '<svg xmlns="http://www.w3.org/2000/svg"',
+                "<svgfoo/>",
+                "<svg/>",
+            ],
+        }
+        for name, texts in broken.items():
+            original = (self.design / "repo" / name).read_text()
+            for text in texts:
+                with self.subTest(file=name, text=text):
+                    (self.design / "repo" / name).write_text(text)
+                    self.assertNotEqual(self.run_copy().returncode, 0)
+                    self.assertEqual(self.snapshot(), before)
+            (self.design / "repo" / name).write_text(original)
         (self.design / "repo" / "tokens.json").unlink()
         self.assertNotEqual(self.run_copy().returncode, 0)
         self.assertEqual(self.snapshot(), before)

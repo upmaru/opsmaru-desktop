@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree
 
 REPOSITORY = "upmaru/design"
 ASSETS = Path(__file__).resolve().parent.parent / "crates" / "workspace-ui" / "assets"
@@ -50,10 +51,20 @@ def commit(tag):
     return obj["sha"]
 
 
+SVG = "{http://www.w3.org/2000/svg}svg"
+
+
 def check(name, data):
-    if name.endswith(".json"):
-        json.loads(data)
-    elif not data.lstrip().startswith(b"<svg"):
+    try:
+        if name.endswith(".json"):
+            json.loads(data)
+            return
+        # A whole XML document whose root is an SVG element. Declarations and
+        # comments before the root are fine.
+        root = ElementTree.fromstring(data)
+    except (ValueError, ElementTree.ParseError) as error:
+        raise SystemExit(f"{name} cannot be read: {error}")
+    if root.tag != SVG:
         raise SystemExit(f"{name} is not an SVG document")
 
 
