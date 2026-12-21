@@ -4,12 +4,12 @@ Evidence for [`adopt-upmaru-design`](../openspec/changes/adopt-upmaru-design/tas
 
 ## Design files and fonts (1.1, 1.2)
 
-Revision `ccdd025`. Sources and digests are in [`crates/workspace-ui/assets`](../crates/workspace-ui/assets/README.md).
+Apple Silicon results are from `ccdd025`, and the stricter mark check from `eadd3c2`. Sources and digests are in [`crates/workspace-ui/assets`](../crates/workspace-ui/assets/README.md).
 
 | Item | Result |
 | --- | --- |
 | `upmaru/design` | v0.2.1 is tagged, commit `fb8849d7…cb0b`. `upmaru.json`, `tokens.json` and `mark.svg` copied by `scripts/copy-design.py`. They contain design values and the public `upmaru.com` URL only. |
-| Copy script | A second run reported no changes and left every byte and modification time alone. `v9.9.9` failed with HTTP 404 and changed nothing. `scripts/test_copy_design.py` repeats both, plus malformed tags, invalid JSON or SVG and a missing file, against a fake GitHub CLI. |
+| Copy script | The script reads the mark as an XML document and requires an SVG root. A second run reported no changes and left every byte and modification time alone. `v9.9.9` failed with HTTP 404 and changed nothing. `scripts/test_copy_design.py` repeats both, plus malformed tags, invalid JSON, truncated or non-SVG marks, a mark with an XML declaration and a missing file, against a fake GitHub CLI. |
 | Fonts | Host Grotesk 1.002 (release archive) 400, 500 and 600, and JetBrains Mono v2.304 400, unmodified, with both OFL texts. Each static Host Grotesk file names its own legacy family, such as `Host Grotesk SemiBold`, and all three carry the typographic family `Host Grotesk`. |
 | Offline build | `cargo build --locked --offline --workspace` on Apple Silicon. CI fetches crates and then builds offline on both targets. Nothing reads the design repository. |
 
@@ -23,8 +23,11 @@ Font registration happens in `workspace_ui::initialize`, before the launcher ope
 - An offline rendering of the three weights, a record line and the Thai and Japanese names showed each as intended.
 - Locked build, formatting, Clippy, workspace tests, isolation and both script tests passed. The candidate built and verified, with a 35,172,304-byte executable. Task 4.1 records the size comparison.
 
-### x86-64 Linux
+### x86-64 Linux, Ubuntu 24.04, neither font installed
 
-Pending the CI run for this revision. CI installs `fonts-thai-tlwg` and `fonts-noto-cjk` as fallback fonts, as a Linux desktop would have.
+CI run [50811163786](https://github.com/upmaru/opsmaru-desktop/actions/runs/50811163786) at `eadd3c2` installed `fonts-thai-tlwg` and `fonts-noto-cjk` as fallback fonts, as a Linux desktop would have.
+
+- The font test used the platform text system and reported neither font installed. Each weight resolved to its own bundled face with heavier weights drawing more ink. Records were monospaced and shown without ligatures. Thai and Japanese names fell back to platform fonts with visible glyphs.
+- The workspace built offline after fetching crates. Formatting, Clippy, workspace tests, isolation, both script tests and candidate verification passed.
 
 Not covered here: installed products, VoiceOver and Orca, native Wayland on hardware and the views in the new fonts, which follow from task 1.3.

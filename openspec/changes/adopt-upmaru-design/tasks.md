@@ -2,10 +2,12 @@
 
 ## 1. Design files, themes and fonts
 
-- [ ] 1.1 Confirm that `upmaru/design` v0.2.1 is tagged. Add the copy script, its theme, tokens and mark, the four font files, their OFL texts and the logo notice. Record the tag and font sources. Verify that a second run changes nothing, an unknown tag leaves the files alone, and both native builds succeed without network access or the design repository.
-- [ ] 1.2 Register the fonts before the first window. Test on Apple Silicon and x86-64 Linux, with neither font installed, that 400, 500 and 600 resolve to different faces of Host Grotesk and records are monospaced. Render sample names in Thai and Japanese and confirm they display.
+- [x] 1.1 Confirm that `upmaru/design` v0.2.1 is tagged. Add the copy script, its theme, tokens and mark, the four font files, their OFL texts and the logo notice. Record the tag and font sources. Verify that a second run changes nothing, an unknown tag leaves the files alone, and both native builds succeed without network access or the design repository.
+- [x] 1.2 Register the fonts before the first window. Test on Apple Silicon and x86-64 Linux, with neither font installed, that 400, 500 and 600 resolve to different faces of Host Grotesk and records are monospaced. Render sample names in Thai and Japanese and confirm they display.
 - [ ] 1.3 Load the Upmaru themes and replace the palette, splitting `action`, `link` and `focus`. Test that view colors match the theme file, every text and indicator pair meets its contrast threshold, invalid palettes fall back as a unit and appearance changes keep focus, filter, selection and scroll. Cover the frosted sidebar over black and white backdrops and the increased contrast colors, and check that its tint matches the `glass` token.
 - [ ] 1.4 Apply the type sizes, spacing and radii. Render the Overview, Connection and Access history scenarios in both appearances at 960 × 640 and 800 × 540. Compare them with `b219e8d` and check long names, stacked cards and history columns on both platforms.
+
+Evidence for 1.1 and 1.2: [design files and fonts](../../../docs/upmaru-design.md#design-files-and-fonts-11-12).
 
 ## 2. Icons, mark and status
 
