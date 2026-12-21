@@ -119,8 +119,24 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             assert_eq!(theme.mono_font_family.as_ref(), crate::fonts::RECORDS);
             let mut colors = theme.colors;
             for (slot, value) in kit_slots(&mut colors, &p) {
-                assert_eq!(hex(*slot), value, "{name}: {slot:?}");
+                assert_eq!(hex(*slot), value, "{name} applied: {slot:?}");
             }
+
+            // `refine` writes the palette over Kit's colors, so check the
+            // theme file on its own too: reload it without refining.
+            Theme::change(mode, None, cx);
+            let mut colors = Theme::global(cx).colors;
+            // Kit caps these two at 20% of the file's color. `refine` makes
+            // the selected row solid, as the views draw it.
+            for active in [&mut colors.list_active, &mut colors.table_active] {
+                assert!((active.a - 0.2).abs() < 1e-3, "{name}: {active:?}");
+                assert_eq!(hex(active.alpha(1.)), p.selection, "{name}");
+                active.a = 1.;
+            }
+            for (slot, value) in kit_slots(&mut colors, &p) {
+                assert_eq!(hex(*slot), value, "{name} in upmaru.json: {slot:?}");
+            }
+            refine(cx);
         });
     }
 }
