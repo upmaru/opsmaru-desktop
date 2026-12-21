@@ -85,6 +85,8 @@ impl TableDelegate for Results {
         div()
             .truncate()
             .font_family(Theme::global(cx).mono_font_family.clone())
+            // Show record values and paths as written, without ligatures.
+            .font_features(gpui_kit::FontFeatures::disable_ligatures())
             .text_size(px(theme::RECORD))
             .when(row == 0 && col == 0, |d| {
                 d.debug_selector(|| "history-first-cell".into())

@@ -1,6 +1,7 @@
 //! Shared presentation. Only the caller supplies observations.
 mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
+pub mod fonts;
 mod history;
 mod navigation;
 mod panel;
@@ -14,6 +15,7 @@ use theme::{Palette, palette};
 
 /// Shared by the native launcher and headless view tests.
 pub fn initialize(cx: &mut App) {
+    fonts::register(cx);
     gpui_kit::init(cx);
     theme::apply(cx, Default::default(), None);
 }
