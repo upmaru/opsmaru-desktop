@@ -156,6 +156,7 @@ def build(target, output):
     }
     manifest = (json.dumps(info, sort_keys=True, indent=2) + "\n").encode()
     require(clean_revision() == revision, "checkout changed during build")
+    print("Executable size:", len(binary), "bytes")
     output = output / revision
     output.mkdir(parents=True, exist_ok=True)
     stem = f"{APP}-{version}-{target}"
