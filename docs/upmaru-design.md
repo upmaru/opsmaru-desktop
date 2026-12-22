@@ -93,3 +93,15 @@ Unit tests cover 50,000 gateway rows with dropped records, gaps and both at both
 Locked build, formatting, Clippy, workspace tests, isolation, both script tests and candidate verification passed on Apple Silicon.
 
 Not covered here: the same layout on x86-64 Linux, which CI runs with the platform text system there; widening the column by dragging; screen reader speech for the marker; and pixel rendering of the icon, which task 2.1 covers.
+
+## x86-64 Linux results (1.3, 2.1, 3.3)
+
+CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also passed the clean offline build, formatting, Clippy with warnings denied, workspace tests, isolation, both script tests and candidate verification.
+
+| Task | Run | Result |
+| --- | --- | --- |
+| 1.3 | [50980989332](https://github.com/upmaru/opsmaru-desktop/actions/runs/50980989332) at `7717085` | Kit loaded the theme file, and its colors matched the palette in both modes before and after the palette was applied. The contrast, frosted sidebar, supplied palette and appearance tests passed. |
+| 2.1 | [50845524086](https://github.com/upmaru/opsmaru-desktop/actions/runs/50845524086) at `60657fd` | Every icon the views name and the four extra icons loaded and drew visible pixels. The recorded digests matched. |
+| 3.3 | [50980973930](https://github.com/upmaru/opsmaru-desktop/actions/runs/50980973930) at `31b3d5b` | The platform text system gave the same widths as Apple Silicon at both window sizes and scale factors: a 208 px cell, 187.2 px for a gateway time in a 188 px box with and without the marker, and longer values shortened to 208 px or 190 px. |
+
+These are fixture, layout and build results. They do not cover native Wayland on hardware, Orca or installed products.

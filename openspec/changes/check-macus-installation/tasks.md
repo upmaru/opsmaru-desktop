@@ -11,9 +11,9 @@
 
 - [x] 2.1 Present location guidance and an explicit inspection control in the Macus window. Test every reason and registration result, keyboard access and both themes while connected and disconnected. Verify the correct installation is identified and no runtime action is offered.
 - [x] 2.2 Bind inspection to the selected context, clear stale results and cancel on disposal. Verify launch and reconnect spawn no helper, duplicate requests cannot overlap, late replies are ignored and non-default states cannot inspect the default registration.
-- [ ] 2.3 Run locked native builds, tests, formatting, Clippy, dependency isolation and strict OpenSpec checks. Verify Linux and offline review have no Macus helper access.
+- [x] 2.3 Run locked native builds, tests, formatting, Clippy, dependency isolation and strict OpenSpec checks. Verify Linux and offline review have no Macus helper access.
 
-[Window integration evidence](../../../docs/macus-helper.md#window-integration-verification) covers Apple Silicon. Task 2.3 waits for the Linux CI run.
+[Window integration evidence](../../../docs/macus-helper.md#window-integration-verification) covers Apple Silicon and x86-64 Linux.
 
 ## 3. Product qualification
 
