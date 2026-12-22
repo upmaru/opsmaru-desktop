@@ -331,4 +331,18 @@ Fifteen faults in the scripts and views were tried and reverted, among them skip
 
 Locked build, formatting, Clippy, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
 
-Not covered here: x86-64 Linux, and Macus taking the new inventory.
+Not covered here: x86-64 Linux.
+
+### Current Macus assembly (4.2)
+
+Checked on Apple Silicon with Macus `f717d0d` and two real pairs: the archive that Macus pins, from desktop `1b9b48d`, and a local candidate with the new inventory. Only its checks on the archive ran. Nothing was built, signed or installed.
+
+| Archive | Pin | Result |
+| --- | --- | --- |
+| Pinned | Existing | Accepted |
+| New | Existing | Refused, archive digest mismatch |
+| New | The new revision and hashes | Refused, missing or unexpected desktop assets |
+
+In the last case assembly stopped before it ran any command. It created no output, and an existing app stayed as it was.
+
+Not covered here: assembly, signatures and rollback with the new inventory, which are task 6.1.
