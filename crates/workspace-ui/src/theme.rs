@@ -7,7 +7,8 @@ use gpui_kit::{
     rgb,
 };
 
-// Each size names the design token it takes. Only the sidebar's width has none.
+// Each size names the design token it takes. The sidebar's width and the
+// header's height have none.
 /// `app-title`: the page title.
 pub const TITLE: f32 = 20.;
 /// `app-heading`: group headings and readings.
@@ -19,6 +20,8 @@ pub const RECORD: f32 = 13.;
 /// `app-small`: small labels. No text may be smaller.
 pub const SMALL: f32 = 12.;
 pub const SIDEBAR: f32 = 224.;
+/// The one header, and the native window buttons centered in it.
+pub const HEADER: f32 = 52.;
 /// `control-app`: a sidebar row.
 pub const ROW: f32 = 32.;
 /// `space-4`: around a page.

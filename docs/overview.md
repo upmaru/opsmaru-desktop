@@ -1,6 +1,6 @@
 # Read your local workspace
 
-The sidebar names the product, marks the selected page and shows the local device and its connection at the bottom. The line below Appearance keeps the page and target in view while you scroll. On macOS the sidebar continues behind the window buttons in both appearances. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+The sidebar names the product, marks the selected page and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
 ## Overview
 
@@ -9,7 +9,7 @@ The sidebar names the product, marks the selected page and shows the local devic
 | Reading | How to interpret it |
 | --- | --- |
 | Service health | The service reports Ready, Starting, Stopped or Failed. Read any upgrade and instance restrictions above the readings even when the service is Ready. |
-| Connection | The badge and sidebar repeat the same connection state with the same icon. Check the accompanying diagnostic if the client cannot verify the service. |
+| Connection | The badge beside the explanation at the top and the sidebar repeat the same connection state with the same icon. Check the accompanying diagnostic if the client cannot verify the service. |
 | Freshness | Current means a verified response arrived. If the connection drops, retained health and target become last known and freshness becomes Stale until another verified response arrives. |
 
 Each connection state has one color and one icon, on Overview, on Connection and beside this device in the sidebar. The text always names the state, so you never need the color to read it.
@@ -24,7 +24,7 @@ Each connection state has one color and one icon, on Overview, on Connection and
 
 The Freshness reading repeats the state's color. In the sidebar only the icon takes it.
 
-**Workspace** shows the selected installation, full target and last verified scope. A long target can shorten in the header. Use Page Up, Page Down, Home and End to read the wrapped values in Workspace. Without a verified response the target is Unverified, health is Unknown and scope is Unavailable. A runtime denial clears previously verified values.
+**Workspace** shows the selected installation, full target and last verified scope. A long target ends in an ellipsis in the header. Use Page Up, Page Down, Home and End to read the wrapped values in Workspace. Without a verified response the target is Unverified, health is Unknown and scope is Unavailable. A runtime denial clears previously verified values.
 
 ## Inspect
 
