@@ -72,6 +72,12 @@ for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
             raise SystemExit(f"Missing appearance toolbar resource in {name}: {marker!r}")
+    # Both executables serve the extra icons through workspace_ui::assets::Source.
+    record = Path(workspace["workspace_root"]) / "crates/workspace-ui/assets/icons.json"
+    extras = json.loads(record.read_text())["icons"]
+    for path in extras:
+        if path.encode() not in executable:
+            raise SystemExit(f"Missing extra icon in {name}: {path}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
