@@ -31,7 +31,7 @@ Evidence for 2.3: [product mark](../../../docs/upmaru-design.md#product-mark-23)
 - [x] 3.2 Mark the open page with `nav-selected` and semibold text, remove its bar, use half strength under the pointer, and draw the solid ring. Audit the remaining focusable controls in production and the gallery. Measure rendered ring pixels at 3:1 or better in both appearances and check that no edge is clipped, with the solid and frosted sidebar.
 - [x] 3.3 Put the loss marker and time on one line with an accessible label and widen the Time column. Give the sample history full gateway times. Test that a 24-character time is complete with and without a marker, in the bundled font on both platforms, and that a longer time is shortened with its full accessible value. Cover dropped records, sequence gaps and both together at both window sizes. Verify unchanged search text, order, selection and bounded rendering with 50,000 rows.
 
-Evidence so far for 3.1: [header](../../../docs/upmaru-design.md#header-31) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results). The Linux compositor corners are still to be checked.
+Evidence so far for 3.1: [header](../../../docs/upmaru-design.md#header-31) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results). [Square corners](../../../docs/upmaru-design.md#native-wayland-and-orca-52) passed on Linux. Rounded corners are still to be checked.
 
 Evidence for 3.2: [open page and keyboard focus](../../../docs/upmaru-design.md#open-page-and-keyboard-focus-32) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
@@ -49,10 +49,12 @@ Evidence for 4.2: [candidate guide](../../../docs/candidates.md#embedded-design-
 ## 5. Client verification
 
 - [x] 5.1 Run the documented locked build, tests, formatting, Clippy, isolation and candidate checks on both native targets. Record the revision and results as fixture evidence.
-- [ ] 5.2 On x86-64 Linux, open the offline review on native Wayland without XWayland. Check font weights, the mark, focus and announcements with Orca, and record the results separately.
+- [x] 5.2 On x86-64 Linux, open the offline review on native Wayland without XWayland. Check font weights, the mark, focus and announcements with Orca, and record the results separately.
 - [ ] 5.3 On Apple Silicon, check native blur over light and dark backgrounds and launches with Reduce Transparency and with Increase Contrast. Complete VoiceOver task 4.2 of `add-desktop-design-system` on the same revision and record both.
 
 Evidence for 5.1: [locked checks](../../../docs/upmaru-design.md#locked-checks-51).
+
+Evidence for 5.2: [native Wayland and Orca](../../../docs/upmaru-design.md#native-wayland-and-orca-52).
 
 Evidence so far for 5.3: [blur and accessibility settings](../../../docs/upmaru-design.md#blur-and-accessibility-settings-on-apple-silicon-53). VoiceOver is still to be checked.
 
@@ -60,3 +62,5 @@ Evidence so far for 5.3: [blur and accessibility settings](../../../docs/upmaru-
 
 - [ ] 6.1 In a separate Macus pull request, update the resource list, the desktop pin and the bundled font licenses together. Verify assembly, signature checks and rollback to the previous pin, and link the evidence here.
 - [ ] 6.2 Record any installed hardware checks and distribution evidence with the product that owns them. Keep them apart from the results in section 5.
+
+Evidence so far for 6.1: [upmaru/macus#109](https://github.com/upmaru/macus/pull/109) records the assembly, signature and rollback checks. The task stays open until it is merged.
