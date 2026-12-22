@@ -107,6 +107,23 @@ Apple Silicon results are from `539e962`. The extra icons, their sources and dig
 
 Not covered here: x86-64 Linux, which CI runs on the pull request, the extra icons drawn by a view through the GPU renderer, which follows from task 2.2, and installed products.
 
+## Product mark (2.3)
+
+Apple Silicon results are from `72a3ee3` on macOS 27.2.1. These are fixture and headless rendering results.
+
+The flat mark replaces the letter box in the sidebar for Macus and Omacus, without a box, ring or recoloring. It is 28 px, where the box was 24.5 px, so it falls on whole pixels and the product name starts 3.5 px further right. The asset source serves the committed `mark.svg` by path, and a test compares its bytes with the digest in `design.json`. The mark has no role or label. The product name beside it stays the heading.
+
+GPUI rasterizes an embedded SVG image at twice its own size, 458 px here, and shrinks it without mipmaps. At 28 px that left color values at the edges up to 125 of 255 away from the file drawn at that size. The mark is therefore rasterized once for each size in device pixels.
+
+- `cargo test -p workspace-ui --test mark` renders both products in both appearances at scale factors 1 and 2 with GPUI's Metal renderer. All 8 frames match the committed file, drawn over the sidebar's fill, within 2 of 255 on every channel. The corners show the sidebar's fill. The disc and both arcs have the colors worked out from the file's gradients.
+- The same test finds the product name on one node of the accessibility tree, a heading, for each product. No node has the image role or names Upmaru.
+- Drawing the mark in grayscale, giving it a box, wrapping it in a labelled image and using GPUI's own scaling each fail the test. Those changes were reverted.
+- `scripts/check-isolation.py` now requires the mark's exact bytes in both executables.
+- The headless example wrote 108 frames. The mark is legible in both appearances at both window sizes. Compared with the frames at `1e96c61`, only the mark and the product name differ.
+- Formatting, the locked offline build, Clippy with warnings denied, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
+
+Not covered here: x86-64 Linux, which CI runs. The test prints that it skips the pixels where no headless renderer is available, and still checks the size, the embedded file and the accessibility tree there. Also not covered are the mark over native blur, speech from VoiceOver and Orca, and installed products. The candidate manifest does not list the mark until task 4.1.
+
 ## Status colors and icons (2.2)
 
 Apple Silicon results are from `5e66c1c` on macOS 27.2.1. These are fixture and headless rendering results.
