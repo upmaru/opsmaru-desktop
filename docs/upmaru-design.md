@@ -50,3 +50,24 @@ Apple Silicon results are from `d1f9d8d`. These are fixture and build results on
 | Checks | Locked offline build, formatting, Clippy, workspace tests, isolation, both script tests and strict OpenSpec validation passed. The candidate built and verified, with a 35,189,664-byte executable. |
 
 Not covered here: Linux, native blur on a real backdrop, a launch with Increase Contrast or Reduce Transparency, screen readers and the rendered focus ring, which Kit draws at half opacity until task 3.2.
+
+## Icon asset source (2.1)
+
+Apple Silicon results are from `539e962`. The extra icons, their sources and digests are in [`crates/workspace-ui/assets`](../crates/workspace-ui/assets/README.md#icons).
+
+| Item | Result |
+| --- | --- |
+| Source | `workspace_ui::assets::Source` serves `rotate-ccw-clock`, `laptop`, `monitor` and `clock-alert` through Kit's `icon_assets!` and falls back to Kit's `Assets` for everything else. `AllAssets` is not used. The launcher, and so production and design review, and the headless renderer use it. |
+| Provenance | The SVGs are the Lucide 1.43.0 files bundled with `gpui-kit-assets` 1.0.0, read from the crate that `Cargo.lock` pins. Nothing is downloaded or copied. `icons.json` records the crate, its checksum, each file's path and SHA-256, and the licence: ISC, plus MIT for `monitor`, which derives from Feather. `Lucide-LICENSE.txt` is the crate's unmodified `LICENSE-LUCIDE`. |
+| Views | The views name 11 icons today, all in Kit's `Assets`: `check`, `chevron-right`, `circle-check`, `circle-x`, `file-text`, `globe`, `info`, `layout-dashboard`, `refresh-cw`, `square-terminal` and `triangle-alert`. They switch to the extra icons in task 2.2. |
+
+### Apple Silicon, macOS
+
+- `cargo test -p workspace-ui --lib assets` finds every `IconName::` the views and design review name, adds the four extra icons, loads each through the source and rasterizes it at 16 px with GPUI's SVG renderer, the one `svg()` elements use. Each draws at least one pixel with half or more coverage. The record test checks each embedded icon's SHA-256, the crate version and checksum against `Cargo.lock`, that no extra icon shadows one of Kit's, and the licence digest.
+- Dropping `ClockAlert` from the source fails both tests: the record no longer matches and `icons/clock-alert.svg` is not embedded. A view naming `ClockFading`, which neither source embeds, fails with its path. Serving only Kit's icons, serving a blank SVG and changing a recorded digest each fail.
+- `scripts/check-isolation.py` now requires the four extra icon paths in both executables. Registering Kit's `Assets` in the launcher instead fails it.
+- The release executable contains each extra icon's exact bytes. The candidate built and verified, with a 35,167,200-byte executable. Its manifest does not list the extra icons yet; task 4.1 changes the inventory.
+- The headless renderer wrote all 16 overview frames with the composed source, and the Denied frame shows every icon the views draw today.
+- Formatting, the locked offline build, workspace tests, Clippy with warnings denied, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed. The CI step's `cargo clean` was not repeated locally.
+
+Not covered here: x86-64 Linux, which CI runs on the pull request, the extra icons drawn by a view through the GPU renderer, which follows from task 2.2, and installed products.

@@ -1,6 +1,7 @@
 //! Shared presentation. Only the caller supplies observations.
 mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
+pub mod assets;
 pub mod fonts;
 mod history;
 mod navigation;
@@ -59,7 +60,7 @@ pub fn launch<V: Render>(
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
 ) {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(assets::Source)
         .run(move |cx| {
             cx.set_app_identity(id, title);
             let material = theme::Material::at_launch();

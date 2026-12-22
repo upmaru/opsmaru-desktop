@@ -42,7 +42,7 @@ fn main() {
         for (width, height) in [(800, 540), (960, 640)] {
             let mut app = HeadlessAppContext::with_platform(
                 text.clone(),
-                Arc::new(gpui_kit::assets::Assets),
+                Arc::new(workspace_ui::assets::Source),
                 gpui_kit::platform::current_headless_renderer,
             );
             app.update(workspace_ui::initialize);
