@@ -4,6 +4,8 @@ pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod assets;
 pub mod fonts;
 mod history;
+mod installation;
+pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
 mod panel;
 pub mod theme;
@@ -164,15 +166,22 @@ pub struct Workspace {
     removed: bool,
     restore_focus: bool,
     scroll: gpui_kit::ScrollHandle,
+    check: installation::Check,
+    /// The principal and target last authenticated for this selection. A
+    /// reconnect can pass through updates without a snapshot, so a new
+    /// target is compared with this rather than with the previous update.
+    identity: Option<(String, String)>,
+    check_focus: FocusHandle,
 }
 
 impl Workspace {
     pub fn new(observation: Observation, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let inspect = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        for handle in &inspect {
+        let inspect: [FocusHandle; 2] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        let check_focus = cx.focus_handle().tab_stop(true);
+        for handle in inspect.iter().chain([&check_focus]) {
             cx.on_focus(handle, window, |this, _, cx| {
-                // The last row includes both buttons even when the cards stack.
+                // The last rows hold these buttons, even when the cards stack.
                 this.scroll
                     .set_offset(gpui_kit::point(px(0.), -this.scroll.max_offset().y));
                 cx.notify();
@@ -180,8 +189,10 @@ impl Workspace {
             .detach();
         }
         window.focus(&focus[0], cx);
+        let identity = identity(&observation);
         Self {
             inspect,
+            identity,
             observation,
             page: 0,
             focus,
@@ -192,6 +203,8 @@ impl Workspace {
             removed: false,
             restore_focus: false,
             scroll: Default::default(),
+            check: Default::default(),
+            check_focus,
         }
     }
 
@@ -259,17 +272,26 @@ impl Workspace {
 
     pub fn replace(&mut self, observation: Observation, cx: &mut Context<Self>) {
         let product_changed = self.observation.product() != observation.product();
-        let changed = product_changed
-            || self.observation.installation() != observation.installation()
-            || self
-                .observation
-                .snapshot()
-                .zip(observation.snapshot())
-                .is_some_and(|(old, new)| {
-                    old.principal != new.principal || old.target != new.target
-                });
+        let context =
+            product_changed || self.observation.installation() != observation.installation();
+        let identity = identity(&observation);
+        let changed = context
+            || identity
+                .as_ref()
+                .zip(self.identity.as_ref())
+                .is_some_and(|(new, old)| new != old);
+        // Another selection starts afresh. Otherwise keep the last identity
+        // through updates that carry no snapshot.
+        if context || identity.is_some() {
+            self.identity = identity;
+        }
         self.observation = observation;
         self.detail.clear();
+        if changed {
+            // A registration describes one selection. Forget it, and the
+            // request itself when the selection changes.
+            self.check.reset(context);
+        }
         if changed
             || matches!(
                 self.observation.connection(),
@@ -416,6 +438,12 @@ impl Render for Workspace {
                     .child(div().flex().flex_1().min_h_0().min_w_0().child(content)),
             )
     }
+}
+
+fn identity(observation: &Observation) -> Option<(String, String)> {
+    observation
+        .snapshot()
+        .map(|s| (s.principal.clone(), s.target.clone()))
 }
 
 #[cfg(test)]

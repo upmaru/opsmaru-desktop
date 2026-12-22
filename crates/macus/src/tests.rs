@@ -51,6 +51,7 @@ async fn exercise_session() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().canonicalize().unwrap().join("selected");
     let (client, updates) = launch(Ok(state.clone()));
+    assert_eq!(client.selection(), Some(state.as_path()));
     client.window(true, false);
     until(&updates, Connection::Missing).await;
     assert!(!state.exists());

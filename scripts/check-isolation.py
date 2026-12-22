@@ -68,6 +68,10 @@ review = (build / "design-review").read_bytes()
 marker = b"--check-macus-helper"
 if marker in review or (marker in production) != mac:
     raise SystemExit("Helper diagnostic in wrong binary")
+# Only the Mac desktop can probe its own location. Review never can.
+marker = b"SecTranslocateIsTranslocatedURL"
+if marker in review or (marker in production) != mac:
+    raise SystemExit("Location probe in wrong binary")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:

@@ -34,6 +34,12 @@ fn main() {
         workspace_ui::WindowLayout::Sidebar,
         |window, cx| {
             let (client, updates) = macus_observer::start();
+            // Location is local and passive. Inspection is only bound here,
+            // to the observer's own selection, and runs on explicit request.
+            let installation = installation::present(client.selection());
+            let name = client
+                .selection()
+                .map_or_else(|| "Local".into(), |path| path.display().to_string());
             let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
                 .then(|| std::rc::Rc::new(menu::Status::new()));
             if let Some(status) = menu.clone() {
@@ -49,8 +55,8 @@ fn main() {
                 });
             }
             cx.new(|cx| {
-                let mut view =
-                    Workspace::new(Observation::new(Product::Macus, "Local"), window, cx);
+                let mut view = Workspace::new(Observation::new(Product::Macus, name), window, cx);
+                view.present(installation, cx);
                 view.bind(window, cx, move |visible, history| {
                     client.window(visible, history)
                 });
@@ -73,6 +79,9 @@ fn main() {
         },
     );
 }
+
+#[cfg(target_os = "macos")]
+mod installation;
 
 #[cfg(target_os = "macos")]
 mod menu {

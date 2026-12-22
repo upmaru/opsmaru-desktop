@@ -36,8 +36,14 @@ impl Interest {
 }
 
 #[derive(Clone)]
-pub struct Client(signal::Sender<Interest>);
+pub struct Client(signal::Sender<Interest>, Option<PathBuf>);
 impl Client {
+    /// The state directory this observer selected, if the selection is
+    /// valid. Hosts bind other work to it instead of deriving a selection
+    /// from the displayed installation name.
+    pub fn selection(&self) -> Option<&std::path::Path> {
+        self.1.as_deref()
+    }
     pub fn window(&self, visible: bool, history: bool) {
         self.0.send_if_modified(|v| {
             let old = *v;
@@ -73,6 +79,7 @@ pub fn start() -> (Client, async_channel::Receiver<Update>) {
 fn launch(selection: Result<PathBuf, Error>) -> (Client, async_channel::Receiver<Update>) {
     let (tx, rx) = signal::channel(Interest::default());
     let (out, updates) = async_channel::bounded(1);
+    let selected = selection.as_ref().ok().cloned();
     std::thread::spawn(move || {
         let Ok(state) = selection else {
             let mut obs = Observation::new(Product::Macus, "Invalid selection");
@@ -95,7 +102,7 @@ fn launch(selection: Result<PathBuf, Error>) -> (Client, async_channel::Receiver
         };
         rt.block_on(driver.run(rx));
     });
-    (Client(tx), updates)
+    (Client(tx, selected), updates)
 }
 
 struct Driver {

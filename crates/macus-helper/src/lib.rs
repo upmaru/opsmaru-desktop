@@ -7,9 +7,9 @@ mod protocol;
 #[cfg(any(target_os = "macos", test))]
 pub use location::{Folder, Location, Refusal};
 #[cfg(any(target_os = "macos", test))]
-pub use protocol::{Executable, Failure, Installation, Outcome, Request};
+pub use protocol::{Executable, Failure, Installation, Outcome, Request, decode};
 
 #[cfg(target_os = "macos")]
 mod runner;
 #[cfg(target_os = "macos")]
-pub use runner::{Error, Operation, Stream, check};
+pub use runner::{Error, Operation, Stream, check, default_state};
