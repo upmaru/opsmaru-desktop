@@ -138,6 +138,39 @@ On frosted glass a neutral icon is `ink`, like its label. `muted` reaches 3.89:1
 
 Not covered here: x86-64 Linux, which CI runs. The status test prints that it skips the text and icon pixels where no headless renderer is available, and still checks labels, icons and the badge's fill and border there. A unit test covers the text and icon color of every connection on both platforms. Also not covered are native blur on a real backdrop, speech from VoiceOver and Orca, and installed products.
 
+## Header (3.1)
+
+Apple Silicon results are from `9200f82` on macOS 27.2.1, with neither bundled font installed. These are fixture, layout and headless rendering results.
+
+| Item | Result |
+| --- | --- |
+| Header | One 52 px row replaces the 42 px strip, the 40 px context line and the page title. The page heading is 20 px. The subtitle below it is 12 px and reads "Local workspace · target", with **Last known** or **Unverified** as before. The group's label still gives the workspace, page and target. |
+| Selector | It keeps the name Appearance without the visible word. Each choice is 88 px wide instead of 96, so an ordinary target such as "Last known · Cedar Lab 07" fits at 800 × 540. |
+| Surface | The header has the page's color, no border and no fill of its own. The app paints no window radius. |
+| Overview | The explanation and the connection badge share the first line of the page. The explanation can wrap beside the badge. |
+| macOS | Kit's `TitleBar` lies over the header and the top of the sidebar, without a fill or border. The 14 px buttons are placed 19 px from the top, and the sidebar's content starts at 52 px. |
+| Linux | The header has no window handling, and the sidebar's content starts at the top. |
+| Sidebar | It fills the window height. The divider above the local device is gone. |
+| Design review | It keeps its own toolbar, now also 52 px, above the workspace. The workspace there leaves no room for the selector or window buttons. |
+
+### Tests
+
+- Every page of Macus and Omacus, in all eight connection states, exposes one level 1 heading with the page's title, one group with the workspace, page and target, and one group named Appearance. The header has the same position and size each time. Access history had no heading for assistive technology before.
+- Scrolling Overview and Connection to the end moves the readings and leaves the header, title, subtitle and selector in place.
+- The sidebar and the page each paint one fill from the top of the window to the bottom, in both appearances with the frosted sidebar. Only the selector draws a border in the header.
+- A press and move beside the title asks the platform to move the window on macOS and does not on Linux. The selector and the page do not move it, and the selector still takes the click.
+- `cargo test -p workspace-ui --test layout` uses the platform text system at 960 × 640 and 800 × 540, scale factors 1 and 2 and both appearances. The title is whole, a long target, current or last known, is shortened at least 12 px before the selector, and its full value stays in Workspace and in the header's label. A target of ordinary length is not shortened. Rendered pixels show that the long target ends in an ellipsis and that nothing else is drawn beside the text or at the header's edges.
+
+Each of these fails a test: a missing ellipsis; text that runs under the selector; a border or fill on the header or the title bar; a height that depends on the connection; a header that scrolls; a missing or second page heading; a label without the target; an unnamed selector; buttons at their old position; sidebar content under the buttons; and a strip above the content. The changes were reverted.
+
+### Frames
+
+The headless example wrote its 108 frames. A sample covering every state, page, size and appearance was viewed, with matching frames from `8e5a253` for Interrupted and Access history. The Access history table starts 72 px higher and shows 13 rows at 960 × 640 instead of 11. The Overview readings start 52 px higher when the explanation wraps beside the badge. With ordinary names all of Overview fits at 960, and the first Inspect card shows in full at 800. The title, subtitle and selector did not touch in any frame viewed. The design review's Status and Gallery pages were also rendered once at both sizes in both appearances, with **SAMPLE DATA** visible. The example now draws that label above the local device, because on Linux the product name takes its old place.
+
+Locked offline build, formatting, Clippy with warnings denied, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
+
+Not covered here: dragging, double-click and full screen in a real window, and the native buttons' position on screen; square and rounded corners from a Linux compositor; x86-64 Linux, which CI runs, without the header's pixels where no headless renderer is available; speech and reading order in VoiceOver and Orca; and installed products.
+
 ## Full request time (3.3)
 
 Apple Silicon results are from `149105f` on macOS 27.2.1, with neither bundled font installed. These are fixture and headless layout results.
