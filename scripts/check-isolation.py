@@ -82,6 +82,8 @@ for name, executable in (("desktop", production), ("review", review)):
     for path in extras:
         if path.encode() not in executable:
             raise SystemExit(f"Missing extra icon in {name}: {path}")
+    if (record.parent / "mark.svg").read_bytes() not in executable:
+        raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
