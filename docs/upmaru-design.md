@@ -51,6 +51,41 @@ Apple Silicon results are from `d1f9d8d`. These are fixture and build results on
 
 Not covered here: Linux, native blur on a real backdrop, a launch with Increase Contrast or Reduce Transparency, screen readers and the rendered focus ring, which Kit draws at half opacity until task 3.2.
 
+## Type sizes, spacing and radii (1.4)
+
+Apple Silicon results are from `e3bad4c` on macOS 27.2, with neither bundled font installed. These are fixture and headless rendering results. Linux results follow from CI.
+
+| Item | Result |
+| --- | --- |
+| Sizes | Page title 20, group headings and readings 15, text 14, records 13 and small labels 12. Gutter 16, gap 12, card radius 12, control radius 8, sidebar row 32. Names and headings use weight 600. The App installation section uses the same sizes. A test checks each against `tokens.json`. The sidebar's 224 px width has no token. |
+| Kit sizes | Kit reads its two radii and its text and record sizes from `upmaru.json`, so `theme::refine` no longer writes them. A test loads the file alone in both modes and requires the same values as the views. |
+| Smallest text | Kit draws key labels at 10.5 px, so the history hints set 12 px. The review gallery's tags had the same size and now use 12 px too. |
+| Page edges | Every page now has the 16 px gutter on all sides. Overview and Connection had 14 px above and below, so their title sat higher than the one in Access history. |
+
+### Comparison with `b219e8d`
+
+`cargo run --locked -p design-review --example overview` now renders Overview, the end of Overview, Connection and Access history for Healthy, Interrupted, Missing, Denied and long names, in both appearances at 960 × 640 and 800 × 540. The same example and sample data were rendered from a temporary checkout of `b219e8d`, without the App installation section, which it does not have. All 80 frames of a second run were identical.
+
+- Overview: two cards side by side at 960 and stacked at 800, as before. The page is about 26 px shorter, so all of it still fits at 960 and more of the first card shows at 800.
+- Long names: installation and target wrap in full on Overview and Connection. The header shortens the target with an ellipsis and does not touch the page name.
+- Access history: one more row at 960 and part of another at 800. Full gateway times with and without a marker, where `b219e8d` cut every one off.
+- At 960 the Status heading loses its last letter at the table's edge, although its values show. The Time column from task 3.3 is 22 px wider, and the smaller gutters give back 12 px. The table scrolls sideways to show the column in full. At 800 the edge cuts through Path, as before.
+
+Two defects turned up and are fixed:
+
+- A long **Registered executable** path ran past its card and the window instead of wrapping.
+- The Loss column could not hold a dropped count and a sequence gap together, which need 266 px. It is now 284 px instead of 264.
+
+### Layout tests
+
+`cargo test -p workspace-ui --test layout` uses the platform text system and the bundled fonts at both window sizes, both appearances and scale factors 1 and 2. It checks the title's width at 20 px, the gutter, gap, row height and painted radii, that no part of Overview overlaps the next, that a long installation, target and executable path wrap in full and keep their whole accessible value, that the cards sit side by side at 960 and stack at 800, and that key labels are 12 px. `--test history_times` now also checks that each column holds its heading and the sample's longest value.
+
+Each of these fails a test: the old title, gutter, row height or radii; a changed radius in `upmaru.json`; a card width that never stacks or always does; an unwrapped name or path; Kit's own key label size; and the old Loss width. The changes were reverted.
+
+Locked build, formatting, Clippy, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
+
+Not covered here: x86-64 Linux, which CI runs with the platform text system there; the weight of names and headings, which no test measures because all Host Grotesk weights have the same widths, and which was checked in the frames; the native window, blur and screen readers; and the header, which keeps its size until task 3.1.
+
 ## Icon asset source (2.1)
 
 Apple Silicon results are from `539e962`. The extra icons, their sources and digests are in [`crates/workspace-ui/assets`](../crates/workspace-ui/assets/README.md#icons).

@@ -39,7 +39,9 @@ const COLUMNS: [(&str, f32); 8] = [
     ("Status", 76.),
     ("Outcome", 122.),
     ("Admitted as", 156.),
-    ("Loss", 264.),
+    // Dropped records and a sequence gap together, with single-digit counts,
+    // need 266 px and the cell padding.
+    ("Loss", 284.),
 ];
 
 fn cell(row: &RequestFields, column: usize) -> String {
@@ -97,7 +99,10 @@ impl TableDelegate for Results {
             .font_features(gpui_kit::FontFeatures::disable_ligatures())
             .text_size(px(theme::RECORD));
         if col != 0 {
-            return record.truncate().child(cell(r, col));
+            return record
+                .debug_selector(|| format!("history-cell-{row}-{col}"))
+                .truncate()
+                .child(cell(r, col));
         }
         let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
         // The marker and the time share one line. A value longer than the
@@ -259,6 +264,13 @@ fn label(source: AccessSource) -> &'static str {
         AccessSource::Unsafe => "Cannot verify local history",
         AccessSource::Denied => "Access denied",
     }
+}
+
+/// Kit's key label at the smallest text size allowed. Its own is smaller.
+fn key(name: &'static str) -> impl IntoElement {
+    div()
+        .debug_selector(|| format!("key-{name}"))
+        .child(Kbd::label(name).text_size(px(theme::SMALL)))
 }
 
 impl History {
@@ -479,11 +491,11 @@ impl History {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
+                    .text_size(px(theme::SMALL))
                     .text_color(rgb(p.secondary))
-                    .child(Kbd::label("↑ ↓"))
+                    .child(key("↑ ↓"))
                     .child("Select request")
-                    .child(Kbd::label("Esc"))
+                    .child(key("Esc"))
                     .child("Clear filter, then return to Overview"),
             );
         if count == 0 {
