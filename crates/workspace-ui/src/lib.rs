@@ -38,8 +38,9 @@ fn window_options(title: &'static str, material: theme::Material) -> WindowOptio
     titlebar.title = Some(title.into());
     #[cfg(target_os = "macos")]
     {
-        // Center the 14 px native buttons in the shared 42 px header.
-        titlebar.traffic_light_position = Some(gpui_kit::point(px(16.), px(14.)));
+        // Center the 14 px native buttons in the header's height.
+        let top = (theme::HEADER - 14.) / 2.;
+        titlebar.traffic_light_position = Some(gpui_kit::point(px(16.), px(top)));
     }
     options
 }
@@ -167,6 +168,7 @@ pub struct Workspace {
     removed: bool,
     restore_focus: bool,
     scroll: gpui_kit::ScrollHandle,
+    embedded: bool,
     check: installation::Check,
     /// The principal and target last authenticated for this selection. A
     /// reconnect can pass through updates without a snapshot, so a new
@@ -204,9 +206,17 @@ impl Workspace {
             removed: false,
             restore_focus: false,
             scroll: Default::default(),
+            embedded: false,
             check: Default::default(),
             check_focus,
         }
+    }
+
+    /// Place the workspace below another toolbar, as the design review does.
+    /// It then leaves no room for the appearance selector or the native
+    /// window buttons, which that toolbar holds.
+    pub fn embed(&mut self) {
+        self.embedded = true;
     }
 
     pub fn bind(
@@ -240,6 +250,14 @@ impl Workspace {
             3
         } else {
             2
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match (self.page, self.observation.product()) {
+            (0, Product::Macus) => "Runtime overview",
+            (0, Product::Omacus) => "Service overview",
+            _ => TABS[self.page],
         }
     }
 
@@ -435,7 +453,7 @@ impl Render for Workspace {
                     .min_w_0()
                     .bg(rgb(p.canvas))
                     .flex_col()
-                    .child(status.header(TABS[self.page], p))
+                    .child(self.header(&status, p))
                     .child(div().flex().flex_1().min_h_0().min_w_0().child(content)),
             )
     }

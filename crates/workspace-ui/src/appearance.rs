@@ -34,16 +34,21 @@ const OPTIONS: [(Choice, &str); 3] = [
     (Choice::Dark, "Dark"),
 ];
 
-const OPTION_WIDTH: f32 = 96.;
+const CHOICE: f32 = 88.;
+/// The width of the selector, which the header of a page leaves free.
+pub(crate) const SELECTOR: f32 = CHOICE * OPTIONS.len() as f32;
 
-/// The surface directly beneath the window controls.
+/// What lies beneath the window controls and the appearance selector.
 #[derive(Clone, Copy, PartialEq)]
 pub enum WindowLayout {
+    /// The content fills the window. Its sidebar lies under the native window
+    /// buttons and its own header under the selector.
     Sidebar,
+    /// A toolbar above the content, for content that has no such header.
     Toolbar,
 }
 
-// The toolbar is a sibling of the content, so its keyboard events never
+// The selector is a sibling of the content, so its keyboard events never
 // enter workspace navigation or the history filter.
 pub struct Desktop<V: Render> {
     content: Entity<V>,
@@ -95,7 +100,7 @@ impl<V: Render> Render for Desktop<V> {
             let selected = self.choice == choice;
             Button::new(label)
                 .label(label)
-                .w(px(OPTION_WIDTH))
+                .w(px(CHOICE))
                 .selected(selected)
                 .track_focus(&self.focus[i])
                 // Kit leaves the solid border off a selected option and off
@@ -104,14 +109,14 @@ impl<V: Render> Render for Desktop<V> {
                 .when(selected, |b| b.icon(IconName::Check))
         });
         let ring = self.focus.iter().enumerate().find_map(|(i, focus)| {
-            let start = OPTION_WIDTH * i as f32;
+            let start = CHOICE * i as f32;
             // Cover the border shared with the option before. Only the outer
             // corners of the group are round.
             let shared = if i > 0 { 1. } else { 0. };
             Some(
                 theme::focus_ring(focus, w, cx)?
                     .left(px(start - shared))
-                    .w(px(OPTION_WIDTH + shared))
+                    .w(px(CHOICE + shared))
                     .when(i > 0, |r| r.rounded_l_none())
                     .when(i + 1 < OPTIONS.len(), |r| r.rounded_r_none()),
             )
@@ -130,12 +135,11 @@ impl<V: Render> Render for Desktop<V> {
             .aria_label("Appearance")
             .flex()
             .flex_1()
+            .h_full()
             .items_center()
             .justify_end()
-            .gap(px(theme::GAP))
             .pr(px(theme::GUTTER))
             .text_size(px(theme::CONTROL))
-            .child("Appearance")
             .child(
                 div()
                     .debug_selector(|| "appearance-buttons".into())
@@ -144,58 +148,34 @@ impl<V: Render> Render for Desktop<V> {
                     .children(ring),
             );
 
-        let header =
-            div()
-                .relative()
-                .flex_shrink_0()
-                .bg(rgb(if self.layout == WindowLayout::Sidebar {
-                    p.canvas
-                } else {
-                    p.sidebar
-                }));
-        // Continue both surfaces up to the window edge. Kit handles dragging
-        // and double-clicks. AppKit owns the actual traffic lights.
+        // Kit moves the window from the empty space and follows the system's
+        // double-click setting. AppKit owns the actual traffic lights.
         #[cfg(target_os = "macos")]
-        let header = header
-            .when(self.layout == WindowLayout::Sidebar, |header| {
-                header
-                    .bg(gpui_kit::transparent_black())
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .left(px(theme::SIDEBAR))
-                            .bg(rgb(p.canvas)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(px(theme::SIDEBAR))
-                            .debug_selector(|| "title-sidebar".into())
-                            .bg(theme::sidebar(cx).fill)
-                            .border_r_1()
-                            .border_color(rgb(p.divider)),
-                    )
-            })
-            .child(
-                gpui_kit::component::TitleBar::new()
-                    .bg(gpui_kit::transparent_black())
-                    .border_b_0()
-                    .h(px(42.))
-                    .child(controls),
-            );
+        let bar = gpui_kit::component::TitleBar::new()
+            .bg(gpui_kit::transparent_black())
+            .border_b_0()
+            .h(px(theme::HEADER))
+            .child(controls);
+        // The window manager's decorations move the window.
         #[cfg(not(target_os = "macos"))]
-        let header = header.flex().py_2().child(controls);
-        div()
+        let bar = div().flex().h(px(theme::HEADER)).child(controls);
+
+        let content = div().flex().flex_1().min_h_0().child(self.content.clone());
+        let desktop = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .text_color(rgb(p.text))
-            .child(header)
-            .child(div().flex().flex_1().min_h_0().child(self.content.clone()))
+            .text_color(rgb(p.text));
+        match self.layout {
+            // The bar has no fill, so the page's header shows through it.
+            WindowLayout::Sidebar => desktop
+                .child(content)
+                .child(div().absolute().top_0().left_0().right_0().child(bar)),
+            WindowLayout::Toolbar => desktop
+                .child(div().flex_shrink_0().bg(rgb(p.sidebar)).child(bar))
+                .child(content),
+        }
     }
 }
 
@@ -223,9 +203,10 @@ mod tests {
         assert_eq!(titlebar.title.as_deref(), Some("Macus"));
         assert_eq!(titlebar.appears_transparent, cfg!(target_os = "macos"));
         assert_eq!(options.app_owns_titlebar_drag, cfg!(target_os = "macos"));
+        // The 14 px buttons share the header's center line.
         assert_eq!(
-            titlebar.traffic_light_position.is_some(),
-            cfg!(target_os = "macos")
+            titlebar.traffic_light_position.map(|p| p.y + px(7.)),
+            cfg!(target_os = "macos").then_some(px(theme::HEADER / 2.))
         );
     }
 
@@ -258,9 +239,8 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
     #[gpui_kit::test]
-    fn sidebar_has_one_tint_from_title_to_body(cx: &mut TestAppContext) {
+    fn sidebar_and_page_fill_the_window_height(cx: &mut TestAppContext) {
         use observation::{Observation, Product};
         cx.update(crate::initialize);
         cx.update(|cx| cx.set_global(theme::Material::Frosted));
@@ -287,13 +267,37 @@ mod tests {
                 };
                 let tint = theme::sidebar(cx).fill;
                 assert!(tint.a < 1.);
-                for y in [20., 48.] {
-                    assert_eq!(fills(150., y), vec![gpui_kit::Hsla::from(tint)]);
-                    assert_eq!(
-                        fills(theme::SIDEBAR + 20., y),
-                        vec![gpui_kit::Hsla::from(rgb(palette(cx).canvas))]
-                    );
+                // The header has the page's color and nothing of its own.
+                let bottom = w.viewport_size().height / px(1.) - 1.;
+                for y in [1., 26., theme::HEADER - 1., theme::HEADER + 1., bottom] {
+                    assert_eq!(fills(150., y), vec![gpui_kit::Hsla::from(tint)], "{y}");
+                    for x in [1., 200.] {
+                        assert_eq!(
+                            fills(theme::SIDEBAR + x, y),
+                            vec![gpui_kit::Hsla::from(rgb(palette(cx).canvas))],
+                            "{x} {y}"
+                        );
+                    }
                 }
+                // Only the selector draws a border there.
+                let header = gpui_kit::Bounds {
+                    origin: gpui_kit::point(px(theme::SIDEBAR), px(0.)),
+                    size: gpui_kit::size(
+                        w.viewport_size().width
+                            - px(theme::SIDEBAR + SELECTOR + theme::GUTTER + 1.),
+                        px(theme::HEADER),
+                    ),
+                }
+                .scale(w.scale_factor());
+                let borders = quads.iter().filter(|q| {
+                    let b = q.border_widths;
+                    [b.top, b.right, b.bottom, b.left]
+                        .iter()
+                        .any(|b| b.as_f32() > 0.)
+                        && q.border_color.a > 0.
+                        && q.bounds.intersects(&header)
+                });
+                assert_eq!(borders.count(), 0);
             });
         }
     }
@@ -334,6 +338,69 @@ mod tests {
         }
     }
 
+    /// Press, move and release on one spot. The test platform cannot move a
+    /// window and panics when it is asked to.
+    #[cfg(debug_assertions)]
+    fn drag(
+        cx: &mut TestAppContext,
+        spot: fn(&mut gpui_kit::VisualTestContext) -> gpui_kit::Point<gpui_kit::Pixels>,
+    ) {
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        let (_, window) = cx.add_window_view(|w, cx| {
+            let workspace = cx
+                .new(|cx| crate::Workspace::new(Observation::new(Product::Macus, "Local"), w, cx));
+            crate::window_root(workspace, WindowLayout::Sidebar, w, cx)
+        });
+        window.simulate_resize(gpui_kit::size(px(800.), px(540.)));
+        window.update(|w, cx| w.draw(cx).clear(cx));
+        let at = spot(window);
+        let to = at + gpui_kit::point(px(2.), px(0.));
+        let left = gpui_kit::MouseButton::Left;
+        window.simulate_mouse_down(at, left, Default::default());
+        window.simulate_mouse_move(to, Some(left), Default::default());
+        window.simulate_mouse_up(to, left, Default::default());
+        window.run_until_parked();
+    }
+
+    #[cfg(debug_assertions)]
+    fn beside_the_title(
+        window: &mut gpui_kit::VisualTestContext,
+    ) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let title = window.debug_bounds("page").unwrap();
+        gpui_kit::point(title.right() + px(10.), title.center().y)
+    }
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    #[gpui_kit::test]
+    #[should_panic(expected = "not implemented")]
+    fn dragging_the_empty_header_moves_the_window(cx: &mut TestAppContext) {
+        drag(cx, beside_the_title);
+    }
+
+    #[cfg(all(not(target_os = "macos"), debug_assertions))]
+    #[gpui_kit::test]
+    fn dragging_the_header_leaves_the_window_to_its_manager(cx: &mut TestAppContext) {
+        drag(cx, beside_the_title);
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui_kit::test]
+    fn controls_and_the_page_do_not_move_the_window(cx: &mut TestAppContext) {
+        drag(cx, |window| {
+            gpui_kit::point(
+                px(700.),
+                window.debug_bounds("context").unwrap().bottom() + px(4.),
+            )
+        });
+        drag(cx, |window| {
+            let selector = window.debug_bounds("appearance-buttons").unwrap();
+            gpui_kit::point(selector.right() - px(20.), selector.center().y)
+        });
+        // The press on Dark still chose it.
+        cx.update(|cx| assert_eq!(Theme::global(cx).mode, ThemeMode::Dark));
+    }
+
     #[gpui_kit::test]
     fn toolbar_repaints_in_place_and_follows_system_again(cx: &mut TestAppContext) {
         use crate::Workspace;
@@ -360,13 +427,15 @@ mod tests {
             assert_eq!(desktop.read(cx).choice, Choice::System);
             desktop.read(cx).content.clone()
         });
-        #[cfg(all(target_os = "macos", debug_assertions))]
+        #[cfg(debug_assertions)]
         {
-            let top = window.debug_bounds("title-sidebar").unwrap();
+            let height = window.update(|w, _| w.viewport_size().height);
             let side = window.debug_bounds("workspace-sidebar").unwrap();
-            assert_eq!(top.right(), side.right());
-            assert_eq!(top.bottom(), side.top());
-            assert!(top.right() < window.debug_bounds("appearance-buttons").unwrap().left());
+            assert_eq!((side.top(), side.bottom()), (px(0.), height));
+            assert!(side.right() < window.debug_bounds("appearance-buttons").unwrap().left());
+            // The native buttons end 33 px from the top.
+            #[cfg(target_os = "macos")]
+            assert!(window.debug_bounds("sidebar-brand").unwrap().top() >= px(theme::HEADER));
         }
         window.simulate_keystrokes("down");
         desktop.update(window, |view, cx| {

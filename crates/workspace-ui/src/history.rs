@@ -429,13 +429,7 @@ impl History {
             .flex()
             .flex_col()
             .p(px(theme::GUTTER))
-            .gap(px(theme::GAP))
-            .child(
-                div()
-                    .text_size(px(theme::TITLE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Access history"),
-            );
+            .gap(px(theme::GAP));
         if self.blocked() {
             let diagnostic = label(self.data.source);
             return panel.child(LiveRegion::new("history-diagnostic", diagnostic));

@@ -21,7 +21,9 @@ impl Render for Preview {
             div()
                 .absolute()
                 .left(px(20.))
-                .top(px(12.))
+                // Between the pages and the local device, where the sidebar is
+                // empty on both platforms.
+                .bottom(px(92.))
                 .text_size(px(12.))
                 .text_color(rgb(p.text))
                 .child("SAMPLE DATA"),

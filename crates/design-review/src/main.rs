@@ -81,6 +81,7 @@ impl Review {
         let interest = requested.clone();
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
+            view.embed();
             view.bind(window, cx, move |visible, history| {
                 interest.set(visible && history)
             });
@@ -525,6 +526,25 @@ mod interactions {
         let tree = labels(window);
         window.update(|_, cx| assert_eq!(Theme::global(cx).mode, mode));
         tree
+    }
+
+    #[gpui_kit::test]
+    fn workspace_keeps_its_header_below_the_review_toolbar(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        for page in ["Overview", "Connection", "Access history"] {
+            let tree = click(window, page);
+            // Only headings have a level.
+            assert_eq!(tree.matches(r#""level": 1"#).count(), 1, "{page}: {tree}");
+            assert!(tree.contains(&format!("Local workspace, {page}, Cedar Lab 07")));
+            let mut bounds = |id| window.debug_bounds(id).expect(id);
+            let (selector, banner) = (bounds("appearance-buttons"), bounds("sample-banner"));
+            let (header, sidebar) = (bounds("context"), bounds("workspace-sidebar"));
+            assert!(selector.bottom() <= banner.top() && banner.bottom() <= header.top());
+            assert_eq!(header.top(), sidebar.top());
+            // The toolbar above holds the window buttons, so none lie here.
+            let brand = bounds("sidebar-brand").top() - sidebar.top();
+            assert!(brand < gpui_kit::px(20.), "{brand}");
+        }
     }
 
     #[gpui_kit::test]
