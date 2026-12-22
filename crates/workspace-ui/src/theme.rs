@@ -35,8 +35,11 @@ pub const CARD_RADIUS: f32 = 12.;
 /// `radius-md`
 pub const CONTROL_RADIUS: f32 = 8.;
 
-/// Upmaru Light and Upmaru Dark, copied from `upmaru/design`.
-const THEMES: &str = include_str!("../assets/upmaru.json");
+/// The theme file, by its path in `assets`.
+pub(crate) const THEME_FILE: &str = "upmaru.json";
+/// Upmaru Light and Upmaru Dark, copied from `upmaru/design`. A static, so the
+/// asset source shares this copy.
+pub(crate) static THEMES: &str = include_str!("../assets/upmaru.json");
 const LIGHT_THEME: &str = "Upmaru Light";
 const DARK_THEME: &str = "Upmaru Dark";
 

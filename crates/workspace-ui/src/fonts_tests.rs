@@ -55,10 +55,10 @@ fn committed_files_match_their_records() {
     assert_eq!(on_disk, fonts.keys().cloned().collect());
     for font in &BUNDLED {
         assert_eq!(
-            fonts[font.file]["sha256"].as_str(),
+            fonts[font.path.strip_prefix("fonts/").unwrap()]["sha256"].as_str(),
             Some(hex(font.bytes).as_str()),
             "{} is not the recorded file",
-            font.file
+            font.path
         );
     }
     for license in ["HostGrotesk-OFL.txt", "JetBrainsMono-OFL.txt"] {
@@ -89,26 +89,26 @@ fn family(face: &ttf_parser::Face) -> Option<String> {
 fn each_file_belongs_to_its_family_and_weight() {
     for font in &BUNDLED {
         let face = ttf_parser::Face::parse(font.bytes, 0)
-            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", font.file));
+            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", font.path));
         assert_eq!(
             family(&face).as_deref(),
             Some(font.family),
             "{} is not in the {} family",
-            font.file,
+            font.path,
             font.family
         );
         assert_eq!(
             face.weight().to_number(),
             font.weight,
             "{} has the wrong weight",
-            font.file
+            font.path
         );
-        assert!(!face.is_italic(), "{} is italic", font.file);
+        assert!(!face.is_italic(), "{} is italic", font.path);
         assert_eq!(
             face.is_monospaced(),
             font.family == RECORDS,
             "{} has the wrong spacing",
-            font.file
+            font.path
         );
     }
 }

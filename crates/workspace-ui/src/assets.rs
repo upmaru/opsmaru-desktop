@@ -2,7 +2,12 @@
 //! renderer. Kit's `Assets` embeds only its default component icons, and an
 //! icon outside that set draws nothing. The few extra icons the views use are
 //! embedded here, from the Lucide files bundled with `gpui-kit-assets`, along
-//! with the product mark.
+//! with the product mark. The themes and fonts are served too, so a candidate
+//! holds every design file under its path.
+use crate::{
+    fonts::BUNDLED,
+    theme::{THEME_FILE, THEMES},
+};
 use gpui_kit::{
     AssetSource, Result, SharedString,
     assets::{Assets as Kit, IconName},
@@ -33,14 +38,22 @@ extra!(
 pub const MARK: &str = "mark.svg";
 const MARK_SVG: &[u8] = include_bytes!("../assets/mark.svg");
 
-/// Serves the mark and the extra icons, then everything in Kit's `Assets`.
+/// The committed design files, by their path in `assets`.
+fn files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    [(MARK, MARK_SVG), (THEME_FILE, THEMES.as_bytes())]
+        .into_iter()
+        .chain(BUNDLED.iter().map(|font| (font.path, font.bytes)))
+}
+
+/// Serves the committed design files and the extra icons, then everything in
+/// Kit's `Assets`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Source;
 
 impl AssetSource for Source {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path == MARK {
-            return Ok(Some(Cow::Borrowed(MARK_SVG)));
+        if let Some((_, bytes)) = files().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         match Extra.load(path)? {
             Some(bytes) => Ok(Some(bytes)),
@@ -51,9 +64,11 @@ impl AssetSource for Source {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = Kit.list(path)?;
         paths.extend(Extra.list(path)?);
-        if MARK.starts_with(path) {
-            paths.push(MARK.into());
-        }
+        paths.extend(
+            files()
+                .filter(|(name, _)| name.starts_with(path))
+                .map(|(name, _)| name.into()),
+        );
         paths.sort();
         paths.dedup();
         Ok(paths)

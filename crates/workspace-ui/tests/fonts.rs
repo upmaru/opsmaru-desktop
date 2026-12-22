@@ -46,7 +46,7 @@ fn same_advances(text: &dyn PlatformTextSystem, id: FontId, bundled: &Bundled, s
     for ch in sample.chars() {
         let glyph = text
             .glyph_for_char(id, ch)
-            .unwrap_or_else(|| panic!("{} has no {ch:?}", bundled.file));
+            .unwrap_or_else(|| panic!("{} has no {ch:?}", bundled.path));
         let resolved = text.advance(id, glyph).unwrap().width;
         let expected = file
             .glyph_hor_advance(file.glyph_index(ch).unwrap())

@@ -147,6 +147,8 @@ fn every_icon_named_by_the_views_loads_and_draws() {
         IconName::ClockAlert,
     ]);
     icons.extend(EXTRA);
+    // Kit's controls draw these: the filter's clear button and a loading button.
+    icons.extend([IconName::Close, IconName::Loader]);
     let renderer = SvgRenderer::new(Arc::new(Source));
     for icon in icons {
         let path = icon.path();
@@ -172,14 +174,31 @@ fn listing_includes_kit_and_extra_icons() {
 }
 
 #[test]
-fn the_mark_is_the_recorded_design_file() {
-    let text = std::fs::read_to_string(Path::new(CRATE).join("assets/design.json")).unwrap();
-    let record: serde_json::Value = serde_json::from_str(&text).expect("design.json");
-    assert_eq!(
-        record["files"][MARK]["sha256"].as_str(),
-        Some(hex(&load(MARK)).as_str()),
-        "{MARK} differs from the design release"
-    );
-    assert!(Source.list("").unwrap().contains(&MARK.into()));
+fn committed_design_files_are_served_by_path() {
+    let record = |file: &str| -> serde_json::Value {
+        let path = Path::new(CRATE).join("assets").join(file);
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).expect(file)
+    };
+    let (design, fonts) = (record("design.json"), record("fonts/fonts.json"));
+    let listed = Source.list("").unwrap();
+    let served = |path: &str, entry: &serde_json::Value| {
+        let bytes = load(path);
+        assert_eq!(
+            entry["sha256"].as_str(),
+            Some(hex(&bytes).as_str()),
+            "{path} differs from its recorded source"
+        );
+        assert!(listed.contains(&path.to_owned().into()), "{path}");
+        bytes.as_ptr()
+    };
+    served(MARK, &design["files"][MARK]);
+    // The source, Kit's theme registry and the text system share one copy.
+    let theme = served(THEME_FILE, &design["files"][THEME_FILE]);
+    assert_eq!(theme, THEMES.as_ptr());
+    for font in &BUNDLED {
+        let name = font.path.strip_prefix("fonts/").unwrap();
+        assert_eq!(served(font.path, &fonts[name]), font.bytes.as_ptr());
+    }
     assert!(!Source.list("icons/").unwrap().contains(&MARK.into()));
+    assert_eq!(Source.list("fonts/").unwrap().len(), BUNDLED.len());
 }

@@ -1,6 +1,7 @@
 """Consumer regression tests with independent product expectations."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
@@ -9,25 +10,33 @@ import unittest
 
 import candidate as c
 
+# One listed file of each kind, and an unlisted one beside it.
+KINDS = {"icons/laptop.svg": "icons/file-text.svg",
+         "fonts/HostGrotesk-Medium.ttf": "fonts/HostGrotesk-Bold.ttf",
+         "upmaru.json": "other.json", "mark.svg": "mark-dark.svg"}
+
 
 class Consumer(unittest.TestCase):
     def setUp(self):
-        self.binary = bytes.fromhex("cffaedfe 0c000001 00000000 02000000") + b"<svg/>"
+        self.binary = bytes.fromhex("cffaedfe 0c000001 00000000 02000000")
+        # A stand-in for each file, then the paths.
+        self.contents = {name: b"<file %02d/>" % i for i, name in enumerate(c.RESOURCES)}
+        self.binary += b"".join(self.contents.values())
         self.binary += b" ".join(name.encode() for name in c.RESOURCES)
         self.package = c.archive(self.binary)
         self.info = {
             "schema": 1, "revision": "a" * 40, "version": "0.1.0",
             "target": c.MAC, "minimum_platform": "macOS 15.0", "libraries": ["libSystem"],
             "protocols": {"macus-live": {"min": 1, "max": 1}},
-            "resources": {name: {"offset": 16, "size": 6, "sha256": c.sha(b"<svg/>")}
-                          for name in c.RESOURCES},
+            "resources": {name: {"offset": 16 + 10 * i, "size": 10, "sha256": c.sha(content)}
+                          for i, (name, content) in enumerate(self.contents.items())},
             "executable_size": len(self.binary), "sha256": c.sha(self.package),
         }
         # Reviewed fixture pins. Never derive the accepted values from the download.
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
-            "sha256": "dd8f0d3d792d2178c976598a0ab6800069d4d2123415ad056608b2b1f62dc9a0",
-            "manifest_sha256": "04028f19d1cd941080f721d90b8a0f79bf7030d0cd502e2b36a8587a145ccab4",
+            "sha256": "54fc4ff575d188ed986e533fd37620335527eb8bb59ee7b74af1db130610821f",
+            "manifest_sha256": "4afbf6e4fc9f73a7c60a2174feca7181b934715385a286ecab6506c1ae4dad19",
             "protocol": "macus-live-v1",
         }
 
@@ -82,10 +91,71 @@ class Consumer(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 self.repin(c.archive(changed))
                 self.verify()
-        self.info["resources"].pop("icons/check.svg")
-        self.repin(c.archive(self.binary))
-        with self.assertRaisesRegex(ValueError, "resource inventory"):
-            self.verify()
+
+    def test_any_changed_design_file(self):
+        for name, content in self.contents.items():
+            for case, old, new in [("missing", content, bytes(len(content))),
+                                   ("damaged", content, content[:-1] + b"?"),
+                                   ("path", name.encode(), bytes(len(name)))]:
+                with self.subTest(name=name, case=case), \
+                        self.assertRaisesRegex(ValueError, f"resource: {re.escape(name)}$"):
+                    self.repin(c.archive(self.binary.replace(old, new)))
+                    self.verify()
+
+    def test_inventory_lists_exactly_each_kind(self):
+        listed = self.info["resources"]
+        for name, other in KINDS.items():
+            omitted = {key: item for key, item in listed.items() if key != name}
+            for wrong, resources in [(name, omitted), (other, {**listed, other: listed[name]})]:
+                with self.subTest(wrong=wrong), \
+                        self.assertRaisesRegex(ValueError, f"resource inventory: {re.escape(wrong)}$"):
+                    self.info["resources"] = resources
+                    self.repin(self.package)
+                    self.verify()
+
+    def test_build_rejects_a_file_that_differs_from_its_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in ("icons", "fonts"):
+                (root / folder).mkdir()
+            for name, content in self.contents.items():
+                (root / name).write_bytes(content)
+            icon, font, *design = KINDS
+            entry = {name: {"sha256": c.sha(self.contents[name])} for name in KINDS}
+            for path, record in [("icons.json", {"icons": {icon: entry[icon]}}),
+                                 ("fonts/fonts.json", {Path(font).name: entry[font]}),
+                                 ("design.json", {"files": {name: entry[name] for name in design}})]:
+                (root / path).write_text(json.dumps(record))
+            self.assertEqual(c.design_files(root, root), self.contents)
+            for name in KINDS:
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"^{re.escape(name)} "):
+                    (root / name).write_bytes(b"other")
+                    try:
+                        c.design_files(root, root)
+                    finally:
+                        (root / name).write_bytes(self.contents[name])
+
+    def test_inventory_matches_the_views(self):
+        crates = Path(__file__).resolve().parent.parent / "crates"
+        ui = crates / "workspace-ui"
+        named = set()
+        for source in [*(ui / "src").rglob("*.rs"), *(crates / "desktop/src").rglob("*.rs")]:
+            # assets.rs names icons to serve them, not to draw them.
+            if source.stem.endswith("tests") or source.stem == "assets":
+                continue
+            production = source.read_text().split("\n#[cfg(test)]\n")[0]
+            named.update(re.findall(r"\bIconName::([A-Z]\w*)", production))
+        icons = {re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower() for name in named}
+        self.assertEqual(icons, set(c.ICONS))
+        # Kit's controls draw the others. Each needs the use that brings it in.
+        views = "".join(path.read_text() for path in (ui / "src").glob("*.rs"))
+        self.assertEqual(c.CONTROL_ICONS, ("close", "loader"))
+        self.assertIn(".cleanable(true)", views)
+        self.assertIn(".loading(", views)
+        extra = json.loads((ui / "assets/icons.json").read_text())["icons"]
+        self.assertLessEqual(set(extra), set(c.RESOURCES), "embedded icons no view uses")
+        bundled = re.findall(r'bundled!\("(.+?)"', (ui / "src/fonts.rs").read_text())
+        self.assertEqual(bundled, [f"fonts/{name}.ttf" for name in c.FONTS])
 
     def test_linux_requires_explicit_offline_selection(self):
         self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX], protocols={},
@@ -94,7 +164,7 @@ class Consumer(unittest.TestCase):
         elf = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00>\x00" + self.binary[16:]
         self.info["executable_size"] = len(elf)
         for resource in self.info["resources"].values():
-            resource["offset"] = 20
+            resource["offset"] += 4
         self.repin(c.archive(elf))
         with self.assertRaisesRegex(ValueError, "no live Omacus"):
             self.verify()

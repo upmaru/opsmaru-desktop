@@ -9,20 +9,20 @@ pub const INTERFACE: &str = "Host Grotesk";
 pub const RECORDS: &str = "JetBrains Mono";
 
 macro_rules! bundled {
-    ($file:literal, $family:expr, $weight:literal) => {
+    ($path:literal, $family:expr, $weight:literal) => {
         Bundled {
-            file: $file,
+            path: $path,
             family: $family,
             weight: $weight,
-            bytes: include_bytes!(concat!("../assets/fonts/", $file)),
+            bytes: include_bytes!(concat!("../assets/", $path)),
         }
     };
 }
 
 /// One embedded font file.
 pub struct Bundled {
-    /// Its name in `assets/fonts`.
-    pub file: &'static str,
+    /// Its path in `assets`, which `assets::Source` serves it by.
+    pub path: &'static str,
     /// The family it must resolve under.
     pub family: &'static str,
     /// Its CSS weight.
@@ -31,12 +31,13 @@ pub struct Bundled {
     pub bytes: &'static [u8],
 }
 
-/// The files recorded in `assets/fonts/fonts.json`.
-pub const BUNDLED: [Bundled; 4] = [
-    bundled!("HostGrotesk-Regular.ttf", INTERFACE, 400),
-    bundled!("HostGrotesk-Medium.ttf", INTERFACE, 500),
-    bundled!("HostGrotesk-SemiBold.ttf", INTERFACE, 600),
-    bundled!("JetBrainsMono-Regular.ttf", RECORDS, 400),
+/// The files recorded in `assets/fonts/fonts.json`. A static, so the asset
+/// source and the text system share one copy of each file.
+pub static BUNDLED: [Bundled; 4] = [
+    bundled!("fonts/HostGrotesk-Regular.ttf", INTERFACE, 400),
+    bundled!("fonts/HostGrotesk-Medium.ttf", INTERFACE, 500),
+    bundled!("fonts/HostGrotesk-SemiBold.ttf", INTERFACE, 600),
+    bundled!("fonts/JetBrainsMono-Regular.ttf", RECORDS, 400),
 ];
 
 fn data() -> Vec<Cow<'static, [u8]>> {
