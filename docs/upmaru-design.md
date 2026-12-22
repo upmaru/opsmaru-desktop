@@ -307,11 +307,13 @@ CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also 
 
 The Linux runner has no graphics adapter, so the tests for 2.2, 2.3, 3.1 and 3.2 skipped rendered pixels. Those were checked only on Apple Silicon, including the macOS job of the same run. No Linux job rendered the scenarios as images.
 
+The mark was redrawn after `6b2c1f3`. The same test passed with the new mark in run [51057103908](https://github.com/upmaru/opsmaru-desktop/actions/runs/51057103908) at `cc7d07f`.
+
 These are fixture, layout and build results. They do not cover native Wayland on hardware, Orca or installed products.
 
 ## Candidate inventory (4.1)
 
-Apple Silicon results are from macOS 27.2.1, built with the standard release profile and a macOS 15.0 deployment target. Linux is pending CI, so task 4.1 stays open.
+Unless noted, results are from Apple Silicon on macOS 27.2.1, built with the standard release profile and a macOS 15.0 deployment target.
 
 The manifest lists 14 icons, four fonts, `upmaru.json` and `mark.svg`, 20 files in all. The [candidate guide](candidates.md#embedded-design-files) names them. `file-text`, `chevron-right` and `square-terminal` are gone from the list because the workspace no longer draws them. The asset source now serves the fonts and themes by path too, from the same bytes that the text system and Kit's theme registry read.
 
@@ -324,6 +326,16 @@ The manifest lists 14 icons, four fonts, `upmaru.json` and `mark.svg`, 20 files 
 | The commit that adds this section | 35,357,648 | −832 |
 
 The four font files take 509,436 bytes of the growth, about 69%. The build now prints the size on both targets.
+
+CI measured both targets before and after the inventory. Its macOS builds differ slightly in size from the local ones above.
+
+| Revision | macOS bytes | Linux bytes |
+| --- | ---: | ---: |
+| `46025de`, old inventory, [run 51049843196](https://github.com/upmaru/opsmaru-desktop/actions/runs/51049843196) | 35,358,960 | 62,724,656 |
+| `d46462a`, new inventory, [run 51049876092](https://github.com/upmaru/opsmaru-desktop/actions/runs/51049876092) | 35,358,128 | 62,740,696 |
+| Change | −832 | +16,040 |
+
+The first Linux attempt at `46025de` failed on a race in the Macus client tests that was later fixed. The size is from a second attempt at the same revision.
 
 ### Scope of the icon list
 
@@ -351,7 +363,7 @@ Fifteen faults in the scripts and views were tried and reverted, among them skip
 
 Locked build, formatting, Clippy, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
 
-Not covered here: x86-64 Linux.
+On x86-64 Linux the [CI run at `d46462a`](https://github.com/upmaru/opsmaru-desktop/actions/runs/51049876092) passed the same checks. Its candidate built with the new inventory and passed the round trip. The byte changes and the reverted faults above were tried only on Apple Silicon.
 
 ### Current Macus assembly (4.2)
 
@@ -366,3 +378,44 @@ Checked on Apple Silicon with Macus `f717d0d` and two real pairs: the archive th
 In the last case assembly stopped before it ran any command. It created no output, and an existing app stayed as it was.
 
 Not covered here: assembly, signatures and rollback with the new inventory, which are task 6.1.
+
+## Client verification (5.1, 5.3)
+
+Both use `cc7d07f`, the merged revision with every view change in this file.
+
+### Locked checks (5.1)
+
+CI run [51057103908](https://github.com/upmaru/opsmaru-desktop/actions/runs/51057103908) built the merged revision from a clean checkout on both targets. The same checks also passed locally on Apple Silicon.
+
+| Check | Apple Silicon, macOS 15 runner | x86-64 Linux, Ubuntu 24.04 |
+| --- | --- | --- |
+| Locked offline build, formatting, Clippy with warnings denied, isolation and both script tests | Passed | Passed |
+| Workspace tests | 138 passed | 124 passed |
+| Candidate build and round trip | Passed, 35,358,112 bytes | Passed, 62,740,568 bytes |
+
+The counts come from the test harness. The six platform test programs in `workspace-ui` also passed, and they skip rendered pixels on the Linux runner. These are fixture and build results.
+
+### Blur and accessibility settings on Apple Silicon (5.3)
+
+Checked on macOS 27.2.1 with the offline design review and its sample data, at 960 × 640 on one display. A plain window behind it was white, then black, then striped with a red band. macOS reported each setting before the app was launched with it.
+
+| Launch | Result |
+| --- | --- |
+| Both settings off | The sidebar blurred the stripes and took a tint from the red band, in Light and Dark. The rest of the window stayed solid. |
+| Reduce Transparency | The sidebar was solid in both appearances, with nothing of the backdrop in it. |
+| Increase Contrast, with Reduce Transparency off | The sidebar was solid in both appearances. Dividers and card borders were stronger, and secondary text used the main text color. |
+
+The sidebar's color, read from the screen captures, agreed with the `glass` token over white and black. The ratios use the captured fills and the theme's text and icon colors.
+
+| Appearance and backdrop | Sidebar | Text | Text on the open page | Connected icon |
+| --- | --- | ---: | ---: | ---: |
+| Light over white | `#f4f6f9` | 16.5:1 | 14.1:1 | 6.0:1 |
+| Light over black | `#bcbec1` | 9.6:1 | 8.3:1 | 3.5:1 |
+| Dark over white | `#303543` | 11.3:1 | 8.1:1 | 7.1:1 |
+| Dark over black | `#141927` | 16.2:1 | 11.9:1 | 10.2:1 |
+
+Text needs 4.5:1 and icons 3:1. Afterwards both settings were turned off again, as they were before.
+
+In the review app the toolbar covers the top of the window, so this does not show the blur behind the window buttons.
+
+VoiceOver was not checked, so task 5.3 stays open.
