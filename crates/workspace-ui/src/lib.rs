@@ -5,6 +5,7 @@ pub mod assets;
 pub mod fonts;
 mod history;
 mod installation;
+mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
 mod panel;

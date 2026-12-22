@@ -170,3 +170,16 @@ fn listing_includes_kit_and_extra_icons() {
     let unique: BTreeSet<_> = listed.iter().collect();
     assert_eq!(unique.len(), listed.len());
 }
+
+#[test]
+fn the_mark_is_the_recorded_design_file() {
+    let text = std::fs::read_to_string(Path::new(CRATE).join("assets/design.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&text).expect("design.json");
+    assert_eq!(
+        record["files"][MARK]["sha256"].as_str(),
+        Some(hex(&load(MARK)).as_str()),
+        "{MARK} differs from the design release"
+    );
+    assert!(Source.list("").unwrap().contains(&MARK.into()));
+    assert!(!Source.list("icons/").unwrap().contains(&MARK.into()));
+}

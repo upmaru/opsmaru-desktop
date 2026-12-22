@@ -1,6 +1,6 @@
 # Read your local workspace
 
-The sidebar names the product, marks the selected page and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+The sidebar shows the Upmaru mark and the product name, marks the selected page and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
 ## Overview
 

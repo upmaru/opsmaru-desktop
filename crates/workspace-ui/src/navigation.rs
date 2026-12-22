@@ -119,18 +119,7 @@ impl Workspace {
             .gap_3()
             .px_2()
             .py_3()
-            .child(
-                div()
-                    .size_7()
-                    .rounded(px(theme::CARD_RADIUS))
-                    .bg(rgb(p.action))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(p.on_action))
-                    .font_weight(FontWeight::BOLD)
-                    .child(if product == Product::Macus { "M" } else { "O" }),
-            )
+            .child(mark::mark())
             .child(
                 div()
                     .id("product")
