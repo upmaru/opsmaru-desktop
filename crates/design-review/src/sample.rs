@@ -1,4 +1,4 @@
-use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot};
+use observation::{AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
@@ -69,5 +69,51 @@ pub fn sample(scenario: Scenario) -> observation::Update {
         observation,
         detail: detail.into(),
         access: None,
+    }
+}
+
+/// Synthetic access history. Its times have the gateway's form.
+pub fn history(rows: usize) -> observation::Access {
+    let rows = (0..rows)
+        .map(|i| {
+            let error = i % 10 == 1;
+            observation::RequestFields {
+                id: format!("sample-{i}"),
+                // The gateway's form: UTC with milliseconds.
+                time: Some(format!(
+                    "2026-11-23T10:{:02}:{:02}.{:03}Z",
+                    i / 6000,
+                    i / 100 % 60,
+                    i % 100 * 10
+                )),
+                protocol: Some(if i % 2 == 0 { "incus" } else { "docker" }.into()),
+                method: Some(if error { "POST" } else { "GET" }.into()),
+                path: Some(format!("/sample-instances/{i}")),
+                status: Some(if error { 403 } else { 200 }),
+                outcome: Some(if error { "denied" } else { "ok" }.into()),
+                admitted_as: Some("sample owner".into()),
+                // Dropped records, both together, then a sequence gap.
+                dropped_before: (i == 2 || i == 3).then_some(3),
+                sequence_gap: (i == 3 || i == 4).then_some(2),
+            }
+            .into_shared()
+        })
+        .collect();
+    observation::Access {
+        rows,
+        ..Default::default()
+    }
+}
+
+/// The history source each scenario declares.
+pub fn source(scenario: Scenario) -> AccessSource {
+    use Scenario::*;
+    match scenario {
+        Healthy | Recovered | Upgrading => AccessSource::Live,
+        Starting => AccessSource::CatchingUp,
+        Interrupted | Offline => AccessSource::Saved,
+        Missing => AccessSource::Unsafe,
+        Unavailable => AccessSource::Checking,
+        Incompatible | Denied => AccessSource::Denied,
     }
 }

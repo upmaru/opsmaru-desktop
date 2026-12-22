@@ -54,7 +54,7 @@ impl SidebarItem for Pages {
                             .track_focus(&workspace.focus[index])
                             .custom(style)
                             .w_full()
-                            .h(px(34.))
+                            .h(px(theme::ROW))
                             .rounded(px(theme::CONTROL_RADIUS))
                             .when(selected, |b| b.bg(rgb(p.selection)))
                             .icon(Icon::new(icon).text_color(rgb(p.text)))
@@ -89,7 +89,7 @@ impl SidebarItem for Pages {
                 div()
                     .px_3()
                     .pb_1()
-                    .text_size(px(12.))
+                    .text_size(px(theme::SMALL))
                     .text_color(rgb(sidebar.label))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Workspace"),
@@ -173,7 +173,7 @@ impl Workspace {
                                     .flex()
                                     .flex_col()
                                     .gap_1()
-                                    .child(div().font_weight(FontWeight::MEDIUM).child(device))
+                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(device))
                                     .child(
                                         div()
                                             .flex()

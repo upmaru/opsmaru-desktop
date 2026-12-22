@@ -4,9 +4,9 @@ use gpui_kit::component::{
     live_region::LiveRegion, tag::Tag,
 };
 use gpui_kit::{
-    Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb, uniform_list,
+    Context, Entity, FontWeight, IntoElement, Render, Role, Window, div, prelude::*, px, rgb,
+    uniform_list,
 };
-use observation::AccessSource;
 use workspace_ui::{
     Workspace, launch,
     theme::{self, palette},
@@ -15,7 +15,7 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod sample;
-use sample::{SCENARIOS, Scenario, sample};
+use sample::{SCENARIOS, sample};
 const NODES: [(&str, &str); 3] = [
     (
         "Gateway",
@@ -31,38 +31,6 @@ const NODES: [(&str, &str); 3] = [
     ),
 ];
 const ROWS: usize = 50_000;
-
-fn sample_history() -> observation::Access {
-    let rows = (0..ROWS)
-        .map(|i| {
-            let error = i % 10 == 1;
-            observation::RequestFields {
-                id: format!("sample-{i}"),
-                // The gateway's form: UTC with milliseconds.
-                time: Some(format!(
-                    "2026-11-23T10:{:02}:{:02}.{:03}Z",
-                    i / 6000,
-                    i / 100 % 60,
-                    i % 100 * 10
-                )),
-                protocol: Some(if i % 2 == 0 { "incus" } else { "docker" }.into()),
-                method: Some(if error { "POST" } else { "GET" }.into()),
-                path: Some(format!("/sample-instances/{i}")),
-                status: Some(if error { 403 } else { 200 }),
-                outcome: Some(if error { "denied" } else { "ok" }.into()),
-                admitted_as: Some("sample owner".into()),
-                // Dropped records, both together, then a sequence gap.
-                dropped_before: (i == 2 || i == 3).then_some(3),
-                sequence_gap: (i == 3 || i == 4).then_some(2),
-            }
-            .into_shared()
-        })
-        .collect();
-    observation::Access {
-        rows,
-        ..Default::default()
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -115,7 +83,7 @@ impl Review {
         });
         cx.observe(&workspace, move |this, _, cx| {
             if requested.take() {
-                this.history.get_or_insert_with(sample_history);
+                this.history.get_or_insert_with(|| sample::history(ROWS));
                 this.publish(cx);
             }
         })
@@ -132,20 +100,11 @@ impl Review {
     }
 
     fn publish(&self, cx: &mut Context<Self>) {
-        use Scenario::*;
         let scenario = SCENARIOS[self.scenario].1;
         let mut update = sample(scenario);
         if let Some(history) = &self.history {
-            let source = match scenario {
-                Healthy | Recovered | Upgrading => AccessSource::Live,
-                Starting => AccessSource::CatchingUp,
-                Interrupted | Offline => AccessSource::Saved,
-                Missing => AccessSource::Unsafe,
-                Unavailable => AccessSource::Checking,
-                Incompatible | Denied => AccessSource::Denied,
-            };
             update.access = Some(observation::Access {
-                source,
+                source: sample::source(scenario),
                 ..history.clone()
             });
         }
@@ -166,6 +125,7 @@ impl Review {
                 div().id(label).role(Role::Label).aria_label(label).child(
                     Tag::custom(fill, rgb(pair.text).into(), fill)
                         .rounded_full()
+                        .text_size(px(theme::SMALL))
                         .child(label),
                 ),
             );
@@ -186,6 +146,7 @@ impl Review {
                     .aria_level(1)
                     .aria_label("Component gallery")
                     .text_size(px(theme::TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Component gallery"),
             )
             .child(
@@ -229,6 +190,7 @@ impl Review {
             .child(
                 div()
                     .text_size(px(theme::HEADING))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Status and feedback"),
             )
             .child(tags)
@@ -267,7 +229,12 @@ impl Review {
             .flex_col()
             .gap_6()
             .p_8()
-            .child(div().text_2xl().child("Observation flow"))
+            .child(
+                div()
+                    .text_size(px(theme::TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Observation flow"),
+            )
             .child(flow)
             .child(
                 div()
@@ -278,9 +245,15 @@ impl Review {
                             .overflow_hidden(),
                     )
                     .bg(rgb(p.surface))
-                    .rounded_lg()
+                    .rounded(px(theme::CARD_RADIUS))
                     .p_5()
-                    .child(div().text_lg().mb_2().child(name))
+                    .child(
+                        div()
+                            .text_size(px(theme::HEADING))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .mb_2()
+                            .child(name),
+                    )
                     .child(detail),
             )
     }
@@ -537,7 +510,7 @@ mod interactions {
 
     #[gpui_kit::test]
     fn paired_scenarios_on_both_pages(cx: &mut TestAppContext) {
-        use super::{SCENARIOS, Scenario::*};
+        use super::{SCENARIOS, sample::Scenario::*};
         let window = open_review(cx);
         window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
         labels(window);

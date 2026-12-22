@@ -350,7 +350,8 @@ impl Workspace {
                                 .size_0()
                                 .overflow_hidden(),
                             )
-                            .child(facts)
+                            // A long path wraps in the card's width.
+                            .child(div().w_full().child(facts))
                             .child(
                                 div()
                                     .id("location-guidance")
