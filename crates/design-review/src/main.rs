@@ -38,8 +38,9 @@ fn sample_history() -> observation::Access {
             let error = i % 10 == 1;
             observation::RequestFields {
                 id: format!("sample-{i}"),
+                // The gateway's form: UTC with milliseconds.
                 time: Some(format!(
-                    "10:{:02}:{:02}.{:03}",
+                    "2026-11-23T10:{:02}:{:02}.{:03}Z",
                     i / 6000,
                     i / 100 % 60,
                     i % 100 * 10
@@ -50,8 +51,9 @@ fn sample_history() -> observation::Access {
                 status: Some(if error { 403 } else { 200 }),
                 outcome: Some(if error { "denied" } else { "ok" }.into()),
                 admitted_as: Some("sample owner".into()),
-                dropped_before: (i == 2).then_some(3),
-                sequence_gap: (i == 4).then_some(2),
+                // Dropped records, both together, then a sequence gap.
+                dropped_before: (i == 2 || i == 3).then_some(3),
+                sequence_gap: (i == 3 || i == 4).then_some(2),
             }
             .into_shared()
         })
@@ -600,6 +602,31 @@ mod interactions {
         assert!(click(window, "Runtime").contains("Reports service health"));
         assert!(appearance(window, ThemeMode::Dark).contains("Reports service health"));
         assert!(click(window, "Status").contains("Healthy"));
+    }
+
+    #[gpui_kit::test]
+    fn history_shows_full_gateway_times_and_loss_markers_at_both_sizes(cx: &mut TestAppContext) {
+        for (width, height) in [(960., 640.), (800., 540.)] {
+            let window = open_review(cx);
+            window.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+            labels(window);
+            let history = click(window, "Access history");
+            assert!(history.contains("Live history · 50000 requests"));
+            for label in [
+                "2026-11-23T10:00:00.000Z",
+                "2026-11-23T10:00:00.040Z",
+                "3 dropped before",
+                "Sequence gap: 2",
+                "3 dropped before · Sequence gap: 2",
+            ] {
+                assert!(history.contains(label), "{label} at {width}");
+            }
+            // Rows 2, 3 and 4 follow lost records.
+            assert_eq!(
+                history.matches("Records lost before this request").count(),
+                3
+            );
+        }
     }
 
     #[gpui_kit::test]

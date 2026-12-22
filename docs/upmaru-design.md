@@ -52,3 +52,25 @@ Apple Silicon results are from `539e962`. The extra icons, their sources and dig
 - Formatting, the locked offline build, workspace tests, Clippy with warnings denied, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed. The CI step's `cargo clean` was not repeated locally.
 
 Not covered here: x86-64 Linux, which CI runs on the pull request, the extra icons drawn by a view through the GPU renderer, which follows from task 2.2, and installed products.
+
+## Full request time (3.3)
+
+Apple Silicon results are from `149105f` on macOS 27.2.1, with neither bundled font installed. These are fixture and headless layout results.
+
+The Time column is 224 px. The loss marker is the `triangle-alert` icon at 14 px in the palette's warn colour, which `stale` holds until task 1.3 replaces the palette. It sits 4 px before the time on the same line, and has its own accessible label, "Records lost before this request". Times without a marker start at the cell's left edge. A longer value ends in an ellipsis and the cell label keeps it whole. The cell label and the search text are unchanged. Record cells now name the bundled JetBrains Mono, so the column fits the same text before and after task 1.3 sets the theme's monospace family. The design review sample writes gateway times and has dropped records, both together and a sequence gap in rows 2 to 4.
+
+`cargo test -p workspace-ui --test history_times` lays out Access history in the desktop window with the platform text system and the fonts `initialize` registers, at 960 × 640 and 800 × 540 and scale factors 1 and 2, with 50,000 rows:
+
+| Row | Marker | Time box | Shaped width |
+| --- | --- | --- | --- |
+| `2026-11-23T10:15:02.412Z` | none, dropped, gap, both | 188 px, starting at the cell's edge or after the 14 px marker | 187.2 px, equal to 24 bundled advances |
+| 35 characters | none | 208 px, shortened | 273 px |
+| 35 characters | dropped and gap | 190 px, shortened | 273 px |
+
+The cell's content box is 208 px at every size and scale, so a marked gateway time needs 206 px. Every marker shares its time's line box, each marked row exposes one labelled image node, and rows 100 and 49,999 are not laid out. The test fails with a 202 px column for an unmarked time (186 of 187.2 px) and with 221 px for a marked one (187 of 187.2 px), and also fails if the time is not truncated or the marker stacks above the time. Those changes were reverted.
+
+Unit tests cover 50,000 gateway rows with dropped records, gaps and both at both window sizes in the default test platform: one marker label per visible marked row, at most 2,000 cell renders, unchanged search text, the filter `dropped` returning 25,000 rows in their original order, selection by id, and no match for the marker's label. The design review test checks the full sample times, the three loss texts and three marker labels at both sizes.
+
+Locked build, formatting, Clippy, workspace tests, isolation, both script tests and candidate verification passed on Apple Silicon.
+
+Not covered here: the same layout on x86-64 Linux, which CI runs with the platform text system there; widening the column by dragging; screen reader speech for the marker; and pixel rendering of the icon, which task 2.1 covers.
