@@ -2,7 +2,7 @@ use crate::theme::{self, palette};
 use gpui_kit::{
     Context, Entity, FocusHandle, Role, Window, WindowAppearance,
     component::{
-        IconName, Selectable, Sizable, ThemeMode,
+        FocusableExt, IconName, Selectable, Sizable, ThemeMode,
         button::{Button, ButtonGroup},
     },
     div,
@@ -94,7 +94,7 @@ impl<V: Render> Desktop<V> {
 }
 
 impl<V: Render> Render for Desktop<V> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let buttons = OPTIONS.iter().enumerate().map(|(i, &(choice, label))| {
             let selected = self.choice == choice;
@@ -103,7 +103,23 @@ impl<V: Render> Render for Desktop<V> {
                 .w(px(CHOICE))
                 .selected(selected)
                 .track_focus(&self.focus[i])
+                // Kit leaves the solid border off a selected option and off
+                // the edge that two options share.
+                .focus_ring(false)
                 .when(selected, |b| b.icon(IconName::Check))
+        });
+        let ring = self.focus.iter().enumerate().find_map(|(i, focus)| {
+            let start = CHOICE * i as f32;
+            // Cover the border shared with the option before. Only the outer
+            // corners of the group are round.
+            let shared = if i > 0 { 1. } else { 0. };
+            Some(
+                theme::focus_ring(focus, w, cx)?
+                    .left(px(start - shared))
+                    .w(px(CHOICE + shared))
+                    .when(i > 0, |r| r.rounded_l_none())
+                    .when(i + 1 < OPTIONS.len(), |r| r.rounded_r_none()),
+            )
         });
         let selector = ButtonGroup::new("appearance-options")
             .small()
@@ -127,7 +143,9 @@ impl<V: Render> Render for Desktop<V> {
             .child(
                 div()
                     .debug_selector(|| "appearance-buttons".into())
-                    .child(selector),
+                    .relative()
+                    .child(selector)
+                    .children(ring),
             );
 
         // Kit moves the window from the empty space and follows the system's

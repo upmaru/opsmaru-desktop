@@ -3,7 +3,7 @@ use gpui_kit::Focusable;
 use gpui_kit::{
     SharedString, Subscription,
     component::{
-        Icon, IconName,
+        FocusableExt, Icon, IconName,
         empty::Empty,
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
@@ -439,6 +439,7 @@ impl History {
             .get_or_insert_with(|| Controls::new(self.data.rows.clone(), w, cx));
         let table = controls.table.read(cx);
         let count = table.delegate().rows.len();
+        let ring = theme::focus_ring(&controls.table.focus_handle(cx), w, cx);
         let status = if self.pending.is_some() {
             "Filtering…".into()
         } else if count == 0 && controls.input.read(cx).value().is_empty() {
@@ -510,11 +511,21 @@ impl History {
                     )
                 })
                 .child(
-                    div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
-                        DataTable::new(&controls.table)
-                            .accessibility_label("Requests")
-                            .stripe(true),
-                    ),
+                    div()
+                        .debug_selector(|| "requests".into())
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(
+                            DataTable::new(&controls.table)
+                                .accessibility_label("Requests")
+                                // This container would clip Kit's ring.
+                                .focus_ring(false)
+                                .stripe(true),
+                        )
+                        .children(ring),
                 )
         }
     }

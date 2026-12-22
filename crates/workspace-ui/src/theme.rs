@@ -2,9 +2,11 @@
 //! palette, because Kit has no slot for status tints. Its values come from
 //! `tokens.json`, and the tests check that they match the theme file.
 use gpui_kit::{
-    App, Global, Hsla,
+    App, Div, FocusHandle, Global, Hsla, Rgba, Window,
     component::{Theme, ThemeColor, ThemeMode, ThemeRegistry},
-    rgb,
+    div,
+    prelude::*,
+    px, rgb, rgba,
 };
 
 // Each size names the design token it takes. The sidebar's width and the
@@ -69,8 +71,11 @@ pub struct Palette {
     pub link: u32,
     /// `action`: the ink fill of a primary button.
     pub action: u32,
-    /// `selected`
+    /// `selected`: a selected row or button. The open page has its own fill.
     pub selection: u32,
+    /// `nav-selected`: the open page in the sidebar, as `0xrrggbbaa`. It is
+    /// translucent, so it works on the frosted and the solid sidebar.
+    pub open_page: u32,
     /// `focus`: the focus ring and the bar of a selected history row.
     pub focus: u32,
     /// `on-action`
@@ -128,8 +133,12 @@ impl Material {
 }
 
 pub(crate) struct Sidebar {
-    pub fill: gpui_kit::Rgba,
+    pub fill: Rgba,
     pub label: u32,
+    /// Behind the open page, over `fill`.
+    pub open: Rgba,
+    /// Behind a page under the pointer, over `fill`.
+    pub hover: Rgba,
 }
 
 fn material(cx: &App) -> Material {
@@ -153,6 +162,7 @@ const LIGHT: Palette = Palette {
     link: 0x2450d3,
     action: 0x0f1630,
     selection: 0xdfe8ff,
+    open_page: 0x0f163014,
     focus: 0x2450d3,
     on_action: 0xffffff,
     current: Pair {
@@ -183,6 +193,7 @@ const DARK: Palette = Palette {
     link: 0x8fc8ff,
     action: 0xf3f6fc,
     selection: 0x20345c,
+    open_page: 0xf3f6fc1c,
     focus: 0x7cc4ff,
     on_action: 0x0e131f,
     current: Pair {
@@ -211,6 +222,21 @@ pub fn palette(cx: &App) -> Palette {
     *cx.global::<Palette>()
 }
 
+/// A solid ring just inside its parent, which must be `relative` and as large
+/// as the focused control. Kit draws its own ring at half opacity and outside
+/// the control, where a container can clip it. Like Kit's, this one shows for
+/// keyboard focus only.
+pub(crate) fn focus_ring(handle: &FocusHandle, window: &Window, cx: &App) -> Option<Div> {
+    (handle.is_focused(window) && window.last_input_was_keyboard()).then(|| {
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(px(CONTROL_RADIUS))
+            .border_2()
+            .border_color(rgb(palette(cx).focus))
+    })
+}
+
 fn luminance(rgb: u32) -> f64 {
     let channel = |shift: u32| {
         let c = f64::from((rgb >> shift) & 255) / 255.;
@@ -227,6 +253,13 @@ fn contrast(a: u32, b: u32) -> f64 {
     ratio(luminance(a), luminance(b))
 }
 
+/// A translucent color drawn over an opaque one, blended in sRGB as GPUI does.
+pub(crate) fn over(top: Rgba, below: u32) -> u32 {
+    let below = rgb(below);
+    let channel = |t: f32, b: f32| (255. * (top.a * t + (1. - top.a) * b)).round() as u32;
+    (channel(top.r, below.r) << 16) | (channel(top.g, below.g) << 8) | channel(top.b, below.b)
+}
+
 fn ratio(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
@@ -237,20 +270,25 @@ const INDICATOR: f64 = 3.;
 
 impl Palette {
     fn sidebar_style(self, material: Material) -> Sidebar {
-        let mut fill = rgb(self.sidebar);
-        match self.glass() {
-            Some(alpha) if material == Material::Frosted => {
-                fill.a = alpha;
-                // Over the worst backdrop only ink stays readable on glass.
-                Sidebar {
-                    fill,
-                    label: self.text,
-                }
-            }
-            _ => Sidebar {
-                fill,
-                label: self.secondary,
+        let fill = rgb(self.sidebar);
+        let open = rgba(self.open_page);
+        let solid = Sidebar {
+            fill,
+            label: self.secondary,
+            open,
+            hover: Rgba {
+                a: open.a / 2.,
+                ..open
             },
+        };
+        match self.glass() {
+            Some(alpha) if material == Material::Frosted => Sidebar {
+                fill: Rgba { a: alpha, ..fill },
+                // Over the worst backdrop only ink stays readable on glass.
+                label: self.text,
+                ..solid
+            },
+            _ => solid,
         }
     }
 
@@ -297,6 +335,15 @@ impl Palette {
         for (on, bg) in surfaces.into_iter().chain([("selected", self.selection)]) {
             need("ink", self.text, on, bg, TEXT);
             need("muted", self.secondary, on, bg, TEXT);
+            need("focus", self.focus, on, bg, INDICATOR);
+        }
+        let bar = self.sidebar_style(Material::Solid);
+        for (on, label, fill) in [
+            ("nav-selected", self.text, bar.open),
+            ("half of nav-selected", bar.label, bar.hover),
+        ] {
+            let bg = over(fill, self.sidebar);
+            need("label", label, on, bg, TEXT);
             need("focus", self.focus, on, bg, INDICATOR);
         }
         for (on, bg) in surfaces {
@@ -477,6 +524,8 @@ fn refine(cx: &mut App) {
         for (slot, value) in kit_slots(&mut theme.colors, &p) {
             *slot = rgb(value).into();
         }
+        // The one role that is translucent.
+        theme.colors.sidebar_accent = rgba(p.open_page).into();
     });
 }
 

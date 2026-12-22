@@ -1,6 +1,6 @@
 # Read your local workspace
 
-The sidebar shows the Upmaru mark and the product name, marks the selected page and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
 ## Overview
 
@@ -30,7 +30,7 @@ The Freshness reading repeats the state's color. In the sidebar only the icon ta
 
 **View connection** opens the same page as Connection in the sidebar. **View history** appears for a bound Macus workspace, even offline. Both cards fit side by side at 960 × 640 and stack at 800 × 540. A workspace that supports only status has one full-width card.
 
-Click a button or Tab to it and press Enter or Space. Focus brings the buttons into view. Up and Down switch pages from Overview and Connection. If history disappears while you use it, focus returns to Overview with an explanation.
+Click a button or Tab to it and press Enter or Space. Focus brings the buttons into view. A solid outline marks the control that has keyboard focus. In the sidebar that can be a page other than the open one. Clicking a page shows no outline until you press a key. Up and Down switch pages from Overview and Connection. If history disappears while you use it, focus returns to Overview with an explanation.
 
 Displaying Overview requests no history. Opening Access history starts a separate ownership check. A verified owner can read saved requests while the gateway is offline. Pending, unsafe or denied checks hide the records. The scope on Overview describes the last service response and grants no access. See [Macus access history](macus.md).
 

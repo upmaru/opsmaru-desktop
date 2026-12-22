@@ -54,6 +54,7 @@ struct Review {
 fn button(
     label: &'static str,
     selected: Option<bool>,
+    p: theme::Palette,
     handler: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
     div().debug_selector(|| label.to_string()).child(
@@ -65,6 +66,9 @@ fn button(
                     .toggled(active)
                     .when(active, |b| b.icon(IconName::Check))
             })
+            // Kit draws a selected button's border over the solid part of its
+            // focus ring. Keep it, as on other buttons.
+            .focus_visible(move |style| style.border_color(rgb(p.focus)))
             .on_click(handler),
     )
 }
@@ -167,6 +171,7 @@ impl Review {
                     .child(button(
                         "Pin sample",
                         Some(self.pinned),
+                        p,
                         cx.listener(|this, _, _, cx| {
                             this.pinned = !this.pinned;
                             cx.notify();
@@ -222,6 +227,7 @@ impl Review {
             flow = flow.child(button(
                 title,
                 Some(i == self.node),
+                p,
                 cx.listener(move |this, _, _, cx| {
                     this.node = i;
                     cx.notify();
@@ -283,6 +289,7 @@ impl Review {
                     .child(button(
                         "Errors only",
                         Some(errors),
+                        p,
                         cx.listener(|this, _, _, cx| {
                             this.errors = !this.errors;
                             cx.notify();
@@ -358,6 +365,7 @@ impl Render for Review {
             bar = bar.child(button(
                 title,
                 Some(self.page == page),
+                p,
                 cx.listener(move |this, _, _, cx| {
                     this.page = page;
                     cx.notify();
@@ -378,6 +386,7 @@ impl Render for Review {
                     .child(button(
                         "Next scenario",
                         None,
+                        p,
                         cx.listener(|this, _, _, cx| {
                             this.scenario = (this.scenario + 1) % SCENARIOS.len();
                             this.publish(cx);
@@ -409,6 +418,11 @@ fn main() {
         |w, cx| cx.new(|cx| Review::new(w, cx)),
     );
 }
+
+#[cfg(all(test, debug_assertions))]
+#[path = "../../workspace-ui/tests/ring/mod.rs"]
+#[allow(dead_code)] // The workspace tests also read fills.
+mod ring;
 
 // GPUI records button bounds only in debug builds with test support.
 #[cfg(all(test, debug_assertions))]
@@ -661,6 +675,96 @@ mod interactions {
         assert!(!blocked.contains("post") && !blocked.contains("/sample-instances/"));
         window.simulate_keystrokes("escape");
         assert!(labels(window).contains("Setup required"));
+    }
+
+    /// Tab through the review's own buttons and measure each rendered focus
+    /// ring, selected or not. The workspace tests cover the shared controls.
+    #[test]
+    fn every_review_button_shows_a_whole_ring() {
+        use super::{Page, ring};
+        use gpui_kit::{HeadlessAppContext, Hsla, Keystroke, NoopTextSystem, base::Root, px, rgb};
+        use std::{collections::BTreeSet, sync::Arc};
+        if !ring::available() {
+            return;
+        }
+        let mut app = HeadlessAppContext::with_platform(
+            Arc::new(NoopTextSystem),
+            Arc::new(workspace_ui::assets::Source),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        app.update(workspace_ui::initialize);
+        let mut views = None;
+        let window = app
+            .open_window(gpui_kit::size(px(960.), px(640.)), |w, cx| {
+                let review = cx.new(|cx| Review::new(w, cx));
+                let layout = workspace_ui::WindowLayout::Toolbar;
+                let desktop =
+                    cx.new(|cx| workspace_ui::Desktop::new(review.clone(), layout, w, cx));
+                views = Some((review, desktop.clone()));
+                cx.new(|cx| Root::new(desktop, w, cx))
+            })
+            .expect("headless window")
+            .into();
+        app.simulate_window_scale_factor_change(window, ring::SCALE);
+        let (review, desktop) = views.unwrap();
+        // Kit's ring: the border in the focus color and a band around it.
+        let kit = ring::Ring {
+            width: 1.,
+            radii: [workspace_ui::theme::CONTROL_RADIUS; 4],
+            band: 3.,
+        };
+        for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
+            // Four pages in the toolbar, and what each page adds.
+            for (page, pinned, buttons) in [
+                (Page::Status, false, 4 + 1),
+                (Page::Graph, false, 4 + 3),
+                (Page::Logs, false, 4 + 1),
+                (Page::Gallery, false, 4 + 1),
+                (Page::Gallery, true, 4 + 1),
+            ] {
+                app.update_window(window, |_, w, cx| {
+                    desktop.update(cx, |d, cx| d.choose(choice, w, cx));
+                    review.update(cx, |view, cx| {
+                        (view.page, view.pinned, view.errors) = (page, pinned, page == Page::Logs);
+                        cx.notify();
+                    });
+                    w.blur(cx);
+                })
+                .unwrap();
+                let mut found = BTreeSet::new();
+                // More presses than any page has controls.
+                for _ in 0..14 {
+                    app.run_until_parked();
+                    app.update_window(window, |_, w, cx| {
+                        w.draw(cx).clear(cx);
+                        w.dispatch_keystroke(Keystroke::parse("tab").unwrap(), cx);
+                        w.draw(cx).clear(cx);
+                    })
+                    .unwrap();
+                    let focus = app.update(|cx| super::palette(cx).focus);
+                    let solid = app
+                        .update_window(window, |_, w, _| {
+                            let color = Hsla::from(rgb(focus));
+                            let line = |q: &gpui_kit::Quad| q.border_widths.top.as_f32();
+                            w.painted_quads()
+                                .into_iter()
+                                .filter(|q| q.border_color == color && line(q) == ring::SCALE)
+                                .map(|q| q.bounds.map(|v| px(v.as_f32() / ring::SCALE)))
+                                .reduce(|a, b| a.union(&b))
+                        })
+                        .unwrap();
+                    // The shared controls draw a 2 px ring, or none here.
+                    let Some(area) = solid else { continue };
+                    let frame = ring::Frame::capture(&mut app, window);
+                    if let Err(wrong) = frame.measure(area, kit, focus) {
+                        panic!("{choice:?} {area:?}: {wrong}");
+                    }
+                    found.insert(format!("{:?}", area.origin));
+                }
+                let inspect = if page == Page::Status { 2 } else { 0 };
+                assert_eq!(found.len(), buttons + inspect, "{choice:?}: {found:?}");
+            }
+        }
     }
 
     #[gpui_kit::test]

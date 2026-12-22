@@ -37,3 +37,7 @@ harness = false
 [[test]]
 name = "status"
 harness = false
+
+[[test]]
+name = "focus"
+harness = false

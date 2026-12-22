@@ -210,6 +210,69 @@ Locked build, formatting, Clippy, workspace tests, isolation, both script tests 
 
 Not covered here: the same layout on x86-64 Linux, which CI runs with the platform text system there; widening the column by dragging; screen reader speech for the marker; and pixel rendering of the icon, which task 2.1 covers.
 
+## Open page and keyboard focus (3.2)
+
+Apple Silicon results are from `b6e72d7` on macOS 27.2.1. These are headless rendering and fixture results.
+
+The open page has the `nav-selected` fill, `ink` at 8% in Light and 11% in Dark, and a semibold `ink` label. Its bar and `selected` fill are gone. A page under the pointer gets half that strength, and the open page keeps its full fill there. `nav-selected` joins the view palette as a translucent role. A supplied palette whose label or ring is too weak on it is rejected as a whole. Access history keeps the `selected` fill and bar on its selected row. The open page is still exposed as toggled.
+
+Kit's ring is off on sidebar pages. A solid 2 px ring in `focus` is drawn inside the row instead, for keyboard focus only, as Kit does.
+
+### Contrast
+
+The lowest calculated ratio over opaque black and white backdrops, for both sRGB and linear blending of the glass. Labels need 4.5:1 and the ring needs 3:1.
+
+| Sidebar | Page | Light label | Light ring | Dark label | Dark ring |
+| --- | --- | --- | --- | --- | --- |
+| Solid | open | 13.74 | 5.12 | 11.37 | 6.56 |
+| Solid | under the pointer | 6.05 | 5.52 | 6.99 | 7.77 |
+| Solid | other | 6.55 | 5.98 | 8.08 | 8.98 |
+| Frosted | open | 8.22 | 3.06 | 5.32 | 3.07 |
+| Frosted | under the pointer | 8.88 | 3.31 | 5.55 | 3.20 |
+| Frosted | other | 9.57 | 3.56 | 5.67 | 3.27 |
+
+The Dark frosted figures come from linear blending. With sRGB blending, which the design uses, the open page's label is 8.08:1.
+
+The ring was also measured in rendered frames at scale 2. The lowest ratio against the colors on either side of it, with all four edges and corners complete:
+
+| Sidebar | Page | Light | Dark |
+| --- | --- | --- | --- |
+| Solid | open | 5.12 | 6.56 |
+| Solid | other | 5.98 | 8.98 |
+| Frosted over black | open | 3.09 | 6.86 |
+| Frosted over black | other | 3.56 | 9.28 |
+| Frosted over white | open | 5.22 | 4.67 |
+| Frosted over white | other | 6.14 | 6.46 |
+
+The frosted frames draw the sidebar's tint over an opaque backdrop in GPUI. No native blur is involved.
+
+### Focusable controls
+
+Every control that Tab reaches in the workspace and in the design review, before and after the change:
+
+| Control | Before | Now |
+| --- | --- | --- |
+| Sidebar pages | Half-opaque band only, clipped at both sides | Own ring |
+| System, Light, Dark | The selected option had no solid border, and the edge two options share was incomplete | Own ring around the option |
+| Requests table | Solid 1 px border, with the band clipped away by its container | Own ring |
+| View connection, View history, Check installation | Complete solid border and band | Unchanged |
+| Filter requests | The same, also after a click, as for any text field | Unchanged |
+| Design review buttons | Complete when not selected. A selected button had no solid border | The solid border stays when selected |
+
+The filter's clear button and the disabled gallery button are not Tab stops. In the workspace the lowest ratio is 5.12:1 in Light and 6.26:1 in Dark. The design review test requires 3:1.
+
+For controls that keep Kit's ring, these ratios compare the solid border with the control and with the color beyond the band. The border against the band itself is 2.6:1 to 3:1 by calculation. The design accepts these controls because of their solid border.
+
+### Tests
+
+`cargo test -p workspace-ui --test focus` opens each page with a click, checks its fill, weight and open state, then walks both pages with Tab and measures every ring. A semibold label inks 23% to 25% more pixels than the same label at normal weight. Unit tests cover the token, supplied palettes, the frosted sidebar, clicks without a ring and the exposed state. `cargo test -p design-review` walks the review's own buttons. A machine without a GPU adapter prints that it skips the pixels.
+
+Nineteen deliberate faults were tried and reverted, among them Kit's ring, a ring after a click, a ring outside the row, normal weight, the old fill, the old bar and a wrong token. Eighteen failed a test. The other, a label check that used the wrong fill for supplied palettes, led to a new test that catches it.
+
+Locked build, formatting, Clippy, workspace tests, isolation and both script tests passed on Apple Silicon.
+
+Not covered here: x86-64 Linux, native blur on a real backdrop, scale factor 1, and VoiceOver or Orca speech.
+
 ## x86-64 Linux results (1.3, 1.4, 2.1, 2.2, 3.3)
 
 CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also passed the clean offline build, formatting, Clippy with warnings denied, workspace tests, isolation, both script tests and candidate verification.
