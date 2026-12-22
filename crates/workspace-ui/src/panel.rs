@@ -109,38 +109,6 @@ impl Status {
         }
     }
 
-    pub(super) fn header(&self, page: &'static str, p: Palette) -> impl IntoElement + use<> {
-        div()
-            .id("context")
-            .debug_selector(|| "context".into())
-            .role(Role::Group)
-            .aria_label(format!("Local workspace, {page}, {}", self.target))
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .h(px(40.))
-            .px(px(theme::GUTTER))
-            .gap_2()
-            .border_b_1()
-            .border_color(rgb(p.divider))
-            .text_color(rgb(p.secondary))
-            .child("Local workspace")
-            .child(Icon::new(IconName::ChevronRight).xsmall())
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(p.text))
-                    .child(page),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_right()
-                    .truncate()
-                    .child(self.target.clone()),
-            )
-    }
     fn badge(&self) -> impl IntoElement + use<> {
         let tag = Tag::custom(
             rgb(self.tone.fill).into(),
@@ -158,6 +126,7 @@ impl Status {
         .child(self.connection);
         div()
             .debug_selector(|| "connection-badge".into())
+            .flex_shrink_0()
             .child(tag)
     }
 
@@ -252,6 +221,59 @@ pub(super) fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
 }
 
 impl Workspace {
+    /// The title and context of the open page, on the page's own surface. It
+    /// stays outside the scrolled content, and `Desktop` places the appearance
+    /// selector in the space kept at its right.
+    pub(super) fn header(&self, status: &Status, p: Palette) -> impl IntoElement + use<> {
+        let title = self.title();
+        let selector = if self.embedded {
+            0.
+        } else {
+            theme::GAP + appearance::SELECTOR
+        };
+        div()
+            .id("context")
+            .debug_selector(|| "context".into())
+            .role(Role::Group)
+            .aria_label(format!(
+                "Local workspace, {}, {}",
+                TABS[self.page], status.target
+            ))
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .justify_center()
+            .h(px(theme::HEADER))
+            .pl(px(theme::GUTTER))
+            .pr(px(theme::GUTTER + selector))
+            .child(
+                // A row, so that the heading is as wide as its text.
+                div().flex().child(
+                    div()
+                        .id("page")
+                        .debug_selector(|| "page".into())
+                        .role(Role::Heading)
+                        .aria_label(title)
+                        .aria_level(1)
+                        .flex_shrink_0()
+                        .text_size(px(theme::TITLE))
+                        .line_height(px(26.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                ),
+            )
+            .child(
+                // Workspace and the label above keep a shortened target whole.
+                div()
+                    .debug_selector(|| "subtitle".into())
+                    .text_size(px(theme::SMALL))
+                    .line_height(px(16.))
+                    .text_color(rgb(p.secondary))
+                    .truncate()
+                    .child(format!("Local workspace · {}", status.target)),
+            )
+    }
+
     fn inspect(&self, cx: &Context<Self>, p: Palette) -> impl IntoElement + use<> {
         let card = |index: usize,
                     icon: IconName,
@@ -370,11 +392,6 @@ impl Workspace {
                 .item("Freshness", fact("Freshness", status.freshness), 1);
         }
         let facts = facts.item("Last verified scope", fact("Last verified scope", scope), 1);
-        let title = match (self.page, obs.product()) {
-            (0, Product::Macus) => "Runtime overview",
-            (0, Product::Omacus) => "Service overview",
-            _ => TABS[self.page],
-        };
         let page = div()
             .id("workspace-panel")
             .flex()
@@ -391,25 +408,6 @@ impl Workspace {
                     .absolute()
                     .size_0()
                     .overflow_hidden(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .id("page")
-                            .debug_selector(|| "page".into())
-                            .role(Role::Heading)
-                            .aria_label(title)
-                            .aria_level(1)
-                            .text_size(px(theme::TITLE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .when(self.page == 0, |row| row.child(status.badge())),
             );
         if self.page == 1 {
             return page
@@ -426,22 +424,30 @@ impl Workspace {
                 )
                 .child(group("identity", p).child(facts));
         }
-        page.child(message.flex_shrink_0())
-            .children(self.location_warning())
-            .when(self.removed, |s| {
-                s.child(
-                    Alert::info(
-                        "removed",
-                        "History is unavailable for this installation. Showing Overview.",
-                    )
-                    .small(),
+        page.child(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_start()
+                .gap(px(theme::GAP))
+                .child(message.flex_1().min_w_0())
+                .child(status.badge()),
+        )
+        .children(self.location_warning())
+        .when(self.removed, |s| {
+            s.child(
+                Alert::info(
+                    "removed",
+                    "History is unavailable for this installation. Showing Overview.",
                 )
-            })
-            .child(group("health", p).child(status.readings(p)))
-            .child(section("Workspace"))
-            .child(group("identity", p).child(facts))
-            .child(section("Inspect"))
-            .child(self.inspect(cx, p))
-            .children(self.installation_section(p, cx))
+                .small(),
+            )
+        })
+        .child(group("health", p).child(status.readings(p)))
+        .child(section("Workspace"))
+        .child(group("identity", p).child(facts))
+        .child(section("Inspect"))
+        .child(self.inspect(cx, p))
+        .children(self.installation_section(p, cx))
     }
 }

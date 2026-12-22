@@ -1,10 +1,11 @@
 //! Lays out the workspace with the platform's real text system and the
-//! bundled fonts, and checks sizes, long names and the Inspect cards. macOS
-//! creates that text system only on the main thread, so this test has its own
-//! `main`.
+//! bundled fonts, and checks sizes, the header, long names and the Inspect
+//! cards. The header's pixels need GPUI's headless renderer, so a machine
+//! without a GPU says that it skips them. macOS creates the text system only on
+//! the main thread, so this test has its own `main`.
 use gpui_kit::{
-    AppContext, Bounds, Pixels, PlatformTextSystem, TestAppContext, TestDispatcher,
-    VisualTestContext, font, px, size,
+    AppContext, Bounds, HeadlessAppContext, Pixels, PlatformTextSystem, TestAppContext,
+    TestDispatcher, VisualTestContext, font, px, size,
 };
 use observation::{
     Access, AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot, Update,
@@ -68,12 +69,167 @@ fn radii(w: &mut VisualTestContext, area: Bounds<Pixels>) -> Vec<f32> {
     })
 }
 
+fn observe(installation: &str, target: &str, lost: bool) -> Observation {
+    let mut obs = Observation::new(Product::Macus, installation);
+    let generation = obs.begin();
+    obs.apply(
+        &generation,
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: target.into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: true,
+        }),
+    );
+    if lost {
+        obs.apply(&generation, Event::Offline);
+    }
+    obs
+}
+
+/// Where the header's parts are, in the window laid out by `check`.
+struct Header {
+    title: Bounds<Pixels>,
+    subtitle: Bounds<Pixels>,
+    selector: Bounds<Pixels>,
+}
+
+/// The title and selector are whole, and `target` is shortened between them
+/// only if it is `long`.
+fn header(w: &mut VisualTestContext, width: f32, target: &str, long: bool, at: &str) -> Header {
+    let area = bounds(w, "context");
+    let title = bounds(w, "page");
+    let subtitle = bounds(w, "subtitle");
+    let selector = bounds(w, "appearance-buttons");
+    assert_eq!(
+        (area.left(), area.top(), area.right(), area.bottom()),
+        (px(theme::SIDEBAR), px(0.), px(width), px(52.)),
+        "{at}"
+    );
+    let left = px(theme::SIDEBAR + 16.);
+    assert_eq!((title.left(), subtitle.left()), (left, left), "{at}");
+    assert_eq!(selector.right(), px(width - 16.), "{at}");
+    assert!(title.top() >= area.top(), "{at}: {title:?}");
+    assert!(title.bottom() <= subtitle.top(), "{at}: {title:?}");
+    assert!(subtitle.bottom() <= area.bottom(), "{at}: {subtitle:?}");
+    for part in [title, subtitle] {
+        let gap = selector.left() - part.right();
+        assert!(gap >= px(12.), "{at}: {gap} before the selector");
+    }
+    let needs = shaped(w, 12., &format!("Local workspace · {target}"));
+    let shown = subtitle.size.width / px(1.);
+    assert_eq!(shown < needs, long, "{at}: {shown} of {needs} px");
+    // Even then the context before the target and a part of it show.
+    let context = shaped(w, 12., "Local workspace · Last known · sample-");
+    assert!(shown >= context, "{at}: {shown} of {context} px");
+    Header {
+        title,
+        subtitle,
+        selector,
+    }
+}
+
+/// Renders the header with a long target and checks that it ends in an
+/// ellipsis and that no text leaves its box, which bounds alone do not show.
+fn pixels(
+    text: Arc<dyn PlatformTextSystem>,
+    width: f32,
+    height: f32,
+    scale: f32,
+    target: &str,
+    parts: &Header,
+) -> bool {
+    let renderer = gpui_kit::platform::current_headless_renderer;
+    if !matches!(renderer(), Ok(Some(_))) {
+        return false;
+    }
+    let mut app =
+        HeadlessAppContext::with_platform(text, Arc::new(workspace_ui::assets::Source), renderer);
+    app.update(workspace_ui::initialize);
+    let mut desktop = None;
+    let obs = observe("Sample installation", target, true);
+    let window = app
+        .open_window(size(px(width), px(height)), |w, cx| {
+            let view = cx.new(|cx| Workspace::new(obs, w, cx));
+            let built = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, w, cx));
+            desktop = Some(built.clone());
+            cx.new(|cx| gpui_kit::base::Root::new(built, w, cx))
+        })
+        .expect("headless window");
+    app.simulate_window_scale_factor_change(window.into(), scale);
+    let desktop = desktop.unwrap();
+    for choice in [Choice::Light, Choice::Dark] {
+        let at = format!("{width} × {height} at scale {scale}, {choice:?}");
+        let mut page = 0;
+        app.update_window(window.into(), |_, w, cx| {
+            desktop.update(cx, |d, cx| d.choose(choice, w, cx));
+            page = theme::palette(cx).canvas;
+        })
+        .unwrap();
+        app.run_until_parked();
+        app.update_window(window.into(), |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        let image = app.capture_screenshot(window.into()).expect("frame");
+        let device = |v: Pixels| (v / px(1.) * scale).round() as u32;
+        // Every pixel of an area of the header that has text or another mark.
+        let marks = |left: Pixels, right: Pixels, top: Pixels, bottom: Pixels| {
+            let mut found = 0;
+            for y in device(top)..device(bottom) {
+                for x in device(left)..device(right) {
+                    let c = image.get_pixel(x, y);
+                    found += u32::from(u32::from_be_bytes([0, c[0], c[1], c[2]]) != page);
+                }
+            }
+            found
+        };
+        let Header {
+            title,
+            subtitle,
+            selector,
+        } = parts;
+        let (start, end) = (px(theme::SIDEBAR + 1.), px(width));
+        for part in [title, subtitle] {
+            assert!(marks(part.left(), part.right(), part.top(), part.bottom()) > 50);
+        }
+        for (what, count) in [
+            (
+                "before the selector",
+                marks(subtitle.right(), selector.left(), px(0.), px(52.)),
+            ),
+            ("at the top edge", marks(start, end, px(0.), px(2.))),
+            ("at the bottom edge", marks(start, end, px(50.), px(54.))),
+            (
+                "beside the title",
+                marks(
+                    title.right() + px(1.),
+                    selector.left(),
+                    px(0.),
+                    title.bottom(),
+                ),
+            ),
+        ] {
+            assert_eq!(count, 0, "{at}: {count} marked pixels {what}");
+        }
+        // An ellipsis marks only the baseline. A letter or hyphen cut at the
+        // box's edge reaches higher.
+        let column = px(1. / scale);
+        let mut end = subtitle.right();
+        while marks(end - column, end, subtitle.top(), subtitle.bottom()) == 0 {
+            end -= column;
+        }
+        let high = marks(end - px(3.), end, subtitle.top(), subtitle.top() + px(9.));
+        assert_eq!(high, 0, "{at}: the target does not end in an ellipsis");
+    }
+    true
+}
+
 fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32) {
     let at = format!("{width} × {height} at scale {scale}");
     let cx = Box::leak(Box::new(TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
-        text,
+        text.clone(),
     )));
     cx.update(workspace_ui::initialize);
     let installation = "Sample installation for the second floor ".repeat(8);
@@ -82,18 +238,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         "/Applications/{}/Macus.app/Contents/MacOS/macus",
         "A folder with a long name ".repeat(6)
     );
-    let mut obs = Observation::new(Product::Macus, &installation);
-    let generation = obs.begin();
-    obs.apply(
-        &generation,
-        Event::Authenticated(Snapshot {
-            principal: "owner".into(),
-            target: target.clone(),
-            protocol: PROTOCOL,
-            health: Health::Ready,
-            access_history: true,
-        }),
-    );
+    let obs = observe(&installation, &target, false);
     let observed = obs.clone();
     let answer = program.clone();
     let opened = Rc::new(RefCell::new(None));
@@ -143,7 +288,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         // Long names wrap in full, and nothing covers its neighbor.
         let order = [
             "context",
-            "page",
+            "connection-badge",
             "location-warning",
             "summary",
             "Workspace",
@@ -191,6 +336,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         }
         // The header shortens the target, and its label keeps it whole.
         assert!(labels.contains(&format!("Local workspace, Overview, {target}")));
+        header(w, width, &target, true, &at);
 
         let (first, last) = (bounds(w, "card-1"), bounds(w, "card-2"));
         assert_eq!((first.left(), last.right()), (left, right), "{at}");
@@ -208,6 +354,21 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         assert!(found.contains(&12.), "{at}: card {found:?}");
         let button = bounds(w, "check-installation");
         assert!(button.bottom() <= px(height), "{at}: {button:?}");
+    }
+    // A retained target too. One of ordinary length shows in full.
+    let mut parts = None;
+    for (name, long) in [("sample-host-7", false), (target.as_str(), true)] {
+        let retained = format!("Last known · {name}");
+        workspace.update(w, |view, cx| {
+            view.replace(observe(&installation, name, true), cx)
+        });
+        let labels = tree(w);
+        assert!(labels.contains(&format!("Local workspace, Overview, {retained}")));
+        assert!(labels.contains(&format!("Target: {retained}")));
+        parts = Some(header(w, width, &retained, long, &at));
+    }
+    if !pixels(text, width, height, scale, &target, &parts.unwrap()) {
+        println!("no headless renderer: the header's pixels were not checked");
     }
     // No text is smaller than 12 px. Kit's key labels are 10.5 px unless told.
     let tab = bounds(w, "Access history");

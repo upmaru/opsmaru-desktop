@@ -399,7 +399,7 @@ fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
                 let mut bounds = |id| w.debug_bounds(id).unwrap();
                 let order = [
                     "context",
-                    "page",
+                    "connection-badge",
                     "summary",
                     "Workspace",
                     "Installation",
@@ -602,4 +602,146 @@ fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestA
     activate(w, "enter");
     assert!(tree(w).contains("Local workspace, Connection, Unverified"));
     assert_eq!(calls.borrow().last(), Some(&(false, false)));
+}
+
+/// The name, role and heading level of every node assistive technology reads.
+#[cfg(debug_assertions)]
+fn nodes(tree: &str) -> Vec<(String, String, Option<u64>)> {
+    let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    dump["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|n| {
+            let aria = &n["aria"];
+            (
+                text(&aria["role"]),
+                text(&aria["label"]),
+                aria["level"].as_u64(),
+            )
+        })
+        .collect()
+}
+
+/// Every page and connection shows the same header: one heading, the context
+/// and the named selector, in the same place.
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
+    use gpui_kit::{bounds, point, prelude::*, px, size};
+    cx.update(super::initialize);
+    let live = |access_history| {
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: "Host A".into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history,
+        })
+    };
+    for product in [Product::Macus, Product::Omacus] {
+        let start = || Observation::new(product, "Test installation");
+        let after = |events: Vec<Event>| {
+            let mut obs = start();
+            let generation = obs.begin();
+            for event in events {
+                assert!(obs.apply(&generation, event));
+            }
+            obs
+        };
+        let states = [
+            (start(), "Unverified"),
+            (after(vec![]), "Unverified"),
+            (after(vec![live(true)]), "Host A"),
+            (
+                after(vec![live(true), Event::Offline]),
+                "Last known · Host A",
+            ),
+            (after(vec![Event::Offline]), "Unverified"),
+            (after(vec![Event::Missing]), "Unverified"),
+            (after(vec![Event::Denied]), "Unverified"),
+            (after(vec![Event::Incompatible]), "Unverified"),
+        ];
+        let mut workspace = None;
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::new(start(), w, cx);
+                view.bind(w, cx, |_, _| {});
+                view
+            });
+            workspace = Some(view.clone());
+            super::window_root(view, super::WindowLayout::Sidebar, w, cx)
+        });
+        let workspace = workspace.unwrap();
+        w.simulate_accessibility_activation();
+        w.simulate_resize(size(px(800.), px(540.)));
+        let pages: &[_] = match product {
+            Product::Macus => &[
+                ("Overview", "Runtime overview"),
+                ("Connection", "Connection"),
+                ("Access history", "Access history"),
+            ],
+            Product::Omacus => &[
+                ("Overview", "Service overview"),
+                ("Connection", "Connection"),
+            ],
+        };
+        for (index, (page, title)) in pages.iter().enumerate() {
+            for (obs, target) in &states {
+                workspace.update(w, |v, cx| v.replace(obs.clone(), cx));
+                w.update(|w, cx| workspace.update(cx, |v, cx| v.select(index, w, cx)));
+                let tree = tree(w);
+                let nodes = nodes(&tree);
+                let at = format!("{product:?} {page} {:?}", obs.connection());
+                let named = |role: &str, level| {
+                    let found = nodes.iter().filter(|n| n.0 == role && n.2 == level);
+                    found.map(|n| n.1.as_str()).collect::<Vec<_>>()
+                };
+                assert_eq!(named("Heading", Some(1)), [*title], "{at}");
+                assert_eq!(named("Heading", None), [super::name(product)], "{at}");
+                let groups = named("Group", None);
+                let context = format!("Local workspace, {page}, {target}");
+                for name in [context.as_str(), "Appearance"] {
+                    let count = groups.iter().filter(|g| **g == name).count();
+                    assert_eq!(count, 1, "{at}: {name} in {groups:?}");
+                }
+                let header = bounds(
+                    point(px(super::theme::SIDEBAR), px(0.)),
+                    size(px(800. - super::theme::SIDEBAR), px(52.)),
+                );
+                assert_eq!(w.debug_bounds("context").unwrap(), header, "{at}");
+                for id in ["page", "subtitle", "appearance-buttons"] {
+                    let part = w.debug_bounds(id).unwrap();
+                    assert!(header.contains(&part.origin), "{at}: {id}");
+                    assert!(header.contains(&part.bottom_right()), "{at}: {id}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn the_header_stays_in_place_while_a_page_scrolls(cx: &mut TestAppContext) {
+    use gpui_kit::{prelude::*, px, size};
+    cx.update(super::initialize);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let workspace = cx.new(|cx| Workspace::new(observe(Event::Offline), w, cx));
+        super::window_root(workspace, super::WindowLayout::Sidebar, w, cx)
+    });
+    w.simulate_accessibility_activation();
+    // Short enough that both pages scroll.
+    w.simulate_resize(size(px(800.), px(320.)));
+    for keys in ["home", "down"] {
+        w.simulate_keystrokes(keys);
+        tree(w);
+        let parts = ["context", "page", "subtitle", "appearance-buttons"];
+        let before = parts.map(|id| w.debug_bounds(id).unwrap());
+        let summary = w.debug_bounds("summary").unwrap();
+        w.simulate_keystrokes("end");
+        tree(w);
+        assert!(w.debug_bounds("summary").unwrap().top() < summary.top());
+        assert_eq!(parts.map(|id| w.debug_bounds(id).unwrap()), before);
+    }
 }

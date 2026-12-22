@@ -129,6 +129,13 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(name(product)),
             );
+        // Start below the native window buttons, which lie over the sidebar.
+        // Kit already pads its header by 12 px.
+        let clearance = if cfg!(target_os = "macos") && !self.embedded {
+            theme::HEADER - 12.
+        } else {
+            0.
+        };
         div()
             .debug_selector(|| "workspace-sidebar".into())
             .flex_shrink_0()
@@ -140,7 +147,11 @@ impl Workspace {
                     .w(px(theme::SIDEBAR))
                     .bg(sidebar.fill)
                     .border_color(rgb(p.divider))
-                    .header(brand)
+                    .header(
+                        div()
+                            .pt(px(clearance))
+                            .child(div().debug_selector(|| "sidebar-brand".into()).child(brand)),
+                    )
                     .child(Pages(cx.weak_entity()))
                     .footer(
                         div()
@@ -149,8 +160,6 @@ impl Workspace {
                             .debug_selector(|| "local-device".into())
                             .role(Role::Group)
                             .aria_label(format!("{} · {}", device, status.connection))
-                            .border_t_1()
-                            .border_color(rgb(p.divider))
                             .px_3()
                             .py_3()
                             .flex()
