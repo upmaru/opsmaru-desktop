@@ -163,11 +163,14 @@ fn render(
         for (x, y) in [(0, 0), (side - 1, 0), (0, side - 1), (side - 1, side - 1)] {
             assert_eq!(shown(x, y), under, "{place}: corner {x}, {y}");
         }
-        // Colors worked out from the file's gradients: the disc, the cyan arc
-        // at its upper left and the orchid arc at its lower right.
+        // Colors worked out from the file's gradients: the disc between the
+        // eyes, the middle of each eye, the cyan arc at its upper left and
+        // the orchid arc at its lower right.
         if scale == 2. {
             for (x, y, want) in [
                 (114.5, 114.5, [12, 18, 38]),
+                (73.5, 114.5, [53, 190, 255]),
+                (155.5, 114.5, [220, 123, 247]),
                 (39.5, 39.5, [65, 150, 255]),
                 (189.5, 189.5, [222, 109, 247]),
             ] {

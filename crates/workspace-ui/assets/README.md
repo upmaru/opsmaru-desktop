@@ -7,7 +7,7 @@ The desktop embeds these committed files. Builds and running apps never fetch th
 `upmaru.json`, `tokens.json` and `mark.svg` come from a version tag of the private `upmaru/design` repository. [`design.json`](design.json) records the tag, its commit, the source path of each file and its SHA-256. Someone with access updates them, and nothing else, with:
 
 ```sh
-python3 scripts/copy-design.py v0.2.1
+python3 scripts/copy-design.py v0.5.0
 ```
 
 The script fetches and checks every file before writing any. An unknown tag leaves the files alone, and a second run with the same tag changes nothing.

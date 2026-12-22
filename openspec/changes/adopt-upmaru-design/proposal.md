@@ -6,7 +6,7 @@ The Upmaru website already uses the colors, type and logo from [upmaru/design](h
 
 ## What Changes
 
-- Use the Upmaru Light and Upmaru Dark themes, Host Grotesk, JetBrains Mono and the flat mark from `upmaru/design` v0.2.1. Copy the files into this repository so builds stay offline and a design change arrives only with a reviewed update.
+- Use the Upmaru Light and Upmaru Dark themes, Host Grotesk, JetBrains Mono and the flat mark from `upmaru/design` v0.5.0. Copy the files into this repository so builds stay offline and a design change arrives only with a reviewed update.
 - Replace the title strip, context line and page title with one header on the content, without a fill or a line. Keep the full-height sidebar, frosted on macOS, with this device and its connection at the bottom. The system keeps drawing the window corners and buttons.
 - Give each color one meaning. Cyan is work in progress, green is healthy, amber is stale, red is failed, denied or offline. **Offline** changes from amber to red. **Connection lost** stays amber because it still shows last known facts.
 - Use the shared icon for each thing, including this device, history and stale data.

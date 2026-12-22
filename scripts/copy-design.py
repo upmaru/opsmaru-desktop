@@ -1,6 +1,6 @@
 """Copy the Upmaru design files of one version tag into the workspace assets.
 
-Usage: python3 scripts/copy-design.py v0.2.1
+Usage: python3 scripts/copy-design.py v0.5.0
 
 Reads the private `upmaru/design` repository through the GitHub CLI, so only
 someone with access runs it. Builds never do: they use the committed copies.
