@@ -113,6 +113,8 @@ Apple Silicon results are from `72a3ee3` on macOS 27.2.1. These are fixture and 
 
 The flat mark replaces the letter box in the sidebar for Macus and Omacus, without a box, ring or recoloring. It is 28 px, where the box was 24.5 px, so it falls on whole pixels and the product name starts 3.5 px further right. The asset source serves the committed `mark.svg` by path, and a test compares its bytes with the digest in `design.json`. The mark has no role or label. The product name beside it stays the heading.
 
+`upmaru/design` v0.5.0 redraws the mark: the two upright pills looked like a pause button, so the eyes are now larger ovals that lean outward and sit further apart. `scripts/copy-design.py v0.5.0` changed `mark.svg` and its record only. The themes and tokens are the same as in v0.2.1. The rendered mark matches the new file in all 8 test frames on Apple Silicon, and the test now also checks the color of each eye and of the disc between them. Of the 108 headless example frames, each differs from the same frame at `6b2c1f3` only inside the mark. The dated results below used the v0.2.1 mark.
+
 GPUI rasterizes an embedded SVG image at twice its own size, 458 px here, and shrinks it without mipmaps. At 28 px that left color values at the edges up to 125 of 255 away from the file drawn at that size. The mark is therefore rasterized once for each size in device pixels.
 
 - `cargo test -p workspace-ui --test mark` renders both products in both appearances at scale factors 1 and 2 with GPUI's Metal renderer. All 8 frames match the committed file, drawn over the sidebar's fill, within 2 of 255 on every channel. The corners show the sidebar's fill. The disc and both arcs have the colors worked out from the file's gradients.

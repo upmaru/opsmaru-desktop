@@ -18,7 +18,7 @@ Copy the files below into `crates/workspace-ui/assets/` and record the tag and s
 
 | File | Source |
 | --- | --- |
-| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.2.1 |
+| `upmaru.json`, `mark.svg`, `tokens.json` | `upmaru/design` v0.5.0. The work began with v0.2.1, and only the mark has changed since. |
 | Host Grotesk 400, 500 and 600, JetBrains Mono 400 | Full TTF files from each font project, with its OFL text |
 
 `upmaru/design` is private, so a Cargo or Git dependency would break builds for anyone outside Upmaru and in CI. This repository is public and has no license yet. Add a notice that the names and logos identify Upmaru products and are not covered by any license the project adopts.

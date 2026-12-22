@@ -1,8 +1,8 @@
 {
-  "commit": "fb8849d7ea3580e3f6a770b6256c290765fe6885237df71fe5c8a15cf433cb0b",
+  "commit": "d52f4948678d09d0b4176db8e58863641121e95dc9aca26065ed1128ab3a7044",
   "files": {
     "mark.svg": {
-      "sha256": "c0ea729df2e774c1ff91e609eb2fa51f13b06f8353a3b3531782b45811dadbe6",
+      "sha256": "55f99739768944df01192d8e9a9471e1e10c39c930ab5cdd77edfd8201e89f53",
       "source": "logo/mark.svg"
     },
     "tokens.json": {
@@ -15,5 +15,5 @@
     }
   },
   "repository": "upmaru/design",
-  "tag": "v0.2.1"
+  "tag": "v0.5.0"
 }
