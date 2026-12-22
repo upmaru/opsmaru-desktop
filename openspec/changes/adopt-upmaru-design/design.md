@@ -81,7 +81,7 @@ Use the full files so names and paths in other scripts still display, with the p
 
 ### Compose one asset source
 
-Kit's `Assets` embeds 101 icons. An icon outside that set draws nothing and reports no error. Embed only the extra icons we use with `icon_assets!` and fall back to `Assets`. `AllAssets` would add about 1 MB for icons we never show.
+Kit's `Assets` embeds 107 icons. An icon outside that set draws nothing and reports no error. Embed only the extra icons we use with `icon_assets!` and fall back to `Assets`. `AllAssets` would add about 1 MB for icons we never show.
 
 | Thing | Icon | In `Assets` |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ Use the `triangle-alert` icon in `warn` instead of a text symbol, whose shape de
 
 ### Change the candidate inventory with its consumer
 
-List every embedded icon, font, theme and mark in the candidate manifest. The verifier looks for each path and its exact bytes in the executable, so serve them all through the asset source by path. Remove icons the views no longer use.
+List every icon the workspace draws, including those in Kit's own controls, and every embedded font, theme and mark in the candidate manifest. Kit embeds the rest of its default icons too, which no view shows, so the manifest leaves them out. The verifier looks for each path and its exact bytes in the executable, so serve them all through the asset source by path. Remove icons the views no longer use.
 
 Macus accepts only its own exact list and its own pinned hashes. An old pin keeps working with an old archive. A new archive fails until Macus updates its list and pin together, which is the intended result. Product bundles also need the OFL texts, because the archive holds only the executable.
 

@@ -154,7 +154,7 @@ Access history SHALL show the complete time of every request in the format the M
 
 ### Requirement: Verified design inventory
 
-A desktop candidate SHALL list every embedded icon, font, theme and mark with its digest. Verification MUST reject a candidate with a missing, damaged or unlisted design file before a product stages it. The handoff SHALL identify the font license texts that the product must ship.
+A desktop candidate SHALL list every icon the workspace draws and every embedded font, theme and mark with its digest. Verification MUST reject a candidate with a missing, damaged or unlisted design file before a product stages it. The handoff SHALL identify the font license texts that the product must ship.
 
 #### Scenario: Product expects an older inventory
 

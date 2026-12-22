@@ -23,7 +23,32 @@ Each [native CI job](../.github/workflows/desktop.yml) builds its own locked rel
 
 Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
 
-The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. GPUI Kit embeds the assets. The manifest lists each workspace icon by path, byte offset, size and SHA-256 from the locked asset crate. Consumers updating to the workspace header, readings and device footer must also verify `chevron-right`, `refresh-cw` and `square-terminal` in the icon inventory. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
+The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. Its icons, fonts, themes and mark are embedded and listed in the manifest. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
+
+## Embedded design files
+
+`resources` in the manifest has exactly these 20 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
+
+| Kind | Paths | Source |
+| --- | --- | --- |
+| Icons | `icons/` with `check.svg`, `circle-check.svg`, `circle-x.svg`, `clock-alert.svg`, `close.svg`, `globe.svg`, `info.svg`, `laptop.svg`, `layout-dashboard.svg`, `loader.svg`, `monitor.svg`, `refresh-cw.svg`, `rotate-ccw-clock.svg` and `triangle-alert.svg` | The `gpui-kit-assets` crate pinned in `Cargo.lock` |
+| Fonts | `fonts/` with `HostGrotesk-Regular.ttf`, `HostGrotesk-Medium.ttf`, `HostGrotesk-SemiBold.ttf` and `JetBrainsMono-Regular.ttf` | [Committed design files](../crates/workspace-ui/assets/README.md) |
+| Themes | `upmaru.json` | Committed design files |
+| Mark | `mark.svg` | Committed design files |
+
+The builder reads each file from its source, checks it against its committed record where there is one, and finds the same bytes in the executable. The verifier rejects a missing, damaged or unlisted file and names it.
+
+The icons are the ones the workspace draws. Its views name 12 of them. GPUI Kit's own controls draw `close`, which clears the history filter, and `loader`, shown while an installation check runs. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
+
+### Licenses the product must ship
+
+The archive holds only the executable, so a product adds these texts to its own bundle or package. Take them from `crates/workspace-ui/assets` at the revision of the candidate.
+
+| Text | Covers |
+| --- | --- |
+| [`fonts/HostGrotesk-OFL.txt`](../crates/workspace-ui/assets/fonts/HostGrotesk-OFL.txt) | Host Grotesk |
+| [`fonts/JetBrainsMono-OFL.txt`](../crates/workspace-ui/assets/fonts/JetBrainsMono-OFL.txt) | JetBrains Mono |
+| [`Lucide-LICENSE.txt`](../crates/workspace-ui/assets/Lucide-LICENSE.txt) | The Lucide icons, ISC and MIT |
 
 ## Verify before assembly
 
@@ -47,6 +72,16 @@ python3 scripts/candidate.py verify "$archive" "$manifest" --pin "$product_pin"
 python3 scripts/candidate.py verify "$archive" "$manifest" --pin "$product_pin" --stage "$new_directory"
 ```
 
-The first command makes no writes. The second repeats verification and writes only the checked executable into a new directory under a trusted parent. Both check the two hashes before interpreting the manifest or archive. Verification reconstructs the expected single-file tar in memory to reject different paths, modes, links and extra entries. It checks the native executable header and every required icon before staging. Use only a successful result. Keep the active pair unchanged until the product completes its own assembly checks.
+The first command makes no writes. The second repeats verification and writes only the checked executable into a new directory under a trusted parent. Both check the two hashes before interpreting the manifest or archive. Verification reconstructs the expected single-file tar in memory to reject different paths, modes, links and extra entries. It checks the native executable header and every listed design file before staging. Use only a successful result. Keep the active pair unchanged until the product completes its own assembly checks.
 
 Run `python3 -B scripts/test_candidate.py` for pinned consumer fixtures and rejection cases. After a native build, run `python3 -B scripts/check-candidate.py <target> "$(git rev-parse HEAD)"` for the CI round trip. Its local hashes test transport and inventory only. Product assembly, rollback testing, hardware acceptance and release approval are separate steps.
+
+## Update Macus
+
+Macus keeps its own list of resources beside its pin and accepts only an exact match. Its current pin keeps working with the archive it names. A candidate with another inventory fails until Macus changes its list and pin together.
+
+1. Merge the desktop change.
+2. Take the archive and manifest from a trusted CI build of the merged revision.
+3. Review the revision and both hashes.
+4. In one Macus pull request, change the resource list and the pin, and add the font licenses above to the bundle. Check that the Lucide text is in it too.
+5. To roll back, return to the previous pin and list together. The previous archive must still be available, because a rebuild may have different bytes. CI keeps its own for five days.

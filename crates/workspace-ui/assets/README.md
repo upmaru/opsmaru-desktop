@@ -12,7 +12,9 @@ python3 scripts/copy-design.py v0.2.1
 
 The script fetches and checks every file before writing any. An unknown tag leaves the files alone, and a second run with the same tag changes nothing.
 
-`workspace_ui::assets::Source` serves the mark by its path, `mark.svg`. The sidebar draws it unaltered beside the product name in both appearances.
+`workspace_ui::assets::Source` serves the themes, the mark and the fonts by their paths in this directory, such as `upmaru.json`, `mark.svg` and `fonts/HostGrotesk-Regular.ttf`. The executable holds one copy of each, and the [candidate manifest](../../../docs/candidates.md#embedded-design-files) lists them by the same paths. `tokens.json` is not embedded. The tests compare the palette with it.
+
+The sidebar draws the mark unaltered beside the product name in both appearances.
 
 ## Fonts
 

@@ -288,3 +288,61 @@ CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also 
 The Linux runner has no graphics adapter, so the 2.2 test skipped the rendered text and icon pixels. Those were checked only on Apple Silicon, including the macOS job of the same run. No Linux job rendered the scenarios as images.
 
 These are fixture, layout and build results. They do not cover native Wayland on hardware, Orca or installed products.
+
+## Candidate inventory (4.1)
+
+Apple Silicon results are from macOS 27.2.1, built with the standard release profile and a macOS 15.0 deployment target. Linux is pending CI, so task 4.1 stays open.
+
+The manifest lists 14 icons, four fonts, `upmaru.json` and `mark.svg`, 20 files in all. The [candidate guide](candidates.md#embedded-design-files) names them. `file-text`, `chevron-right` and `square-terminal` are gone from the list because the workspace no longer draws them. The asset source now serves the fonts and themes by path too, from the same bytes that the text system and Kit's theme registry read.
+
+### Executable size
+
+| Revision | Bytes | Change |
+| --- | ---: | ---: |
+| `b219e8d`, before the design change | 34,615,440 | |
+| `46025de`, design change with the old inventory | 35,358,480 | +743,040 |
+| The commit that adds this section | 35,357,648 | −832 |
+
+The four font files take 509,436 bytes of the growth, about 69%. The build now prints the size on both targets.
+
+### Scope of the icon list
+
+The list has the 12 icons that production views name and two that Kit's controls draw. Kit's `Assets` embeds 107 icons whether or not they are used, and the four extra icons bring the total in the executable to 111. The Kit controls in the workspace draw some icons themselves:
+
+| Control | Icon |
+| --- | --- |
+| Notices | `info`, `triangle-alert`, which views also name |
+| Clear button in the history filter | `close` |
+| Installation check in progress | `loader` |
+
+The request table draws no sort icons because no column can be sorted, and it is not shown when empty. The macOS title bar uses the system's buttons.
+
+### Release executable
+
+- Each of the 20 files is present byte for byte, exactly once. Changing its first, middle or last byte makes the verifier reject the executable and name the file.
+- Each path is present. For `mark.svg` that proves little, because icon paths such as `icons/bookmark.svg` contain the same text. The digest covers the mark, and a unit test covers its path.
+- The candidate built from the inventory commit and passed `scripts/check-candidate.py`.
+
+### Tests
+
+`scripts/test_candidate.py` removes, damages and renames each of the 20 files in turn, and omits one file and adds an unlisted one of each kind. Every error names the file. The builder rejects a file of each kind that differs from its committed record. Another test compares the list with the icons the production views name and with the fonts in `fonts.rs`. The two icons from Kit's controls are listed by hand, and a unit test checks that they draw visible pixels. The reviewed fixture pins were updated for the new list.
+
+Fifteen faults in the scripts and views were tried and reverted, among them skipping the digest, path, inventory or record check, listing an old icon, leaving out an icon or a font, and a view naming an unlisted icon. Four more in the asset source left out the fonts or the theme, embedded a second copy of the theme and put a font under the wrong path. Each failed a test.
+
+Locked build, formatting, Clippy, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
+
+Not covered here: x86-64 Linux.
+
+### Current Macus assembly (4.2)
+
+Checked on Apple Silicon with Macus `f717d0d` and two real pairs: the archive that Macus pins, from desktop `1b9b48d`, and a local candidate with the new inventory. Only its checks on the archive ran. Nothing was built, signed or installed.
+
+| Archive | Pin | Result |
+| --- | --- | --- |
+| Pinned | Existing | Accepted |
+| New | Existing | Refused, archive digest mismatch |
+| New | The new revision and hashes | Refused, missing or unexpected desktop assets |
+
+In the last case assembly stopped before it ran any command. It created no output, and an existing app stayed as it was.
+
+Not covered here: assembly, signatures and rollback with the new inventory, which are task 6.1.

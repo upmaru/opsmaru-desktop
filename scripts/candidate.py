@@ -17,10 +17,15 @@ BASELINES = {MAC: "macOS 15.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulk
 PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}}, LINUX: {}}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
-ICONS = ("check", "circle-check", "circle-x", "triangle-alert", "info",
-         "layout-dashboard", "globe", "file-text", "chevron-right", "refresh-cw",
-         "square-terminal")
-RESOURCES = [f"icons/{name}.svg" for name in ICONS]
+# Drawn by Kit's own controls: the filter's clear button and a loading button.
+CONTROL_ICONS = ("close", "loader")
+# The icons the production views name. test_candidate.py keeps the two the same.
+ICONS = ("check", "circle-check", "circle-x", "clock-alert", "globe", "info", "laptop",
+         "layout-dashboard", "monitor", "refresh-cw", "rotate-ccw-clock", "triangle-alert")
+FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",
+         "JetBrainsMono-Regular")
+RESOURCES = [*(f"icons/{name}.svg" for name in (*ICONS, *CONTROL_ICONS)),
+             *(f"fonts/{name}.ttf" for name in FONTS), "upmaru.json", "mark.svg"]
 
 
 def require(condition, message):
@@ -56,7 +61,9 @@ def check_binary(binary, target, resources):
     for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA",
                    b"Component gallery", b"com.upmaru.opsmaru.design-review"):
         require(marker not in binary, "design review data in production")
-    require(isinstance(resources, dict) and set(resources) == set(RESOURCES), "unexpected resource inventory")
+    require(isinstance(resources, dict), "missing resource inventory")
+    differs = sorted(set(resources) ^ set(RESOURCES))
+    require(not differs, f"unexpected resource inventory: {', '.join(differs)}")
     for name, item in resources.items():
         offset, size = item["offset"], item["size"]
         require(type(offset) is int and type(size) is int and 0 <= offset < offset + size <= len(binary)
@@ -125,6 +132,21 @@ def clean_revision():
     return command("git", "rev-parse", "HEAD")
 
 
+def design_files(kit, assets):
+    """Read each listed file from its source and check it against its committed record."""
+    def record(path):
+        return json.loads((assets / path).read_bytes())
+    recorded = {**record("icons.json")["icons"], **record("design.json")["files"],
+                **{f"fonts/{name}": entry for name, entry in record("fonts/fonts.json").items()}}
+    files = {}
+    for name in RESOURCES:
+        files[name] = ((kit if name.startswith("icons/") else assets) / name).read_bytes()
+        # Kit's default icons have no record here. Cargo.lock pins their crate.
+        require(name not in recorded or sha(files[name]) == recorded[name]["sha256"],
+                f"{name} differs from its record")
+    return files
+
+
 def build(target, output):
     revision = clean_revision()
     require(f"host: {target}" in command("rustc", "-vV").splitlines(), "use a native builder")
@@ -140,12 +162,11 @@ def build(target, output):
                                   "--filter-platform", target))
     packages = {p["name"]: p for p in metadata["packages"]}
     version = packages[APP]["version"]
-    assets = Path(packages["gpui-kit-assets"]["manifest_path"]).parent / "assets"
+    kit, assets = (Path(packages[name]["manifest_path"]).parent / "assets"
+                   for name in ("gpui-kit-assets", "workspace-ui"))
     binary = path.read_bytes()
-    resources = {}
-    for name in RESOURCES:
-        content = (assets / name).read_bytes()
-        resources[name] = {"offset": binary.find(content), "size": len(content), "sha256": sha(content)}
+    resources = {name: {"offset": binary.find(content), "size": len(content), "sha256": sha(content)}
+                 for name, content in design_files(kit, assets).items()}
     check_binary(binary, target, resources)
     package = archive(binary)
     info = {
@@ -156,6 +177,7 @@ def build(target, output):
     }
     manifest = (json.dumps(info, sort_keys=True, indent=2) + "\n").encode()
     require(clean_revision() == revision, "checkout changed during build")
+    print("Executable size:", len(binary), "bytes")
     output = output / revision
     output.mkdir(parents=True, exist_ok=True)
     stem = f"{APP}-{version}-{target}"
