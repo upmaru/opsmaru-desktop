@@ -3,7 +3,7 @@ use gpui_kit::{
     App, ElementId, WeakEntity,
     assets::IconName,
     component::{
-        Collapsible, Icon,
+        Collapsible, FocusableExt, Icon,
         button::{Button, ButtonCustomVariant, ButtonVariants},
         sidebar::{Sidebar, SidebarItem},
     },
@@ -24,7 +24,7 @@ impl Collapsible for Pages {
 }
 
 impl SidebarItem for Pages {
-    fn render(self, id: impl Into<ElementId>, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, id: impl Into<ElementId>, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let sidebar = theme::sidebar(cx);
         let view = self.0.upgrade().expect("sidebar belongs to the workspace");
@@ -43,21 +43,31 @@ impl SidebarItem for Pages {
                 let view = self.0.clone();
                 let selected = workspace.page == index;
                 let color = if selected { p.text } else { sidebar.label };
+                // The open page keeps its full fill under the pointer.
+                let hover = if selected {
+                    sidebar.open
+                } else {
+                    sidebar.hover
+                };
                 let style = ButtonCustomVariant::new(cx)
                     .foreground(rgb(color).into())
-                    .hover(rgb(p.surface).into())
-                    .active(rgb(p.selection).into());
+                    .hover(hover.into())
+                    .active(sidebar.open.into());
+                let focus = &workspace.focus[index];
                 div()
                     .relative()
                     .debug_selector(|| label.to_owned())
                     .child(
                         Button::new(label)
-                            .track_focus(&workspace.focus[index])
+                            .track_focus(focus)
+                            .focus_ring(false)
                             .custom(style)
                             .w_full()
                             .h(px(theme::ROW))
                             .rounded(px(theme::CONTROL_RADIUS))
-                            .when(selected, |b| b.bg(rgb(p.selection)))
+                            .when(selected, |b| {
+                                b.bg(sidebar.open).font_weight(FontWeight::SEMIBOLD)
+                            })
                             .icon(Icon::new(icon).text_color(rgb(p.text)))
                             .label(label)
                             .child(div().flex_1())
@@ -66,18 +76,7 @@ impl SidebarItem for Pages {
                                 let _ = view.update(cx, |view, cx| view.select(index, w, cx));
                             }),
                     )
-                    .when(selected, |row| {
-                        row.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_2()
-                                .bottom_2()
-                                .w(px(3.))
-                                .rounded_full()
-                                .bg(rgb(p.text)),
-                        )
-                    })
+                    .children(theme::focus_ring(focus, w, cx))
             });
         div()
             .id(id)
@@ -201,3 +200,7 @@ impl Workspace {
             )
     }
 }
+
+#[cfg(test)]
+#[path = "navigation_tests.rs"]
+mod tests;

@@ -18,6 +18,18 @@ fn parse(hex: &str) -> u32 {
     u32::from_str_radix(digits, 16).expect(hex)
 }
 
+/// A color written with its alpha, as `0xrrggbbaa`.
+fn parse_translucent(hex: &str) -> u32 {
+    let digits = hex.strip_prefix('#').expect(hex);
+    assert_eq!(digits.len(), 8, "{hex} has no alpha");
+    u32::from_str_radix(digits, 16).expect(hex)
+}
+
+/// `0xrrggbbaa` of a Kit color.
+fn hex_translucent(color: Hsla) -> u32 {
+    (hex(color.alpha(1.)) << 8) | (color.a * 255.).round() as u32
+}
+
 /// The opaque sRGB value of a Kit color.
 fn hex(color: Hsla) -> u32 {
     let c = Rgba::from(color);
@@ -72,6 +84,19 @@ fn palette_and_glass_take_their_values_from_the_tokens() {
                     .unwrap(),
             );
             assert_eq!(value, expected, "{mode} {name}");
+        }
+        let expected = token(&tokens, "color", "nav-selected")["value"][mode]
+            .as_str()
+            .unwrap();
+        assert_eq!(p.open_page, parse_translucent(expected), "{mode}");
+        for material in [Material::Solid, Material::Frosted, Material::Contrast] {
+            let bar = p.sidebar_style(material);
+            assert_eq!(bar.open, rgba(p.open_page), "{mode} {material:?}");
+            let half = Rgba {
+                a: bar.open.a / 2.,
+                ..bar.open
+            };
+            assert_eq!(bar.hover, half, "{mode} {material:?}");
         }
         let glass = token(&tokens, "glass", "glass")["value"][mode]
             .as_str()
@@ -170,6 +195,7 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             for (slot, value) in kit_slots(&mut colors, &p) {
                 assert_eq!(hex(*slot), value, "{name} applied: {slot:?}");
             }
+            assert_eq!(hex_translucent(colors.sidebar_accent), p.open_page);
 
             // `refine` writes the palette over Kit's colors, so check the
             // theme file on its own too: reload it without refining.
@@ -195,6 +221,11 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             for (slot, value) in kit_slots(&mut colors, &p) {
                 assert_eq!(hex(*slot), value, "{name} in upmaru.json: {slot:?}");
             }
+            assert_eq!(
+                hex_translucent(colors.sidebar_accent),
+                p.open_page,
+                "{name} in upmaru.json"
+            );
             refine(cx);
         });
     }
@@ -309,6 +340,100 @@ fn frosted_sidebar_stays_readable_over_black_and_white() {
     }
 }
 
+/// The lowest contrast of `fg` on `fill`, drawn over the sidebar's tint.
+fn on_page_fill(bar: &Sidebar, fill: Rgba, fg: u32) -> f64 {
+    // GPUI draws the fill over the tint in sRGB. When the tint is glass, the
+    // compositor then puts both over the backdrop. Bound sRGB and linear
+    // blending at black and white, as the test above does.
+    let (top, tint) = (f64::from(fill.a), f64::from(bar.fill.a));
+    let alpha = top + tint * (1. - top);
+    let layer = |t: f32, b: f32| (top * f64::from(t) + tint * (1. - top) * f64::from(b)) / alpha;
+    let layer = [
+        layer(fill.r, bar.fill.r),
+        layer(fill.g, bar.fill.g),
+        layer(fill.b, bar.fill.b),
+    ];
+    let pack = |[r, g, b]: [f64; 3]| {
+        let c = |v: f64| (255. * v).round() as u32;
+        (c(r) << 16) | (c(g) << 8) | c(b)
+    };
+    let mut lowest = f64::MAX;
+    for backdrop in [0., 1.] {
+        let srgb = luminance(pack(layer.map(|c| alpha * c + (1. - alpha) * backdrop)));
+        let linear = alpha * luminance(pack(layer)) + (1. - alpha) * backdrop;
+        for bg in [srgb, linear] {
+            lowest = lowest.min(ratio(luminance(fg), bg));
+        }
+    }
+    lowest
+}
+
+#[test]
+fn open_page_label_and_ring_stand_out_on_every_sidebar() {
+    for (_, mode, p) in MODES {
+        for material in [Material::Solid, Material::Frosted] {
+            let bar = p.sidebar_style(material);
+            let none = Rgba { a: 0., ..bar.open };
+            for (what, fill, label) in [
+                ("open", bar.open, p.text),
+                ("hovered", bar.hover, bar.label),
+                ("other", none, bar.label),
+            ] {
+                let label = on_page_fill(&bar, fill, label);
+                let ring = on_page_fill(&bar, fill, p.focus);
+                assert!(label >= TEXT, "{mode} {material:?} {what} label {label:.2}");
+                assert!(
+                    ring >= INDICATOR,
+                    "{mode} {material:?} {what} ring {ring:.2}"
+                );
+            }
+        }
+    }
+}
+
+/// Each check on the open page's fill rejects a palette by itself.
+#[test]
+fn a_supplied_open_page_needs_a_readable_label_and_ring() {
+    for (mode, name, p) in MODES {
+        // Ink labels everywhere, with a ring that stands out more than ink.
+        let strong = Palette {
+            secondary: p.text,
+            focus: if mode.is_dark() { 0xffffff } else { 0x000000 },
+            ..p
+        };
+        assert_eq!(strong.failures(), Vec::<String>::new(), "{name}");
+        // Opaque grays: the first is too close to ink, the second to `focus`.
+        let (label, ring) = if mode.is_dark() {
+            (0x757575ff, 0x6a6a6aff)
+        } else {
+            (0x7a7a7aff, 0xa0a0a0ff)
+        };
+        for (candidate, wrong) in [
+            (
+                Palette {
+                    open_page: label,
+                    ..strong
+                },
+                "label",
+            ),
+            (
+                Palette {
+                    open_page: ring,
+                    focus: p.focus,
+                    ..strong
+                },
+                "focus",
+            ),
+        ] {
+            let failed = candidate.failures();
+            assert_eq!(failed.len(), 1, "{name}: {failed:?}");
+            let expected = failed[0].starts_with(wrong) && failed[0].contains("on nav-selected");
+            assert!(expected, "{name}: {failed:?}");
+            assert_eq!(resolve(mode, Some(candidate), Material::Solid), p);
+        }
+    }
+}
+
 #[test]
 fn invalid_palettes_fall_back_as_a_unit() {
     for (mode, name, p) in MODES {
@@ -339,6 +464,11 @@ fn invalid_palettes_fall_back_as_a_unit() {
                 ..p
             },
             Palette {
+                // Ink on opaque ink.
+                open_page: (p.text << 8) | 0xff,
+                ..p
+            },
+            Palette {
                 live: Pair {
                     text: p.live.fill,
                     ..p.live
@@ -362,6 +492,7 @@ fn invalid_palettes_fall_back_as_a_unit() {
         }
         let valid = Palette {
             divider: 0x777777,
+            open_page: (p.text << 8) | 0x08,
             ..p
         };
         assert_eq!(resolve(mode, Some(valid), Material::Solid), valid);
@@ -375,12 +506,16 @@ fn supplied_palettes_drive_views_and_controls_together(cx: &mut TestAppContext) 
         cx.update(|cx| {
             let valid = Palette {
                 divider: 0x777777,
+                open_page: (p.text << 8) | 0x08,
                 ..p
             };
             apply(cx, mode, Some(valid));
             assert_eq!(palette(cx), valid);
             assert_eq!(hex(Theme::global(cx).border), 0x777777, "{name}");
             assert_eq!(hex(Theme::global(cx).table_row_border), 0x777777, "{name}");
+            let accent = Theme::global(cx).sidebar_accent;
+            assert_eq!(hex_translucent(accent), valid.open_page, "{name}");
+            assert_eq!(sidebar(cx).open, rgba(valid.open_page), "{name}");
 
             let invalid = Palette {
                 link: p.surface,
@@ -393,6 +528,7 @@ fn supplied_palettes_drive_views_and_controls_together(cx: &mut TestAppContext) 
             for (slot, value) in kit_slots(&mut colors, &p) {
                 assert_eq!(hex(*slot), value, "{name}: {slot:?}");
             }
+            assert_eq!(hex_translucent(colors.sidebar_accent), p.open_page);
         });
     }
 }
