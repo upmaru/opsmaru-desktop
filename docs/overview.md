@@ -42,7 +42,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and bundled icons. It writes 44 PNGs covering the ten review scenarios and Connecting at both sizes in Light and Dark. File names use logical width. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances, then check the stacked cards by scrolling in the interactive review.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 108 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Connection and Access history. The other six review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

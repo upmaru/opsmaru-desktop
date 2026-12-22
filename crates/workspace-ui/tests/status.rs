@@ -7,6 +7,7 @@
 //! checked on every platform. Text and icon pixels need GPUI's headless
 //! renderer, so a machine without a GPU says that it skips them. macOS creates
 //! the text system only on the main thread, so this test has its own `main`.
+#[allow(dead_code)] // The history samples are for the review and its example.
 #[path = "../../design-review/src/sample.rs"]
 mod sample;
 

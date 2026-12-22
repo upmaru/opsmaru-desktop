@@ -179,7 +179,7 @@ impl Status {
                         .gap_2()
                         .text_color(rgb(p.secondary))
                         .child(icon.small())
-                        .child(div().text_sm().child(label)),
+                        .child(div().text_size(px(theme::SMALL)).child(label)),
                 )
                 .child(
                     div()
@@ -384,8 +384,7 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .px(px(theme::GUTTER))
-            .py_4()
+            .p(px(theme::GUTTER))
             .gap(px(theme::GAP))
             .child(
                 LiveRegion::new("workspace-status", announcement.trim().to_owned())

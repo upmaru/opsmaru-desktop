@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{Rgba, TestAppContext};
+use gpui_kit::{Rgba, TestAppContext, px};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets");
 const MODES: [(ThemeMode, &str, Palette); 2] = [
@@ -85,6 +85,53 @@ fn palette_and_glass_take_their_values_from_the_tokens() {
 }
 
 #[test]
+fn sizes_take_their_values_from_the_tokens() {
+    let tokens = json("tokens.json");
+    let pixels = |value: &serde_json::Value| -> f32 {
+        value
+            .as_str()
+            .and_then(|v| v.strip_suffix("px"))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("{value} is not a pixel size"))
+    };
+    for (group, name, size) in [
+        ("spacing", "space-4", GUTTER),
+        ("spacing", "space-3", GAP),
+        ("spacing", "control-app", ROW),
+        ("radius", "radius-lg", CARD_RADIUS),
+        ("radius", "radius-md", CONTROL_RADIUS),
+    ] {
+        assert_eq!(
+            size,
+            pixels(&token(&tokens, group, name)["value"]),
+            "{name}"
+        );
+    }
+    let styles: Vec<_> = tokens["type"]["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["styles"].as_array().unwrap())
+        .collect();
+    for (name, size, weight) in [
+        ("app-title", TITLE, Some(600)),
+        ("app-heading", HEADING, Some(600)),
+        ("app-body", CONTROL, None),
+        ("code-app", RECORD, None),
+        ("app-small", SMALL, None),
+    ] {
+        let style = styles
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap_or_else(|| panic!("tokens.json has no type style {name}"));
+        assert_eq!(size, pixels(&style["fontSize"]), "{name}");
+        if let Some(weight) = weight {
+            assert_eq!(style["fontWeight"], weight, "{name}");
+        }
+    }
+}
+
+#[test]
 fn the_theme_file_names_the_bundled_fonts_and_both_themes() {
     let file = json("upmaru.json");
     let themes = file["themes"].as_array().unwrap();
@@ -127,7 +174,17 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             // `refine` writes the palette over Kit's colors, so check the
             // theme file on its own too: reload it without refining.
             Theme::change(mode, None, cx);
-            let mut colors = Theme::global(cx).colors;
+            // Nothing repeats the file's sizes, so they must equal the views'.
+            let theme = Theme::global(cx);
+            for (what, kit, view) in [
+                ("radius", theme.radius, CONTROL_RADIUS),
+                ("radius.lg", theme.radius_lg, CARD_RADIUS),
+                ("font.size", theme.font_size, CONTROL),
+                ("mono_font.size", theme.mono_font_size, RECORD),
+            ] {
+                assert_eq!(kit, px(view), "{name} {what} in upmaru.json");
+            }
+            let mut colors = theme.colors;
             // Kit caps these two at 20% of the file's color. `refine` makes
             // the selected row solid, as the views draw it.
             for active in [&mut colors.list_active, &mut colors.table_active] {

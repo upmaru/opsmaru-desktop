@@ -4,18 +4,31 @@
 use gpui_kit::{
     App, Global, Hsla,
     component::{Theme, ThemeColor, ThemeMode, ThemeRegistry},
-    px, rgb,
+    rgb,
 };
 
-pub const TITLE: f32 = 29.;
-pub const HEADING: f32 = 18.;
+// Each size names the design token it takes. Only the sidebar's width has none.
+/// `app-title`: the page title.
+pub const TITLE: f32 = 20.;
+/// `app-heading`: group headings and readings.
+pub const HEADING: f32 = 15.;
+/// `app-body`: text and controls.
 pub const CONTROL: f32 = 14.;
+/// `code-app`: record values and paths.
 pub const RECORD: f32 = 13.;
+/// `app-small`: small labels. No text may be smaller.
+pub const SMALL: f32 = 12.;
 pub const SIDEBAR: f32 = 224.;
-pub const GUTTER: f32 = 22.;
+/// `control-app`: a sidebar row.
+pub const ROW: f32 = 32.;
+/// `space-4`: around a page.
+pub const GUTTER: f32 = 16.;
+/// `space-3`: between the parts of a page.
 pub const GAP: f32 = 12.;
-pub const CARD_RADIUS: f32 = 11.;
-pub const CONTROL_RADIUS: f32 = 7.;
+/// `radius-lg`
+pub const CARD_RADIUS: f32 = 12.;
+/// `radius-md`
+pub const CONTROL_RADIUS: f32 = 8.;
 
 /// Upmaru Light and Upmaru Dark, copied from `upmaru/design`.
 const THEMES: &str = include_str!("../assets/upmaru.json");
@@ -452,15 +465,11 @@ fn install(cx: &mut App) -> bool {
     true
 }
 
-/// The sizes Kit takes from this module, and a supplied or increased-contrast
-/// palette written over the theme file's colors.
+/// A supplied or increased-contrast palette written over the theme file's
+/// colors. Kit takes its radii and type sizes from the file.
 fn refine(cx: &mut App) {
     let p = palette(cx);
     Theme::update(cx, |theme| {
-        theme.radius = px(CONTROL_RADIUS);
-        theme.radius_lg = px(CARD_RADIUS);
-        theme.font_size = px(CONTROL);
-        theme.mono_font_size = px(RECORD);
         theme.focus_ring = true;
         for (slot, value) in kit_slots(&mut theme.colors, &p) {
             *slot = rgb(value).into();

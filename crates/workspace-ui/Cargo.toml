@@ -27,5 +27,9 @@ name = "history_times"
 harness = false
 
 [[test]]
+name = "layout"
+harness = false
+
+[[test]]
 name = "status"
 harness = false

@@ -3,7 +3,7 @@
 //! The default test platform does not shape text, and macOS creates the real
 //! text system only on the main thread, so this test has its own `main`.
 use gpui_kit::{
-    AppContext, Bounds, Pixels, PlatformTextSystem, TestAppContext, TestDispatcher,
+    AppContext, Bounds, Font, Pixels, PlatformTextSystem, TestAppContext, TestDispatcher,
     VisualTestContext, font, px, size,
 };
 use observation::{
@@ -12,7 +12,7 @@ use observation::{
 use std::sync::Arc;
 use workspace_ui::{
     Desktop, WindowLayout, Workspace,
-    fonts::{BUNDLED, RECORDS},
+    fonts::{BUNDLED, INTERFACE, RECORDS},
 };
 
 /// The form the Macus gateway writes: UTC with milliseconds.
@@ -149,26 +149,70 @@ fn open(
 
 /// The shaped width of a record value, as the history table draws it.
 fn natural(w: &mut VisualTestContext, value: &'static str) -> f32 {
+    let mut record = font(RECORDS);
+    record.features = gpui_kit::FontFeatures::disable_ligatures();
+    shaped(w, record, 13., value)
+}
+
+fn shaped(w: &mut VisualTestContext, font: Font, size: f32, value: &'static str) -> f32 {
     w.update(|window, _| {
-        let mut record = font(RECORDS);
-        record.features = gpui_kit::FontFeatures::disable_ligatures();
         let text = window.text_system();
-        let id = text.resolve_font(&record);
+        let id = text.resolve_font(&font);
         let run = gpui_kit::TextRun {
             len: value.len(),
-            font: record,
+            font,
             color: Default::default(),
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = text.shape_line(value.into(), px(13.), &[run], None);
+        let line = text.shape_line(value.into(), px(size), &[run], None);
         assert!(
             line.runs.iter().all(|r| r.font_id == id),
             "{value} fell back to another font"
         );
         line.width / px(1.)
     })
+}
+
+/// The other columns, and the longest value of each in the first rows.
+const COLUMNS: [(&str, f32, &str); 8] = [
+    ("Time", 224., GATEWAY),
+    ("Protocol", 96., "incus"),
+    ("Method", 88., "GET"),
+    ("Path", 258., "/1.0/instances/3"),
+    ("Status", 76., "200"),
+    ("Outcome", 122., "ok"),
+    ("Admitted as", 156., "sample owner"),
+    ("Loss", 284., "3 dropped before · Sequence gap: 2"),
+];
+
+/// Every column shows its heading and row 3's values in full.
+fn columns(w: &mut VisualTestContext, width: f32) {
+    let mut seen = 0;
+    for (col, (heading, column, value)) in COLUMNS.into_iter().enumerate() {
+        // Kit pads each cell by 8 px and draws headings in the interface font
+        // at 0.875 of its text size.
+        let title = shaped(w, font(INTERFACE), 14. * 0.875, heading);
+        assert!(title <= column - 16., "{heading} needs {title} px");
+        if col == 0 {
+            continue;
+        }
+        let Some(cell) = bounds(w, format!("history-cell-3-{col}")) else {
+            continue;
+        };
+        seen += 1;
+        assert_eq!(x(cell.size.width), column - 16., "{heading}");
+        let needs = natural(w, value);
+        assert!(
+            needs <= x(cell.size.width),
+            "{heading}: {value} needs {needs} px of {}",
+            x(cell.size.width)
+        );
+    }
+    println!("{seen} of 7 other columns laid out in {width} px");
+    // The table scrolls sideways, so narrow windows need not lay out them all.
+    assert!(seen == 7 || (width < 1600. && seen >= 3), "{seen} columns");
 }
 
 /// The width of `chars` characters in the bundled file, at 13 px.
@@ -242,6 +286,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
             x(time.size.width),
         ));
     }
+    columns(w, width);
     // Rows far below the window are never laid out.
     for i in [100, ROWS - 1] {
         assert!(bounds(w, format!("history-time-{i}")).is_none(), "row {i}");
@@ -272,7 +317,8 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
 fn main() {
     // `initialize` registers the bundled fonts, as the launcher does.
     let text = gpui_kit::platform::current_platform(true).text_system();
-    for (width, height) in [(960., 640.), (800., 540.)] {
+    // Wide enough for every column, then the default and the smallest window.
+    for (width, height) in [(1600., 640.), (960., 640.), (800., 540.)] {
         for scale in [1., 2.] {
             check(text.clone(), width, height, scale);
         }

@@ -3,11 +3,14 @@
 mod sample;
 
 use gpui_kit::{
-    Context, Entity, HeadlessAppContext, IntoElement, Render, Window, div, prelude::*, px, rgb,
-    size,
+    Context, Entity, HeadlessAppContext, IntoElement, Keystroke, Render, Window, div, prelude::*,
+    px, rgb, size,
 };
-use std::{path::PathBuf, sync::Arc};
-use workspace_ui::{Choice, Desktop, WindowLayout, Workspace, theme};
+use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot, Update};
+use std::{future::ready, path::PathBuf, rc::Rc, sync::Arc};
+use workspace_ui::{
+    Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
+};
 
 struct Preview(Entity<Desktop<Workspace>>);
 
@@ -26,14 +29,56 @@ impl Render for Preview {
     }
 }
 
-fn connecting() -> observation::Update {
-    let mut observation =
-        observation::Observation::new(observation::Product::Macus, "Sample installation");
+/// The state before the first response, which no review scenario shows.
+fn connecting() -> Update {
+    let mut observation = Observation::new(Product::Macus, "Sample installation");
     observation.begin();
-    observation::Update {
+    Update {
         observation,
         detail: String::new(),
         access: None,
+    }
+}
+
+/// The keys that reach each frame from the one before it. The end of Overview
+/// shows the Inspect cards, which stack in the smaller window.
+const FRAMES: [(&str, &str); 4] = [
+    ("overview", ""),
+    ("overview-end", "end"),
+    ("connection", "down"),
+    ("history", "down"),
+];
+
+/// Names far longer than any page can show on one line, which must wrap or
+/// shorten without covering their neighbors.
+fn long_names() -> Update {
+    let mut observation = Observation::new(
+        Product::Macus,
+        "Sample installation for the workshop on the second floor ".repeat(3),
+    );
+    let generation = observation.begin();
+    observation.apply(
+        &generation,
+        Event::Authenticated(Snapshot {
+            principal: "sample-owner".into(),
+            target: "sample-host-with-a-long-name-".repeat(6) + "07",
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: true,
+        }),
+    );
+    Update {
+        observation,
+        detail: String::new(),
+        access: None,
+    }
+}
+
+/// Facts for the App installation section. The check runs only when asked.
+fn installation() -> Installation {
+    Installation {
+        location: Location::OutsideApplications,
+        inspect: Some(Rc::new(|| Box::pin(ready(Registration::None)))),
     }
 }
 
@@ -45,12 +90,25 @@ fn main() {
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
-    // No review scenario waits for its first response, so add that state.
+    use sample::Scenario::*;
     let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
         .into_iter()
-        .chain([("Connecting", None)]);
+        .chain([("Connecting", None), ("LongNames", None)]);
     for (name, scenario) in states {
+        let long = name == "LongNames";
+        let update = || match scenario {
+            Some(scenario) => sample::sample(scenario),
+            None if long => long_names(),
+            None => connecting(),
+        };
+        // Overview shows every state. These five also show the other pages.
+        let every_page = long || matches!(scenario, Some(Healthy | Interrupted | Missing | Denied));
+        let frames = if every_page {
+            &FRAMES[..]
+        } else {
+            &FRAMES[..1]
+        };
         for (width, height) in [(800, 540), (960, 640)] {
             let mut app = HeadlessAppContext::with_platform(
                 text.clone(),
@@ -59,37 +117,59 @@ fn main() {
             );
             app.update(workspace_ui::initialize);
             let mut selected = None;
+            let first = update();
             let handle = app
                 .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
                     let workspace = cx.new(|cx| {
-                        let update = scenario.map_or_else(connecting, sample::sample);
-                        let mut view = Workspace::new(update.observation.clone(), window, cx);
-                        view.receive(update, cx);
+                        let mut view = Workspace::new(first.observation.clone(), window, cx);
+                        view.receive(first, cx);
                         view.bind(window, cx, |_, _| {});
+                        if long {
+                            view.present(installation(), cx);
+                        }
                         view
                     });
-                    let desktop =
-                        cx.new(|cx| Desktop::new(workspace, WindowLayout::Sidebar, window, cx));
-                    selected = Some(desktop.clone());
+                    let desktop = cx.new(|cx| {
+                        Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx)
+                    });
+                    selected = Some((workspace, desktop.clone()));
                     let preview = cx.new(|_| Preview(desktop));
                     cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
                 })
                 .expect("Headless window");
-            let desktop = selected.unwrap();
-            for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
+            let (workspace, desktop) = selected.unwrap();
+            for &(page, keys) in frames {
+                // Lay out the page first, because scrolling needs its height.
                 app.update_window(handle.into(), |_, w, cx| {
-                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+                    w.draw(cx).clear(cx);
+                    if !keys.is_empty() {
+                        w.dispatch_keystroke(Keystroke::parse(keys).unwrap(), cx);
+                    }
                 })
                 .unwrap();
-                app.run_until_parked();
-                app.update_window(handle.into(), |_, w, cx| w.draw(cx).clear(cx))
+                if page == "history" {
+                    let mut update = update();
+                    update.access = Some(observation::Access {
+                        source: sample::source(scenario.unwrap_or(Healthy)),
+                        ..sample::history(1000)
+                    });
+                    app.update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
+                }
+                for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
+                    app.update_window(handle.into(), |_, w, cx| {
+                        desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+                    })
                     .unwrap();
-                let image = app
-                    .capture_screenshot(handle.into())
-                    .expect("GPUI renderer");
-                image
-                    .save(out.join(format!("{name}-{width}-{label}.png")))
-                    .expect("Write synthetic frame");
+                    app.run_until_parked();
+                    app.update_window(handle.into(), |_, w, cx| w.draw(cx).clear(cx))
+                        .unwrap();
+                    let image = app
+                        .capture_screenshot(handle.into())
+                        .expect("GPUI renderer");
+                    image
+                        .save(out.join(format!("{name}-{page}-{width}-{label}.png")))
+                        .expect("Write synthetic frame");
+                }
             }
         }
     }
