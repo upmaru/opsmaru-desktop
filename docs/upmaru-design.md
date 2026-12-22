@@ -122,7 +122,7 @@ GPUI rasterizes an embedded SVG image at twice its own size, 458 px here, and sh
 - The headless example wrote 108 frames. The mark is legible in both appearances at both window sizes. Compared with the frames at `1e96c61`, only the mark and the product name differ.
 - Formatting, the locked offline build, Clippy with warnings denied, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
 
-Not covered here: x86-64 Linux, which CI runs. The test prints that it skips the pixels where no headless renderer is available, and still checks the size, the embedded file and the accessibility tree there. Also not covered are the mark over native blur, speech from VoiceOver and Orca, and installed products. The candidate manifest does not list the mark until task 4.1.
+Not covered here: [x86-64 Linux](#x86-64-linux-results). The test prints that it skips the pixels where no headless renderer is available, and still checks the size, the embedded file and the accessibility tree there. Also not covered are the mark over native blur, speech from VoiceOver and Orca, and installed products. The candidate manifest does not list the mark until task 4.1.
 
 ## Status colors and icons (2.2)
 
@@ -186,7 +186,22 @@ The headless example wrote its 108 frames. A sample covering every state, page, 
 
 Locked offline build, formatting, Clippy with warnings denied, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed.
 
-Not covered here: dragging, double-click and full screen in a real window, and the native buttons' position on screen; square and rounded corners from a Linux compositor; x86-64 Linux, which CI runs, without the header's pixels where no headless renderer is available; speech and reading order in VoiceOver and Orca; and installed products.
+### In a window on Apple Silicon
+
+Checked at `4018102` on macOS 27.2.1 with real pointer input. A temporary program opened the shared workspace window with sample data, through the same launcher as the product. It is not in the repository. The window's frame was read from macOS every 50 ms.
+
+| Action | Result |
+| --- | --- |
+| Drag the empty part of the header | The window followed the pointer. |
+| Drag an empty part of the page | The window stayed where it was. |
+| Double-click the header, with the system setting at its default | The window filled the screen. A second double-click restored the same frame. |
+| Enter full screen with the green button | The header moved to the top edge and the buttons hid. At the top of the screen, macOS showed its own bar with the buttons over the header, and hid it again when the pointer left. |
+| Leave full screen | The window returned to the same frame. |
+| Button position | Over the sidebar, centered in the 52 px header. The position was the same after a drag, with the window filling the screen, and after full screen. |
+
+This was one Dark appearance on one display. The product itself was not opened.
+
+Not covered here: square and rounded corners from a Linux compositor; [x86-64 Linux](#x86-64-linux-results) pixels; speech and reading order in VoiceOver and Orca; and installed products.
 
 ## Full request time (3.3)
 
@@ -271,9 +286,9 @@ Nineteen deliberate faults were tried and reverted, among them Kit's ring, a rin
 
 Locked build, formatting, Clippy, workspace tests, isolation and both script tests passed on Apple Silicon.
 
-Not covered here: x86-64 Linux, native blur on a real backdrop, scale factor 1, and VoiceOver or Orca speech.
+Not covered here: [x86-64 Linux](#x86-64-linux-results) pixels, native blur on a real backdrop, scale factor 1, and VoiceOver or Orca speech.
 
-## x86-64 Linux results (1.3, 1.4, 2.1, 2.2, 3.3)
+## x86-64 Linux results
 
 CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also passed the clean offline build, formatting, Clippy with warnings denied, workspace tests, isolation, both script tests and candidate verification.
 
@@ -283,9 +298,12 @@ CI ran these on Ubuntu 24.04 with neither bundled font installed. Each run also 
 | 1.4 | [50997833309](https://github.com/upmaru/opsmaru-desktop/actions/runs/50997833309) at `1e96c61` | The layout test passed with the platform text system at both window sizes, both appearances and scale factors 1 and 2: sizes, gutter and radii, wrapped long names and stacked cards. The column test found every heading and value it laid out within its column: 7 of 7 other columns in a 1600 px window, 5 at 960 and 4 at 800, as on Apple Silicon. |
 | 2.1 | [50845524086](https://github.com/upmaru/opsmaru-desktop/actions/runs/50845524086) at `60657fd` | Every icon the views name and the four extra icons loaded and drew visible pixels. The recorded digests matched. |
 | 2.2 | [50997833309](https://github.com/upmaru/opsmaru-desktop/actions/runs/50997833309) at `1e96c61` | Every state in both appearances showed its label, icon, badge fill and border, and made one announcement per change. The unit test of each connection's text and icon color passed. |
+| 2.3 | [51031737998](https://github.com/upmaru/opsmaru-desktop/actions/runs/51031737998) at `6b2c1f3` | The mark matched the recorded design file and was laid out at its size. For both products the accessibility tree had the product name once, as a heading, and no image. Its colors were not checked. |
+| 3.1 | [51031737998](https://github.com/upmaru/opsmaru-desktop/actions/runs/51031737998) at `6b2c1f3` | Every page in every state had one heading, one label with the workspace, page and target, and one Appearance group, and the header stayed in place while a page scrolled. A drag on the header left the window to its manager. The layout test passed at both window sizes and scale factors 1 and 2. |
+| 3.2 | [51031737998](https://github.com/upmaru/opsmaru-desktop/actions/runs/51031737998) at `6b2c1f3` | The contrast tests passed for every sidebar and page. Only the open page was exposed as open, only keyboard focus drew a ring, and Tab reached every expected control. The rings and label weight were not measured. |
 | 3.3 | [50980973930](https://github.com/upmaru/opsmaru-desktop/actions/runs/50980973930) at `31b3d5b` | The platform text system gave the same widths as Apple Silicon at both window sizes and scale factors: a 208 px cell, 187.2 px for a gateway time in a 188 px box with and without the marker, and longer values shortened to 208 px or 190 px. |
 
-The Linux runner has no graphics adapter, so the 2.2 test skipped the rendered text and icon pixels. Those were checked only on Apple Silicon, including the macOS job of the same run. No Linux job rendered the scenarios as images.
+The Linux runner has no graphics adapter, so the tests for 2.2, 2.3, 3.1 and 3.2 skipped rendered pixels. Those were checked only on Apple Silicon, including the macOS job of the same run. No Linux job rendered the scenarios as images.
 
 These are fixture, layout and build results. They do not cover native Wayland on hardware, Orca or installed products.
 

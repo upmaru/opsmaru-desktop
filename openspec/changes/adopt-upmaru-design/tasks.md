@@ -9,27 +9,33 @@
 
 Evidence for 1.1 and 1.2: [design files and fonts](../../../docs/upmaru-design.md#design-files-and-fonts-11-12).
 
-Evidence for 1.3: [themes and palette](../../../docs/upmaru-design.md#themes-and-palette-13) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results-13-14-21-22-33).
+Evidence for 1.3: [themes and palette](../../../docs/upmaru-design.md#themes-and-palette-13) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
-Evidence for 1.4: [sizes, spacing and radii](../../../docs/upmaru-design.md#type-sizes-spacing-and-radii-14) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results-13-14-21-22-33).
+Evidence for 1.4: [sizes, spacing and radii](../../../docs/upmaru-design.md#type-sizes-spacing-and-radii-14) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
 ## 2. Icons, mark and status
 
 - [x] 2.1 Compose the extra icons with `Assets` and use the source in production, design review and the headless renderer. Test that every icon named by the views loads and draws visible pixels.
 - [x] 2.2 Apply the status colors and icons. Replay all ten review scenarios in both appearances. Verify the color, icon and text of each state, unchanged wording and one announcement per change. Update the workspace guide.
-- [ ] 2.3 Replace the letter with the flat mark for both products. Test its colors in both appearances and that the accessibility tree contains the product name once.
+- [x] 2.3 Replace the letter with the flat mark for both products. Test its colors in both appearances and that the accessibility tree contains the product name once.
 
-Evidence for 2.1: [icon asset source](../../../docs/upmaru-design.md#icon-asset-source-21) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results-13-14-21-22-33).
+Evidence for 2.1: [icon asset source](../../../docs/upmaru-design.md#icon-asset-source-21) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
-Evidence for 2.2: [status colors and icons](../../../docs/upmaru-design.md#status-colors-and-icons-22) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results-13-14-21-22-33).
+Evidence for 2.2: [status colors and icons](../../../docs/upmaru-design.md#status-colors-and-icons-22) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
+
+Evidence for 2.3: [product mark](../../../docs/upmaru-design.md#product-mark-23) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
 ## 3. Header, focus and Access history
 
 - [ ] 3.1 Join the title strip, context line and page title into one header and remove the divider above the local device. Update the affected accessible-name tests without losing the local workspace, page or target. Test that one page heading is announced, the selector keeps its name, long targets shorten without overlap at 800 × 540 and the header stays in place while a page scrolls. On Apple Silicon verify dragging, double-click, full screen and the button position. On Linux verify square and rounded compositor corners.
-- [ ] 3.2 Mark the open page with `nav-selected` and semibold text, remove its bar, use half strength under the pointer, and draw the solid ring. Audit the remaining focusable controls in production and the gallery. Measure rendered ring pixels at 3:1 or better in both appearances and check that no edge is clipped, with the solid and frosted sidebar.
+- [x] 3.2 Mark the open page with `nav-selected` and semibold text, remove its bar, use half strength under the pointer, and draw the solid ring. Audit the remaining focusable controls in production and the gallery. Measure rendered ring pixels at 3:1 or better in both appearances and check that no edge is clipped, with the solid and frosted sidebar.
 - [x] 3.3 Put the loss marker and time on one line with an accessible label and widen the Time column. Give the sample history full gateway times. Test that a 24-character time is complete with and without a marker, in the bundled font on both platforms, and that a longer time is shortened with its full accessible value. Cover dropped records, sequence gaps and both together at both window sizes. Verify unchanged search text, order, selection and bounded rendering with 50,000 rows.
 
-Evidence for 3.3: [full request time](../../../docs/upmaru-design.md#full-request-time-33) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results-13-14-21-22-33).
+Evidence so far for 3.1: [header](../../../docs/upmaru-design.md#header-31) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results). The Linux compositor corners are still to be checked.
+
+Evidence for 3.2: [open page and keyboard focus](../../../docs/upmaru-design.md#open-page-and-keyboard-focus-32) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
+
+Evidence for 3.3: [full request time](../../../docs/upmaru-design.md#full-request-time-33) and [Linux](../../../docs/upmaru-design.md#x86-64-linux-results).
 
 ## 4. Candidate inventory
 
