@@ -12,6 +12,8 @@ python3 scripts/copy-design.py v0.2.1
 
 The script fetches and checks every file before writing any. An unknown tag leaves the files alone, and a second run with the same tag changes nothing.
 
+`workspace_ui::assets::Source` serves the mark by its path, `mark.svg`. The sidebar draws it unaltered beside the product name in both appearances.
+
 ## Fonts
 
 | File | Project | Version | Source |

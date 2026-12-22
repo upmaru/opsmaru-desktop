@@ -31,5 +31,9 @@ name = "layout"
 harness = false
 
 [[test]]
+name = "mark"
+harness = false
+
+[[test]]
 name = "status"
 harness = false
