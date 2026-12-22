@@ -72,6 +72,36 @@ Apple Silicon results are from `539e962`. The extra icons, their sources and dig
 
 Not covered here: x86-64 Linux, which CI runs on the pull request, the extra icons drawn by a view through the GPU renderer, which follows from task 2.2, and installed products.
 
+## Status colors and icons (2.2)
+
+Apple Silicon results are from `5e66c1c` on macOS 27.2.1. These are fixture and headless rendering results.
+
+| Connection | Tokens | Icon |
+| --- | --- | --- |
+| Connected | `ok` on `ok-tint` | `circle-check` |
+| Connecting | `live` on `live-tint` | `info` |
+| Connection lost | `warn` on `warn-tint` | `clock-alert` |
+| Offline, access denied, incompatible version | `danger` on `danger-tint` | `circle-x` |
+| Setup required, adapter unavailable | `muted` on `panel`, with a `line` border | `info` |
+
+The badge on Overview and Connection shows the text, icon and fill. The icon beside the device takes the same color and its label keeps the sidebar's. The Freshness reading on Overview repeats the color on its value and icon. Access history uses `rotate-ccw-clock` in the sidebar and on its card, and this device uses `laptop` on macOS and `monitor` on Linux.
+
+The palette has a `live` pair. It is checked like the other status pairs: against `tokens.json`, for contrast on every surface and on its tint, on frosted glass, as part of a supplied palette that is accepted or rejected as a unit, and against Kit's `info`, `cyan` and `cyan_light` in the theme file on its own and after the palette is applied.
+
+On frosted glass a neutral icon is `ink`, like its label. `muted` reaches 3.89:1 in Light and 5.82:1 in Dark over the worst backdrop with the sRGB blending macOS uses, but 2.94:1 in Dark over white if the blend were linear, which the glass test also covers.
+
+### Apple Silicon, macOS
+
+- `cargo test -p workspace-ui --test status` replays the ten review scenarios in order, then Connecting, which none of them shows, and returns to Healthy. It does so on Overview and Connection, in both appearances. For each state it checks the labels, that its icon is drawn exactly twice and no other status icon is drawn, and the badge's painted fill and border against `tokens.json`.
+- The same test renders 48 frames with GPUI's Metal renderer at 960 × 640 and scale 2. The badge text, the badge icon and the icon beside the device contain solid pixels of the state's color and none of another status color. No pixel in any frame has the `ask` or `ask-tint` color.
+- Every state change gives the one live region one new text, equal to its text at `e0e7434`. Switching appearance or receiving the same state again changes nothing, and the region stays the same node.
+- The accessibility tree of all ten scenarios and Connecting on Overview, Connection and Access history, dumped at `e0e7434` and at this revision, is identical.
+- Changing a color, icon, border, word or the region's id, adding a second live region, leaving out the badge text or using `ask` for `live` each fail a test. Those changes were reverted.
+- The headless example wrote 44 frames: the ten scenarios and Connecting at both sizes in both appearances. Each state was legible with its color, icon and text, and nothing moved or wrapped compared with the frames at `e0e7434`. At 14 px the alert mark inside `clock-alert` is small, so the text and color carry that state more than the icon's detail.
+- Formatting, the locked offline build, Clippy with warnings denied, workspace tests, isolation, both script tests, the unchanged lock file, strict OpenSpec validation and `git diff --check` passed. The candidate built and verified, with a 35,295,984-byte executable. Its manifest still lists `file-text` and `square-terminal`, which no view uses now, and none of the four extra icons. Task 4.1 changes the inventory.
+
+Not covered here: x86-64 Linux, which CI runs. The status test prints that it skips the text and icon pixels where no headless renderer is available, and still checks labels, icons and the badge's fill and border there. A unit test covers the text and icon color of every connection on both platforms. Also not covered are native blur on a real backdrop, speech from VoiceOver and Orca, and installed products.
+
 ## Full request time (3.3)
 
 Apple Silicon results are from `149105f` on macOS 27.2.1, with neither bundled font installed. These are fixture and headless layout results.
