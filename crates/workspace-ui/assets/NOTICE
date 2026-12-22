@@ -4,3 +4,6 @@ this project adopts, and no right to use them is granted.
 
 The fonts in fonts/ are licensed separately under the SIL Open Font License,
 Version 1.1. See fonts/HostGrotesk-OFL.txt and fonts/JetBrainsMono-OFL.txt.
+
+The Lucide icons are licensed separately under the ISC License, and those
+derived from Feather also under the MIT License. See Lucide-LICENSE.txt.
