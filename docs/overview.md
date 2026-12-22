@@ -1,6 +1,6 @@
 # Read your local workspace
 
-The sidebar names the product, marks the open page with a gray fill and bold text, and shows the local device and its connection at the bottom. The line below Appearance keeps the page and target in view while you scroll. On macOS the sidebar continues behind the window buttons in both appearances. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its connection at the bottom. The line below Appearance keeps the page and target in view while you scroll. On macOS the sidebar continues behind the window buttons in both appearances. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
 ## Overview
 
