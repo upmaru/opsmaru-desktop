@@ -279,6 +279,42 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn appearance_keeps_page_focus_and_scroll(cx: &mut TestAppContext) {
+        use crate::{Workspace, tests::tree};
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        let (desktop, window) = cx.add_window_view(|w, cx| {
+            let content = cx.new(|cx| {
+                let mut workspace =
+                    Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
+                workspace.bind(w, cx, |_, _| {});
+                workspace
+            });
+            Desktop::new(content, WindowLayout::Sidebar, w, cx)
+        });
+        window.simulate_accessibility_activation();
+        // Short enough that the Connection page scrolls.
+        window.simulate_resize(gpui_kit::size(px(800.), px(320.)));
+        window.simulate_keystrokes("down");
+        tree(window);
+        window.simulate_keystrokes("end");
+        tree(window);
+        let content = window.update(|_, cx| desktop.read(cx).content.clone());
+        let offset = window.update(|_, cx| content.read(cx).scroll.offset());
+        assert!(offset.y < px(0.), "the Connection page must scroll");
+        for choice in [Choice::Dark, Choice::Light, Choice::System] {
+            window.update(|w, cx| desktop.update(cx, |view, cx| view.choose(choice, w, cx)));
+            tree(window);
+            window.update(|w, cx| {
+                let view = content.read(cx);
+                assert_eq!(view.page, 1);
+                assert!(view.focus[1].is_focused(w));
+                assert_eq!(view.scroll.offset(), offset);
+            });
+        }
+    }
+
+    #[gpui_kit::test]
     fn toolbar_repaints_in_place_and_follows_system_again(cx: &mut TestAppContext) {
         use crate::Workspace;
         use observation::{Observation, Product};
@@ -318,7 +354,7 @@ mod tests {
         });
         window.update(|w, cx| {
             assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
-            assert_eq!(palette(cx).canvas, 0x191f29);
+            assert_eq!(palette(cx).canvas, 0x0e131f);
             assert_eq!(content.read(cx).page, 1);
             assert!(content.read(cx).focus[1].is_focused(w));
         });

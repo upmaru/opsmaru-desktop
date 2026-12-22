@@ -44,7 +44,7 @@ impl Status {
             Connection::Stale | Connection::Offline => (p.stale, IconName::TriangleAlert),
             _ => (
                 Pair {
-                    text: p.action,
+                    text: p.text,
                     fill: p.selection,
                 },
                 IconName::Info,
@@ -234,7 +234,7 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(Icon::new(icon).text_color(rgb(p.action)))
+                                    .child(Icon::new(icon).text_color(rgb(p.text)))
                                     .child(
                                         div().font_weight(FontWeight::SEMIBOLD).child(TABS[index]),
                                     ),

@@ -20,7 +20,7 @@ impl Render for Preview {
                 .left(px(20.))
                 .top(px(12.))
                 .text_size(px(12.))
-                .text_color(rgb(p.action))
+                .text_color(rgb(p.text))
                 .child("SAMPLE DATA"),
         )
     }
