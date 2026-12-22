@@ -1,8 +1,9 @@
 use super::*;
 use gpui_kit::{
     App, ElementId, WeakEntity,
+    assets::IconName,
     component::{
-        Collapsible, Icon, IconName,
+        Collapsible, Icon,
         button::{Button, ButtonCustomVariant, ButtonVariants},
         sidebar::{Sidebar, SidebarItem},
     },
@@ -31,7 +32,7 @@ impl SidebarItem for Pages {
         let icons = [
             IconName::LayoutDashboard,
             IconName::Globe,
-            IconName::FileText,
+            IconName::RotateCcwClock,
         ];
         let pages = TABS
             .into_iter()
@@ -107,10 +108,10 @@ impl Workspace {
         let p = palette(cx);
         let sidebar = theme::sidebar(cx);
         let product = self.observation.product();
-        let device = if cfg!(target_os = "macos") {
-            "This Mac"
+        let (device, device_icon) = if cfg!(target_os = "macos") {
+            ("This Mac", IconName::Laptop)
         } else {
-            "This device"
+            ("This device", IconName::Monitor)
         };
         let brand = div()
             .flex()
@@ -167,7 +168,7 @@ impl Workspace {
                             .gap_3()
                             .items_center()
                             .text_color(rgb(sidebar.label))
-                            .child(Icon::new(IconName::SquareTerminal))
+                            .child(Icon::new(device_icon))
                             .child(
                                 div()
                                     .flex()
@@ -180,7 +181,19 @@ impl Workspace {
                                             .gap_1()
                                             .items_center()
                                             .text_sm()
-                                            .child(Icon::new(status.icon.clone()).size(px(14.)))
+                                            .child(
+                                                // Only the icon takes the status color. The
+                                                // label has to stay ink on glass.
+                                                div()
+                                                    .debug_selector(|| "device-status-icon".into())
+                                                    .child(
+                                                        Icon::new(status.icon)
+                                                            .size(px(14.))
+                                                            .text_color(rgb(
+                                                                status.sidebar_icon(p, &sidebar)
+                                                            )),
+                                                    ),
+                                            )
                                             .child(status.connection),
                                     ),
                             ),

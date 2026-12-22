@@ -74,6 +74,8 @@ pub struct Palette {
     pub on_action: u32,
     /// `ok` and `ok-tint`
     pub current: Pair,
+    /// `live` and `live-tint`: work in progress.
+    pub live: Pair,
     /// `warn` and `warn-tint`
     pub stale: Pair,
     /// `danger` and `danger-tint`
@@ -154,6 +156,10 @@ const LIGHT: Palette = Palette {
         text: 0x0d6b4c,
         fill: 0xe0f4ec,
     },
+    live: Pair {
+        text: 0x0a6690,
+        fill: 0xe0f3fc,
+    },
     stale: Pair {
         text: 0x875000,
         fill: 0xfdf0da,
@@ -179,6 +185,10 @@ const DARK: Palette = Palette {
     current: Pair {
         text: 0x6cd9ae,
         fill: 0x103a2e,
+    },
+    live: Pair {
+        text: 0x5fd0ff,
+        fill: 0x10314a,
     },
     stale: Pair {
         text: 0xf3bd68,
@@ -276,6 +286,7 @@ impl Palette {
         ];
         let statuses = [
             ("ok", self.current),
+            ("live", self.live),
             ("warn", self.stale),
             ("danger", self.denied),
         ];
@@ -424,6 +435,8 @@ fn kit_slots<'a>(c: &'a mut ThemeColor, p: &Palette) -> Vec<(&'a mut Hsla, u32)>
     );
     role(p.current.text, vec![&mut c.success, &mut c.green]);
     role(p.current.fill, vec![&mut c.green_light]);
+    role(p.live.text, vec![&mut c.info, &mut c.cyan]);
+    role(p.live.fill, vec![&mut c.cyan_light]);
     role(p.stale.text, vec![&mut c.warning, &mut c.yellow]);
     role(p.stale.fill, vec![&mut c.yellow_light]);
     role(p.denied.text, vec![&mut c.danger, &mut c.red]);

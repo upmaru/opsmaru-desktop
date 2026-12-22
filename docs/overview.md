@@ -9,8 +9,20 @@ The sidebar names the product, marks the selected page and shows the local devic
 | Reading | How to interpret it |
 | --- | --- |
 | Service health | The service reports Ready, Starting, Stopped or Failed. Read any upgrade and instance restrictions above the readings even when the service is Ready. |
-| Connection | The badge and sidebar repeat the same connection state. Check the accompanying diagnostic if the client cannot verify the service. |
+| Connection | The badge and sidebar repeat the same connection state with the same icon. Check the accompanying diagnostic if the client cannot verify the service. |
 | Freshness | Current means a verified response arrived. If the connection drops, retained health and target become last known and freshness becomes Stale until another verified response arrives. |
+
+Each connection state has one color and one icon, on Overview, on Connection and beside this device in the sidebar. The text always names the state, so you never need the color to read it.
+
+| State | Color | Icon | Meaning |
+| --- | --- | --- | --- |
+| Connected | Green | Check in a circle | The service answers. |
+| Connecting | Cyan | Information | Waiting for the first verified response. |
+| Connection lost | Amber | Clock with an alert | Shows the last known facts, which are stale. |
+| Offline, Access denied, Incompatible version | Red | Cross in a circle | The service is unreachable, refused access or cannot be read. |
+| Setup required, Adapter unavailable | Gray with a border | Information | Nothing has been checked. This is neither progress nor failure. |
+
+The Freshness reading repeats the state's color. In the sidebar only the icon takes it.
 
 **Workspace** shows the selected installation, full target and last verified scope. A long target can shorten in the header. Use Page Up, Page Down, Home and End to read the wrapped values in Workspace. Without a verified response the target is Unverified, health is Unknown and scope is Unavailable. A runtime denial clears previously verified values.
 
@@ -30,7 +42,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 80 PNGs: Healthy, Interrupted, Missing, Denied and a scenario with long names, each as Overview, the end of Overview, Connection and Access history, at both sizes in Light and Dark. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 108 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Connection and Access history. The other six review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

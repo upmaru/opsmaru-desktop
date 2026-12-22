@@ -29,6 +29,17 @@ impl Render for Preview {
     }
 }
 
+/// The state before the first response, which no review scenario shows.
+fn connecting() -> Update {
+    let mut observation = Observation::new(Product::Macus, "Sample installation");
+    observation.begin();
+    Update {
+        observation,
+        detail: String::new(),
+        access: None,
+    }
+}
+
 /// The keys that reach each frame from the one before it. The end of Overview
 /// shows the Inspect cards, which stack in the smaller window.
 const FRAMES: [(&str, &str); 4] = [
@@ -80,13 +91,24 @@ fn main() {
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
     use sample::Scenario::*;
-    let scenarios = sample::SCENARIOS
-        .into_iter()
-        .filter(|(_, s)| matches!(s, Healthy | Interrupted | Missing | Denied))
+    let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
-        .chain([("LongNames", None)]);
-    for (name, scenario) in scenarios {
-        let update = || scenario.map_or_else(long_names, sample::sample);
+        .into_iter()
+        .chain([("Connecting", None), ("LongNames", None)]);
+    for (name, scenario) in states {
+        let long = name == "LongNames";
+        let update = || match scenario {
+            Some(scenario) => sample::sample(scenario),
+            None if long => long_names(),
+            None => connecting(),
+        };
+        // Overview shows every state. These five also show the other pages.
+        let every_page = long || matches!(scenario, Some(Healthy | Interrupted | Missing | Denied));
+        let frames = if every_page {
+            &FRAMES[..]
+        } else {
+            &FRAMES[..1]
+        };
         for (width, height) in [(800, 540), (960, 640)] {
             let mut app = HeadlessAppContext::with_platform(
                 text.clone(),
@@ -102,7 +124,7 @@ fn main() {
                         let mut view = Workspace::new(first.observation.clone(), window, cx);
                         view.receive(first, cx);
                         view.bind(window, cx, |_, _| {});
-                        if scenario.is_none() {
+                        if long {
                             view.present(installation(), cx);
                         }
                         view
@@ -116,7 +138,7 @@ fn main() {
                 })
                 .expect("Headless window");
             let (workspace, desktop) = selected.unwrap();
-            for (page, keys) in FRAMES {
+            for &(page, keys) in frames {
                 // Lay out the page first, because scrolling needs its height.
                 app.update_window(handle.into(), |_, w, cx| {
                     w.draw(cx).clear(cx);

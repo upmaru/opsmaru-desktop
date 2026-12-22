@@ -27,7 +27,7 @@ fn hex(color: Hsla) -> u32 {
 }
 
 /// Each palette role and the token it takes.
-fn roles(p: Palette) -> [(&'static str, u32); 18] {
+fn roles(p: Palette) -> [(&'static str, u32); 20] {
     [
         ("page", p.canvas),
         ("panel", p.sidebar),
@@ -43,6 +43,8 @@ fn roles(p: Palette) -> [(&'static str, u32); 18] {
         ("on-action", p.on_action),
         ("ok", p.current.text),
         ("ok-tint", p.current.fill),
+        ("live", p.live.text),
+        ("live-tint", p.live.fill),
         ("warn", p.stale.text),
         ("warn-tint", p.stale.fill),
         ("danger", p.denied.text),
@@ -295,7 +297,7 @@ fn frosted_sidebar_stays_readable_over_black_and_white() {
                 let on = |fg: u32| ratio(luminance(fg), bg);
                 assert!(on(bar.label) >= TEXT, "{mode} label over {backdrop}");
                 assert!(on(p.focus) >= INDICATOR, "{mode} focus over {backdrop}");
-                for pair in [p.current, p.stale, p.denied] {
+                for pair in [p.current, p.live, p.stale, p.denied] {
                     // The status icon beside the local device.
                     assert!(
                         on(pair.text) >= INDICATOR,
@@ -334,6 +336,13 @@ fn invalid_palettes_fall_back_as_a_unit() {
             },
             Palette {
                 focus: p.selection,
+                ..p
+            },
+            Palette {
+                live: Pair {
+                    text: p.live.fill,
+                    ..p.live
+                },
                 ..p
             },
             Palette {

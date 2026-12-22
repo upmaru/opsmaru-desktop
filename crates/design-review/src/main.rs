@@ -1,6 +1,7 @@
 //! All scenarios are generated in memory. There is no product adapter here.
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Disableable, IconName, Selectable, Sizable, alert::Alert, button::Button, empty::Empty,
+    Disableable, Icon, Selectable, Sizable, alert::Alert, button::Button, empty::Empty,
     live_region::LiveRegion, tag::Tag,
 };
 use gpui_kit::{
@@ -115,10 +116,11 @@ impl Review {
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let mut tags = div().flex().gap(px(theme::GAP));
-        for (label, pair) in [
-            ("Current", p.current),
-            ("Stale", p.stale),
-            ("Denied", p.denied),
+        for (label, pair, icon) in [
+            ("Current", p.current, IconName::CircleCheck),
+            ("Connecting", p.live, IconName::Info),
+            ("Stale", p.stale, IconName::ClockAlert),
+            ("Denied", p.denied, IconName::CircleX),
         ] {
             let fill = rgb(pair.fill).into();
             tags = tags.child(
@@ -126,6 +128,8 @@ impl Review {
                     Tag::custom(fill, rgb(pair.text).into(), fill)
                         .rounded_full()
                         .text_size(px(theme::SMALL))
+                        .gap_1()
+                        .child(Icon::new(icon).small())
                         .child(label),
                 ),
             );
@@ -449,6 +453,7 @@ mod interactions {
             "Sample unpinned",
             "Unavailable",
             "Current",
+            "Connecting",
             "Stale",
             "Denied",
             "Connection lost",
