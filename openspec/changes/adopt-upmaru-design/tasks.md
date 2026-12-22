@@ -39,18 +39,22 @@ Evidence for 3.3: [full request time](../../../docs/upmaru-design.md#full-reques
 
 ## 4. Candidate inventory
 
-- [ ] 4.1 List the icons the workspace draws and the embedded fonts, themes and mark in `scripts/candidate.py`, and remove unused icons. Extend the fixtures to reject a missing, damaged or unlisted file of each kind. Build and verify a candidate on both native targets and record the executable size before and after.
+- [x] 4.1 List the icons the workspace draws and the embedded fonts, themes and mark in `scripts/candidate.py`, and remove unused icons. Extend the fixtures to reject a missing, damaged or unlisted file of each kind. Build and verify a candidate on both native targets and record the executable size before and after.
 - [x] 4.2 Document the new inventory, the OFL texts that products must ship and the order of the Macus update in the candidate guide. Verify that the current Macus assembly still accepts its existing pin and, given a pin with the new hashes, refuses the new inventory.
 
-Evidence so far for 4.1: [candidate inventory](../../../docs/upmaru-design.md#candidate-inventory-41). Linux is still to be recorded.
+Evidence for 4.1: [candidate inventory](../../../docs/upmaru-design.md#candidate-inventory-41).
 
 Evidence for 4.2: [candidate guide](../../../docs/candidates.md#embedded-design-files) and [current Macus assembly](../../../docs/upmaru-design.md#current-macus-assembly-42).
 
 ## 5. Client verification
 
-- [ ] 5.1 Run the documented locked build, tests, formatting, Clippy, isolation and candidate checks on both native targets. Record the revision and results as fixture evidence.
+- [x] 5.1 Run the documented locked build, tests, formatting, Clippy, isolation and candidate checks on both native targets. Record the revision and results as fixture evidence.
 - [ ] 5.2 On x86-64 Linux, open the offline review on native Wayland without XWayland. Check font weights, the mark, focus and announcements with Orca, and record the results separately.
 - [ ] 5.3 On Apple Silicon, check native blur over light and dark backgrounds and launches with Reduce Transparency and with Increase Contrast. Complete VoiceOver task 4.2 of `add-desktop-design-system` on the same revision and record both.
+
+Evidence for 5.1: [locked checks](../../../docs/upmaru-design.md#locked-checks-51).
+
+Evidence so far for 5.3: [blur and accessibility settings](../../../docs/upmaru-design.md#blur-and-accessibility-settings-on-apple-silicon-53). VoiceOver is still to be checked.
 
 ## 6. Product integration
 
