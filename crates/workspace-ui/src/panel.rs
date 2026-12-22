@@ -1,8 +1,9 @@
 use super::*;
 use gpui_kit::{
     StyleRefinement,
+    assets::IconName,
     component::{
-        Icon, IconName, Sizable,
+        Icon, Sizable,
         alert::Alert,
         button::Button,
         description_list::DescriptionList,
@@ -13,6 +14,35 @@ use gpui_kit::{
 };
 use theme::Pair;
 
+/// The one color a connection state shows, on its badge and its icons.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Tone {
+    pub(super) text: u32,
+    pub(super) fill: u32,
+    pub(super) border: u32,
+}
+
+impl Tone {
+    /// A state that is neither progress nor failure.
+    fn neutral(p: Palette) -> Self {
+        Self {
+            text: p.secondary,
+            fill: p.sidebar,
+            border: p.divider,
+        }
+    }
+}
+
+impl From<Pair> for Tone {
+    fn from(pair: Pair) -> Self {
+        Self {
+            text: pair.text,
+            fill: pair.fill,
+            border: pair.fill,
+        }
+    }
+}
+
 pub(super) struct Status {
     target: String,
     health_label: &'static str,
@@ -20,7 +50,7 @@ pub(super) struct Status {
     message: &'static str,
     health: &'static str,
     freshness: &'static str,
-    tone: Pair,
+    pub(super) tone: Tone,
     pub(super) icon: IconName,
 }
 
@@ -39,16 +69,14 @@ impl Status {
             Freshness::Unavailable => "Unavailable",
         };
         let (tone, icon) = match obs.connection() {
-            Connection::Live => (p.current, IconName::CircleCheck),
-            Connection::Denied | Connection::Incompatible => (p.denied, IconName::CircleX),
-            Connection::Stale | Connection::Offline => (p.stale, IconName::TriangleAlert),
-            _ => (
-                Pair {
-                    text: p.text,
-                    fill: p.selection,
-                },
-                IconName::Info,
-            ),
+            Connection::Live => (p.current.into(), IconName::CircleCheck),
+            Connection::Connecting => (p.live.into(), IconName::Info),
+            // Retained facts are still shown, so this is stale, not failed.
+            Connection::Stale => (p.stale.into(), IconName::ClockAlert),
+            Connection::Offline | Connection::Denied | Connection::Incompatible => {
+                (p.denied.into(), IconName::CircleX)
+            }
+            Connection::Missing | Connection::Unsupported => (Tone::neutral(p), IconName::Info),
         };
         let stale = obs.freshness() == Freshness::Stale;
         let target = match obs.snapshot() {
@@ -71,6 +99,16 @@ impl Status {
             icon,
         }
     }
+    /// The color of the icon beside the device. Only a status color is legible
+    /// on glass, so a neutral icon follows its label, which is ink there.
+    pub(super) fn sidebar_icon(&self, p: Palette, sidebar: &theme::Sidebar) -> u32 {
+        if self.tone == Tone::neutral(p) {
+            sidebar.label
+        } else {
+            self.tone.text
+        }
+    }
+
     pub(super) fn header(&self, page: &'static str, p: Palette) -> impl IntoElement + use<> {
         div()
             .id("context")
@@ -104,20 +142,27 @@ impl Status {
             )
     }
     fn badge(&self) -> impl IntoElement + use<> {
-        Tag::custom(
+        let tag = Tag::custom(
             rgb(self.tone.fill).into(),
             rgb(self.tone.text).into(),
-            rgb(self.tone.fill).into(),
+            rgb(self.tone.border).into(),
         )
         .rounded_full()
         .gap_1()
         .text_size(px(12.))
-        .child(Icon::new(self.icon.clone()).small())
-        .child(self.connection)
+        .child(
+            div()
+                .debug_selector(|| "badge-icon".into())
+                .child(Icon::new(self.icon).small()),
+        )
+        .child(self.connection);
+        div()
+            .debug_selector(|| "connection-badge".into())
+            .child(tag)
     }
 
     fn readings(&self, p: Palette) -> impl IntoElement + use<> {
-        let reading = |label: &'static str, value: &'static str, icon: IconName, color: u32| {
+        let reading = |label: &'static str, value: &'static str, icon: Icon, color: u32| {
             div()
                 .id(label)
                 .role(Role::Group)
@@ -133,7 +178,7 @@ impl Status {
                         .items_center()
                         .gap_2()
                         .text_color(rgb(p.secondary))
-                        .child(Icon::new(icon).small())
+                        .child(icon.small())
                         .child(div().text_sm().child(label)),
                 )
                 .child(
@@ -152,21 +197,21 @@ impl Status {
             .child(reading(
                 self.health_label,
                 self.health,
-                IconName::LayoutDashboard,
+                Icon::new(IconName::LayoutDashboard),
                 p.text,
             ))
             .child(rule())
             .child(reading(
                 "Connection",
                 self.connection,
-                IconName::Globe,
+                Icon::new(IconName::Globe),
                 p.text,
             ))
             .child(rule())
             .child(reading(
                 "Freshness",
                 self.freshness,
-                IconName::RefreshCw,
+                Icon::new(IconName::RefreshCw).text_color(rgb(self.tone.text)),
                 self.tone.text,
             ))
     }
@@ -258,7 +303,7 @@ impl Workspace {
             .when(self.page_count() == 3, |row| {
                 row.child(card(
                     2,
-                    IconName::FileText,
+                    IconName::RotateCcwClock,
                     "Review requests recorded on this Mac.",
                     "View history",
                 ))

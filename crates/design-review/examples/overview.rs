@@ -26,6 +26,17 @@ impl Render for Preview {
     }
 }
 
+fn connecting() -> observation::Update {
+    let mut observation =
+        observation::Observation::new(observation::Product::Macus, "Sample installation");
+    observation.begin();
+    observation::Update {
+        observation,
+        detail: String::new(),
+        access: None,
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -34,11 +45,12 @@ fn main() {
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
-    for (name, scenario) in sample::SCENARIOS {
-        use sample::Scenario::*;
-        if !matches!(scenario, Healthy | Interrupted | Missing | Denied) {
-            continue;
-        }
+    // No review scenario waits for its first response, so add that state.
+    let states = sample::SCENARIOS
+        .map(|(name, scenario)| (name, Some(scenario)))
+        .into_iter()
+        .chain([("Connecting", None)]);
+    for (name, scenario) in states {
         for (width, height) in [(800, 540), (960, 640)] {
             let mut app = HeadlessAppContext::with_platform(
                 text.clone(),
@@ -50,7 +62,7 @@ fn main() {
             let handle = app
                 .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
                     let workspace = cx.new(|cx| {
-                        let update = sample::sample(scenario);
+                        let update = scenario.map_or_else(connecting, sample::sample);
                         let mut view = Workspace::new(update.observation.clone(), window, cx);
                         view.receive(update, cx);
                         view.bind(window, cx, |_, _| {});
