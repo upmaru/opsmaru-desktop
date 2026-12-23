@@ -377,7 +377,7 @@ Checked on Apple Silicon with Macus `f717d0d` and two real pairs: the archive th
 
 In the last case assembly stopped before it ran any command. It created no output, and an existing app stayed as it was.
 
-Not covered here: assembly, signatures and rollback with the new inventory, which are task 6.1.
+Not covered here: assembly, signatures and rollback with the new inventory. Macus has since [recorded those results](https://github.com/upmaru/macus/blob/03e2bf004cec5b073c0afdae69e5fa3247bcdc5c/Packaging/app/README.md#results-for-the-december-22-development-pair) for task 6.1.
 
 ## Client verification (5.1, 5.2, 5.3)
 
