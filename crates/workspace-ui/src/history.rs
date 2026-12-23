@@ -146,7 +146,7 @@ struct Controls {
 }
 
 impl Controls {
-    fn new(rows: Requests, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    fn new(rows: Requests, focus: bool, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(w, cx)
                 .placeholder("Filter requests")
@@ -181,7 +181,9 @@ impl Controls {
                 cx.notify();
             }
         });
-        w.focus(&input.focus_handle(cx), cx);
+        if focus {
+            w.focus(&input.focus_handle(cx), cx);
+        }
         Self {
             input,
             table,
@@ -280,6 +282,28 @@ impl History {
             AccessSource::Saved | AccessSource::CatchingUp | AccessSource::Live
         )
     }
+
+    /// Whether the filter and table exist.
+    pub(super) fn shown(&self) -> bool {
+        self.controls.is_some()
+    }
+
+    /// The filter, the table and, while it has focus, a menu of the filter.
+    pub(super) fn focus_handles(&self, w: &Window, cx: &App) -> Vec<FocusHandle> {
+        let Some(c) = &self.controls else {
+            return Vec::new();
+        };
+        let mut handles = vec![c.input.focus_handle(cx), c.table.focus_handle(cx)];
+        if c.input.read(cx).has_selection_focus(w, cx) {
+            handles.extend(w.focused(cx));
+        }
+        handles
+    }
+
+    pub(super) fn has_focus(&self, w: &Window, cx: &App) -> bool {
+        self.focus_handles(w, cx).iter().any(|h| h.is_focused(w))
+    }
+
     fn cancel(&mut self) {
         if let Some(ticket) = self.pending.take() {
             ticket.store(true, Ordering::Relaxed);
@@ -418,6 +442,7 @@ impl History {
 
     pub(super) fn panel(
         &mut self,
+        focus_filter: bool,
         w: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> impl IntoElement + use<> {
@@ -436,7 +461,7 @@ impl History {
         }
         let controls = self
             .controls
-            .get_or_insert_with(|| Controls::new(self.data.rows.clone(), w, cx));
+            .get_or_insert_with(|| Controls::new(self.data.rows.clone(), focus_filter, w, cx));
         let table = controls.table.read(cx);
         let count = table.delegate().rows.len();
         let ring = theme::focus_ring(&controls.table.focus_handle(cx), w, cx);

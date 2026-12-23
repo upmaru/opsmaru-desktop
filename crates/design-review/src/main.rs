@@ -487,13 +487,9 @@ mod interactions {
         assert!(click(window, "Pin sample").contains("Sample unpinned"));
     }
 
-    #[gpui_kit::test]
-    fn keyboard_pin_survives_appearance_changes(cx: &mut TestAppContext) {
-        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
-        let window = open_review(cx);
-        assert!(click(window, "Gallery").contains("Sample unpinned"));
-        // Kit mouse clicks preserve focus. Traverse the three appearance
-        // choices and four page tabs to reach the first gallery control.
+    /// Focus the first control after the toolbar. Kit mouse clicks preserve
+    /// focus, so traverse the three appearance choices and four page tabs.
+    fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
             for _ in 0..(3 + 4 + 1) {
@@ -501,6 +497,10 @@ mod interactions {
             }
         });
         window.run_until_parked();
+    }
+
+    fn press_space(window: &mut VisualTestContext) -> String {
+        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
         let keystroke = window
             .update(|_, cx| Keystroke::parse_with_os("space", cx.platform_info().os).unwrap());
         window.simulate_event(KeyDownEvent {
@@ -509,7 +509,32 @@ mod interactions {
             prefer_character_input: false,
         });
         window.simulate_event(KeyUpEvent { keystroke });
-        assert!(labels(window).contains("Sample pinned"));
+        labels(window)
+    }
+
+    #[gpui_kit::test]
+    fn next_scenario_keeps_focus_while_history_comes_and_goes(cx: &mut TestAppContext) {
+        use super::{SCENARIOS, sample::source};
+        use observation::AccessSource::*;
+        let window = open_review(cx);
+        assert!(click(window, "Access history").contains("Filter requests"));
+        focus_first_control(window);
+        let button = window.update(|w, cx| w.focused(cx)).unwrap();
+        for step in 1..=SCENARIOS.len() {
+            let (name, scenario) = SCENARIOS[step % SCENARIOS.len()];
+            let tree = press_space(window);
+            let shown = matches!(source(scenario), Saved | CatchingUp | Live);
+            assert_eq!(tree.contains("Filter requests"), shown, "{name}");
+            window.update(|w, _| assert!(button.is_focused(w), "{name}"));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn keyboard_pin_survives_appearance_changes(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        assert!(click(window, "Gallery").contains("Sample unpinned"));
+        focus_first_control(window);
+        assert!(press_space(window).contains("Sample pinned"));
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let tree = appearance(window, mode);
             assert!(tree.contains("Component gallery") && tree.contains("Sample pinned"));

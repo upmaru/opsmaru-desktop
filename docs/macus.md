@@ -12,7 +12,7 @@ The packaged app also exposes a separate [read-only helper diagnostic](macus-hel
 
 The window and Mac menu share a runtime subscription. Close the window to keep the menu status, choose **Show Macus** to return, or **Quit Macus** to end observation. Launch with `--no-menu` for a window alone. When the runtime is ready during an upgrade, check the phase and instance access separately. A stale snapshot is the previous authenticated reading.
 
-Select **Access history** to focus the request filter once access is verified. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Overview.
+Select **Access history** to focus the request filter once access is verified. If access is lost while you use the filter or table, focus moves to **Access history** in the sidebar and returns to the filter with access. Focus anywhere else stays where it is. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Overview.
 
 | Source | What you can see |
 | --- | --- |
