@@ -203,7 +203,7 @@ Checked at `4018102` on macOS 27.2.1 with real pointer input. A temporary progra
 
 This was one Dark appearance on one display. The product itself was not opened.
 
-Not covered here: square and rounded corners from a Linux compositor; [x86-64 Linux](#x86-64-linux-results) pixels; speech and reading order in VoiceOver and Orca; and installed products.
+Not covered here: rounded corners from a Linux compositor; [x86-64 Linux](#x86-64-linux-results) test pixels; [square corners and Orca](#native-wayland-and-orca-52), which are recorded separately; speech and reading order in VoiceOver; and installed products.
 
 ## Full request time (3.3)
 
@@ -309,7 +309,7 @@ The Linux runner has no graphics adapter, so the tests for 2.2, 2.3, 3.1 and 3.2
 
 The mark was redrawn after `6b2c1f3`. The same test passed with the new mark in run [51057103908](https://github.com/upmaru/opsmaru-desktop/actions/runs/51057103908) at `cc7d07f`.
 
-These are fixture, layout and build results. They do not cover native Wayland on hardware, Orca or installed products.
+These are fixture, layout and build results. They do not cover [native Wayland and Orca](#native-wayland-and-orca-52), which are recorded separately, or installed products.
 
 ## Candidate inventory (4.1)
 
@@ -379,9 +379,9 @@ In the last case assembly stopped before it ran any command. It created no outpu
 
 Not covered here: assembly, signatures and rollback with the new inventory, which are task 6.1.
 
-## Client verification (5.1, 5.3)
+## Client verification (5.1, 5.2, 5.3)
 
-Both use `cc7d07f`, the merged revision with every view change in this file.
+All three use `cc7d07f`, the merged revision with every view change in this file.
 
 ### Locked checks (5.1)
 
@@ -394,6 +394,36 @@ CI run [51057103908](https://github.com/upmaru/opsmaru-desktop/actions/runs/5105
 | Candidate build and round trip | Passed, 35,358,112 bytes | Passed, 62,740,568 bytes |
 
 The counts come from the test harness. The six platform test programs in `workspace-ui` also passed, and they skip rendered pixels on the Linux runner. These are fixture and build results.
+
+### Native Wayland and Orca (5.2)
+
+Checked at `cc7d07f` on x86-64 Omarchy with Linux 7.3 and an NVIDIA GPU. The debug build used the system's Rust 1.100.1, not the pinned 1.100.0. Each run had its own Sway 1.12 session with a headless output, XWayland disabled and no shell plugin. Sway reported the window as `xdg_shell`. Orca 51.2 ran over AT-SPI 2.62.2, and Speech Dispatcher sent its audio to a silent device. The announcements below come from Orca's speech log. Nobody listened to them. Host Grotesk was not installed, so the text used the embedded files.
+
+| Item | Result |
+| --- | --- |
+| Fonts | Regular, Medium and SemiBold looked distinct in names, headings and body text. Times used JetBrains Mono. By eye only. |
+| Mark | The current mark was drawn beside the product name in Light and Dark, at scale factors 1 and 2. By eye only. |
+| Square corners | A temporary program, not in the repository, opened the shared workspace window. In Light at scale 1 and Dark at scale 2, the corner pixels were the plain sidebar and page colors, and the pixels just outside were the backdrop. |
+| Focus | Tab visited every control on Overview once, in the order Orca announced, and returned to the start. The controls viewed had a visible ring. |
+| Names | Orca named the Workspace landmark, the Appearance group and each control with its role. It said which page and appearance were selected. |
+| Status changes | At 800 × 540, each of the nine steps from Starting to Upgrading was announced once with its connection, health and freshness. Switching to Dark while interrupted did not repeat the warning. |
+| Filter | At 960 × 640, `post` announced 5,000 requests, and Down announced requests 1 and 2. `zzz` announced no matches. Escape restored 50,000, and a second Escape returned to Overview. At 1100 × 760, the query and the second selection survived a switch to Dark. |
+| History access | Orca announced catching up, saved, live, cannot verify, checking access, incompatible version and access denied. It can miss history [that returns](#returning-history-is-not-announced). |
+| Graph and Logs | Each selected node was announced with its description. Errors only announced the change from 50,000 to 5,000 samples. |
+
+AT-SPI logged an unknown signature for AddAccessible during the run, as in the [earlier review](design-verification.md#native-wayland-and-orca).
+
+#### Focus moves when history access changes
+
+With Access history open and focus on **Next scenario**, losing history access moved focus to **Access history** in the sidebar. When access returned, focus moved to the filter. At `cc7d07f` the workspace did this without checking where focus was. This behavior predates the design change. In one of two runs Orca did not say "Saved history" after focus moved to the filter.
+
+[#36](https://github.com/upmaru/opsmaru-desktop/pull/36) has since fixed the focus moves. Its tests cover **Next scenario** and the appearance selector. Checked again with Orca at `6d73d35`, which includes the fix, in the same kind of session at 1100 × 760. In each of three runs, **Next scenario** kept focus through all ten steps, and Orca said "Saved history" when the connection was interrupted.
+
+#### Returning history is not announced
+
+The same three runs showed another problem, which is not fixed. When history came back after it had been removed, Orca said nothing. This happened both times in each run: from "Cannot verify local history" to saved history, and from "Access denied" to live history. The workspace did send the announcement. It removes its history announcement region along with the table and later adds it back under the same identity. Orca's log shows it ignoring that region as a defunct object. A region that stays in place while history comes and goes should avoid this.
+
+Not covered here: rounded compositor corners, which task 3.1 still needs; reading the page with Orca's own navigation commands, including the heading and the loss marker; the live desktop session; and installed products.
 
 ### Blur and accessibility settings on Apple Silicon (5.3)
 
