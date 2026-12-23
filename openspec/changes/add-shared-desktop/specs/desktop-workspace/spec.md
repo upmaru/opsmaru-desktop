@@ -53,6 +53,17 @@ The workspace SHALL limit its controls to supported capabilities, allow keyboard
 - **WHEN** data changes while the selected row remains present
 - **THEN** focus stays with that row and a screen reader can identify the selection and current connection state
 
+#### Scenario: History access changes during keyboard use
+
+- **WHEN** Access history gains or loses access while focus is on a control that remains, such as the appearance selector
+- **THEN** focus stays on that control
+
+#### Scenario: Focused history is removed
+
+- **WHEN** the filter or table has focus and Access history loses access
+- **THEN** focus moves to the Access history sidebar page, or to Overview if the product no longer offers history
+- **AND** if access returns while focus is still there, focus moves to the filter
+
 #### Scenario: Unsupported capability
 
 - **WHEN** a local service exposes status only

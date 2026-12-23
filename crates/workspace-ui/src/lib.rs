@@ -166,7 +166,13 @@ pub struct Workspace {
     observe: Option<Box<dyn Fn(bool, bool)>>,
     visible: bool,
     removed: bool,
-    restore_focus: bool,
+    /// Everything in the history last shown that can hold focus. It outlives
+    /// the controls until the next render, which moves focus if they had it.
+    history_focus: Vec<FocusHandle>,
+    /// The history page holds focus for a filter that is not there yet: the
+    /// owner has just opened the page, or the previous filter or table had
+    /// focus. Ends when focus moves elsewhere.
+    awaiting_filter: bool,
     scroll: gpui_kit::ScrollHandle,
     embedded: bool,
     check: installation::Check,
@@ -204,7 +210,8 @@ impl Workspace {
             observe: None,
             visible: true,
             removed: false,
-            restore_focus: false,
+            history_focus: Vec::new(),
+            awaiting_filter: false,
             scroll: Default::default(),
             embedded: false,
             check: Default::default(),
@@ -281,11 +288,7 @@ impl Workspace {
                 }),
                 _ => update.access,
             };
-            let had_controls = !self.history.blocked();
             self.history.update(access, cx);
-            if had_controls && self.history.blocked() {
-                self.restore_focus = true;
-            }
         }
     }
 
@@ -317,14 +320,10 @@ impl Workspace {
                 Connection::Denied | Connection::Incompatible
             )
         {
-            if self.page == 2 && !self.history.blocked() {
-                self.restore_focus = true;
-            }
             self.history = history::History::default();
             self.removed = self.page >= self.page_count();
             if self.removed {
                 self.page = 0;
-                self.restore_focus = true;
             }
             if product_changed {
                 self.interest();
@@ -352,20 +351,35 @@ impl Workspace {
         }
         self.interest();
         window.focus(&self.focus[index], cx);
+        self.awaiting_filter = index == 2;
         cx.notify();
+    }
+
+    /// Move focus to the open page if the control that had it is gone. Focus
+    /// anywhere else is the owner's choice, so leave it there.
+    fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let history_gone = !self.history.has_focus(window, cx)
+            && self.history_focus.iter().any(|h| h.is_focused(window));
+        let page_gone = self.page_count() < 3
+            && [&self.inspect[1], &self.focus[2]]
+                .iter()
+                .any(|h| h.is_focused(window));
+        if page_gone {
+            self.removed = true;
+            self.scroll.set_offset(Default::default());
+        }
+        if history_gone || page_gone {
+            window.focus(&self.focus[self.page], cx);
+            self.awaiting_filter = self.page == 2;
+        }
+        // Once the filter exists, the page has focus for itself.
+        self.awaiting_filter &= !self.history.shown() && self.focus[2].is_focused(window);
     }
 }
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.page_count() < 3 && self.inspect[1].is_focused(window) {
-            self.restore_focus = true;
-            self.removed = true;
-            self.scroll.set_offset(Default::default());
-        }
-        if std::mem::take(&mut self.restore_focus) {
-            window.focus(&self.focus[self.page], cx);
-        }
+        self.keep_focus(window, cx);
         let p = palette(cx);
         let status = panel::Status::new(&self.observation, p);
         let content = if self.page == 2 {
@@ -385,11 +399,14 @@ impl Render for Workspace {
                     ))
                     .into_any_element()
             } else {
-                self.history.panel(window, cx).into_any_element()
+                self.history
+                    .panel(self.awaiting_filter, window, cx)
+                    .into_any_element()
             }
         } else {
             self.panel(&status, p, cx).into_any_element()
         };
+        self.history_focus = self.history.focus_handles(window, cx);
         div()
             .size_full()
             .flex()

@@ -510,3 +510,214 @@ fn loss_markers_keep_search_text_order_selection_and_bounded_rendering(cx: &mut 
         w.update(|_, cx| assert!(table.read(cx).delegate().rendered < 4000));
     }
 }
+
+type TestWindow<'a> = &'a mut VisualTestContext;
+
+/// The workspace below the appearance selector, with saved history open and
+/// focus on its filter.
+fn open_below_selector(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Desktop<Workspace>>,
+    Entity<Workspace>,
+    TestWindow<'_>,
+) {
+    cx.update(crate::initialize);
+    let mut workspace = None;
+    let (desktop, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| {
+            let mut view = Workspace::new(observe(Event::Offline), w, cx);
+            view.bind(w, cx, |_, _| {});
+            view.select(2, w, cx);
+            view
+        });
+        workspace = Some(view.clone());
+        Desktop::new(view, WindowLayout::Sidebar, w, cx)
+    });
+    w.simulate_accessibility_activation();
+    let view = workspace.unwrap();
+    allow(&view, w);
+    assert!(filter_focused(&view, w));
+    (desktop, view, w)
+}
+
+fn allow(view: &Entity<Workspace>, w: TestWindow) {
+    view.update(w, |v, cx| {
+        v.receive(saved(prior(), &Default::default()), cx)
+    });
+    assert!(tree(w).contains("/prior-record"));
+}
+
+/// Every update that takes history away while its page stays open.
+fn blocked() -> Vec<Update> {
+    let mut updates = Vec::new();
+    for source in [
+        AccessSource::Checking,
+        AccessSource::Unsafe,
+        AccessSource::Denied,
+    ] {
+        let mut update = saved(prior(), &Default::default());
+        update.access.as_mut().unwrap().source = source;
+        updates.push(update);
+    }
+    for event in [Event::Missing, Event::Denied, Event::Incompatible] {
+        let mut update = saved(prior(), &Default::default());
+        update.observation = observe(event);
+        update.access = None;
+        updates.push(update);
+    }
+    updates
+}
+
+fn block(view: &Entity<Workspace>, w: TestWindow, update: Update) {
+    view.update(w, |v, cx| v.receive(update, cx));
+    let labels = tree(w);
+    assert!(!labels.contains("Filter requests") && !labels.contains("/prior-record"));
+}
+
+fn focus(w: TestWindow, handle: &FocusHandle) {
+    w.update(|w, cx| w.focus(handle, cx));
+    tree(w);
+    assert!(w.update(|w, _| handle.is_focused(w)));
+}
+
+fn page(view: &Entity<Workspace>, w: TestWindow, index: usize) -> FocusHandle {
+    w.update(|_, cx| view.read(cx).focus[index].clone())
+}
+
+fn filter_focused(view: &Entity<Workspace>, w: TestWindow) -> bool {
+    w.update(|w, cx| {
+        let c = view.read(cx).history.controls.as_ref();
+        c.is_some_and(|c| c.input.focus_handle(cx).is_focused(w))
+    })
+}
+
+#[gpui_kit::test]
+fn access_changes_leave_focus_on_the_appearance_selector(cx: &mut TestAppContext) {
+    let (desktop, view, w) = open_below_selector(cx);
+    let options = w.update(|_, cx| desktop.read(cx).focus.clone());
+    for (i, update) in blocked().into_iter().enumerate() {
+        let option = &options[i % options.len()];
+        focus(w, option);
+        block(&view, w, update);
+        assert!(w.update(|w, _| option.is_focused(w)), "blocked, {i}");
+        allow(&view, w);
+        assert!(w.update(|w, _| option.is_focused(w)), "allowed, {i}");
+    }
+    let option = &options[1];
+    focus(w, option);
+    // Another reader replaces the filter and table in one update.
+    view.update(w, |v, cx| {
+        let mut update = saved(prior(), &Default::default());
+        update.observation = Observation::new(Product::Macus, "Other");
+        v.receive(update, cx);
+    });
+    tree(w);
+    assert!(w.update(|w, _| option.is_focused(w)), "replaced");
+    // A hidden window drops its history and reads it again when it returns.
+    w.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+    w.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
+    tree(w);
+    allow(&view, w);
+    assert!(w.update(|w, _| option.is_focused(w)), "shown again");
+    // The page itself goes away.
+    view.update(w, |v, cx| {
+        v.replace(Observation::new(Product::Omacus, "Other"), cx)
+    });
+    assert!(tree(w).contains("History is unavailable"));
+    w.update(|w, cx| {
+        assert_eq!(view.read(cx).page, 0);
+        assert!(option.is_focused(w), "removed");
+    });
+}
+
+#[gpui_kit::test]
+fn history_that_arrives_after_the_owner_moved_on_leaves_focus(cx: &mut TestAppContext) {
+    let (desktop, view, w) = open_below_selector(cx);
+    let option = w.update(|_, cx| desktop.read(cx).focus[0].clone());
+    block(&view, w, blocked().remove(0));
+    view.update_in(w, |v, w, cx| v.select(2, w, cx));
+    tree(w);
+    focus(w, &option);
+    allow(&view, w);
+    assert!(w.update(|w, _| option.is_focused(w)));
+}
+
+#[gpui_kit::test]
+fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppContext) {
+    let (_, view, w) = open_below_selector(cx);
+    let history = page(&view, w, 2);
+    let menu = w.update(|_, cx| cx.focus_handle());
+    for part in ["filter", "table", "filter menu"] {
+        for (i, update) in blocked().into_iter().enumerate() {
+            let handle = w.update(|_, cx| {
+                let c = view.read(cx).history.controls.as_ref().unwrap();
+                let (input, table) = (c.input.clone(), c.table.clone());
+                match part {
+                    "filter" => input.focus_handle(cx),
+                    "table" => table.focus_handle(cx),
+                    // Kit links a menu that it draws itself to the filter.
+                    _ => {
+                        input.update(cx, |input, cx| {
+                            input.set_selection_focus(Some(menu.clone()), cx)
+                        });
+                        menu.clone()
+                    }
+                }
+            });
+            focus(w, &handle);
+            block(&view, w, update);
+            assert!(w.update(|w, _| history.is_focused(w)), "{part}, {i}");
+            allow(&view, w);
+            assert!(filter_focused(&view, w), "{part}, {i}");
+        }
+    }
+    // Other rows replace the filter and table in one update.
+    view.update(w, |v, cx| {
+        let mut update = saved(prior(), &Default::default());
+        update.observation = Observation::new(Product::Macus, "Other");
+        v.receive(update, cx);
+    });
+    tree(w);
+    assert!(filter_focused(&view, w));
+    w.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+    w.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
+    tree(w);
+    allow(&view, w);
+    assert!(filter_focused(&view, w));
+}
+
+#[gpui_kit::test]
+fn returning_history_leaves_a_page_the_owner_chose(cx: &mut TestAppContext) {
+    let (_, view, w) = open_below_selector(cx);
+    let [overview, history] = [0, 2].map(|i| page(&view, w, i));
+    // Focus follows the filter out, then the owner moves it.
+    block(&view, w, blocked().remove(1));
+    assert!(w.update(|w, _| history.is_focused(w)));
+    focus(w, &overview);
+    allow(&view, w);
+    assert!(w.update(|w, _| overview.is_focused(w)));
+    // The owner moves to the open page, which holds focus for itself.
+    focus(w, &history);
+    block(&view, w, blocked().remove(1));
+    assert!(w.update(|w, _| history.is_focused(w)));
+    allow(&view, w);
+    assert!(w.update(|w, _| history.is_focused(w)));
+}
+
+#[gpui_kit::test]
+fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
+    let (_, view, w) = open_below_selector(cx);
+    view.update_in(w, |v, w, cx| v.select(1, w, cx));
+    tree(w);
+    let [connection, history] = [1, 2].map(|i| page(&view, w, i));
+    focus(w, &history);
+    view.update(w, |v, cx| {
+        v.replace(Observation::new(Product::Omacus, "Other"), cx)
+    });
+    assert!(!tree(w).contains("Access history"));
+    w.update(|w, cx| {
+        assert_eq!(view.read(cx).page, 1);
+        assert!(connection.is_focused(w));
+    });
+}

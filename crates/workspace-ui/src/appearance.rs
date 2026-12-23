@@ -54,7 +54,7 @@ pub struct Desktop<V: Render> {
     content: Entity<V>,
     layout: WindowLayout,
     choice: Choice,
-    focus: [FocusHandle; 3],
+    pub(crate) focus: [FocusHandle; 3],
 }
 
 impl<V: Render> Desktop<V> {
