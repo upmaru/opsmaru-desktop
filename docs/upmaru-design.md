@@ -415,7 +415,9 @@ AT-SPI logged an unknown signature for AddAccessible during the run, as in the [
 
 #### Focus moves when history access changes
 
-With Access history open and focus on **Next scenario**, losing history access moved focus to **Access history** in the sidebar. When access returned, focus moved to the filter. The workspace does this without checking where focus was, so it should also move focus away from the appearance selector in the product. In one of two runs Orca did not say "Saved history" after focus moved to the filter. This behavior predates the design change and is not fixed here.
+With Access history open and focus on **Next scenario**, losing history access moved focus to **Access history** in the sidebar. When access returned, focus moved to the filter. At `cc7d07f` the workspace did this without checking where focus was. This behavior predates the design change. In one of two runs Orca did not say "Saved history" after focus moved to the filter.
+
+[#36](https://github.com/upmaru/opsmaru-desktop/pull/36) has since fixed the focus moves. Its tests cover **Next scenario** and the appearance selector. The fix has not been checked with Orca, and the missed "Saved history" announcement is still open.
 
 Not covered here: rounded compositor corners, which task 3.1 still needs; reading the page with Orca's own navigation commands, including the heading and the loss marker; the live desktop session; and installed products.
 
