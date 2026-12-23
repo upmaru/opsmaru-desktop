@@ -42,3 +42,22 @@ shasum -a 256 App/Tests/MacusAppCoreTests/Fixtures/live-frames.json
 ```
 
 The reference run passed 30 tests. Run `cargo test --locked -p macus-observer` and `cargo test --locked -p workspace-ui` in this repository. These are fixture and headless client checks. Installed service compatibility, VoiceOver, menu usability, performance and signed packaging require separate qualification.
+
+### Instance list
+
+The `instances` topic follows [Macus cfde3dd](https://github.com/upmaru/macus/tree/cfde3dd11a15e0306c7e35386d15a57697e9c69b), a later revision than the sources above.
+
+- `server/lib/macus_web/instances_channel.ex` defines who may join, the join replies and the messages.
+- `server/lib/macus/live/instances.ex` defines the fields of an instance and when the list is unavailable.
+- `server/test/macus_web/instances_channel_test.exs` gives the expected exchanges.
+
+[instances-messages.json](../crates/macus/tests/fixtures/instances-messages.json) was written from that source with synthetic instances. It was not recorded from a server. The list has not been checked against a real Macus.
+
+Joining needs a client certificate that Macus trusts with the `incus` scope. The owner-local credential is not enough. This build has no certificate, so the app never joins the topic and does not show the [Instances page](overview.md#instances). The tests use the fixture and a local test server. They shorten the 10-second limit below to one second and do not run the longer waits.
+
+- The client joins only while the Instances page is open in a visible window. The menu never joins. Opening another page, or hiding or closing the window, leaves the topic and drops the list.
+- A complete list replaces every row. Other messages add, change or remove single rows, identified by project and name. Once a list is not current, only a complete list makes it current again. The client does not poll.
+- If only this topic is lost, or a join fails or gets no answer within 10 seconds, the last rows are marked as not current. The client joins again on the same connection after 1 second, then doubles the wait up to 30 seconds. A current list resets the wait. Runtime status continues.
+- If Macus answers that this app is not trusted, the rows are cleared. The client does not ask again on that connection. Any other failed join is tried again as above. A server without the topic counts as unsupported.
+- A message with another version, or with a missing or mistyped field, stops only the list. The client leaves the topic and keeps the last rows as not current. It asks again when the owner reopens the page or the connection is made again. Runtime status continues.
+- The page gets at most 10,000 rows, the first by project and name, and whether there are more. The client reads messages up to 16 MiB. A larger list ends the connection once. The client then reconnects without the list and asks again only when the owner reopens the page. Unknown types and statuses stay as received.

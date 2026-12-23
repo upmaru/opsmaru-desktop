@@ -299,10 +299,6 @@ impl History {
         handles
     }
 
-    pub(super) fn has_focus(&self, w: &Window, cx: &App) -> bool {
-        self.focus_handles(w, cx).iter().any(|h| h.is_focused(w))
-    }
-
     fn cancel(&mut self) {
         if let Some(ticket) = self.pending.take() {
             ticket.store(true, Ordering::Relaxed);

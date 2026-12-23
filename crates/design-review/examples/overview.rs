@@ -6,7 +6,9 @@ use gpui_kit::{
     Context, Entity, HeadlessAppContext, IntoElement, Keystroke, Render, Window, div, prelude::*,
     px, rgb, size,
 };
-use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot, Update};
+use observation::{
+    Event, Health, InstanceState, Instances, Observation, PROTOCOL, Product, Snapshot, Update,
+};
 use std::{future::ready, path::PathBuf, rc::Rc, sync::Arc};
 use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
@@ -39,14 +41,16 @@ fn connecting() -> Update {
         observation,
         detail: String::new(),
         access: None,
+        instances: None,
     }
 }
 
 /// The keys that reach each frame from the one before it. The end of Overview
 /// shows the Inspect cards, which stack in the smaller window.
-const FRAMES: [(&str, &str); 4] = [
+const FRAMES: [(&str, &str); 5] = [
     ("overview", ""),
     ("overview-end", "end"),
+    ("instances", "down"),
     ("connection", "down"),
     ("history", "down"),
 ];
@@ -69,10 +73,23 @@ fn long_names() -> Update {
             access_history: true,
         }),
     );
+    let mut rows = sample::instance_rows();
+    for row in &mut rows[..2] {
+        row.project = "sample-project-with-a-long-name-".repeat(6);
+        row.name = "sample-instance-with-a-long-name-".repeat(6);
+        row.kind = "sample-type-with-a-long-name-".repeat(6);
+        row.status = "Sample status with a long name ".repeat(6);
+        row.image = Some("Sample image with a long name ".repeat(6));
+    }
     Update {
         observation,
         detail: String::new(),
         access: None,
+        instances: Some(Instances {
+            state: InstanceState::Current,
+            rows: rows.into_iter().map(Arc::new).collect(),
+            more: false,
+        }),
     }
 }
 
@@ -104,10 +121,13 @@ fn main() {
             None if long => long_names(),
             None => connecting(),
         };
-        // Overview shows every state. These five also show the other pages.
+        // Overview shows every connection state. These five also show the other
+        // pages, and the states of the list need only theirs.
         let every_page = long || matches!(scenario, Some(Healthy | Interrupted | Missing | Denied));
         let frames = if every_page {
             &FRAMES[..]
+        } else if scenario.is_some_and(|s| s.list_only()) {
+            &FRAMES[2..3]
         } else {
             &FRAMES[..1]
         };
@@ -126,6 +146,7 @@ fn main() {
                         let mut view = Workspace::new(first.observation.clone(), window, cx);
                         view.receive(first, cx);
                         view.bind(window, cx, |_, _| {});
+                        view.offer_instances(|| {}, cx);
                         if long {
                             view.present(installation(), cx);
                         }
@@ -149,12 +170,15 @@ fn main() {
                     }
                 })
                 .unwrap();
-                if page == "history" {
+                // The workspace keeps the data of these pages only while open.
+                if matches!(page, "instances" | "history") {
                     let mut update = update();
-                    update.access = Some(observation::Access {
-                        source: sample::source(scenario.unwrap_or(Healthy)),
-                        ..sample::history(1000)
-                    });
+                    if page == "history" {
+                        update.access = Some(observation::Access {
+                            source: sample::source(scenario.unwrap_or(Healthy)),
+                            ..sample::history(1000)
+                        });
+                    }
                     app.update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
                 }
                 for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {

@@ -16,7 +16,7 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod sample;
-use sample::{SCENARIOS, sample};
+use sample::{SCENARIOS, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
         "Gateway",
@@ -77,19 +77,33 @@ impl Review {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Mirror the adapter's interest signal. Deliver the fixture after the
         // workspace update, so opening history uses the production navigation.
-        let requested = std::rc::Rc::new(std::cell::Cell::new(false));
+        let requested = std::rc::Rc::new(std::cell::Cell::new(None));
         let interest = requested.clone();
+        // The adapter would ask Macus here. The review shows that step.
+        let connecting = std::rc::Rc::new(std::cell::Cell::new(false));
+        let connect = connecting.clone();
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
-            view.bind(window, cx, move |visible, history| {
-                interest.set(visible && history)
+            view.bind(window, cx, move |visible, page| {
+                interest.set(visible.then_some(page))
             });
+            view.offer_instances(move || connect.set(true), cx);
             view
         });
         cx.observe(&workspace, move |this, _, cx| {
-            if requested.take() {
+            use observation::Page::{History, Instances};
+            let opened = requested.take();
+            if opened == Some(History) {
                 this.history.get_or_insert_with(|| sample::history(ROWS));
+            }
+            let connect = connecting.take();
+            if connect {
+                let enrolling = |s: &(_, Scenario)| s.1 == Scenario::Enrolling;
+                this.scenario = SCENARIOS.iter().position(enrolling).unwrap();
+                cx.notify();
+            }
+            if connect || matches!(opened, Some(History | Instances)) {
                 this.publish(cx);
             }
         })
@@ -556,7 +570,7 @@ mod interactions {
     #[gpui_kit::test]
     fn workspace_keeps_its_header_below_the_review_toolbar(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        for page in ["Overview", "Connection", "Access history"] {
+        for page in ["Overview", "Instances", "Connection", "Access history"] {
             let tree = click(window, page);
             // Only headings have a level.
             assert_eq!(tree.matches(r#""level": 1"#).count(), 1, "{page}: {tree}");
@@ -579,19 +593,26 @@ mod interactions {
         window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
         labels(window);
         for page in ["Overview", "Connection"] {
-            click(window, page);
+            let mut tree = click(window, page);
             for (name, scenario) in SCENARIOS {
+                // These repeat Healthy here, so one look is enough. The test
+                // of the Instances page covers what they add.
+                if scenario.list_only() {
+                    let status = "Connected. Service health: Ready. Freshness: Current.";
+                    assert!(tree.contains(name) && tree.contains(status), "{name}");
+                    assert!(tree.contains("Target: Cedar Lab 07"), "{name}");
+                    tree = click(window, "Next scenario");
+                    continue;
+                }
                 let status = match scenario {
                     Starting => "Connected. Service health: Starting. Freshness: Current.",
-                    Healthy | Recovered | Upgrading => {
-                        "Connected. Service health: Ready. Freshness: Current."
-                    }
                     Interrupted => "Connection lost. Last known health: Ready. Freshness: Stale.",
                     Denied => "Access denied.",
                     Missing => "Setup required.",
                     Offline => "Offline.",
                     Unavailable => "Adapter unavailable.",
                     Incompatible => "Incompatible version.",
+                    _ => "Connected. Service health: Ready. Freshness: Current.",
                 };
                 for mode in [ThemeMode::Dark, ThemeMode::Light] {
                     let tree = appearance(window, mode);
@@ -632,13 +653,79 @@ mod interactions {
                             && banner.bottom() <= window.debug_bounds("summary").unwrap().top()
                     );
                 }
-                click(window, "Next scenario");
+                tree = click(window, "Next scenario");
             }
         }
         assert!(click(window, "Graph").contains("Accepts the local read request"));
         assert!(click(window, "Runtime").contains("Reports service health"));
         assert!(appearance(window, ThemeMode::Dark).contains("Reports service health"));
         assert!(click(window, "Status").contains("Healthy"));
+    }
+
+    #[gpui_kit::test]
+    fn every_scenario_on_the_instances_page(cx: &mut TestAppContext) {
+        use super::{SCENARIOS, sample::Scenario::*};
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
+        labels(window);
+        let mut tree = click(window, "Instances");
+        for (name, scenario) in SCENARIOS {
+            // The title, and whether the page offers to connect and has rows.
+            let (title, button, rows) = match scenario {
+                Healthy | Recovered => ("Live list", false, true),
+                Interrupted | Upgrading | Closed => ("Last known list", false, true),
+                Starting => ("No current list", false, false),
+                Unenrolled => ("Not connected to workloads", true, false),
+                Enrolling => ("Connecting to workloads", true, false),
+                DockerOnly => ("Could not connect to workloads", true, false),
+                Untrusted => ("Access to workloads was removed", true, false),
+                Pending => ("Waiting for the first list", false, false),
+                Empty => ("No instances", false, false),
+                // The gateway itself does not answer.
+                Missing => ("Setup required", false, false),
+                Offline => ("Offline", false, false),
+                Unavailable => ("Adapter unavailable", false, false),
+                Incompatible => ("Incompatible version", false, false),
+                Denied => ("Access denied", false, false),
+            };
+            let check = |window: &mut VisualTestContext, tree: &str, at: &str| {
+                let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
+                assert!(label(name) && label(title), "{name} {at}: {tree}");
+                assert_eq!(label("Connect to workloads"), button, "{name} {at}");
+                assert_eq!(tree.contains("sample-engine"), rows, "{name} {at}");
+                let mut drawn = |id| window.debug_bounds(id).is_some();
+                assert!(drawn("instances-title"), "{name} {at}");
+                assert_eq!(drawn("connect-workloads"), button, "{name} {at}");
+            };
+            check(window, &tree, "on opening");
+            if scenario.list_only() {
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    check(window, &tree, &format!("{mode:?}"));
+                }
+            }
+            tree = click(window, "Next scenario");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn connect_moves_to_the_connecting_scenario(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        let mut tree = click(window, "Instances");
+        for name in ["Unenrolled", "DockerOnly", "Untrusted"] {
+            for _ in super::SCENARIOS {
+                if tree.contains(name) {
+                    break;
+                }
+                tree = click(window, "Next scenario");
+            }
+            assert!(tree.contains(name), "{name}");
+            tree = click(window, "connect-workloads");
+            assert!(
+                tree.contains("Enrolling") && tree.contains("Connecting to workloads"),
+                "{name}: {tree}"
+            );
+        }
     }
 
     #[gpui_kit::test]
@@ -758,7 +845,7 @@ mod interactions {
                 .unwrap();
                 let mut found = BTreeSet::new();
                 // More presses than any page has controls.
-                for _ in 0..14 {
+                for _ in 0..16 {
                     app.run_until_parked();
                     app.update_window(window, |_, w, cx| {
                         w.draw(cx).clear(cx);

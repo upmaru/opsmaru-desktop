@@ -9,7 +9,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) 
     let (view, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(observe(Event::Offline), w, cx);
         view.bind(w, cx, |_, _| {});
-        view.select(2, w, cx);
+        view.select(Page::History, w, cx);
         view
     });
     w.simulate_accessibility_activation();
@@ -25,6 +25,7 @@ fn saved(rows: Requests, context: &observation::AccessContext) -> Update {
             context: context.clone(),
             rows,
         }),
+        instances: None,
     }
 }
 
@@ -87,7 +88,7 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
     let empty = tree(w);
     assert!(empty.contains("No requests recorded") && !empty.contains("No matching requests"));
     w.simulate_keystrokes("escape");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
 }
 
 // Start a real replacement search, then simulate a result already in flight
@@ -137,7 +138,7 @@ fn unauthorized_sources_discard_rows_controls_and_delayed_results(cx: &mut TestA
         for forbidden in ["prior", "Selected 1", "Filter requests", "0 requests"] {
             assert!(!labels.contains(forbidden), "{forbidden}");
         }
-        w.update(|w, cx| assert!(view.read(cx).focus[2].is_focused(w)));
+        w.update(|w, cx| assert!(view.read(cx).focus(Page::History).is_focused(w)));
     }
 }
 
@@ -309,7 +310,7 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
         assert!(c.input.read(cx).value().is_empty() && c.input.focus_handle(cx).is_focused(w));
     });
     w.simulate_keystrokes("escape");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
 }
 
 fn feedback(tree: &str) -> String {
@@ -364,9 +365,14 @@ fn one_live_region_outlasts_history_access_and_page_changes(cx: &mut TestAppCont
         v.receive(saved(prior(), &Default::default()), cx)
     });
     assert_eq!(heard(w, &mut node), "Saved history");
-    for page in [0, 1, 2, 0] {
+    for page in [
+        Page::Overview,
+        Page::Connection,
+        Page::History,
+        Page::Overview,
+    ] {
         view.update_in(w, |v, w, cx| v.select(page, w, cx));
-        let expected = if page == 2 {
+        let expected = if page == Page::History {
             "Checking access"
         } else {
             "Offline. "
@@ -578,7 +584,7 @@ fn open_below_selector(
         let view = cx.new(|cx| {
             let mut view = Workspace::new(observe(Event::Offline), w, cx);
             view.bind(w, cx, |_, _| {});
-            view.select(2, w, cx);
+            view.select(Page::History, w, cx);
             view
         });
         workspace = Some(view.clone());
@@ -631,8 +637,8 @@ fn focus(w: TestWindow, handle: &FocusHandle) {
     assert!(w.update(|w, _| handle.is_focused(w)));
 }
 
-fn page(view: &Entity<Workspace>, w: TestWindow, index: usize) -> FocusHandle {
-    w.update(|_, cx| view.read(cx).focus[index].clone())
+fn page(view: &Entity<Workspace>, w: TestWindow, page: Page) -> FocusHandle {
+    w.update(|_, cx| view.read(cx).focus(page).clone())
 }
 
 fn filter_focused(view: &Entity<Workspace>, w: TestWindow) -> bool {
@@ -676,7 +682,7 @@ fn access_changes_leave_focus_on_the_appearance_selector(cx: &mut TestAppContext
     });
     assert!(tree(w).contains("History is unavailable"));
     w.update(|w, cx| {
-        assert_eq!(view.read(cx).page, 0);
+        assert_eq!(view.read(cx).page, Page::Overview);
         assert!(option.is_focused(w), "removed");
     });
 }
@@ -686,7 +692,7 @@ fn history_that_arrives_after_the_owner_moved_on_leaves_focus(cx: &mut TestAppCo
     let (desktop, view, w) = open_below_selector(cx);
     let option = w.update(|_, cx| desktop.read(cx).focus[0].clone());
     block(&view, w, blocked().remove(0));
-    view.update_in(w, |v, w, cx| v.select(2, w, cx));
+    view.update_in(w, |v, w, cx| v.select(Page::History, w, cx));
     tree(w);
     focus(w, &option);
     allow(&view, w);
@@ -696,7 +702,7 @@ fn history_that_arrives_after_the_owner_moved_on_leaves_focus(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
-    let history = page(&view, w, 2);
+    let history = page(&view, w, Page::History);
     let menu = w.update(|_, cx| cx.focus_handle());
     for part in ["filter", "table", "filter menu"] {
         for (i, update) in blocked().into_iter().enumerate() {
@@ -740,7 +746,7 @@ fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn returning_history_leaves_a_page_the_owner_chose(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
-    let [overview, history] = [0, 2].map(|i| page(&view, w, i));
+    let [overview, history] = [Page::Overview, Page::History].map(|i| page(&view, w, i));
     // Focus follows the filter out, then the owner moves it.
     block(&view, w, blocked().remove(1));
     assert!(w.update(|w, _| history.is_focused(w)));
@@ -758,16 +764,16 @@ fn returning_history_leaves_a_page_the_owner_chose(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
-    view.update_in(w, |v, w, cx| v.select(1, w, cx));
+    view.update_in(w, |v, w, cx| v.select(Page::Connection, w, cx));
     tree(w);
-    let [connection, history] = [1, 2].map(|i| page(&view, w, i));
+    let [connection, history] = [Page::Connection, Page::History].map(|i| page(&view, w, i));
     focus(w, &history);
     view.update(w, |v, cx| {
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
     });
     assert!(!tree(w).contains("Access history"));
     w.update(|w, cx| {
-        assert_eq!(view.read(cx).page, 1);
+        assert_eq!(view.read(cx).page, Page::Connection);
         assert!(connection.is_focused(w));
     });
 }

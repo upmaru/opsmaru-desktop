@@ -25,6 +25,9 @@ use tokio_tungstenite::{
 
 pub type Socket = WebSocketStream<TlsStream<TcpStream>>;
 
+/// The largest message read. A list of 100,000 instances fits.
+pub const MESSAGE_LIMIT: usize = 16 << 20;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     Pin,
@@ -129,8 +132,8 @@ async fn upgrade(endpoint: &Endpoint) -> Result<Socket, Failure> {
     request.headers_mut().insert(SEC_WEBSOCKET_PROTOCOL, header);
     // client_async never follows redirects. Never propagate raw HTTP errors.
     let config = WebSocketConfig::default()
-        .max_frame_size(Some(4 << 20))
-        .max_message_size(Some(4 << 20));
+        .max_frame_size(Some(MESSAGE_LIMIT))
+        .max_message_size(Some(MESSAGE_LIMIT));
     let (socket, response) = client_async_with_config(request, tls, Some(config))
         .await
         .map_err(|e| match e {

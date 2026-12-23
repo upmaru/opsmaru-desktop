@@ -36,7 +36,7 @@ On macOS the frosted sidebar continues behind the native window buttons in both 
 
 The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
 
-Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview.
+Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview. With focus in the Instances table, arrows select a row and Escape clears the selection. Only the offline review shows that page so far.
 
 ### Offline design review
 
@@ -50,7 +50,8 @@ Compare the same workspace in both appearances without a running service.
 
 1. Return to **Status** and open **Connection**. In **Healthy**, switch between **Light** and **Dark**. Check that the target, health and freshness stay the same and **SAMPLE DATA** remains visible.
 2. Choose **Next scenario** twice to pass through **Starting** to **Interrupted**. Compare both appearances again. Both pages show the last known health and stale reading. **Recovered** restores current status after a new authenticated sample.
-3. Continue through **Missing**, **Offline**, **Unavailable**, **Incompatible** and **Denied**. None has a verified target. In **Upgrading**, check that the service is ready while instance access is closed. The next step returns to **Healthy**.
+3. Continue through **Missing**, **Offline**, **Unavailable**, **Incompatible** and **Denied**. None has a verified target. In **Upgrading**, check that the service is ready while instance access is closed.
+4. Open **Instances** and continue from **Unenrolled** to **Closed**. Each step shows another state of the list, and the other pages stay as in **Healthy**. **Connect to workloads** moves to **Enrolling** and contacts nothing. The step after **Closed** returns to **Healthy**. See [the page's states](docs/overview.md#instances).
 
 From **Status** in **Healthy**, open **Access history** for 50,000 synthetic requests in the shared table. Select a row, scroll down and type `sample` in the filter. Switch appearances and check that the selection, filter and visible rows stay in place. Try `POST` for 5,000 matches. **Next scenario** advances through catch-up, saved and live history. **Missing** simulates an unsafe history source and clears the table. See the [source labels and keyboard controls](docs/macus.md).
 

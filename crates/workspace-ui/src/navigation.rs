@@ -29,55 +29,52 @@ impl SidebarItem for Pages {
         let sidebar = theme::sidebar(cx);
         let view = self.0.upgrade().expect("sidebar belongs to the workspace");
         let workspace = view.read(cx);
-        let icons = [
-            IconName::LayoutDashboard,
-            IconName::Globe,
-            IconName::RotateCcwClock,
-        ];
-        let pages = TABS
-            .into_iter()
-            .zip(icons)
-            .take(workspace.page_count())
-            .enumerate()
-            .map(|(index, (label, icon))| {
-                let view = self.0.clone();
-                let selected = workspace.page == index;
-                let color = if selected { p.text } else { sidebar.label };
-                // The open page keeps its full fill under the pointer.
-                let hover = if selected {
-                    sidebar.open
-                } else {
-                    sidebar.hover
-                };
-                let style = ButtonCustomVariant::new(cx)
-                    .foreground(rgb(color).into())
-                    .hover(hover.into())
-                    .active(sidebar.open.into());
-                let focus = &workspace.focus[index];
-                div()
-                    .relative()
-                    .debug_selector(|| label.to_owned())
-                    .child(
-                        Button::new(label)
-                            .track_focus(focus)
-                            .focus_ring(false)
-                            .custom(style)
-                            .w_full()
-                            .h(px(theme::ROW))
-                            .rounded(px(theme::CONTROL_RADIUS))
-                            .when(selected, |b| {
-                                b.bg(sidebar.open).font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .icon(Icon::new(icon).text_color(rgb(p.text)))
-                            .label(label)
-                            .child(div().flex_1())
-                            .toggled(selected)
-                            .on_click(move |_, w, cx| {
-                                let _ = view.update(cx, |view, cx| view.select(index, w, cx));
-                            }),
-                    )
-                    .children(theme::focus_ring(focus, w, cx))
-            });
+        let pages = workspace.pages().iter().map(|&page| {
+            let label = super::label(page);
+            let icon = match page {
+                Page::Overview => IconName::LayoutDashboard,
+                Page::Instances => IconName::Boxes,
+                Page::Connection => IconName::Globe,
+                Page::History => IconName::RotateCcwClock,
+            };
+            let view = self.0.clone();
+            let selected = workspace.page == page;
+            let color = if selected { p.text } else { sidebar.label };
+            // The open page keeps its full fill under the pointer.
+            let hover = if selected {
+                sidebar.open
+            } else {
+                sidebar.hover
+            };
+            let style = ButtonCustomVariant::new(cx)
+                .foreground(rgb(color).into())
+                .hover(hover.into())
+                .active(sidebar.open.into());
+            let focus = workspace.focus(page);
+            div()
+                .relative()
+                .debug_selector(|| label.to_owned())
+                .child(
+                    Button::new(label)
+                        .track_focus(focus)
+                        .focus_ring(false)
+                        .custom(style)
+                        .w_full()
+                        .h(px(theme::ROW))
+                        .rounded(px(theme::CONTROL_RADIUS))
+                        .when(selected, |b| {
+                            b.bg(sidebar.open).font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .icon(Icon::new(icon).text_color(rgb(p.text)))
+                        .label(label)
+                        .child(div().flex_1())
+                        .toggled(selected)
+                        .on_click(move |_, w, cx| {
+                            let _ = view.update(cx, |view, cx| view.select(page, w, cx));
+                        }),
+                )
+                .children(theme::focus_ring(focus, w, cx))
+        });
         div()
             .id(id)
             .role(Role::Navigation)

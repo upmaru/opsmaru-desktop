@@ -34,6 +34,44 @@ Click a button or Tab to it and press Enter or Space. Focus brings the buttons i
 
 Displaying Overview requests no history. Opening Access history starts a separate ownership check. A verified owner can read saved requests while the gateway is offline. Pending, unsafe or denied checks hide the records. The scope on Overview describes the last service response and grants no access. See [Macus access history](macus.md).
 
+## Instances
+
+The Macus workspace can list the containers and virtual machines of every project. The released app does not show this page yet. The list needs a client certificate that Macus trusts, and the app cannot get one until connecting is built. Until then only the offline design review shows the page, with synthetic instances. The page has not been checked against a real Macus. Omacus does not have it.
+
+**Instances** comes after Overview in the sidebar. Rows are sorted by project, then name.
+
+| Column | What it shows |
+| --- | --- |
+| Name | The instance's name. Two projects can use the same one. |
+| Project | The Incus project that holds the instance. |
+| Type | Container or Virtual machine. Any other type appears as received. |
+| Status | The status as received, such as Running or Stopped. |
+| Image | The image description. |
+
+A dash marks a missing value. Control and invisible characters are left out. The number of instances appears above the table. The page shows at most 10,000 and says when there are more. In a narrow window, scroll horizontally for later columns.
+
+The title above the list names its state. Its color and icon repeat the state.
+
+| State | Color | Icon | Meaning |
+| --- | --- | --- | --- |
+| Not connected to workloads | Gray | Information | Macus does not trust this app with instances. The page explains what connecting does and how to undo it. |
+| Connecting to workloads | Cyan | Information | Macus has been asked to trust this app. The button is disabled. |
+| Could not connect to workloads | Red | Cross in a circle | The attempt failed. The page gives the reason and a next step. |
+| Access to workloads was removed | Red | Cross in a circle | Macus trusted this app before and no longer does. The rows are cleared. Other pages still work. |
+| Waiting for the first list | Cyan | Information | No list has arrived. This does not mean that there are no instances. |
+| No instances | Green | Check in a circle | The current list is empty. |
+| Live list | Green | Check in a circle | The rows are current and change as Macus reports changes. |
+| Last known list | Amber | Clock with an alert | The rows are from the last list and may be out of date. The page says why. |
+| No current list | Amber | Clock with an alert | The list is not current and there are no earlier rows to show. The page says why. |
+
+A list stops being current when Incus is closed to clients, for example during an upgrade, when Macus cannot read the instances, when the live list or the connection is interrupted, or when Macus sends a list this app cannot read or one that is too large. Only a complete new list makes it current again. If the gateway itself is unavailable, the page shows the connection state from the table under Overview, with no button. If the connection drops after a list arrived, the last known rows stay, with the selection.
+
+**Connect to workloads** appears while the app is not connected, after a failed attempt and after access was removed. While the app connects, the button is disabled.
+
+Opening the page keeps focus in the sidebar, where Up and Down switch pages. Tab to the table or click a row to use it. In the table, Up and Down select a row, and its values appear above the table. The selection follows the instance when rows around it change, and ends if the instance is removed. With focus in the table, Escape clears the selection and stays on the page. Leaving the page or hiding the window clears the list and the selection. Changes of state are announced. Changes to rows are not.
+
+The page is read-only. It cannot start, stop, create, change or delete an instance. Use the `incus` command to make changes.
+
 ## Compare synthetic screens
 
 Run the [interactive offline review](../README.md#offline-design-review) for the sample controls. To render just the shared workspace with a sample marker, run the following from the repository root with a fresh output directory.
@@ -42,7 +80,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 108 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Connection and Access history. The other six review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 156 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other six review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

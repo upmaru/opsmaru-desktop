@@ -4,15 +4,15 @@ Implementation starts after the owner approves this plan. Sections 1 and 2 are o
 
 ## 1. Live list
 
-- [ ] 1.1 Add the `instances` topic to the channel machine, with fixtures written from the server source at a pinned Macus revision. Test each join reply, `upsert` with and without `complete`, `remove`, `unavailable`, recovery, wrong versions, missing fields and late replies after leaving.
-- [ ] 1.2 Add the product-neutral list and its states to `crates/observation`. Test containers and VMs, equal names in two projects, the `macus-containers` project, an empty list, unknown types and statuses, unsafe characters and the 10,000-row limit.
-- [ ] 1.3 Join only while the page is visible, and rejoin alone after losing the topic. Test page changes, a hidden window, the menu alone, a reconnect and backoff. Verify that Overview stays current and that nothing is requested on a timer.
+- [x] 1.1 Add the `instances` topic to the channel machine, with fixtures written from the server source at a pinned Macus revision. Test each join reply, `upsert` with and without `complete`, `remove`, `unavailable`, recovery, wrong versions, missing fields and late replies after leaving.
+- [x] 1.2 Add the product-neutral list and its states to `crates/observation`. Test containers and VMs, equal names in two projects, the `macus-containers` project, an empty list, unknown types and statuses, unsafe characters and the 10,000-row limit.
+- [x] 1.3 Join only while the page is visible, and rejoin alone after losing the topic. Test page changes, a hidden window, the menu alone, a reconnect and backoff. Verify that Overview stays current and that nothing is requested on a timer.
 
 ## 2. Instances page
 
-- [ ] 2.1 Replace fixed page numbers with named pages and add Instances for Macus only. Test keyboard navigation, focus and that Omacus is unchanged.
-- [ ] 2.2 Build every state in decision 6. Test text, icon, accessible names and announcements in both themes at 960 × 640 and 800 × 540. Test that selection and focus follow an instance as rows are added, removed and reordered.
-- [ ] 2.3 Add a review scenario for each state with synthetic instances. Update the icon record, candidate inventory and workspace guide. Verify that production has no sample data and does not show the page before section 3 is done.
+- [x] 2.1 Replace fixed page numbers with named pages and add Instances for Macus only. Test keyboard navigation, focus and that Omacus is unchanged.
+- [x] 2.2 Build every state in decision 6. Test text, icon, accessible names and announcements in both themes at 960 × 640 and 800 × 540. Test that selection and focus follow an instance as rows are added, removed and reordered.
+- [x] 2.3 Add a review scenario for each state with synthetic instances. Update the icon record, candidate inventory and workspace guide. Verify that production has no sample data and does not show the page before section 3 is done.
 
 ## 3. Identity and enrollment
 

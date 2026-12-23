@@ -115,7 +115,7 @@ fn open(
 /// Sidebar pages, then both inspect cards, then the check.
 fn focus_check(view: &Entity<Workspace>, w: &mut VisualTestContext) {
     w.update(|w, cx| {
-        let first = view.read(cx).focus[0].clone();
+        let first = view.read(cx).focus(Page::Overview).clone();
         w.focus(&first, cx)
     });
     for _ in 0..5 {
@@ -297,6 +297,7 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
                     observation: obs.clone(),
                     detail: String::new(),
                     access: None,
+                    instances: None,
                 },
                 cx,
             )
@@ -311,7 +312,7 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
     send(w, &obs);
     obs.apply(&retry, Event::Authenticated(snapshot));
     send(w, &obs);
-    for page in [1, 2, 0] {
+    for page in [Page::Connection, Page::History, Page::Overview] {
         w.update(|window, cx| view.update(cx, |v, cx| v.select(page, window, cx)));
     }
     let labels = tree(w);

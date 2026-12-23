@@ -68,36 +68,44 @@ fn shown_ring(w: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     })
 }
 
+const PAGES: [Page; 4] = [
+    Page::Overview,
+    Page::Instances,
+    Page::Connection,
+    Page::History,
+];
+
 #[gpui_kit::test]
 fn only_keyboard_focus_draws_a_ring_on_a_page(cx: &mut TestAppContext) {
     cx.update(crate::initialize);
     let (view, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
         view.bind(w, cx, |_, _| {});
+        view.offer_instances(|| {}, cx);
         view
     });
     // The first page has focus from the start, before any key.
     assert_eq!(shown_ring(w), None);
-    for (index, page) in TABS.into_iter().enumerate() {
-        let area = row(w, page);
+    for page in PAGES {
+        let area = row(w, label(page));
         w.simulate_click(area.center(), Default::default());
-        assert_eq!(shown_ring(w), None, "{page} clicked");
+        assert_eq!(shown_ring(w), None, "{page:?} clicked");
         w.update(|w, cx| {
-            assert_eq!(view.read(cx).page, index);
-            assert!(view.read(cx).focus[index].is_focused(w));
+            assert_eq!(view.read(cx).page, page);
+            assert!(view.read(cx).focus(page).is_focused(w));
         });
     }
     // The next key reveals focus and moves it, with the page or without.
     w.simulate_keystrokes("escape");
     let area = row(w, "Overview");
     assert_eq!(shown_ring(w), Some(area));
-    w.simulate_keystrokes("down");
+    w.simulate_keystrokes("down down");
     let area = row(w, "Connection");
     assert_eq!(shown_ring(w), Some(area), "open page");
     w.update(|w, cx| w.focus_next(cx));
     let area = row(w, "Access history");
     assert_eq!(shown_ring(w), Some(area), "page that is not open");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, 1));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Connection));
 }
 
 #[gpui_kit::test]
@@ -106,10 +114,11 @@ fn only_the_open_page_is_exposed_as_open(cx: &mut TestAppContext) {
     let (_, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
         view.bind(w, cx, |_, _| {});
+        view.offer_instances(|| {}, cx);
         view
     });
     w.simulate_accessibility_activation();
-    for page in TABS {
+    for page in PAGES.map(label) {
         let area = row(w, page);
         w.simulate_click(area.center(), Default::default());
         let tree: serde_json::Value = serde_json::from_str(&crate::tests::tree(w)).unwrap();
@@ -121,8 +130,9 @@ fn only_the_open_page_is_exposed_as_open(cx: &mut TestAppContext) {
             .filter(|a| a["role"] == "Button" && !a["toggled"].is_null())
             .map(|a| (a["label"].as_str().unwrap(), a["toggled"] == "True"))
             .collect();
-        states.sort_by_key(|(label, _)| TABS.iter().position(|t| t == label));
-        assert_eq!(states, TABS.map(|t| (t, t == page)));
+        let order = PAGES.map(label);
+        states.sort_by_key(|(label, _)| order.iter().position(|t| t == label));
+        assert_eq!(states, order.map(|t| (t, t == page)));
     }
 }
 
@@ -162,14 +172,14 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
                     w.draw(cx).clear(cx);
                     // Open Connection with the keyboard, then return to it.
-                    while view.read(cx).page != 1 {
+                    while view.read(cx).page != Page::Connection {
                         w.dispatch_keystroke(Keystroke::parse("down").unwrap(), cx);
                     }
                 })
                 .unwrap();
-                for focused in [1, 2] {
+                for focused in [Page::Connection, Page::History] {
                     app.update_window(window, |_, w, cx| {
-                        let handle = view.read(cx).focus[focused].clone();
+                        let handle = view.read(cx).focus(focused).clone();
                         w.focus(&handle, cx);
                     })
                     .unwrap();
@@ -192,12 +202,12 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
                         .unwrap();
                     assert_eq!(open.size.height, px(theme::ROW));
                     let mut area = open;
-                    if focused == 2 {
+                    if focused == Page::History {
                         area.origin.y += px(theme::ROW) + gap;
                     }
                     let ratio = frame
                         .measure(area, PAGE, p.focus)
-                        .unwrap_or_else(|wrong| panic!("{at}, page {focused}: {wrong}"));
+                        .unwrap_or_else(|wrong| panic!("{at}, page {focused:?}: {wrong}"));
 
                     // The fill and the bare sidebar are what the contrast
                     // tests in `theme` assume, up to rounding.
@@ -205,7 +215,7 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
                         let tint = theme::over(bar.fill, backdrop);
                         theme::over(fill, tint)
                     };
-                    let expected = if focused == 1 {
+                    let expected = if focused == Page::Connection {
                         behind(bar.open)
                     } else {
                         behind(Rgba { a: 0., ..bar.open })
@@ -221,7 +231,11 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
                         });
                         assert!(close, "{at}: {seen:06x}, not {expected:06x}");
                     }
-                    let state = if focused == 1 { "open" } else { "other" };
+                    let state = if focused == Page::Connection {
+                        "open"
+                    } else {
+                        "other"
+                    };
                     println!("{at}, {state} page: ring {ratio:.2}");
                 }
             }
