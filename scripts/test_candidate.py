@@ -26,7 +26,7 @@ class Consumer(unittest.TestCase):
         self.package = c.archive(self.binary)
         self.info = {
             "schema": 1, "revision": "a" * 40, "version": "0.1.0",
-            "target": c.MAC, "minimum_platform": "macOS 15.0", "libraries": ["libSystem"],
+            "target": c.MAC, "minimum_platform": "macOS 26.0", "libraries": ["libSystem"],
             "protocols": {"macus-live": {"min": 1, "max": 1}},
             "resources": {name: {"offset": 16 + 10 * i, "size": 10, "sha256": c.sha(content)}
                           for i, (name, content) in enumerate(self.contents.items())},
@@ -36,7 +36,7 @@ class Consumer(unittest.TestCase):
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
             "sha256": "54fc4ff575d188ed986e533fd37620335527eb8bb59ee7b74af1db130610821f",
-            "manifest_sha256": "4afbf6e4fc9f73a7c60a2174feca7181b934715385a286ecab6506c1ae4dad19",
+            "manifest_sha256": "df453d97231ef1e52856e005335da126a3a325f76eb533949b669a818990aa59",
             "protocol": "macus-live-v1",
         }
 

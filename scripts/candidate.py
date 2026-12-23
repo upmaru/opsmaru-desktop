@@ -12,7 +12,7 @@ import tarfile
 APP = "opsmaru-desktop"
 MAC = "aarch64-apple-darwin"
 LINUX = "x86_64-unknown-linux-gnu"
-BASELINES = {MAC: "macOS 15.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan"}
+BASELINES = {MAC: "macOS 26.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan"}
 # These are gateway payload versions, independent of the internal observation schema.
 PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}}, LINUX: {}}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
@@ -112,8 +112,8 @@ def command(*args):
 
 def libraries(path, target):
     if target == MAC:
-        require(re.search(r"minos 15\.0\b", command("otool", "-l", path)),
-                "expected macOS deployment target 15.0")
+        require(re.search(r"minos 26\.0\b", command("otool", "-l", path)),
+                "expected macOS deployment target 26.0")
         names = [line.split()[0] for line in command("otool", "-L", path).splitlines()[1:]]
         require(all(lib.startswith(("/usr/lib/", "/System/Library/")) for lib in names),
                 "non-system macOS dependency")
@@ -151,7 +151,7 @@ def build(target, output):
     revision = clean_revision()
     require(f"host: {target}" in command("rustc", "-vV").splitlines(), "use a native builder")
     if target == MAC:
-        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "15.0"
+        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "26.0"
     os.environ["LC_ALL"] = "C"
     cargo = command("cargo", "build", "--locked", "--release", "-p", APP,
                     "--message-format=json-render-diagnostics")
