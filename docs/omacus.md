@@ -10,7 +10,7 @@ The adapter reads the target and the health of one selected service, and nothing
 2. Read the protocol version. If it is not supported, close the connection without asking for a status.
 3. Read the current status, then each later one.
 
-Connecting, both checks and the first status have 10 seconds together. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
+Connecting, both checks and the first status have 10 seconds together. If the endpoint changes meanwhile, or later, the connection is dropped before anything more is accepted from it, and the steps start over. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
 
 | Condition | Workspace | Last status | Next attempt |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ The Connection page adds a line that tells the two Access denied and the two Inc
 
 ## Fixture results
 
-`cargo test --locked -p omacus-observer` runs 12 tests against [a fixture service](../crates/omacus/tests/fixture/mod.rs). The fixture lives in memory. Its peers, versions and messages are invented for the tests, and it opens no socket. The tests cover every row above, the order of the checks, the retry delays, late replies from a closed connection, a replaced endpoint, and hiding and quitting.
+`cargo test --locked -p omacus-observer` runs 13 tests against [a fixture service](../crates/omacus/tests/fixture/mod.rs). The fixture lives in memory. Its peers, versions and messages are invented for the tests, and it opens no socket. The tests cover every row above, the order of the checks, the retry delays, late replies from a closed connection, a replaced endpoint, and hiding and quitting.
 
 These results say nothing about an installed Omacus. The following wait for the published contract.
 

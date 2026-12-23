@@ -306,6 +306,42 @@ async fn a_replaced_endpoint_is_verified_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_status_from_a_replaced_endpoint_is_never_shown() {
+    let fixture = Fixture::default();
+    let old = fixture.trusted();
+    let next = fixture.trusted();
+    let session = Session::open(&fixture);
+    // Both are waiting when the adapter looks again. The replacement has not
+    // answered, so an accepted status would stay on screen.
+    session.settles().await;
+    ready(&old);
+    fixture.replace();
+    sleep(Duration::from_millis(1)).await;
+    assert!(old.is_closed());
+    while let Ok(update) = session.updates.try_recv() {
+        assert!(update.observation.snapshot().is_none());
+    }
+    next.send(status("bench", Health::Starting)).unwrap();
+    session.until(Connection::Live).await;
+
+    // The same for a later status, and for a change while connecting.
+    let third = fixture.trusted();
+    ready(&third);
+    let fourth = fixture.trusted();
+    fixture.replace_while_connecting();
+    next.send(status("bench", Health::Failed)).unwrap();
+    fixture.replace();
+    let stale = session.until(Connection::Stale).await;
+    assert_eq!(reading(&stale).1, Health::Starting);
+    sleep(Duration::from_millis(1)).await;
+    assert!(next.is_closed() && third.is_closed());
+    assert!(session.updates.try_recv().is_err());
+    fourth.send(status("bench", Health::Stopped)).unwrap();
+    let live = session.until(Connection::Live).await;
+    assert_eq!(reading(&live).1, Health::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
 async fn only_a_visible_window_holds_a_connection() {
     let fixture = Fixture::default();
     let first = fixture.trusted();

@@ -8,7 +8,7 @@ use observation::{
 use std::{future::Future, ops::RangeInclusive, time::Duration};
 use tokio::{
     sync::watch as signal,
-    time::{Instant, sleep_until, timeout},
+    time::{Instant, sleep_until, timeout_at},
 };
 
 /// The selected owner service. It never offers another one as a fallback.
@@ -207,21 +207,33 @@ impl<S: Service> Driver<S> {
             self.obs.begin();
             self.publish("");
         }
-        let open = timeout(HANDSHAKE, open(&mut self.service, &self.trust));
-        let opened = tokio::select! {
+        let deadline = Instant::now() + HANDSHAKE;
+        let mut connection = tokio::select! {
             end = hidden(&mut self.visible) => return end,
-            opened = open => opened,
+            opened = timeout_at(deadline, self.service.connect()) => match opened {
+                Ok(Ok(connection)) => connection,
+                Ok(Err(failure)) => return failure.into(),
+                Err(_) => return Failure::Closed.into(),
+            },
         };
-        let (mut connection, mut status) = match opened {
-            Ok(Ok(opened)) => opened,
-            Ok(Err(end)) => return end,
-            Err(_) => return End::Failed(Failure::Closed),
+        // From here a change always comes first, so nothing is accepted from
+        // an endpoint that has been replaced, even while connecting.
+        let mut status = tokio::select! {
+            biased;
+            end = hidden(&mut self.visible) => return end,
+            _ = self.service.changed() => return End::Changed,
+            first = timeout_at(deadline, verify(&mut connection, &self.trust)) => match first {
+                Ok(Ok(status)) => status,
+                Ok(Err(end)) => return end,
+                Err(_) => return Failure::Closed.into(),
+            },
         };
         loop {
             if let Err(end) = self.receive(status) {
                 return end;
             }
             status = tokio::select! {
+                biased;
                 end = hidden(&mut self.visible) => return end,
                 _ = self.service.changed() => return End::Changed,
                 next = connection.status() => match next {
@@ -300,19 +312,17 @@ impl<S: Service> Driver<S> {
 
 /// Read nothing before the peer is verified, and only the version before the
 /// protocol is accepted.
-async fn open<S: Service>(
-    service: &mut S,
-    trust: &Trust<S::Peer>,
-) -> Result<(S::Connection, Status), End> {
-    let mut connection = service.connect().await?;
+async fn verify<C: Connection>(connection: &mut C, trust: &Trust<C::Peer>) -> Result<Status, End>
+where
+    C::Peer: PartialEq,
+{
     if connection.peer().as_ref() != Some(&trust.peer) {
         return Err(End::WrongPeer);
     }
     if !trust.protocols.contains(&connection.protocol().await?) {
         return Err(End::Unsupported);
     }
-    let status = connection.status().await?;
-    Ok((connection, status))
+    Ok(connection.status().await?)
 }
 
 async fn hidden(visible: &mut signal::Receiver<bool>) -> End {

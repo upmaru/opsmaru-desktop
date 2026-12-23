@@ -27,6 +27,7 @@ pub enum Answer {
 struct State {
     answers: VecDeque<Answer>,
     calls: Vec<&'static str>,
+    replace_next: bool,
 }
 
 /// Held by the test to script the service and to see what was asked of it.
@@ -63,6 +64,11 @@ impl Fixture {
         self.replaced.notify_one();
     }
 
+    /// Report the same, but during the next call to connect.
+    pub fn replace_while_connecting(&self) {
+        self.state.lock().unwrap().replace_next = true;
+    }
+
     /// The calls since this was last asked.
     pub fn calls(&self) -> Vec<&'static str> {
         std::mem::take(&mut self.state.lock().unwrap().calls)
@@ -79,6 +85,9 @@ impl Service for Fixture {
 
     async fn connect(&mut self) -> Result<Open, Failure> {
         self.call("connect");
+        if std::mem::take(&mut self.state.lock().unwrap().replace_next) {
+            self.replace();
+        }
         let answer = self.state.lock().unwrap().answers.pop_front();
         match answer {
             None => Err(Failure::Missing),
