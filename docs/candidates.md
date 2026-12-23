@@ -18,7 +18,7 @@ Each [native CI job](../.github/workflows/desktop.yml) builds its own locked rel
 
 | Target | Baseline and runtime | Accepted consumer protocol |
 | --- | --- | --- |
-| `aarch64-apple-darwin` | macOS 15.0 or later on Apple Silicon. The builder sets and checks the deployment target. System frameworks including AppKit, Metal and Security, and system dylibs only. | `macus-live-v1` covers the [Macus adapter](macus.md) with endpoint schema 1, Phoenix 2.0.0 framing and runtime and access payloads at v1. |
+| `aarch64-apple-darwin` | macOS 26.0 or later on Apple Silicon. The builder sets and checks the deployment target. System frameworks including AppKit, Metal and Security, and system dylibs only. | `macus-live-v1` covers the [Macus adapter](macus.md) with endpoint schema 1, Phoenix 2.0.0 framing and runtime and access payloads at v1. |
 | `x86_64-unknown-linux-gnu` | Ubuntu 24.04 build baseline, glibc 2.39, native Wayland, xkbcommon, fontconfig, fonts and a Vulkan driver. No shell plugin required. | `offline` explicitly accepts a workspace with no live adapter. The supported protocol map is empty. An Omacus live pin must fail. |
 
 Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
@@ -78,10 +78,10 @@ Run `python3 -B scripts/test_candidate.py` for pinned consumer fixtures and reje
 
 ## Update Macus
 
-Macus keeps its own list of resources beside its pin and accepts only an exact match. Its current pin keeps working with the archive it names. A candidate with another inventory fails until Macus changes its list and pin together.
+Macus keeps its own list of resources and its expected minimum platform beside its pin and accepts only an exact match. Its current pin keeps working with the archive it names. A candidate with another inventory or minimum fails until Macus changes that check and its pin together.
 
 1. Merge the desktop change.
 2. Take the archive and manifest from a trusted CI build of the merged revision.
 3. Review the revision and both hashes.
-4. In one Macus pull request, change the resource list and the pin, and add the font licenses above to the bundle. Check that the Lucide text is in it too.
-5. To roll back, return to the previous pin and list together. The previous archive must still be available, because a rebuild may have different bytes. CI keeps its own for five days.
+4. In one Macus pull request, change the resource list, the minimum platform where it differs, and the pin, and add the font licenses above to the bundle. Check that the Lucide text is in it too.
+5. To roll back, return to the previous pin, list and minimum together. The previous archive must still be available, because a rebuild may have different bytes. CI keeps its own for five days.
