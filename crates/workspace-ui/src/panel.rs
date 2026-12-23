@@ -8,7 +8,6 @@ use gpui_kit::{
         button::Button,
         description_list::DescriptionList,
         group_box::{GroupBox, GroupBoxVariants},
-        live_region::LiveRegion,
         tag::Tag,
     },
 };
@@ -332,6 +331,20 @@ impl Workspace {
             })
     }
 
+    /// What the workspace's live region says on Overview and Connection.
+    pub(super) fn announcement(&self, status: &Status) -> String {
+        let text = format!(
+            "{}. {}: {}. Freshness: {}. {} {}",
+            status.connection,
+            status.health_label,
+            status.health,
+            status.freshness,
+            status.message,
+            self.detail
+        );
+        text.trim().to_owned()
+    }
+
     pub(super) fn panel(
         &self,
         status: &Status,
@@ -344,15 +357,6 @@ impl Workspace {
             Some(s) if s.access_history => "Status and access history",
             Some(_) => "Status only",
         };
-        let announcement = format!(
-            "{}. {}: {}. Freshness: {}. {} {}",
-            status.connection,
-            status.health_label,
-            status.health,
-            status.freshness,
-            status.message,
-            self.detail
-        );
         let explanation = match (
             self.page,
             obs.connection(),
@@ -402,13 +406,7 @@ impl Workspace {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .p(px(theme::GUTTER))
-            .gap(px(theme::GAP))
-            .child(
-                LiveRegion::new("workspace-status", announcement.trim().to_owned())
-                    .absolute()
-                    .size_0()
-                    .overflow_hidden(),
-            );
+            .gap(px(theme::GAP));
         if self.page == 1 {
             return page
                 .child(

@@ -12,7 +12,8 @@ mod panel;
 pub mod theme;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
+    Window, WindowBounds, WindowOptions, component::live_region::LiveRegion, div, prelude::*, px,
+    rgb, size,
 };
 use observation::{Connection, Freshness, Health, Observation, Product};
 use theme::{Palette, palette};
@@ -382,29 +383,30 @@ impl Render for Workspace {
         self.keep_focus(window, cx);
         let p = palette(cx);
         let status = panel::Status::new(&self.observation, p);
-        let content = if self.page == 2 {
-            let connection = self.observation.connection();
-            if matches!(connection, Connection::Denied | Connection::Incompatible) {
-                let message = if self.detail.is_empty() {
-                    diagnostic(connection).0.to_owned()
-                } else {
-                    self.detail.clone()
-                };
-                div()
-                    .flex_1()
-                    .p(px(theme::GUTTER))
-                    .child(gpui_kit::component::live_region::LiveRegion::new(
-                        "history-diagnostic",
-                        message,
-                    ))
-                    .into_any_element()
+        let connection = self.observation.connection();
+        // Without access, the announcement is all that the page shows.
+        let (content, announcement) = if self.page != 2 {
+            let panel = self.panel(&status, p, cx).into_any_element();
+            (Some(panel), self.announcement(&status))
+        } else if matches!(connection, Connection::Denied | Connection::Incompatible) {
+            let message = if self.detail.is_empty() {
+                diagnostic(connection).0.to_owned()
             } else {
-                self.history
-                    .panel(self.awaiting_filter, window, cx)
-                    .into_any_element()
-            }
+                self.detail.clone()
+            };
+            (None, message)
         } else {
-            self.panel(&status, p, cx).into_any_element()
+            let panel = self.history.panel(self.awaiting_filter, window, cx);
+            let announcement = self.history.announcement(window, cx);
+            (panel.map(IntoElement::into_any_element), announcement)
+        };
+        // One region for every page and state. Orca ignores a region that was
+        // removed and then added again under the same ID.
+        let live = LiveRegion::new("workspace-status", announcement);
+        let live = if content.is_some() {
+            live.absolute().size_0().overflow_hidden()
+        } else {
+            live.flex_1().p(px(theme::GUTTER))
         };
         self.history_focus = self.history.focus_handles(window, cx);
         div()
@@ -471,7 +473,15 @@ impl Render for Workspace {
                     .bg(rgb(p.canvas))
                     .flex_col()
                     .child(self.header(&status, p))
-                    .child(div().flex().flex_1().min_h_0().min_w_0().child(content)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(live)
+                            .children(content),
+                    ),
             )
     }
 }

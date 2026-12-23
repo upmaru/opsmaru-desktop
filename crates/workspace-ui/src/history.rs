@@ -7,7 +7,6 @@ use gpui_kit::{
         empty::Empty,
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
-        live_region::LiveRegion,
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
@@ -440,32 +439,30 @@ impl History {
         true
     }
 
-    pub(super) fn panel(
-        &mut self,
-        focus_filter: bool,
-        w: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> impl IntoElement + use<> {
-        let p = palette(cx);
-        let mut panel = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .p(px(theme::GUTTER))
-            .gap(px(theme::GAP));
-        if self.blocked() {
-            let diagnostic = label(self.data.source);
-            return panel.child(LiveRegion::new("history-diagnostic", diagnostic));
+    /// What the workspace's live region says on this page. Without access it
+    /// is also the page's only text.
+    pub(super) fn announcement(&self, w: &Window, cx: &App) -> String {
+        let source = label(self.data.source).to_owned();
+        let Some(controls) = &self.controls else {
+            return source;
+        };
+        match self.feedback {
+            Feedback::Source => source,
+            Feedback::Filter if self.pending.is_none() => self.results(controls, cx),
+            Feedback::Selection if controls.input.focus_handle(cx).is_focused(w) => {
+                let table = controls.table.read(cx);
+                table.selected_row().map_or_else(String::new, |i| {
+                    let count = table.delegate().rows.len();
+                    format!("Selected request {} of {count}", i + 1)
+                })
+            }
+            _ => String::new(),
         }
-        let controls = self
-            .controls
-            .get_or_insert_with(|| Controls::new(self.data.rows.clone(), focus_filter, w, cx));
-        let table = controls.table.read(cx);
-        let count = table.delegate().rows.len();
-        let ring = theme::focus_ring(&controls.table.focus_handle(cx), w, cx);
-        let status = if self.pending.is_some() {
+    }
+
+    fn results(&self, controls: &Controls, cx: &App) -> String {
+        let count = controls.table.read(cx).delegate().rows.len();
+        if self.pending.is_some() {
             "Filtering…".into()
         } else if count == 0 && controls.input.read(cx).value().is_empty() {
             "0 requests · No requests recorded".into()
@@ -475,25 +472,38 @@ impl History {
             "1 request".into()
         } else {
             format!("{count} requests")
-        };
+        }
+    }
+
+    /// None without access.
+    pub(super) fn panel(
+        &mut self,
+        focus_filter: bool,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<gpui_kit::Div> {
+        if self.blocked() {
+            return None;
+        }
+        let p = palette(cx);
+        let mut panel = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .p(px(theme::GUTTER))
+            .gap(px(theme::GAP));
+        if self.controls.is_none() {
+            self.controls = Some(Controls::new(self.data.rows.clone(), focus_filter, w, cx));
+        }
+        let controls = self.controls.as_ref()?;
+        let table = controls.table.read(cx);
+        let count = table.delegate().rows.len();
+        let ring = theme::focus_ring(&controls.table.focus_handle(cx), w, cx);
+        let status = self.results(controls, cx);
         let summary = format!("{} · {status}", label(self.data.source));
-        let announcement = match self.feedback {
-            Feedback::Source => label(self.data.source).to_owned(),
-            Feedback::Filter if self.pending.is_none() => status.clone(),
-            Feedback::Selection if controls.input.focus_handle(cx).is_focused(w) => {
-                table.selected_row().map_or_else(String::new, |i| {
-                    format!("Selected request {} of {count}", i + 1)
-                })
-            }
-            _ => String::new(),
-        };
         panel = panel
-            .child(
-                LiveRegion::new("history-feedback", announcement)
-                    .absolute()
-                    .size_0()
-                    .overflow_hidden(),
-            )
             .child(
                 div()
                     .id("history-status")
@@ -518,7 +528,7 @@ impl History {
                     .child(key("Esc"))
                     .child("Clear filter, then return to Overview"),
             );
-        if count == 0 {
+        Some(if count == 0 {
             panel.child(Empty::new().child(status))
         } else {
             panel
@@ -552,7 +562,7 @@ impl History {
                         )
                         .children(ring),
                 )
-        }
+        })
     }
 }
 
