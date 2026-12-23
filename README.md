@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. The Omacus adapter and installable bundles are pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. The [Omacus adapter](docs/omacus.md) is tested against a fixture service only and no build uses it yet. Installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 

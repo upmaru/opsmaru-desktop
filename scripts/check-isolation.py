@@ -48,6 +48,10 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
+# Omacus has published no owner contract. Its adapter runs against a fixture only.
+if any(d["name"] == "omacus-observer" for p in workspace["packages"] for d in p["dependencies"]):
+    raise SystemExit("The Omacus adapter has no published contract to ship with")
+
 # The only production consumer of the new adapter is the macOS desktop.
 for package in workspace["packages"]:
     deps = [d for d in package["dependencies"] if d["name"] == "macus-helper"]
