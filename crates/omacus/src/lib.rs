@@ -1,0 +1,327 @@
+//! Status-only Omacus observations. This is the part that does not depend on
+//! the owner contract, which Omacus has not published. The contract will
+//! supply a [`Service`]. Until then only the test fixture does, and no
+//! executable links this crate.
+use observation::{
+    Connection as State, Event, Health, Observation, PROTOCOL, Product, Snapshot, Update,
+};
+use std::{future::Future, ops::RangeInclusive, time::Duration};
+use tokio::{
+    sync::watch as signal,
+    time::{Instant, sleep_until, timeout},
+};
+
+/// The selected owner service. It never offers another one as a fallback.
+pub trait Service {
+    /// Who the operating system reports at the other end.
+    type Peer: PartialEq;
+    type Connection: Connection<Peer = Self::Peer>;
+
+    fn connect(&mut self) -> impl Future<Output = Result<Self::Connection, Failure>>;
+
+    /// Resolves once the selected endpoint may differ from the one the last
+    /// `connect` found, including a change made during that call. Dropping
+    /// the future must not lose a change.
+    fn changed(&mut self) -> impl Future<Output = ()>;
+}
+
+/// One connection. Dropping it closes it.
+pub trait Connection {
+    type Peer;
+
+    /// None if the operating system cannot tell.
+    fn peer(&self) -> Option<Self::Peer>;
+
+    /// The version the service speaks. Not called before the peer is verified.
+    fn protocol(&mut self) -> impl Future<Output = Result<u16, Failure>>;
+
+    /// The current status first, then each later one. Not called before the
+    /// protocol is accepted. Dropping the future must not lose a status.
+    fn status(&mut self) -> impl Future<Output = Result<Status, Failure>>;
+}
+
+/// Everything this client reads from the service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub target: String,
+    pub health: Health,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Nothing is published at the selected endpoint.
+    Missing,
+    /// The service does not answer, or the connection ended.
+    Closed,
+    /// The service refused this owner.
+    Refused,
+    /// The reply does not follow the contract.
+    Malformed,
+}
+
+/// What a service must prove before its status is read.
+pub struct Trust<P> {
+    pub peer: P,
+    pub protocols: RangeInclusive<u16>,
+}
+
+/// Why an attempt ended.
+enum End {
+    Failed(Failure),
+    WrongPeer,
+    Unsupported,
+    /// The service reports another target than the one on screen.
+    Moved,
+    /// Look at the endpoint again now.
+    Changed,
+    Hidden,
+    Released,
+}
+
+impl From<Failure> for End {
+    fn from(failure: Failure) -> Self {
+        Self::Failed(failure)
+    }
+}
+
+/// Dropping the client ends the observation. The service is unaffected.
+pub struct Client(signal::Sender<bool>);
+
+impl Client {
+    /// Only a visible window holds a connection.
+    pub fn window(&self, visible: bool) {
+        self.0.send_if_modified(|v| {
+            let changed = *v != visible;
+            *v = visible;
+            changed
+        });
+    }
+}
+
+/// The caller runs the returned future. It only keeps the latest update for
+/// a slow reader.
+pub fn observe<S: Service>(
+    installation: String,
+    service: S,
+    trust: Trust<S::Peer>,
+) -> (
+    Client,
+    async_channel::Receiver<Update>,
+    impl Future<Output = ()>,
+) {
+    let (client, visible) = signal::channel(false);
+    let (out, updates) = async_channel::bounded(1);
+    let driver = Driver {
+        service,
+        trust,
+        visible,
+        out,
+        obs: Observation::new(Product::Omacus, installation),
+        retry: 1,
+    };
+    (Client(client), updates, driver.run())
+}
+
+/// Bounds connecting, both checks and the first status together.
+const HANDSHAKE: Duration = Duration::from_secs(10);
+const MAX_TARGET: usize = 256;
+
+struct Driver<S: Service> {
+    service: S,
+    trust: Trust<S::Peer>,
+    visible: signal::Receiver<bool>,
+    out: async_channel::Sender<Update>,
+    obs: Observation,
+    retry: u64,
+}
+
+impl<S: Service> Driver<S> {
+    async fn run(mut self) {
+        loop {
+            // Err means that the client is gone.
+            if self.visible.wait_for(|v| *v).await.is_err() {
+                return;
+            }
+            let end = self.attempt().await;
+            match end {
+                End::Released => return,
+                End::Hidden | End::Changed => {
+                    if self.obs.snapshot().is_some() {
+                        self.interrupt("");
+                    }
+                }
+                End::Failed(Failure::Closed) => {
+                    self.interrupt("Waiting for the Omacus service");
+                    if !self.pause().await {
+                        return;
+                    }
+                }
+                End::Moved => {
+                    // Clear the old target before anything about the new one
+                    // can appear, then verify the service again.
+                    self.obs.cancel();
+                    self.obs.begin();
+                    self.publish("The service changed its target");
+                    if !self.pause().await {
+                        return;
+                    }
+                }
+                // Asking again cannot help until the endpoint changes.
+                End::Failed(Failure::Missing) => {
+                    if !self.stop(Event::Missing, "No Omacus service found").await {
+                        return;
+                    }
+                }
+                End::Failed(Failure::Refused) => {
+                    let why = "The service refused this owner";
+                    if !self.stop(Event::Denied, why).await {
+                        return;
+                    }
+                }
+                End::WrongPeer => {
+                    let why = "Another program answers in place of the Omacus service";
+                    if !self.stop(Event::Denied, why).await {
+                        return;
+                    }
+                }
+                End::Unsupported => {
+                    let why = "Unsupported Omacus service protocol";
+                    if !self.stop(Event::Incompatible, why).await {
+                        return;
+                    }
+                }
+                End::Failed(Failure::Malformed) => {
+                    let why = "Unreadable reply from the Omacus service";
+                    if !self.stop(Event::Incompatible, why).await {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn attempt(&mut self) -> End {
+        // A retry keeps showing why the last attempt failed. Otherwise every
+        // retry would be announced as a change.
+        if !matches!(self.obs.connection(), State::Offline | State::Stale) {
+            self.obs.begin();
+            self.publish("");
+        }
+        let open = timeout(HANDSHAKE, open(&mut self.service, &self.trust));
+        let opened = tokio::select! {
+            end = hidden(&mut self.visible) => return end,
+            opened = open => opened,
+        };
+        let (mut connection, mut status) = match opened {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(end)) => return end,
+            Err(_) => return End::Failed(Failure::Closed),
+        };
+        loop {
+            if let Err(end) = self.receive(status) {
+                return end;
+            }
+            status = tokio::select! {
+                end = hidden(&mut self.visible) => return end,
+                _ = self.service.changed() => return End::Changed,
+                next = connection.status() => match next {
+                    Ok(next) => next,
+                    Err(failure) => return failure.into(),
+                },
+            };
+        }
+    }
+
+    fn receive(&mut self, status: Status) -> Result<(), End> {
+        let target = status.target;
+        if target.trim().is_empty()
+            || target.len() > MAX_TARGET
+            || target.chars().any(char::is_control)
+        {
+            return Err(Failure::Malformed.into());
+        }
+        if self.obs.snapshot().is_some_and(|old| old.target != target) {
+            return Err(End::Moved);
+        }
+        self.apply(Event::Authenticated(Snapshot {
+            principal: "omacus-owner".into(),
+            target,
+            protocol: PROTOCOL,
+            health: status.health,
+            access_history: false,
+        }));
+        self.retry = 1;
+        self.publish("");
+        Ok(())
+    }
+
+    fn apply(&mut self, event: Event) {
+        let generation = self.obs.begin();
+        self.obs.apply(&generation, event);
+    }
+
+    /// Keep the last status, marked stale.
+    fn interrupt(&mut self, why: &str) {
+        self.apply(Event::Offline);
+        self.publish(why);
+    }
+
+    /// Clear the status and wait for another endpoint. False once released.
+    async fn stop(&mut self, event: Event, why: &str) -> bool {
+        self.apply(event);
+        self.retry = 1;
+        self.publish(why);
+        tokio::select! {
+            _ = released(&mut self.visible) => false,
+            _ = self.service.changed() => true,
+        }
+    }
+
+    /// Wait before the next attempt, or until the endpoint changes. False
+    /// once released.
+    async fn pause(&mut self) -> bool {
+        let next = Instant::now() + Duration::from_secs(self.retry);
+        self.retry = (self.retry * 2).min(30);
+        tokio::select! {
+            _ = released(&mut self.visible) => false,
+            _ = self.service.changed() => true,
+            _ = sleep_until(next) => true,
+        }
+    }
+
+    fn publish(&self, detail: &str) {
+        let _ = self.out.force_send(Update {
+            observation: self.obs.clone(),
+            detail: detail.into(),
+            access: None,
+        });
+    }
+}
+
+/// Read nothing before the peer is verified, and only the version before the
+/// protocol is accepted.
+async fn open<S: Service>(
+    service: &mut S,
+    trust: &Trust<S::Peer>,
+) -> Result<(S::Connection, Status), End> {
+    let mut connection = service.connect().await?;
+    if connection.peer().as_ref() != Some(&trust.peer) {
+        return Err(End::WrongPeer);
+    }
+    if !trust.protocols.contains(&connection.protocol().await?) {
+        return Err(End::Unsupported);
+    }
+    let status = connection.status().await?;
+    Ok((connection, status))
+}
+
+async fn hidden(visible: &mut signal::Receiver<bool>) -> End {
+    match visible.wait_for(|v| !*v).await {
+        Ok(_) => End::Hidden,
+        Err(_) => End::Released,
+    }
+}
+
+async fn released(visible: &mut signal::Receiver<bool>) {
+    while visible.changed().await.is_ok() {}
+}

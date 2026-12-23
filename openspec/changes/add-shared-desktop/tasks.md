@@ -18,7 +18,7 @@
 
 ## 3. Omacus observation
 
-- [ ] 3.1 Model the status-only adapter with a fixture service. Test unavailable service, wrong peer, unsupported protocol and stale updates. Label fixture results separately from installed support.
+- [x] 3.1 Model the status-only adapter with a fixture service. Test unavailable service, wrong peer, unsupported protocol and stale updates. Label fixture results separately from installed support. Fixture results are in [docs/omacus.md](../../../docs/omacus.md).
 - [ ] 3.2 Once Omacus publishes its owner contract, pin its revision and implement path, peer and version validation. Verify compatible status reads and rejection of unsafe sockets without any privileged or agent connection.
 - [ ] 3.3 Render target and service health on native Wayland. Document optional shell integration and test built-in theme fallback, keyboard navigation and absence of VM controls without a plugin.
 
