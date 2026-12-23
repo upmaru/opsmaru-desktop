@@ -139,3 +139,68 @@ async fn exercise_session() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_macus_without_the_live_channel_is_asked_again_only_after_it_restarts() {
+    timeout(Duration::from_secs(15), exercise_outdated())
+        .await
+        .expect("gateway event timed out");
+}
+
+async fn exercise_outdated() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (endpoint, listener, tls) = transport::tests::server().await;
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().canonicalize().unwrap();
+    publish(&state, &endpoint);
+    let logs = state.join("logs");
+    fs::create_dir(&logs).unwrap();
+    fs::set_permissions(&logs, fs::Permissions::from_mode(0o700)).unwrap();
+    let log = logs.join("gateway-access.log");
+    fs::write(
+        &log,
+        "{\"v\":1,\"id\":\"0123456789abcdef-1\",\"path\":\"/1.0\"}\n",
+    )
+    .unwrap();
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
+    let (client, updates) = launch(Ok(state.clone()));
+    // Before anything is known, the window waits rather than blaming the build.
+    let initial = client.observation();
+    assert_eq!(initial.connection(), Connection::Connecting);
+    assert_eq!(initial.installation(), state.display().to_string());
+    client.window(true, true);
+
+    for _ in 0..2 {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut stream = tls.accept(tcp).await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(stream.read_u8().await.unwrap());
+        }
+        stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let update = until(&updates, Connection::Outdated).await;
+        assert_eq!(update.detail, "Update Macus to see its status here");
+        let access = update.access.unwrap();
+        assert_eq!(access.source, AccessSource::Saved);
+        assert_eq!(access.rows.len(), 1);
+        // Neither time, a visible menu nor the same publication asks again.
+        client.menu(true);
+        client.menu(false);
+        assert!(
+            timeout(Duration::from_millis(1500), listener.accept())
+                .await
+                .is_err()
+        );
+        // A server that starts again publishes the same endpoint anew.
+        let path = state.join("server/endpoint.json");
+        let mut document: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let starts = document["starts"].as_u64().unwrap_or(0) + 1;
+        document["starts"] = starts.into();
+        fs::write(&path, document.to_string()).unwrap();
+        until(&updates, Connection::Connecting).await;
+    }
+    listener.accept().await.unwrap();
+}

@@ -72,9 +72,10 @@ impl Status {
             Connection::Connecting => (p.live.into(), IconName::Info),
             // Retained facts are still shown, so this is stale, not failed.
             Connection::Stale => (p.stale.into(), IconName::ClockAlert),
-            Connection::Offline | Connection::Denied | Connection::Incompatible => {
-                (p.denied.into(), IconName::CircleX)
-            }
+            Connection::Offline
+            | Connection::Denied
+            | Connection::Incompatible
+            | Connection::Outdated => (p.denied.into(), IconName::CircleX),
             Connection::Missing | Connection::Unsupported => (Tone::neutral(p), IconName::Info),
         };
         let stale = obs.freshness() == Freshness::Stale;

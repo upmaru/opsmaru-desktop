@@ -84,7 +84,7 @@ The workspace SHALL use Host Grotesk for its interface and JetBrains Mono for re
 
 ### Requirement: One meaning for each status color
 
-The workspace SHALL show connected as healthy, connecting as in progress, a lost connection with retained facts as stale, and offline, denied and incompatible as failed. Missing setup and an unavailable adapter SHALL be neutral. Every status MUST show text and an icon with its color. The color reserved for approvals MUST NOT appear for any of these states.
+The workspace SHALL show connected as healthy, connecting as in progress, a lost connection with retained facts as stale, and offline, denied, incompatible and outdated as failed. Missing setup and an unavailable adapter SHALL be neutral. Every status MUST show text and an icon with its color. The color reserved for approvals MUST NOT appear for any of these states.
 
 #### Scenario: Service unreachable
 

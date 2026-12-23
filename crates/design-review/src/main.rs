@@ -592,6 +592,7 @@ mod interactions {
                     Offline => "Offline.",
                     Unavailable => "Adapter unavailable.",
                     Incompatible => "Incompatible version.",
+                    Outdated => "Update required.",
                 };
                 for mode in [ThemeMode::Dark, ThemeMode::Light] {
                     let tree = appearance(window, mode);

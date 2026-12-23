@@ -364,6 +364,14 @@ fn one_live_region_outlasts_history_access_and_page_changes(cx: &mut TestAppCont
         v.receive(saved(prior(), &Default::default()), cx)
     });
     assert_eq!(heard(w, &mut node), "Saved history");
+    // An older service keeps its saved history readable.
+    let mut older = saved(prior(), &Default::default());
+    older.observation = observe(Event::Outdated);
+    view.update(w, |v, cx| v.receive(older, cx));
+    assert!(tree(w).contains("/prior-record"));
+    view.update(w, |v, cx| {
+        v.receive(saved(prior(), &Default::default()), cx)
+    });
     for page in [0, 1, 2, 0] {
         view.update_in(w, |v, w, cx| v.select(page, w, cx));
         let expected = if page == 2 {

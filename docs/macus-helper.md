@@ -105,9 +105,9 @@ The assembled `Macus.app` was opened on Apple Silicon with macOS 27.2.1. It pair
 - Access history showed all 62 saved records, and a filter found the same 9 records as a search of the file.
 - Afterwards the installation's settings, credentials, launchd jobs and the app's preferences were the same as before. Both copies were removed.
 
-The check found two things to fix:
+The check found two faults, both fixed after this revision:
 
-- The window showed "Offline. The local service is unreachable" although the gateway was running. That Macus, built at `5486cd9`, has no `/live` route and answers 404. The observer treats a 404 as a temporary failure, so it keeps retrying while the app is open, even with the window out of view, and never says that Macus is too old.
-- Until the first update arrives, the window shows "This build has no live adapter". Windows opened on a desktop out of view kept that message in their captures.
+- The window showed "Offline. The local service is unreachable" although the gateway was running. That Macus, built at `5486cd9`, has no `/live` route and answers 404. The observer treated the 404 as a temporary failure, so it kept retrying while the app was open, even with the window out of view, and never said that Macus was too old. The window now shows [Update required](macus.md) and waits for a restart.
+- Until the first update arrived, the window showed "This build has no live adapter". Windows opened on a desktop out of view kept that message in their captures. It now shows Connecting.
 
 Not covered here: translocation, a volume mounted inside Applications, an uncertain location, the other registration results, live status, dragging, full screen and macOS 26. Task 3.1 of `check-macus-installation` stays open.

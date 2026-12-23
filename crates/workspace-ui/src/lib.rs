@@ -148,6 +148,10 @@ fn diagnostic(connection: Connection) -> (&'static str, &'static str) {
             "Incompatible version",
             "This client cannot read the service version. Check the installed versions.",
         ),
+        Connection::Outdated => (
+            "Update required",
+            "The service is running, but its version does not offer live status.",
+        ),
         Connection::Live => (
             "Connected",
             "Receiving authenticated observations from the selected installation.",

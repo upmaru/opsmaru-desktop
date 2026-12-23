@@ -115,11 +115,7 @@ pub fn discover(state: &Path) -> Result<Endpoint, Error> {
         Error::Missing => Error::NotSetUp,
         error => error,
     })?;
-    let metadata = private_file(&server, "endpoint.json").map_err(|error| match error {
-        Error::Missing => Error::NotSetUp,
-        error => error,
-    })?;
-    let bytes = read_limited(&metadata, MAX_METADATA)?;
+    let bytes = metadata(&server)?;
     let (url, fingerprint) = parse_metadata(&bytes).ok_or(Error::Malformed)?;
     let token = credential(&server).ok_or(Error::Credential)?;
     Ok(Endpoint {
@@ -127,6 +123,20 @@ pub fn discover(state: &Path) -> Result<Endpoint, Error> {
         fingerprint,
         token,
     })
+}
+
+fn metadata(server: &File) -> Result<Vec<u8>, Error> {
+    let file = private_file(server, "endpoint.json").map_err(|error| match error {
+        Error::Missing => Error::NotSetUp,
+        error => error,
+    })?;
+    read_limited(&file, MAX_METADATA)
+}
+
+/// The published document as it is on disk. Macus writes a new one each time
+/// its server starts, so it also changes when the endpoint stays the same.
+pub fn publication(state: &Path) -> Option<Vec<u8>> {
+    metadata(&private_dir(&state_dir(state).ok()?, "server").ok()?).ok()
 }
 
 use rustix::fs::{Mode, OFlags, openat};

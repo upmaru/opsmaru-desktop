@@ -48,6 +48,7 @@ async fn pinned_upgrade_is_read_only_and_does_not_follow_redirects() {
         (403, Failure::Refused),
         (401, Failure::Refused),
         (302, Failure::Protocol),
+        (404, Failure::Outdated),
         (503, Failure::Transient),
     ] {
         let (endpoint, listener, tls) = server().await;

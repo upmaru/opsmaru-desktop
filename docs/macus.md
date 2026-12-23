@@ -25,6 +25,8 @@ Select **Access history** to focus the request filter once access is verified. I
 
 A warning by the time marks loss. The Loss column distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
 
+**Update required** means that the selected Macus is running but answers 404 for `/live`, so it is too old to show its status here. Saved history stays available. The app asks again when that Macus restarts and publishes its endpoint, not on a timer.
+
 ## Contract and test provenance
 
 The reference is [Macus 213290a](https://github.com/upmaru/macus/tree/213290aacb75bfb95a7782d04992ab4069b5f27f), including the following public sources.

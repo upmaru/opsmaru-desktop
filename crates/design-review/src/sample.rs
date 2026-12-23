@@ -10,11 +10,12 @@ pub enum Scenario {
     Offline,
     Unavailable,
     Incompatible,
+    Outdated,
     Denied,
     Upgrading,
 }
 
-pub const SCENARIOS: [(&str, Scenario); 10] = [
+pub const SCENARIOS: [(&str, Scenario); 11] = [
     ("Healthy", Scenario::Healthy),
     ("Starting", Scenario::Starting),
     ("Interrupted", Scenario::Interrupted),
@@ -23,6 +24,7 @@ pub const SCENARIOS: [(&str, Scenario); 10] = [
     ("Offline", Scenario::Offline),
     ("Unavailable", Scenario::Unavailable),
     ("Incompatible", Scenario::Incompatible),
+    ("Outdated", Scenario::Outdated),
     ("Denied", Scenario::Denied),
     ("Upgrading", Scenario::Upgrading),
 ];
@@ -49,6 +51,7 @@ pub fn sample(scenario: Scenario) -> observation::Update {
             Missing => Event::Missing,
             Offline => Event::Offline,
             Incompatible => Event::Incompatible,
+            Outdated => Event::Outdated,
             _ => verified(),
         };
         observation.apply(&generation, event);
@@ -111,7 +114,7 @@ pub fn source(scenario: Scenario) -> AccessSource {
     match scenario {
         Healthy | Recovered | Upgrading => AccessSource::Live,
         Starting => AccessSource::CatchingUp,
-        Interrupted | Offline => AccessSource::Saved,
+        Interrupted | Offline | Outdated => AccessSource::Saved,
         Missing => AccessSource::Unsafe,
         Unavailable => AccessSource::Checking,
         Incompatible | Denied => AccessSource::Denied,
