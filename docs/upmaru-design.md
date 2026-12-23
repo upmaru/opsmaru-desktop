@@ -408,7 +408,7 @@ Checked at `cc7d07f` on x86-64 Omarchy with Linux 7.3 and an NVIDIA GPU. The deb
 | Names | Orca named the Workspace landmark, the Appearance group and each control with its role. It said which page and appearance were selected. |
 | Status changes | At 800 × 540, each of the nine steps from Starting to Upgrading was announced once with its connection, health and freshness. Switching to Dark while interrupted did not repeat the warning. |
 | Filter | At 960 × 640, `post` announced 5,000 requests, and Down announced requests 1 and 2. `zzz` announced no matches. Escape restored 50,000, and a second Escape returned to Overview. At 1100 × 760, the query and the second selection survived a switch to Dark. |
-| History access | Orca announced catching up, saved, live, cannot verify, checking access, incompatible version and access denied. |
+| History access | Orca announced catching up, saved, live, cannot verify, checking access, incompatible version and access denied. It can miss history [that returns](#returning-history-is-not-announced). |
 | Graph and Logs | Each selected node was announced with its description. Errors only announced the change from 50,000 to 5,000 samples. |
 
 AT-SPI logged an unknown signature for AddAccessible during the run, as in the [earlier review](design-verification.md#native-wayland-and-orca).
@@ -417,7 +417,11 @@ AT-SPI logged an unknown signature for AddAccessible during the run, as in the [
 
 With Access history open and focus on **Next scenario**, losing history access moved focus to **Access history** in the sidebar. When access returned, focus moved to the filter. At `cc7d07f` the workspace did this without checking where focus was. This behavior predates the design change. In one of two runs Orca did not say "Saved history" after focus moved to the filter.
 
-[#36](https://github.com/upmaru/opsmaru-desktop/pull/36) has since fixed the focus moves. Its tests cover **Next scenario** and the appearance selector. The fix has not been checked with Orca, and the missed "Saved history" announcement is still open.
+[#36](https://github.com/upmaru/opsmaru-desktop/pull/36) has since fixed the focus moves. Its tests cover **Next scenario** and the appearance selector. Checked again with Orca at `6d73d35`, which includes the fix, in the same kind of session at 1100 × 760. In each of three runs, **Next scenario** kept focus through all ten steps, and Orca said "Saved history" when the connection was interrupted.
+
+#### Returning history is not announced
+
+The same three runs showed another problem, which is not fixed. When history came back after it had been removed, Orca said nothing. This happened both times in each run: from "Cannot verify local history" to saved history, and from "Access denied" to live history. The workspace did send the announcement. It removes its history announcement region along with the table and later adds it back under the same identity. Orca's log shows it ignoring that region as a defunct object. A region that stays in place while history comes and goes should avoid this.
 
 Not covered here: rounded compositor corners, which task 3.1 still needs; reading the page with Orca's own navigation commands, including the heading and the loss marker; the live desktop session; and installed products.
 
