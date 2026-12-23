@@ -60,7 +60,7 @@ Evidence so far for 5.3: [blur and accessibility settings](../../../docs/upmaru-
 
 ## 6. Product integration
 
-- [ ] 6.1 In a separate Macus pull request, update the resource list, the desktop pin and the bundled font licenses together. Verify assembly, signature checks and rollback to the previous pin, and link the evidence here.
+- [x] 6.1 In a separate Macus pull request, update the resource list, the desktop pin and the bundled font licenses together. Verify assembly, signature checks and rollback to the previous pin, and link the evidence here.
 - [ ] 6.2 Record any installed hardware checks and distribution evidence with the product that owns them. Keep them apart from the results in section 5.
 
-Evidence so far for 6.1: [upmaru/macus#109](https://github.com/upmaru/macus/pull/109) records the assembly, signature and rollback checks. The task stays open until it is merged.
+Evidence for 6.1: [upmaru/macus#109](https://github.com/upmaru/macus/pull/109), merged as `03e2bf0`, pins desktop `cc7d07f`. Macus records the [assembly, signature and rollback results](https://github.com/upmaru/macus/blob/03e2bf004cec5b073c0afdae69e5fa3247bcdc5c/Packaging/app/README.md#results-for-the-december-22-development-pair). The app was not opened or installed there, which stays with 6.2.
