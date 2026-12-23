@@ -325,6 +325,56 @@ fn feedback(tree: &str) -> String {
     node["aria"]["value"].as_str().unwrap_or_default().into()
 }
 
+/// Orca ignores a region that was removed and then added again under the same
+/// ID, so every announcement must come from one lasting node.
+#[gpui_kit::test]
+fn one_live_region_outlasts_history_access_and_page_changes(cx: &mut TestAppContext) {
+    fn heard(w: &mut VisualTestContext, first: &mut Option<String>) -> String {
+        let tree = tree(w);
+        let dump: serde_json::Value = serde_json::from_str(&tree).unwrap();
+        let nodes = dump["nodes"].as_object().unwrap();
+        let node = nodes.values().find(|n| n["aria"]["role"] == "Status");
+        let id = node.unwrap()["accesskit_id"].to_string();
+        assert_eq!(first.get_or_insert_with(|| id.clone()), &id);
+        feedback(&tree)
+    }
+    let (view, w) = open(cx);
+    let mut node = None;
+    assert_eq!(heard(w, &mut node), "Checking access");
+    for (source, expected) in [
+        (AccessSource::Saved, "Saved history"),
+        (AccessSource::Unsafe, "Cannot verify local history"),
+        (AccessSource::Saved, "Saved history"),
+        (AccessSource::Denied, "Access denied"),
+        (AccessSource::Live, "Live history"),
+    ] {
+        let mut update = saved(prior(), &Default::default());
+        update.access.as_mut().unwrap().source = source;
+        view.update(w, |v, cx| v.receive(update, cx));
+        assert_eq!(heard(w, &mut node), expected);
+    }
+    for (event, expected) in [
+        (Event::Denied, "Access denied"),
+        (Event::Incompatible, "Incompatible version"),
+    ] {
+        view.update(w, |v, cx| v.replace(observe(event), cx));
+        assert_eq!(heard(w, &mut node), expected);
+    }
+    view.update(w, |v, cx| {
+        v.receive(saved(prior(), &Default::default()), cx)
+    });
+    assert_eq!(heard(w, &mut node), "Saved history");
+    for page in [0, 1, 2, 0] {
+        view.update_in(w, |v, w, cx| v.select(page, w, cx));
+        let expected = if page == 2 {
+            "Checking access"
+        } else {
+            "Offline. "
+        };
+        assert!(heard(w, &mut node).starts_with(expected));
+    }
+}
+
 #[gpui_kit::test]
 fn filter_announcement_survives_source_changes(cx: &mut TestAppContext) {
     let (view, w) = open(cx);
