@@ -89,3 +89,25 @@ On Apple Silicon, the locked workspace build (including the offline variant), fo
 On x86-64 Linux, CI run [50866797801](https://github.com/upmaru/opsmaru-desktop/actions/runs/50866797801) at `fc04a2c` passed the clean offline build, formatting, Clippy, workspace tests, isolation and candidate verification. The isolation check confirmed that neither the Linux desktop nor design review contains the helper diagnostic or the location probe.
 
 Not covered here: pixel-level review of the focus ring (the Kit theme enables it and the tests assert focus), real translocation and any inspection of a packaged pair or registered service. Product qualification remains task 3.1 of `check-macus-installation`.
+
+### Packaged app check
+
+The assembled `Macus.app` was opened on Apple Silicon with macOS 27.2.1. It pairs Macus `b3987d8fec0750a198ac392a94610c20d14649c3` with desktop `72df25aebb7b5702970bbd9275d8c6b7006a9b0a` and has an ad-hoc signature. The signature passed strict verification for every copy opened. The Mac had an ordinary Macus installation, set up by another copy and running, which was only read.
+
+| Opened from | Location shown |
+| --- | --- |
+| `~/Applications` | In your Applications folder |
+| `/Applications` | In Applications |
+| A folder outside Applications | Outside Applications, with the request to move the app |
+| A disk image mounted read-only | On a read-only volume, with the request to move the app |
+
+- In `~/Applications`, **Check installation** showed "Registered by another installation" with the executable that registered the services. The helper in `/Applications` gave the same answer to the same request on the command line. The button was not used there, because the window was on a desktop that was not in view.
+- Access history showed all 62 saved records, and a filter found the same 9 records as a search of the file.
+- Afterwards the installation's settings, credentials, launchd jobs and the app's preferences were the same as before. Both copies were removed.
+
+The check found two things to fix:
+
+- The window showed "Offline. The local service is unreachable" although the gateway was running. That Macus, built at `5486cd9`, has no `/live` route and answers 404. The observer treats a 404 as a temporary failure, so it keeps retrying while the app is open, even with the window out of view, and never says that Macus is too old.
+- Until the first update arrives, the window shows "This build has no live adapter". Windows opened on a desktop out of view kept that message in their captures.
+
+Not covered here: translocation, a volume mounted inside Applications, an uncertain location, the other registration results, live status, dragging, full screen and macOS 26. Task 3.1 of `check-macus-installation` stays open.
