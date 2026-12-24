@@ -93,3 +93,15 @@ The enrollment contract follows [Macus 8884857](https://github.com/upmaru/macus/
 - `server/lib/macus/proxy/{host,enrollment,trust}.ex` and `server/test/macus/proxy/enrollment_test.exs` define the request, its answers and who may redeem a token.
 - `server/lib/macus_web/live_socket.ex` and `server/lib/macus/live/revocation.ex` define how a certificate is admitted and what closing means.
 - `Sources/Macus/Client/{MacusCLI,ServerAdministration}.swift` define the helper's arguments and replies.
+
+#### Verification
+
+These are fixture and client checks. They do not show that an installed Macus behaves the same way.
+
+On Apple Silicon at `0dfb894`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 227 workspace tests passed with the 2 opt-in disk image tests ignored. The candidate script tests passed, and a release candidate was built and verified.
+
+- **Helper requests** ran against a recording test double and [fixtures](../crates/macus-helper/tests/fixtures/README.md) written from the Macus source.
+- **Enrollment** ran against a local TLS 1.3 server that reads the client certificate, with a stand-in for the helper. The tests cover every row of the table above except the app quitting, plus a wrong certificate, a token for another server, repeated clicks, removal and a server that keeps closing. Undoing each of eight safeguards, one at a time, made a test fail.
+- **Isolation** found the identity and enrollment code in the macOS desktop only, not in design review. The Linux result comes from the CI run of the pull request.
+
+Not covered: the packaged app with its helper, a real Macus, real instances and VoiceOver. Those are section 5 of [the tasks](../openspec/changes/add-macus-instances/tasks.md) and need the owner's approval.
