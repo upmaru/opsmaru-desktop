@@ -9,6 +9,7 @@ The Instances page shows which containers and virtual machines exist, but not wh
 - Open an instance from the list with **Open**, Enter or a double-click, and go back to the same row.
 - Show a summary with status, start time, CPU, memory and addresses.
 - Show its processes as a live tree. Selecting one shows its command line and working directory.
+- Hide values in them that look like passwords or tokens, with a button to show them for that process. This is best effort, and the page says so.
 - Subscribe to that instance only while its view is on screen.
 - Say why processes are missing or out of date, and mark old readings as last known.
 - Keep command lines and working directories out of logs, errors, files, fixtures and evidence.
@@ -19,7 +20,7 @@ Everything is read-only. The terminal is the next change. Finding coding agents 
 
 ### New Capabilities
 
-- `macus-instance-detail` covers opening and leaving an instance, its subscription, the summary, the process tree, each state and how process details are protected.
+- `macus-instance-detail` covers opening and leaving an instance, its subscription, the summary, the process tree, each state, and how process details are protected and secrets in them hidden.
 
 ### Modified Capabilities
 

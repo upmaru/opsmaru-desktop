@@ -147,6 +147,51 @@ Command lines and working directories SHALL be shown only for the process the ow
 - **WHEN** the selected command line reaches the length that Macus sends at most
 - **THEN** the view says that it may be cut
 
+### Requirement: Hide values that look like secrets
+
+In the details of the selected process, the view SHALL replace values that look like passwords, tokens or keys in the command line and working directory with a mask of fixed length, and keep the rest readable. The owner SHALL be able to show and hide them for that process by pointer, keyboard and assistive technology. They SHALL be hidden again when the selection changes, the process ends, its command line or working directory changes, the reading is cleared, the view closes or the window is hidden. The choice MUST NOT be saved. Accessible text MUST match what is visible, and announcements MUST NOT contain a value. The view SHALL say that other secrets may still be visible. Hiding MUST NOT relax any rule for private process details.
+
+#### Scenario: Recognized secret
+
+- **WHEN** the owner selects a process started as `python3 server.py --password example-one --port 80`
+- **THEN** the view shows `python3 server.py --password •••••• --port 80` and offers to show hidden values
+
+#### Scenario: Length not given away
+
+- **WHEN** two processes have passwords of different lengths, one of them with a space
+- **THEN** both are shown with the same mask and no sign of the difference
+
+#### Scenario: Show and hide
+
+- **WHEN** the owner chooses **Show hidden values** and later selects another process and returns
+- **THEN** the values were visible for the first process only, and are hidden again on return
+
+#### Scenario: Command line changes while shown
+
+- **WHEN** hidden values are shown and the process changes its command line while keeping its PID and start time
+- **THEN** the new values are hidden until the owner shows them
+
+#### Scenario: Screen reader
+
+- **WHEN** VoiceOver reads the details while values are hidden, and the owner then shows them
+- **THEN** it says "hidden value" in place of each, the announcement says only that hidden values are shown, and the values can be read only while they are visible
+
+#### Scenario: Secret in several arguments or cut
+
+- **WHEN** a header or key block is spread over several arguments, or a recognized secret is cut where Macus cuts the command line
+- **THEN** every part that arrived is hidden
+
+#### Scenario: Unrecognized secret
+
+- **WHEN** a secret has a form the rules do not know, such as `server -p example-one`
+- **THEN** it is visible in the details of the selected process only, and the view says that other secrets may still be visible
+- **AND** it still appears in no table, announcement, log, error, file, fixture or evidence
+
+#### Scenario: Ordinary value
+
+- **WHEN** a command line has `--port 80`, `-p 80`, `--key /etc/tls/app.pem` or `--max-tokens 4096`
+- **THEN** nothing in it is hidden
+
 ### Requirement: Read-only instance view
 
 The view MUST NOT offer to start, stop, change or delete the instance, signal a process, open a terminal or run a command. It SHALL say that Macus runs a small script inside the instance while the view is open.
