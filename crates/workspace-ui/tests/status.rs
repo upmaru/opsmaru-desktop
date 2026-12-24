@@ -172,6 +172,7 @@ fn update(state: &State) -> Update {
         detail: String::new(),
         access: None,
         instances: None,
+        opened: None,
     }
 }
 

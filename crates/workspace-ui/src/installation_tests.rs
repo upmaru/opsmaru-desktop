@@ -298,6 +298,7 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
                     detail: String::new(),
                     access: None,
                     instances: None,
+                    opened: None,
                 },
                 cx,
             )

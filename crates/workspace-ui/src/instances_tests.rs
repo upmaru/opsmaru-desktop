@@ -32,6 +32,7 @@ fn update(observation: Observation, instances: Instances) -> Update {
         detail: String::new(),
         access: None,
         instances: Some(instances),
+        opened: None,
     }
 }
 

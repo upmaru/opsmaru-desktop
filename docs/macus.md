@@ -33,7 +33,7 @@ The reference is [Macus 213290a](https://github.com/upmaru/macus/tree/213290aacb
 
 - `App/Sources/MacusAppCore/{StateSelection,EndpointDiscovery,GatewaySocket,ChannelClient}.swift` and matching tests define selection, publication, TLS and Phoenix Channels V2 behavior.
 - `Sources/Macus/Client/{GatewayClient,GatewayAccessLog}.swift` and `Sources/Macus/Gateway/{GatewayDocument,BearerTokenStore}.swift` define path, permission, rotation and token checks.
-- `server/lib/macus_web/{live_socket,runtime_channel,access_channel}.ex` and `server/lib/macus/proxy/access_log.ex` define topic permissions and record shape. The owner-local credential admits these topics. Only the [instance list](#instance-list) needs more. The server enforces `runtime.read` and owner-only access independently. The client sends only joins, leaves and heartbeats.
+- `server/lib/macus_web/{live_socket,runtime_channel,access_channel}.ex` and `server/lib/macus/proxy/access_log.ex` define topic permissions and record shape. The owner-local credential admits these topics. Only the [instance list](#instance-list) and [one instance](#one-instance) need more. The server enforces `runtime.read` and owner-only access independently. The client sends only joins, leaves and heartbeats.
 - [live-frames.json](../crates/macus/tests/fixtures/live-frames.json) is the unchanged synthetic exchange from `App/Tests/MacusAppCoreTests/Fixtures`, distributed with the [upstream MIT notice](../crates/macus/tests/fixtures/LICENSE). SHA-256 is `fae11a80a5ac7830bf4d8193bb200b28b8ac548f522092dc76cd8ceb92bc3a39`. The replay skips the reference's unrelated topic probes. Discovery inputs reproduce `StateFixture.swift` in temporary directories. TLS tests generate an ephemeral certificate and use a loopback listener. No installed credentials or gateway records are fixtures.
 
 To verify an update, check out that revision of Macus and run the reference suite before copying any inputs.
@@ -63,6 +63,39 @@ Joining needs a client certificate that Macus trusts with the `incus` scope. The
 - If Macus answers that this app is not trusted, the rows are cleared. The client does not ask again on that connection. Any other failed join is tried again as above. A server without the topic counts as unsupported.
 - A message with another version, or with a missing or mistyped field, stops only the list. The client leaves the topic and keeps the last rows as not current. It asks again when the owner reopens the page or the connection is made again. Runtime status continues.
 - The page gets at most 10,000 rows, the first by project and name, and whether there are more. The client reads messages up to 16 MiB. A larger list ends the connection once. The client then reconnects without the list and asks again only when the owner reopens the page. Unknown types and statuses stay as received.
+
+### One instance
+
+**The app cannot open an instance yet.** The client can already read one, and the view follows separately. The `instance:PROJECT:NAME` topic follows [Macus 11785ec](https://github.com/upmaru/macus/tree/11785ec20d8e065ba667298d7c3229db814218eb).
+
+- `server/lib/macus_web/instance_channel.ex` defines the topic name, who may join, the join replies and the messages.
+- `server/lib/macus/live/instance.ex` defines when there is no reading and why.
+- `server/lib/macus/live/instance/snapshot.ex` defines the fields of a reading.
+- `server/test/macus_web/instance_channel_test.exs` gives the expected exchanges.
+
+[instance-messages.json](../crates/macus/tests/fixtures/instance-messages.json) was written by hand from that source with an invented instance, processes and addresses. Nothing was recorded from a server or an instance. The topic has not been checked against a real Macus.
+
+It needs the same certificate as the list. While the app is joined, Macus runs a small script inside the instance every 2 seconds.
+
+- The client joins only while an instance is open on the Instances page in a visible window, and only after a current list contains it. It holds one such topic at a time. Leaving the view or the page, or hiding or closing the window, leaves the topic and drops the reading.
+- A new reading replaces the last one. The client does not poll, and a reading never becomes old by its age.
+- If the topic or the connection is lost, the last reading stays as last known, with the reason and the time. The client joins again after 1 to 30 seconds, as for the list. The list and Overview continue.
+- When the instance stops, its reading is cleared and the client stays joined, so that a start shows by itself. When the list reports it removed, the client leaves and does not follow a new instance with the same name.
+- **A replacement can go unnoticed.** Macus identifies an instance only by project and name. If one is replaced while the connection is down or the window is hidden, the client continues with the instance that has the name now.
+- Selecting another installation or losing access to workloads closes the instance. A restart of the same server does not.
+
+Command lines and working directories can hold passwords. They stay in memory, in a type that prints nothing about them, and the text to show has values that look like secrets hidden. The full text needs a separate call. No log, error or file contains them, and the isolation check fails if production gets a logger. [The redaction cases](../openspec/changes/add-macus-instance-detail/tasks.md#redaction-cases) say what is hidden and what is missed.
+
+#### Verification of one instance
+
+These are fixture and client checks on Apple Silicon. They do not show that an installed Macus behaves the same way.
+
+- **Messages and sessions** ran against the fixture and a local TLS 1.3 server that reads the client certificate. The tests cover every join reply, reason and state, a stop and start, removal, replacement, a lost topic, a lost connection, removed access and another installation. They shorten the 10-second limit for a join to one second and do not run the longer waits.
+- **Redaction** ran every case in the plan, every listed name, prefix and program, and 50,000 random command lines.
+- **Leaks**: a session with marked process data went through every kind of message and failure. The marker was in no update text, debug output, standard output, standard error or file in the state and identity directories.
+- **Safeguards**: undoing each of 31, one at a time, made a test fail in 30 cases. The other one only keeps the client from using the processor while it waits for the list, and no test measures that.
+
+Not covered: the view, a release build with 4,096 processes, the packaged app, a real Macus, real instances and VoiceOver. The Linux result comes from the CI run of the pull request.
 
 ### Connect to workloads
 

@@ -201,6 +201,7 @@ fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
                 detail: "Upgrade · verifying · Instance access closed".into(),
                 access: None,
                 instances: None,
+                opened: None,
             },
             cx,
         )
@@ -247,6 +248,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
                     .into(),
                 }),
                 instances: None,
+                opened: None,
             },
             cx,
         )
@@ -282,6 +284,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
                 detail: "Authorization refused".into(),
                 access: None,
                 instances: None,
+                opened: None,
             },
             cx,
         )
@@ -337,6 +340,7 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
                     rows: vec![sample_row("a", "GET", "/prior")].into(),
                 }),
                 instances: None,
+                opened: None,
             },
             cx,
         )

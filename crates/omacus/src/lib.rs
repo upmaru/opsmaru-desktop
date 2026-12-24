@@ -307,6 +307,7 @@ impl<S: Service> Driver<S> {
             detail: detail.into(),
             access: None,
             instances: None,
+            opened: None,
         });
     }
 }

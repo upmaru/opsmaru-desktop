@@ -1,0 +1,49 @@
+{
+  "source": "Written by hand from server/lib/macus_web/instance_channel.ex, server/lib/macus/live/instance.ex and server/lib/macus/live/instance/snapshot.ex and their tests in upmaru/macus at 11785ec20d8e065ba667298d7c3229db814218eb. The instance, processes, arguments and addresses are invented. Nothing was recorded from a server or an instance.",
+  "join": {
+    "pending": { "status": "ok", "response": { "v": 1, "pending": true } },
+    "snapshot": {
+      "status": "ok",
+      "response": {
+        "v": 1,
+        "snapshot": {
+          "processes": [
+            { "pid": 1, "ppid": 0, "name": "init", "state": "S", "args": ["/sbin/init"], "cwd": "/", "started_at": 1700000005, "cpu_s": 0.42, "rss": 1048576 },
+            { "pid": 210, "ppid": 1, "name": "python3", "state": "S", "args": ["python3", "server.py", "--password", "example-one", "--port", "80"], "cwd": "/srv/token=example-two", "started_at": 1700000060, "cpu_s": 12.5, "rss": 33554432 },
+            { "pid": 211, "ppid": 210, "name": "worker", "state": "R", "args": [], "cwd": null, "started_at": null, "cpu_s": 0.0, "rss": 0 }
+          ],
+          "process_count": 3,
+          "addresses": [
+            { "family": "inet", "address": "192.0.2.10" },
+            { "family": "inet6", "address": "2001:db8::10", "prefix": 64, "interface": "eth0" }
+          ],
+          "booted_at": 1699990000,
+          "resources": { "cpus": 4, "cpu_percent": 1.5, "memory_total": 2147483648, "memory_available": 1610612736 }
+        }
+      }
+    },
+    "not_running": { "status": "ok", "response": { "v": 1, "unavailable": "not_running" } },
+    "unauthorized": { "status": "error", "response": { "reason": "unauthorized" } },
+    "invalid_topic": { "status": "error", "response": { "reason": "invalid_topic" } },
+    "watch_limit": { "status": "error", "response": { "reason": "watch_limit" } },
+    "failed": { "status": "error", "response": { "reason": "unavailable" } }
+  },
+  "push": {
+    "snapshot": [
+      "snapshot",
+      {
+        "v": 1,
+        "snapshot": {
+          "processes": [
+            { "pid": 1, "ppid": 0, "name": "init", "state": "S", "args": ["/sbin/init"], "cwd": "/", "started_at": 1700009005, "cpu_s": 0.05, "rss": 1048576 }
+          ],
+          "process_count": 1,
+          "addresses": [],
+          "booted_at": null,
+          "resources": { "cpus": null, "cpu_percent": null, "memory_total": null, "memory_available": null }
+        }
+      }
+    ],
+    "closed": ["unavailable", { "v": 1, "reason": "incus_closed" }]
+  }
+}
