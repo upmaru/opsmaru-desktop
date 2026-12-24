@@ -86,7 +86,7 @@ Select an instance and choose **Open**, press Enter in the table or double-click
 
 Times are in UTC. A dash marks a missing value.
 
-**Passwords and tokens.** Values that look like secrets are hidden in the command line and the working directory. This cannot find all of them, and the view says so. **Show hidden values** appears when something is hidden, and shows both for the selected process only. They are hidden again when you select another process, when the process changes its command line, when it ends, and when you leave the view or hide the window. Screen readers get "hidden value" instead of a value until then. See [what is hidden and what is missed](../openspec/changes/add-macus-instance-detail/tasks.md#redaction-cases).
+**Passwords and tokens.** Values that look like secrets are hidden in the command line and the working directory. This cannot find all of them, and a note in the view says so. **Show hidden values** appears when something is hidden, and shows both for the selected process only. Until they are hidden again, the note says that hidden values are showing. They are hidden again when you select another process, when the process changes its command line, when it ends, and when you leave the view or hide the window. Screen readers get "hidden value" instead of a value until then. See [what is hidden and what is missed](../openspec/changes/add-macus-instance-detail/tasks.md#redaction-cases).
 
 | State | Color | Icon | Processes |
 | --- | --- | --- | --- |

@@ -275,6 +275,14 @@ fn command(tree: &str) -> String {
     found.next().expect("command line").to_owned()
 }
 
+/// The one note about hidden values below the command line, if it is there.
+fn note(tree: &str) -> Option<String> {
+    let mut found = labels(tree, "Group");
+    found.retain(|l| [REDACTED, REVEALED].contains(&l.as_str()));
+    assert!(found.len() < 2, "{found:?}");
+    found.pop()
+}
+
 const TREE: [(u64, u64, &str); 5] = [
     (1, 0, "init"),
     (20, 1, "web"),
@@ -693,7 +701,8 @@ fn details_are_shown_for_the_selected_process_only(cx: &mut TestAppContext) {
     assert_eq!(command(&first), "one --file \"two example words\"");
     assert!(first.contains("Working directory: /srv/example-place"));
     assert!(first.contains("PID 1 · State: Sleeping · Parent: None"));
-    assert!(first.contains(REDACTED) && !first.contains("may be missing"));
+    assert_eq!(note(&first).as_deref(), Some(REDACTED));
+    assert!(!first.contains("may be missing"));
     // One node has the arguments, and it is not the table or a message.
     let with = |tree: &str, value: &str| {
         let nodes = nodes(tree).into_iter();
@@ -732,7 +741,8 @@ fn details_are_shown_for_the_selected_process_only(cx: &mut TestAppContext) {
     page.focus_processes();
     let fourth = page.keys("down");
     assert_eq!(command(&fourth), "This process has no command line.");
-    assert!(fourth.contains("Working directory: —") && fourth.contains(REDACTED));
+    assert!(fourth.contains("Working directory: —"));
+    assert_eq!(note(&fourth).as_deref(), Some(REDACTED));
 }
 
 /// Hidden values for process 1, and none for process 2.
@@ -762,7 +772,7 @@ fn values_are_hidden_until_the_owner_shows_them(cx: &mut TestAppContext) {
     assert_eq!(command(&hidden), HIDDEN);
     assert!(hidden.contains("Working directory: /srv/token=hidden value"));
     assert!(!hidden.contains("example-one") && !hidden.contains("example-two"));
-    assert!(hidden.contains(REDACTED));
+    assert_eq!(note(&hidden).as_deref(), Some(REDACTED));
     assert_eq!(
         buttons(&hidden),
         ["Back to Instances", "Show hidden values"]
@@ -805,19 +815,20 @@ fn values_are_hidden_until_the_owner_shows_them(cx: &mut TestAppContext) {
         assert_eq!(buttons(&shown), ["Back to Instances", "Hide values"]);
         assert_eq!(announced(&shown), "Hidden values shown");
         assert!(holds_focus(&mut page), "{how}");
-        assert!(shown.contains(REDACTED));
+        assert_eq!(note(&shown).as_deref(), Some(REVEALED));
         let hidden = toggle(&mut page, how);
         assert_eq!(command(&hidden), HIDDEN, "{how}");
         assert_eq!(announced(&hidden), "Values hidden");
+        assert_eq!(note(&hidden).as_deref(), Some(REDACTED));
         assert!(holds_focus(&mut page), "{how}");
     }
 
-    // Nothing to hide, so no button. The notice stays.
+    // Nothing to hide, so no button. The usual note stays.
     page.focus_processes();
     let plain = page.keys("down");
     assert_eq!(command(&plain), "two --port 80");
     assert_eq!(buttons(&plain), ["Back to Instances"]);
-    assert!(plain.contains(REDACTED));
+    assert_eq!(note(&plain).as_deref(), Some(REDACTED));
 }
 
 #[gpui_kit::test]
@@ -826,15 +837,23 @@ fn shown_values_are_hidden_again(cx: &mut TestAppContext) {
     let mut page = Fixture::reading(cx, secrets());
     let select = |page: &mut Fixture| {
         page.focus_processes();
-        page.keys("home");
+        // Hidden again, and the note with them, whatever came before.
+        let hidden = page.keys("home");
+        assert_eq!(command(&hidden), HIDDEN);
+        assert_eq!(note(&hidden).as_deref(), Some(REDACTED));
         page.focus(|open, _| open.values.clone());
         activate(page.w, "enter");
-        assert_eq!(command(&tree(page.w)), SHOWN);
+        let tree = tree(page.w);
+        assert_eq!(command(&tree), SHOWN);
+        assert_eq!(note(&tree).as_deref(), Some(REVEALED));
     };
+    // The note says that values show exactly when one does.
     let visible = |page: &mut Fixture| {
         let tree = tree(page.w);
         assert!(!announced(&tree).contains("alue"), "{}", announced(&tree));
-        tree.contains("example-one") || tree.contains("example-two")
+        let visible = tree.contains("example-one") || tree.contains("example-two");
+        assert_eq!(note(&tree).as_deref() == Some(REVEALED), visible);
+        visible
     };
 
     // The same process in a new reading keeps them, whatever its figures.
@@ -843,13 +862,16 @@ fn shown_values_are_hidden_again(cx: &mut TestAppContext) {
     busy[0].cpu_seconds = 9.;
     let kept = page.report(Report::Reading(reading(busy)));
     assert_eq!(command(&kept), SHOWN);
+    assert_eq!(note(&kept).as_deref(), Some(REVEALED));
 
     // Another selection and back.
     page.focus_processes();
     page.keys("down");
     assert!(!visible(&mut page));
     page.keys("up");
-    assert_eq!(command(&tree(page.w)), HIDDEN);
+    let back = tree(page.w);
+    assert_eq!(command(&back), HIDDEN);
+    assert_eq!(note(&back).as_deref(), Some(REDACTED));
 
     // Another command line, or another directory, of the same process.
     select(&mut page);
@@ -861,12 +883,14 @@ fn shown_values_are_hidden_again(cx: &mut TestAppContext) {
     let next = page.report(Report::Reading(reading(changed.clone())));
     assert_eq!(page.selected(), Some(1));
     assert_eq!(command(&next), HIDDEN);
+    assert_eq!(note(&next).as_deref(), Some(REDACTED));
     assert!(!next.contains("example-other") && !visible(&mut page));
     page.report(Report::Reading(reading(secrets())));
     select(&mut page);
     changed[0].details = Details::new(first_arguments("example-one"), None);
     let next = page.report(Report::Reading(reading(changed)));
     assert_eq!(command(&next), HIDDEN);
+    assert_eq!(note(&next).as_deref(), Some(REDACTED));
     page.report(Report::Reading(reading(secrets())));
 
     // The process ends while the button has focus.

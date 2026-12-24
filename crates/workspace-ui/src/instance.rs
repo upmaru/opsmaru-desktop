@@ -40,6 +40,7 @@ const MISSING: &str = "—";
 const SCRIPT: &str = "While this view is open, Macus runs a small script inside the running instance to read it. Nothing here changes the instance.";
 const REDACTED: &str =
     "Values that look like passwords or tokens are hidden. Other secrets may still be visible.";
+const REVEALED: &str = "Hidden values are showing. Other secrets may also be visible.";
 
 /// A date and time without seconds, or a dash for a year of other than four
 /// digits.
@@ -313,6 +314,11 @@ impl Selected {
         }
         let masked = self.directory.as_ref()?;
         Some((masked.text().into(), masked.spoken().into()))
+    }
+
+    /// The note below them.
+    fn note(&self) -> &'static str {
+        if self.shown { REVEALED } else { REDACTED }
     }
 }
 
@@ -1060,7 +1066,9 @@ impl Open {
                             .children(ring),
                     )
                     .children(cut)
-                    .child(text("process-redaction", REDACTED, p).text_size(px(theme::SMALL))),
+                    .child(
+                        text("process-redaction", selected.note(), p).text_size(px(theme::SMALL)),
+                    ),
             ),
         )
     }

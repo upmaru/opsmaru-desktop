@@ -149,7 +149,7 @@ Command lines and working directories SHALL be shown only for the process the ow
 
 ### Requirement: Hide values that look like secrets
 
-In the details of the selected process, the view SHALL replace values that look like passwords, tokens or keys in the command line and working directory with a mask of fixed length, and keep the rest readable. The owner SHALL be able to show and hide them for that process by pointer, keyboard and assistive technology. They SHALL be hidden again when the selection changes, the process ends, its command line or working directory changes, the reading is cleared, the view closes or the window is hidden. The choice MUST NOT be saved. Accessible text MUST match what is visible, and announcements MUST NOT contain a value. The view SHALL say that other secrets may still be visible. Hiding MUST NOT relax any rule for private process details.
+In the details of the selected process, the view SHALL replace values that look like passwords, tokens or keys in the command line and working directory with a mask of fixed length, and keep the rest readable. The owner SHALL be able to show and hide them for that process by pointer, keyboard and assistive technology. They SHALL be hidden again when the selection changes, the process ends, its command line or working directory changes, the reading is cleared, the view closes or the window is hidden. The choice MUST NOT be saved. Accessible text MUST match what is visible, and announcements MUST NOT contain a value. The view SHALL say that values that look like secrets are hidden and that other secrets may still be visible. While the owner shows them, it SHALL instead say that hidden values are showing and that other secrets may also be visible. A change between the two MUST NOT be announced on its own. Hiding MUST NOT relax any rule for private process details.
 
 #### Scenario: Recognized secret
 
@@ -165,6 +165,7 @@ In the details of the selected process, the view SHALL replace values that look 
 
 - **WHEN** the owner chooses **Show hidden values** and later selects another process and returns
 - **THEN** the values were visible for the first process only, and are hidden again on return
+- **AND** the note below the command line says that hidden values are showing only while they are, and otherwise that values that look like passwords or tokens are hidden
 
 #### Scenario: Command line changes while shown
 
