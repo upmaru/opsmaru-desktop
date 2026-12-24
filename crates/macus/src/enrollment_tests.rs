@@ -606,11 +606,16 @@ async fn a_failure_stays_explained_after_a_reconnect() {
 async fn an_outdated_macus_is_not_enrolled_with() {
     bounded(async {
         let (home, peer) = home().await;
-        let helper = Helper::default();
+        let held = Arc::new(tokio::sync::Notify::new());
+        let helper = Helper {
+            held: Some(held.clone()),
+            ..Default::default()
+        };
         let (client, updates, ws) = unconnected(&home, &peer, &helper).await;
         client.connect();
-        let mut enrolling = peer.stream().await;
-        request(&mut enrolling).await;
+        while helper.calls().is_empty() {
+            tokio::task::yield_now().await;
+        }
         drop(ws);
         let mut stream = peer.stream().await;
         let mut head = Vec::new();
@@ -619,12 +624,12 @@ async fn an_outdated_macus_is_not_enrolled_with() {
         }
         respond(stream, 404).await;
         until(&updates, Connection::Outdated).await;
+        held.notify_one();
         helper.revoked().await;
         assert_eq!(helper.calls(), ["issue", "revoke"]);
         client.connect();
         no_connection(&peer).await;
         assert_eq!(helper.calls(), ["issue", "revoke"]);
-        drop(enrolling);
     })
     .await;
 }
