@@ -105,6 +105,7 @@ pub fn sample(scenario: Scenario) -> observation::Update {
         detail: detail.into(),
         access: None,
         instances: Some(instances(scenario)),
+        opened: None,
     }
 }
 

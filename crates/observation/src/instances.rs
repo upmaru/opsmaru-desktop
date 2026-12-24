@@ -37,7 +37,7 @@ pub fn visible(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).collect()
 }
 
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c,
             '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}'..='\u{1160}'
@@ -157,6 +157,11 @@ impl Roster {
         if self.state.is_some() {
             self.outdated(Outdated::Interrupted);
         }
+    }
+
+    /// Including those past the limit of what is shown.
+    pub fn get(&self, key: &InstanceKey) -> Option<&Arc<Instance>> {
+        self.known.get(key)
     }
 
     pub fn is_current(&self) -> bool {

@@ -141,6 +141,7 @@ fn open(
                     ..Default::default()
                 }),
                 instances: None,
+                opened: None,
             },
             cx,
         )

@@ -48,6 +48,18 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
+# Libraries can log what they receive, and process details must reach no log.
+# Without a logger nothing is written, so production must not install one.
+loggers = {"env_logger", "fern", "flexi_logger", "log4rs", "oslog", "pretty_env_logger",
+           "simple_logger", "simplelog", "stderrlog", "tracing-log", "tracing-subscriber"}
+linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
+if linked & loggers:
+    raise SystemExit(f"Production depends on a logger: {sorted(linked & loggers)}")
+for source in Path(workspace["workspace_root"]).glob("crates/*/src/**/*.rs"):
+    text = source.read_text()
+    if any(call in text for call in ("set_logger", "set_boxed_logger", "set_global_default")):
+        raise SystemExit(f"A logger is installed in {source}")
+
 # Omacus has published no owner contract. Its adapter runs against a fixture only.
 if any(d["name"] == "omacus-observer" for p in workspace["packages"] for d in p["dependencies"]):
     raise SystemExit("The Omacus adapter has no published contract to ship with")

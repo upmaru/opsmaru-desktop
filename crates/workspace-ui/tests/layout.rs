@@ -384,6 +384,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
                     ..Default::default()
                 }),
                 instances: None,
+                opened: None,
             },
             cx,
         )

@@ -1,7 +1,8 @@
 //! The pure Phoenix Channels V2 protocol machine for one `/live` socket session
 //! (add-shared-desktop task 2.3), against the pinned Swift `ChannelClient` and the
-//! server's `runtime`, `access`, `instances` and `LiveSocket` modules. Read-only: the
-//! client joins those topics, leaves them and beats; it sends no other event.
+//! server's `runtime`, `access`, `instances`, `instance` and `LiveSocket` modules.
+//! Read-only: the client joins those topics, leaves them and beats; it sends no other
+//! event.
 //!
 //! The adapter owns the socket, the clock and the session lifetime. One machine
 //! serves one connection: send the frames [`Channels::subscribe`],
@@ -10,7 +11,11 @@
 //! topic refused on a connection stays refused until then. Backoff, rejoin
 //! scheduling, join timeouts, authorization and transport live outside this machine.
 
-use crate::instances::{self, Change};
+use crate::{
+    instance,
+    instances::{self, Change},
+};
+use observation::{InstanceKey, Report};
 use serde_json::{Value, json};
 
 /// A read-only topic on `/live` this client may observe.
@@ -22,25 +27,8 @@ pub enum Topic {
     Access,
     /// Every instance; joining needs a client certificate trusted for Incus.
     Instances,
-}
-
-impl Topic {
-    fn name(self) -> &'static str {
-        match self {
-            Topic::Runtime => "runtime",
-            Topic::Access => "access",
-            Topic::Instances => "instances",
-        }
-    }
-
-    fn named(name: &str) -> Option<Topic> {
-        match name {
-            "runtime" => Some(Topic::Runtime),
-            "access" => Some(Topic::Access),
-            "instances" => Some(Topic::Instances),
-            _ => None,
-        }
-    }
+    /// The one instance of [`Channels::watch`], with the same certificate.
+    Instance,
 }
 
 /// What one socket session delivers, in order. A topic's stream ends on
@@ -54,6 +42,9 @@ pub enum Event {
     Records(Vec<Value>),
     /// What a join reply or push does to the instance list, or the loss of its topic.
     Instances(Change),
+    /// What a join reply or push says about the watched instance, or the loss of its
+    /// topic.
+    Instance(Report),
     /// The runtime has no first status yet.
     Pending,
     /// The runtime cannot be observed; nothing earlier is current.
@@ -83,10 +74,12 @@ struct TopicState {
 #[derive(serde::Deserialize)]
 struct Message(Option<String>, Option<String>, String, String, Value);
 
-/// The loss of one topic. Losing the instance list does not end the session.
+/// The loss of one topic. Losing the instance list or one instance does not end the
+/// session.
 fn lost(topic: Topic) -> Event {
     match topic {
         Topic::Instances => Event::Instances(Change::Lost),
+        Topic::Instance => Event::Instance(Report::Lost),
         _ => Event::Retry,
     }
 }
@@ -108,6 +101,7 @@ fn index(topic: Topic) -> usize {
         Topic::Runtime => 0,
         Topic::Access => 1,
         Topic::Instances => 2,
+        Topic::Instance => 3,
     }
 }
 
@@ -116,7 +110,9 @@ fn index(topic: Topic) -> usize {
 /// send and the events delivered. The adapter starts a fresh machine per connection.
 #[derive(Debug, Default)]
 pub struct Channels {
-    topics: [TopicState; 3],
+    topics: [TopicState; 4],
+    /// The full name of the instance topic last watched, or empty.
+    instance: String,
 
     heartbeat_ref: Option<String>,
     last_ref: u64,
@@ -124,6 +120,36 @@ pub struct Channels {
 }
 
 impl Channels {
+    fn name(&self, topic: Topic) -> &str {
+        match topic {
+            Topic::Runtime => "runtime",
+            Topic::Access => "access",
+            Topic::Instances => "instances",
+            Topic::Instance => &self.instance,
+        }
+    }
+
+    fn named(&self, name: &str) -> Option<Topic> {
+        [
+            Topic::Runtime,
+            Topic::Access,
+            Topic::Instances,
+            Topic::Instance,
+        ]
+        .into_iter()
+        .find(|topic| self.name(*topic) == name)
+    }
+
+    /// Asks for one instance and returns its `phx_join` frame, or `None` while another
+    /// is watched or if the server accepts no such name.
+    pub fn watch(&mut self, key: &InstanceKey) -> Option<String> {
+        if self.topics[index(Topic::Instance)].join_ref.is_some() {
+            return None;
+        }
+        self.instance = instance::topic(key)?;
+        self.subscribe(Topic::Instance)
+    }
+
     /// Asks for `topic` on the current connection and returns its `phx_join` frame, or
     /// `None` when the topic is already joined or joining, or was refused on this
     /// connection. A refused topic asks again only on a new connection.
@@ -136,7 +162,7 @@ impl Channels {
         Some(frame(
             Some(join_ref.as_str()),
             &join_ref,
-            topic.name(),
+            self.name(topic),
             "phx_join",
         ))
     }
@@ -151,7 +177,7 @@ impl Channels {
         Some(frame(
             Some(join_ref.as_str()),
             &reference,
-            topic.name(),
+            self.name(topic),
             "phx_leave",
         ))
     }
@@ -207,10 +233,14 @@ impl Channels {
                 Event::Retry
             });
         }
-        let topic = Topic::named(&name)?;
+        let topic = self.named(&name)?;
         let state = &mut self.topics[index(topic)];
         let active = state.join_ref.as_deref()?;
-        if join.as_deref().is_some_and(|j| j != active) {
+        // The same instance can be watched twice in a row, so its messages must name
+        // their join. The server always does.
+        if join.as_deref().is_some_and(|j| j != active)
+            || (topic == Topic::Instance && join.is_none())
+        {
             return None;
         }
         let reply = event == "phx_reply";
@@ -227,12 +257,20 @@ impl Channels {
                     (_, Some("unavailable")) => return Some(lost(topic)),
                     (Topic::Instances, Some("unauthorized")) => {}
                     // A server without the topic.
-                    (Topic::Instances, Some("unmatched topic")) => {
+                    (Topic::Instances | Topic::Instance, Some("unmatched topic")) => {
                         return Some(Event::Incompatible(topic));
                     }
                     // The channel failed. Only the server's own answer says
                     // that it does not trust this app.
                     (Topic::Instances, _) => return Some(lost(topic)),
+                    (Topic::Instance, reason) => {
+                        return Some(Event::Instance(match reason {
+                            Some("watch_limit") => Report::Busy,
+                            Some("invalid_topic") => Report::BadName,
+                            Some("unauthorized") => Report::Refused,
+                            _ => Report::Lost,
+                        }));
+                    }
                     _ => {}
                 }
                 state.denied = true;
@@ -253,6 +291,7 @@ impl Channels {
                 (Topic::Runtime, "status" | "unavailable")
                     | (Topic::Access, "records")
                     | (Topic::Instances, "upsert" | "remove" | "unavailable")
+                    | (Topic::Instance, "snapshot" | "unavailable")
             ) {
                 return None;
             }
@@ -275,6 +314,13 @@ impl Channels {
                 let push = (!reply).then_some(event.as_str());
                 match instances::change(push, &data) {
                     Some(change) => Some(Event::Instances(change)),
+                    None => Some(Event::Incompatible(topic)),
+                }
+            }
+            Topic::Instance => {
+                let push = (!reply).then_some(event.as_str());
+                match instance::report(push, &data) {
+                    Some(report) => Some(Event::Instance(report)),
                     None => Some(Event::Incompatible(topic)),
                 }
             }

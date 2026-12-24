@@ -4,7 +4,11 @@
 use std::sync::{Arc, OnceLock};
 
 mod instances;
+mod reading;
+mod redaction;
 pub use instances::*;
+pub use reading::*;
+pub use redaction::Masked;
 
 /// Internal observation schema version, independent of product wire protocols.
 pub const PROTOCOL: u16 = 1;
@@ -307,6 +311,8 @@ pub struct Update {
     pub access: Option<Access>,
     /// Present only while the instances page asks for it.
     pub instances: Option<Instances>,
+    /// Present only while an instance is open on that page.
+    pub opened: Option<Opened>,
 }
 
 #[cfg(test)]

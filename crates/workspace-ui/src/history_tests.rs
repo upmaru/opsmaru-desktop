@@ -26,6 +26,7 @@ fn saved(rows: Requests, context: &observation::AccessContext) -> Update {
             rows,
         }),
         instances: None,
+        opened: None,
     }
 }
 

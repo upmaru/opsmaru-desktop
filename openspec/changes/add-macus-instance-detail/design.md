@@ -63,7 +63,7 @@ Show CPU time rather than a percentage for each process. A snapshot has no times
 
 Identify a process by PID and start time. Selection and focus follow it, and end when it does. An update must not scroll the table.
 
-**Details of the selected process.** Show its state, parent, working directory and command line below the table. The command line wraps in a box of limited height that scrolls. Arguments that contain spaces are quoted. Macus sends at most 4 KiB of it without saying that it was cut, so add a note at that length.
+**Details of the selected process.** Show its state, parent, working directory and command line below the table. The command line wraps in a box of limited height that scrolls. Arguments that contain spaces are quoted, and an empty one shows as `""`. Empty arguments at the end are left out, because a program that renames itself leaves them behind. Macus sends at most 4 KiB of it without saying that it was cut, so add a note at that length.
 
 **Limits.** Macus lists at most 4,096 processes and counts the rest. Show "4,096 of 5,210 processes" and say that the rest are not listed. The table draws only visible rows. Read the message and build the tree off the UI thread, and keep only the newest reading if the UI is behind. Macus limits a raw snapshot to 1 MiB. As JSON that is at most about 8 MiB, inside the client's 16 MiB message limit, so an oversized message still means the list.
 
@@ -73,7 +73,7 @@ No message means no change, not a problem: the server stays silent while a readi
 
 | State | When | Processes show | Old reading |
 | --- | --- | --- | --- |
-| Waiting | `pending`, or `not_running` or `not_found` although the list says Running | That the first reading has not arrived | Cleared |
+| Waiting | `pending` without an old reading, or `not_running` or `not_found` although the list says Running | That the first reading has not arrived | Cleared |
 | Live | A snapshot | The tree | Replaced |
 | Not running | `not_running` | The status from the list, and that Macus reads only running instances | Cleared |
 | No longer exists | The list reported it removed | That it was deleted or renamed, and **Back to Instances** | Cleared |
@@ -86,9 +86,11 @@ No message means no change, not a problem: the server stays silent while a readi
 | Cannot be watched | The name fails the check, or `invalid_topic` | That the live channel does not accept this name | None |
 | Incompatible | Another version, a missing field, or no such topic | That the versions of the app and Macus do not match | Last known |
 
-Two details come from the server code. It reports `incus_closed` for a second or more whenever its script ends, for example when the instance stops. The app believes that reason only while the list is closed too, and otherwise shows **Interrupted**. It also keeps saying `not_running` after a start until the first reading arrives, which is why the list decides.
+Two details come from the server code. It reports `incus_closed` for a second or more whenever its script ends, for example when the instance stops. The app believes that reason only while the list is closed too, and otherwise shows **Interrupted**. It also keeps saying `not_running` after a start until the first reading arrives, which is why the list decides. While the list is not current, `not_running` counts as it is.
 
-**Last known** keeps the summary figures and the tree, titled "Last known processes" with the reason and the time they stopped being current. They become live only with a new snapshot. Process details are cleared when the processes are known to be gone, so a stopped instance never shows a process list.
+**Last known** keeps the summary figures and the tree, titled "Last known processes" with the reason and the time they stopped being current. They become live only with a new snapshot, so `pending` after a reconnect leaves them as they are. Process details are cleared when the processes are known to be gone, so a stopped instance never shows a process list.
+
+If the server refuses this topic as unauthorized although it admits the app to the list, the reading is cleared and the state is **Interrupted**. If the list is lost before the first reading, the state gives the list's reason. A name that cannot be watched and an incompatible version are not tried again until the owner opens the instance again, the view is shown again or the connection is made again.
 
 If the gateway is unavailable and there is no reading, show the existing connection message. Every state has text, an icon and a color from the current set, and is announced once. Readings are never announced.
 
@@ -136,10 +138,10 @@ It does not when the last word describes something else: `file`, `path`, `dir`, 
 | Rule | Hidden |
 | --- | --- |
 | Option with such a name | The next argument, unless it starts with `--`, which is taken as another option. Options starting with `no-` have no value. |
-| Such a name before `=` or `:` | The rest of the argument, if the name starts it or follows another `=`. Otherwise up to the closing quote, or up to a space, `&`, `;` or quote. This covers assignments, JSON, URL queries and headers. If a header's value is in the next argument, that one, and one more after `Bearer`, `Basic`, `Digest` or `Token`. |
+| Such a name before `=` or `:` | The rest of the argument, if the name starts it or follows another `=`. Otherwise up to the closing quote, or up to a space, `&`, `;` or quote. The closing quote is the one that matches a quote directly before the value or the name, and an escaped quote does not count. This covers assignments, JSON, URL queries and headers. If a header's value is in the next argument, that one. After `Bearer`, `Basic`, `Digest` or `Token`, also the next word or argument, unless that argument starts with `--`. |
 | An argument with spaces, such as a script for `sh -c` | Also the word or quoted text after such an option inside it |
-| `Bearer` | The next word, in the same argument or the next |
-| `scheme://user:password@host` | The password. For `http` and `https` everything before `@`, because tokens are also used as the user. |
+| `Bearer` | The next word, in the same argument or the next, unless that argument starts with `--` |
+| `scheme://user:password@host` | The password. For `http` and `https`, also behind another scheme as in `git+https`, everything before `@`, because tokens are also used as the user. |
 | `-----BEGIN … PRIVATE KEY-----` | Up to the matching end, across arguments, or to the end of the command line |
 | JWT | `eyJ` and base64url text with at least one dot, to its end |
 | Known prefixes: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`, `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-`, `xapp-`, `sk-`, `sk_live_`, `sk_test_`, `rk_live_`, `rk_test_`, `AIza`, `npm_`, `pypi-`, `hf_`, `dckr_pat_`, `hvs.`, `hvb.`, `SG.`, `whsec_`, `AGE-SECRET-KEY-1` | The whole token, if at least 16 letters, digits, `_`, `-` or `.` follow, with a digit among them |

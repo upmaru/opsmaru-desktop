@@ -42,6 +42,7 @@ fn connecting() -> Update {
         detail: String::new(),
         access: None,
         instances: None,
+        opened: None,
     }
 }
 
@@ -90,6 +91,7 @@ fn long_names() -> Update {
             rows: rows.into_iter().map(Arc::new).collect(),
             more: false,
         }),
+        opened: None,
     }
 }
 
