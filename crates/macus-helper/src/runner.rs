@@ -1,4 +1,4 @@
-use crate::{Failure, Outcome, Request, protocol};
+use crate::{Failure, Outcome, Request, Token, protocol};
 use async_channel::{Receiver, Sender, bounded};
 use std::{
     env,
@@ -45,6 +45,27 @@ pub enum Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
+/// What one child is started for, with the state it may target.
+enum Job {
+    Fixed(Request, Option<PathBuf>),
+    Token(Token, PathBuf),
+}
+
+impl Job {
+    fn timeout(&self) -> Duration {
+        match self {
+            Self::Fixed(request, _) => request.timeout(),
+            Self::Token(token, _) => token.timeout(),
+        }
+    }
+
+    /// Service work excludes other service work. Tokens touch no service, and
+    /// revoking one must not fail because an inspection is running.
+    fn exclusive(&self) -> bool {
+        matches!(self, Self::Fixed(..))
+    }
+}
+
 /// Each handle owns its result and progress channel. A later request cannot
 /// observe events from an earlier one, even for the same selection.
 pub struct Operation {
@@ -62,29 +83,47 @@ impl Operation {
         Self::begin(request, Some(selected.to_owned()))
     }
 
+    /// Issue or revoke the app's own enrollment token for `state`, the one
+    /// being observed. Issue only when the owner asks to connect. Like every
+    /// request it needs the helper packaged with this app. It does not need
+    /// the app to be in Applications, because it changes no service.
+    pub fn token(token: Token, state: &Path) -> Result<Self> {
+        let app = env::current_exe().map_err(|_| Error::Refused)?;
+        Self::spawn(Job::Token(token, state.to_owned()), app)
+    }
+
     fn begin(request: Request, selected: Option<PathBuf>) -> Result<Self> {
         let app = env::current_exe().map_err(|_| Error::Refused)?;
         Self::dispatch(request, selected, app)
     }
 
     fn dispatch(request: Request, selected: Option<PathBuf>, app: PathBuf) -> Result<Self> {
-        if BUSY.swap(true, Ordering::AcqRel) {
+        Self::spawn(Job::Fixed(request, selected), app)
+    }
+
+    fn spawn(job: Job, app: PathBuf) -> Result<Self> {
+        let exclusive = job.exclusive();
+        if exclusive && BUSY.swap(true, Ordering::AcqRel) {
             return Err(Error::Busy);
         }
         let (send, result) = bounded(1);
         let (updates, progress) = bounded(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = cancel.clone();
-        let deadline = Instant::now() + request.timeout();
+        let deadline = Instant::now() + job.timeout();
         let worker = thread::Builder::new()
             .name("macus-helper".into())
             .spawn(move || {
-                let outcome = run(&app, request, selected, &stopped, &updates, deadline);
-                BUSY.store(false, Ordering::Release);
+                let outcome = run(&app, job, &stopped, &updates, deadline);
+                if exclusive {
+                    BUSY.store(false, Ordering::Release);
+                }
                 let _ = send.try_send(outcome);
             });
         if worker.is_err() {
-            BUSY.store(false, Ordering::Release);
+            if exclusive {
+                BUSY.store(false, Ordering::Release);
+            }
             return Err(Error::Spawn);
         }
         Ok(Self {
@@ -133,25 +172,37 @@ pub fn check() -> Result<bool> {
 
 fn run(
     app: &Path,
-    request: Request,
-    selected: Option<PathBuf>,
+    job: Job,
     cancel: &AtomicBool,
     progress: &Sender<usize>,
     deadline: Instant,
 ) -> Result<Outcome> {
     let home = account_home()?;
-    let state = home.join(DEFAULT_STATE);
-    if selected.as_ref().is_some_and(|path| path != &state) {
+    let allowed = match &job {
+        Job::Fixed(_, selected) => selected
+            .as_ref()
+            .is_none_or(|path| path == &home.join(DEFAULT_STATE)),
+        Job::Token(token, state) => token.is_valid(state),
+    };
+    if !allowed {
         return Err(Error::Refused);
     }
     let helper = Helper::resolve(app)?;
     check_budget(cancel, deadline)?;
-    helper.execute(request, &home, cancel, progress, deadline)
+    match job {
+        Job::Fixed(request, _) => helper.execute(request, &home, cancel, progress, deadline),
+        Job::Token(token, state) => {
+            let done = helper.launch(token.args(&state), &home, cancel, progress, deadline)?;
+            token
+                .decode(&state, done.exit, &done.stdout, &done.stderr)
+                .map_err(Error::Helper)
+        }
+    }
 }
 
 const DEFAULT_STATE: &str = ".tama/incus-mac";
 
-/// The only state a request accepts: `~/.tama/incus-mac` in the account home
+/// The only state a service request accepts: `~/.tama/incus-mac` in the account home
 /// from the password database. Compare the observer's own selection with it
 /// before offering an inspection. Reads no files and starts nothing.
 pub fn default_state() -> Result<PathBuf> {
@@ -189,6 +240,12 @@ pub(crate) fn account_home() -> Result<PathBuf> {
 struct Helper {
     path: PathBuf,
     file: File,
+}
+
+struct Finished {
+    exit: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 unsafe extern "C" {
@@ -246,10 +303,28 @@ impl Helper {
         progress: &Sender<usize>,
         deadline: Instant,
     ) -> Result<Outcome> {
-        let args = strings(
-            std::iter::once(self.path.clone().into_os_string())
-                .chain(request.args().iter().map(OsString::from)),
-        )?;
+        let args = request.args().iter().map(OsString::from).collect();
+        let done = self.launch(args, home, cancel, progress, deadline)?;
+        protocol::decode(
+            request,
+            &home.join(DEFAULT_STATE),
+            &self.path,
+            done.exit,
+            &done.stdout,
+            &done.stderr,
+        )
+        .map_err(Error::Helper)
+    }
+
+    fn launch(
+        &self,
+        args: Vec<OsString>,
+        home: &Path,
+        cancel: &AtomicBool,
+        progress: &Sender<usize>,
+        deadline: Instant,
+    ) -> Result<Finished> {
+        let args = strings(std::iter::once(self.path.clone().into_os_string()).chain(args))?;
         let mut home_var = OsString::from("HOME=");
         home_var.push(home);
         let mut path = OsString::from("PATH=");
@@ -268,7 +343,7 @@ impl Helper {
         ];
         check_budget(cancel, deadline)?;
         // SAFETY: all descriptors and NUL-terminated argument/environment
-        // storage outlive the synchronous call. No paths come from the request.
+        // storage outlive the synchronous call. The program is never an input.
         let pid = unsafe {
             macus_spawn(
                 args[0].as_ptr(),
@@ -300,15 +375,12 @@ impl Helper {
         let exit = child
             .status
             .and_then(|s| libc::WIFEXITED(s).then(|| libc::WEXITSTATUS(s)));
-        protocol::decode(
-            request,
-            &home.join(DEFAULT_STATE),
-            &self.path,
+        let [stdout, stderr] = streams.map(|stream| stream.bytes);
+        Ok(Finished {
             exit,
-            &streams[0].bytes,
-            &streams[1].bytes,
-        )
-        .map_err(Error::Helper)
+            stdout,
+            stderr,
+        })
     }
 }
 

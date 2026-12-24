@@ -2,7 +2,12 @@
 //! command, diagnostic text, path or credential escapes the decoder.
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
-use std::{fmt, path::Path, time::Duration};
+use std::{
+    ffi::OsString,
+    fmt,
+    path::{Component, Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -40,13 +45,142 @@ impl Request {
     }
 }
 
+/// The name of the token, and of the trust entry it creates.
+const TOKEN_NAME: &str = "Macus.app";
+
+/// Requests for the app's own enrollment token. Unlike [`Request`], they
+/// target the state the app is observing, which need not be the default. They
+/// change no service and never reach launchd.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Token {
+    /// Write a token that only the certificate with this SHA-256 can redeem
+    /// to a new file. The helper never prints it.
+    Issue {
+        fingerprint: String,
+        output: PathBuf,
+    },
+    /// Withdraw a token that was not redeemed.
+    Revoke { id: String },
+}
+
+impl Token {
+    pub fn args(&self, state: &Path) -> Vec<OsString> {
+        let mut args = vec!["--state-dir".into(), state.into()];
+        args.extend(["server", "trust", "token"].map(OsString::from));
+        match self {
+            Self::Issue {
+                fingerprint,
+                output,
+            } => {
+                args.extend(["issue", "--name", TOKEN_NAME].map(OsString::from));
+                args.extend(["--client-fingerprint", fingerprint].map(OsString::from));
+                args.extend(["--expires-in", "5m", "--output"].map(OsString::from));
+                args.push(output.into());
+            }
+            Self::Revoke { id } => args.extend(["revoke", id].map(OsString::from)),
+        }
+        args.push("--json".into());
+        args
+    }
+
+    pub fn timeout(&self) -> Duration {
+        Duration::from_secs(15)
+    }
+
+    /// Check every value before a child can receive it as an argument.
+    pub(crate) fn is_valid(&self, state: &Path) -> bool {
+        plain(state)
+            && match self {
+                Self::Issue {
+                    fingerprint,
+                    output,
+                } => hex(fingerprint, 64) && plain(output),
+                Self::Revoke { id } => hex(id, 16),
+            }
+    }
+
+    /// Accept only a reply about exactly this request.
+    pub fn decode(
+        &self,
+        state: &Path,
+        exit: Option<i32>,
+        stdout: &[u8],
+        stderr: &[u8],
+    ) -> Result<Outcome, Failure> {
+        let body = reply(false, exit, stdout, stderr)?;
+        let token = &body["trust_token"];
+        let same =
+            |value: &Value, path: &Path| value.as_str().is_some_and(|v| Path::new(v) == path);
+        let id = token["id"].as_str().filter(|id| hex(id, 16));
+        let id = id.ok_or(Failure::Protocol)?;
+        let consistent = token["scope"] == "incus"
+            && token["name"] == TOKEN_NAME
+            && token.get("redeemed_at") == Some(&Value::Null)
+            && !includes(&body, HOST)
+            && !includes(&body, SETUP)
+            && !includes(&body, INSPECTION)
+            && !includes(&body, &["removed", "error"]);
+        let matching = match self {
+            Self::Issue {
+                fingerprint,
+                output,
+            } => {
+                token["client_fingerprint"] == *fingerprint
+                    && token.get("revoked_at") == Some(&Value::Null)
+                    && same(&token["output"], output)
+                    && same(&token["state_directory"], state)
+                    && body.get("already_revoked").is_none()
+            }
+            Self::Revoke { id: revoked } => {
+                id == revoked
+                    && token["revoked_at"].is_string()
+                    && body["already_revoked"].is_boolean()
+                    && same(&body["state_directory"], state)
+            }
+        };
+        if !consistent || !matching {
+            return Err(Failure::Protocol);
+        }
+        Ok(match self {
+            Self::Issue { .. } => Outcome::Issued { id: id.to_owned() },
+            Self::Revoke { .. } => Outcome::Revoked,
+        })
+    }
+}
+
+fn hex(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// An absolute path that means the same to the helper as to this app.
+fn plain(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|text| !text.chars().any(char::is_control))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Capabilities { supported: bool },
-    Setup { installed: bool },
+    Capabilities {
+        supported: bool,
+    },
+    Setup {
+        installed: bool,
+    },
     SetupWithoutClient,
-    Removed { removed: bool },
+    Removed {
+        removed: bool,
+    },
     Installation(Installation),
+    /// The token is in the requested file. The ID can revoke it.
+    Issued {
+        id: String,
+    },
+    Revoked,
 }
 
 /// A snapshot of the installation that registered the default state's
@@ -133,25 +267,13 @@ pub fn decode(
     stdout: &[u8],
     stderr: &[u8],
 ) -> Result<Outcome, Failure> {
-    let diagnostics = std::str::from_utf8(stderr).map_err(|_| Failure::Protocol)?;
-    if exit != Some(0) {
-        if !stdout.is_empty() {
-            return Err(Failure::Protocol);
-        }
-        let mut lines = diagnostics.lines();
-        let terminal = lines.next_back().ok_or(Failure::Protocol)?;
-        check_progress(request, lines)?;
-        let body = object(terminal.as_bytes())?;
-        return Err(error_code(exit, &body));
-    }
-
-    check_progress(request, diagnostics.lines())?;
-    let body = object(stdout)?;
+    let progress = matches!(request, Request::Setup | Request::SetupWithoutClient);
+    let body = reply(progress, exit, stdout, stderr)?;
     let host = includes(&body, HOST);
     let setup = includes(&body, SETUP);
     let removal = body.get("removed").is_some();
     let inspection = includes(&body, INSPECTION);
-    if body.get("error").is_some() {
+    if includes(&body, &["error", "trust_token"]) {
         return Err(Failure::Protocol);
     }
     if request == Request::Capabilities {
@@ -188,6 +310,28 @@ pub fn decode(
     }
 }
 
+/// The only object a finished helper may answer with, or its failure.
+fn reply(
+    progress: bool,
+    exit: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Result<Value, Failure> {
+    let diagnostics = std::str::from_utf8(stderr).map_err(|_| Failure::Protocol)?;
+    if exit != Some(0) {
+        if !stdout.is_empty() {
+            return Err(Failure::Protocol);
+        }
+        let mut lines = diagnostics.lines();
+        let terminal = lines.next_back().ok_or(Failure::Protocol)?;
+        check_progress(progress, lines)?;
+        let body = object(terminal.as_bytes())?;
+        return Err(error_code(exit, &body));
+    }
+    check_progress(progress, diagnostics.lines())?;
+    object(stdout)
+}
+
 // Recognize mixed replies without rejecting additive fields from a newer helper.
 const HOST: &[&str] = &[
     "platform",
@@ -213,13 +357,10 @@ fn includes(body: &Value, keys: &[&str]) -> bool {
     keys.iter().any(|key| body.get(key).is_some())
 }
 
-fn check_progress(request: Request, mut lines: std::str::Lines<'_>) -> Result<(), Failure> {
+fn check_progress(progress: bool, mut lines: std::str::Lines<'_>) -> Result<(), Failure> {
     // Plain setup progress may precede the final error line. Another JSON
     // envelope, even on the other stream, makes the result ambiguous.
-    if lines.any(|line| {
-        !matches!(request, Request::Setup | Request::SetupWithoutClient)
-            || line.trim_start().starts_with('{')
-    }) {
+    if lines.any(|line| !progress || line.trim_start().starts_with('{')) {
         return Err(Failure::Protocol);
     }
     Ok(())
@@ -230,7 +371,7 @@ fn error_code(exit: Option<i32>, body: &Value) -> Failure {
     if includes(body, HOST)
         || includes(body, SETUP)
         || includes(body, INSPECTION)
-        || includes(body, &["state_directory", "removed"])
+        || includes(body, &["state_directory", "removed", "trust_token"])
         || !detail["message"].is_string()
     {
         return Failure::Protocol;

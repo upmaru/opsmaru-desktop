@@ -56,8 +56,8 @@ Write both files into a private temporary directory beside the final one, then r
 
 | Answer | What the app does |
 | --- | --- |
-| 2xx | Connected. The same answer comes back if the certificate was already trusted. |
-| 409 | The certificate is trusted for Docker only. Explain how to remove it. Do not try again. |
+| 2xx | Macus trusts the certificate. Reconnect and join. |
+| 409 | Macus already holds this certificate, for workloads or for Docker only. The answer is the same for both, and the token may be unused. Revoke the token, reconnect once with the certificate and let the join decide. If it is refused, the certificate is trusted for Docker only. Explain how to remove it. Do not try again. |
 | Other status | Revoke the token and report the failure. |
 | Connection lost after sending | The server may have accepted it. Do not send again. Revoke the token, reconnect once with the certificate and let the join decide. |
 

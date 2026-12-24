@@ -465,3 +465,99 @@ fn inspect_with_inherited_path() {
         Ok(Outcome::Installation(Installation::None))
     );
 }
+
+/// Unlike service work, the app's own token follows the observed state.
+#[test]
+fn tokens_use_the_observed_state_beside_service_work() {
+    let _serial = DISPATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let b = Bundle::new();
+    let state = b.dir.parent().unwrap().join("other state");
+    let calls = b.dir.join("calls");
+    let output = b.dir.join("enrollment.token");
+    let fingerprint = "c".repeat(64);
+    let id = "0123456789abcdef";
+    let issue = Token::Issue {
+        fingerprint: fingerprint.clone(),
+        output: output.clone(),
+    };
+    let revoke = Token::Revoke { id: id.into() };
+    let start = |token: &Token| {
+        Operation::spawn(Job::Token(token.clone(), state.clone()), b.app.clone()).unwrap()
+    };
+    let paths = |body: &str| {
+        let mut body: serde_json::Value = serde_json::from_str(body).unwrap();
+        for at in ["/state_directory", "/trust_token/state_directory"] {
+            if let Some(value) = body.pointer_mut(at) {
+                *value = state.to_str().unwrap().into();
+            }
+        }
+        if let Some(value) = body.pointer_mut("/trust_token/output") {
+            *value = output.to_str().unwrap().into();
+        }
+        body.to_string()
+    };
+
+    // Nothing runs for a value the helper would have to interpret.
+    let malformed = start(&Token::Revoke {
+        id: "--help".into(),
+    });
+    assert_eq!(block_on(malformed.finish()), Err(Error::Refused));
+    assert!(!calls.exists());
+
+    b.configure(
+        "reply",
+        &paths(include_str!("../../tests/fixtures/token-issued.json")),
+    );
+    let issued = block_on(start(&issue).finish());
+    assert_eq!(issued, Ok(Outcome::Issued { id: id.into() }));
+    b.configure(
+        "reply",
+        &paths(include_str!("../../tests/fixtures/token-revoked.json")),
+    );
+    assert_eq!(block_on(start(&revoke).finish()), Ok(Outcome::Revoked));
+    let prefix = format!("--state-dir {} server trust token", state.display());
+    let expected = format!(
+        "{prefix} issue --name Macus.app --client-fingerprint {fingerprint} --expires-in 5m --output {} --json\n{prefix} revoke {id} --json\n",
+        output.display()
+    );
+    assert_eq!(fs::read_to_string(&calls).unwrap(), expected);
+
+    // Service work for that state is still refused before a child starts.
+    fs::remove_file(&calls).unwrap();
+    for request in [Request::Setup, Request::Remove, Request::Inspect] {
+        let op = Operation::dispatch(request, Some(state.clone()), b.app.clone()).unwrap();
+        assert_eq!(block_on(op.finish()), Err(Error::Refused));
+    }
+    assert!(!calls.exists());
+
+    // A running inspection does not keep a token from being revoked, and
+    // cancelling a request stops its own child.
+    b.configure("stall", "");
+    let default = account_home().unwrap().join(DEFAULT_STATE);
+    let inspection = Operation::dispatch(Request::Inspect, Some(default), b.app.clone()).unwrap();
+    wait_until(|| inspection.progress_lines().is_some(), 10);
+    fs::remove_file(b.dir.join("pid")).unwrap();
+    let op = start(&revoke);
+    wait_until(|| b.dir.join("pid").exists(), 10);
+    wait_until(|| op.progress_lines().is_some(), 10);
+    let pid = fs::read_to_string(b.dir.join("pid")).unwrap();
+    op.cancel();
+    assert_eq!(block_on(op.finish()), Err(Error::Cancelled));
+    // SAFETY: waitpid with WNOHANG only queries our recorded fixture child.
+    assert_eq!(
+        unsafe { libc::waitpid(pid.parse().unwrap(), std::ptr::null_mut(), libc::WNOHANG) },
+        -1
+    );
+    inspection.cancel();
+    assert_eq!(block_on(inspection.finish()), Err(Error::Cancelled));
+}
+
+/// This test binary is not in a bundle, so no request may start a child.
+#[test]
+fn a_token_needs_the_packaged_helper() {
+    let token = Token::Revoke {
+        id: "0123456789abcdef".into(),
+    };
+    let op = Operation::token(token, Path::new("/private/tmp/example")).unwrap();
+    assert_eq!(block_on(op.finish()), Err(Error::Refused));
+}

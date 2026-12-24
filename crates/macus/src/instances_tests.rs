@@ -1,5 +1,6 @@
 use crate::{
     channels::{Channels, Event, Topic},
+    identity::tests::Account,
     instances::Change,
     tests::{Peer, publish, until},
     transport,
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::{Instant, timeout};
 
-fn fixture() -> Value {
+pub(crate) fn fixture() -> Value {
     serde_json::from_str(include_str!("../tests/fixtures/instances-messages.json")).unwrap()
 }
 
@@ -168,8 +169,12 @@ fn losing_the_list_is_not_losing_the_session() {
 const READY: &str = r#"{"v":1,"status":{"state":"ready","ready":true,"incus_access":"open"},"incus":{"state":"reading"}}"#;
 
 /// Accept a connection and answer its runtime join.
-async fn admit(peer: &Peer) -> crate::tests::Served {
-    let mut ws = peer.accept().await;
+pub(crate) async fn admit(peer: &Peer) -> crate::tests::Served {
+    admit_with_certificate(peer).await.0
+}
+
+pub(crate) async fn admit_with_certificate(peer: &Peer) -> (crate::tests::Served, Option<String>) {
+    let (mut ws, certificate) = peer.accept_with_certificate().await;
     assert_eq!(
         ws.frame().await,
         json!(["1", "1", "runtime", "phx_join", {}])
@@ -177,10 +182,10 @@ async fn admit(peer: &Peer) -> crate::tests::Served {
     let status: Value = serde_json::from_str(READY).unwrap();
     ws.push(json!(["1","1","runtime","phx_reply",{"status":"ok","response":status}]))
         .await;
-    ws
+    (ws, certificate)
 }
 
-async fn shown(
+pub(crate) async fn shown(
     updates: &async_channel::Receiver<Update>,
     wanted: impl Fn(&Instances) -> bool,
 ) -> Update {
@@ -192,12 +197,15 @@ async fn shown(
     }
 }
 
-fn state(wanted: InstanceState) -> impl Fn(&Instances) -> bool {
+pub(crate) fn state(wanted: InstanceState) -> impl Fn(&Instances) -> bool {
     move |i| i.state == wanted
 }
 
 /// Like `shown`, once the runtime is live again. Both can arrive in one update.
-async fn live(updates: &async_channel::Receiver<Update>, wanted: InstanceState) -> Update {
+pub(crate) async fn live(
+    updates: &async_channel::Receiver<Update>,
+    wanted: InstanceState,
+) -> Update {
     loop {
         let update = shown(updates, state(wanted)).await;
         if update.observation.connection() == Connection::Live {
@@ -206,23 +214,44 @@ async fn live(updates: &async_channel::Receiver<Update>, wanted: InstanceState) 
     }
 }
 
-async fn bounded(test: impl Future<Output = ()>) {
+pub(crate) async fn bounded(test: impl Future<Output = ()>) {
     timeout(Duration::from_secs(10), test)
         .await
         .expect("gateway event timed out");
 }
 
-struct Home {
+pub(crate) struct Home {
     _temp: tempfile::TempDir,
-    state: std::path::PathBuf,
+    pub state: std::path::PathBuf,
+    pub account: Account,
 }
 
-async fn home() -> (Home, Peer) {
+impl Home {
+    fn launch(&self, workloads: bool) -> (crate::Client, async_channel::Receiver<Update>) {
+        if workloads {
+            assert!(self.account.store.load_or_create().is_ok());
+        }
+        self.launch_with(crate::enrollment::tests::unused())
+    }
+    pub fn launch_with(
+        &self,
+        tokens: crate::Tokens,
+    ) -> (crate::Client, async_channel::Receiver<Update>) {
+        crate::launch(Ok(self.state.clone()), self.account.store.clone(), tokens)
+    }
+}
+
+pub(crate) async fn home() -> (Home, Peer) {
     let (endpoint, listener, tls) = transport::tests::server().await;
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().canonicalize().unwrap().join("selected");
     publish(&state, &endpoint);
-    (Home { _temp: temp, state }, Peer { listener, tls })
+    let home = Home {
+        _temp: temp,
+        state,
+        account: Account::new(),
+    };
+    (home, Peer { listener, tls })
 }
 
 #[tokio::test]
@@ -230,7 +259,7 @@ async fn the_list_is_joined_only_while_its_page_is_visible() {
     bounded(async {
         let (home, peer) = home().await;
         let messages = fixture();
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Overview);
         client.menu(true);
         let mut ws = admit(&peer).await;
@@ -285,7 +314,7 @@ async fn the_list_is_joined_only_while_its_page_is_visible() {
 async fn an_app_without_a_certificate_never_asks() {
     bounded(async {
         let (home, peer) = home().await;
-        let (client, updates) = crate::launch(Ok(home.state.clone()), false);
+        let (client, updates) = home.launch(false);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         until(&updates, Connection::Live).await;
@@ -303,7 +332,7 @@ async fn a_lost_list_rejoins_alone_with_backoff() {
     bounded(async {
         let (home, peer) = home().await;
         let messages = fixture();
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         assert_eq!(ws.frame().await[2], "instances");
@@ -375,7 +404,7 @@ async fn an_unsupported_message_stops_only_the_list() {
     bounded(async {
         let (home, peer) = home().await;
         let messages = fixture();
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         assert_eq!(ws.frame().await[2], "instances");
@@ -418,7 +447,7 @@ async fn a_reconnect_keeps_last_known_rows_until_a_refusal_clears_them() {
     bounded(async {
         let (home, peer) = home().await;
         let messages = fixture();
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         assert_eq!(ws.frame().await[2], "instances");
@@ -467,7 +496,7 @@ async fn a_reconnect_keeps_last_known_rows_until_a_refusal_clears_them() {
 }
 
 /// Answer the pending join of the list.
-async fn answer(ws: &mut crate::tests::Served, name: &str) {
+pub(crate) async fn answer(ws: &mut crate::tests::Served, name: &str) {
     let join = ws.frame().await;
     assert_eq!(
         (&join[2], &join[3]),
@@ -482,7 +511,7 @@ async fn answer(ws: &mut crate::tests::Served, name: &str) {
 async fn a_refusal_stands_until_the_server_answers_otherwise() {
     bounded(async {
         let (home, peer) = home().await;
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
@@ -512,7 +541,7 @@ async fn a_refusal_stands_until_the_server_answers_otherwise() {
 async fn an_unanswered_join_is_asked_again_only_while_the_page_is_open() {
     bounded(async {
         let (home, peer) = home().await;
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         assert_eq!(ws.frame().await[3], "phx_join");
@@ -534,7 +563,7 @@ async fn an_unanswered_join_is_asked_again_only_while_the_page_is_open() {
 async fn another_installation_does_not_inherit_the_list() {
     bounded(async {
         let (home, peer) = home().await;
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
@@ -555,7 +584,7 @@ async fn another_installation_does_not_inherit_the_list() {
 async fn an_oversized_list_costs_the_runtime_one_reconnect() {
     bounded(async {
         let (home, peer) = home().await;
-        let (client, updates) = crate::launch(Ok(home.state.clone()), true);
+        let (client, updates) = home.launch(true);
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         assert_eq!(ws.frame().await[3], "phx_join");

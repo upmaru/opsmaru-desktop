@@ -36,7 +36,7 @@ Displaying Overview requests no history. Opening Access history starts a separat
 
 ## Instances
 
-The Macus workspace can list the containers and virtual machines of every project. The released app does not show this page yet. The list needs a client certificate that Macus trusts, and the app cannot get one until connecting is built. Until then only the offline design review shows the page, with synthetic instances. The page has not been checked against a real Macus. Omacus does not have it.
+The Macus workspace can list the containers and virtual machines of every project. It needs access that you give with **Connect to workloads** on the page. The app asks Macus only when you choose it. See [what connecting does](macus.md#connect-to-workloads). It needs the packaged app. The offline design review shows the page with synthetic instances. The page has not been checked against a real Macus. Omacus does not have it.
 
 **Instances** comes after Overview in the sidebar. Rows are sorted by project, then name.
 

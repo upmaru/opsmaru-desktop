@@ -1,6 +1,6 @@
 //! The publication authenticates the leaf. Rustls still checks possession of
 //! its private key. Construct the credential-bearing upgrade only after TLS.
-use crate::discovery::Endpoint;
+use crate::{discovery::Endpoint, identity::Identity};
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
@@ -83,13 +83,22 @@ impl ServerCertVerifier for Leaf {
     }
 }
 
-pub async fn connect(endpoint: &Endpoint) -> Result<Socket, Failure> {
-    timeout(Duration::from_secs(10), upgrade(endpoint))
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The bearer credential admits the connection. A certificate that Macus does
+/// not trust counts as none.
+pub async fn connect(endpoint: &Endpoint, identity: Option<&Identity>) -> Result<Socket, Failure> {
+    timeout(CONNECT_TIMEOUT, upgrade(endpoint, identity))
         .await
         .map_err(|_| Failure::Transient)?
 }
 
-async fn upgrade(endpoint: &Endpoint) -> Result<Socket, Failure> {
+/// A TLS 1.3 connection to the published certificate, with this app's own if
+/// it has one.
+pub async fn connect_tls(
+    endpoint: &Endpoint,
+    identity: Option<&Identity>,
+) -> Result<TlsStream<TcpStream>, Failure> {
     let url = &endpoint.url;
     let host = url
         .host_str()
@@ -101,12 +110,17 @@ async fn upgrade(endpoint: &Endpoint) -> Result<Socket, Failure> {
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|_| Failure::Protocol)?
             .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Leaf(endpoint.fingerprint.clone())))
-            .with_no_client_auth();
+            .with_custom_certificate_verifier(Arc::new(Leaf(endpoint.fingerprint.clone())));
+    let config = match identity {
+        Some(identity) => config
+            .with_client_auth_cert(vec![identity.certificate.clone()], identity.key.clone_key())
+            .map_err(|_| Failure::Protocol)?,
+        None => config.with_no_client_auth(),
+    };
     let tcp = TcpStream::connect((host, url.port().unwrap_or(443)))
         .await
         .map_err(|_| Failure::Transient)?;
-    let tls = TlsConnector::from(Arc::new(config))
+    TlsConnector::from(Arc::new(config))
         .connect(name, tcp)
         .await
         .map_err(|e| {
@@ -117,11 +131,12 @@ async fn upgrade(endpoint: &Endpoint) -> Result<Socket, Failure> {
                 Some(rustls::Error::InvalidCertificate(_)) => Failure::Pin,
                 _ => Failure::Transient,
             }
-        })?;
-    let uri = format!(
-        "wss://{}/live/websocket?vsn=2.0.0",
-        &url[url::Position::BeforeHost..url::Position::AfterPort]
-    );
+        })
+}
+
+async fn upgrade(endpoint: &Endpoint, identity: Option<&Identity>) -> Result<Socket, Failure> {
+    let tls = connect_tls(endpoint, identity).await?;
+    let uri = format!("wss://{}/live/websocket?vsn=2.0.0", endpoint.authority());
     let mut request = uri.into_client_request().map_err(|_| Failure::Protocol)?;
     let mut header = tokio_tungstenite::tungstenite::http::HeaderValue::from_str(&format!(
         "phoenix, base64url.bearer.phx.{}",

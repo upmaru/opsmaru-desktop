@@ -1,5 +1,6 @@
 //! Typed operations on the helper packaged with the Macus desktop.
-//! No caller can select a program, pass raw arguments or override the state.
+//! No caller can select a program or pass raw arguments. Only the app's own
+//! enrollment token can target a state other than the default.
 #[cfg(any(target_os = "macos", test))]
 mod location;
 #[cfg(any(target_os = "macos", test))]
@@ -7,7 +8,7 @@ mod protocol;
 #[cfg(any(target_os = "macos", test))]
 pub use location::{Folder, Location, Refusal};
 #[cfg(any(target_os = "macos", test))]
-pub use protocol::{Executable, Failure, Installation, Outcome, Request, decode};
+pub use protocol::{Executable, Failure, Installation, Outcome, Request, Token, decode};
 
 #[cfg(target_os = "macos")]
 mod runner;

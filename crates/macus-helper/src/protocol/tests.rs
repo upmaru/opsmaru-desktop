@@ -515,3 +515,167 @@ fn reports_failed_and_incompatible_helpers_without_their_text() {
         Err(Failure::Protocol)
     );
 }
+
+const ISSUED: &str = include_str!("../../tests/fixtures/token-issued.json");
+const REVOKED: &str = include_str!("../../tests/fixtures/token-revoked.json");
+const OBSERVED: &str = "/private/tmp/example state";
+const TOKEN_FILE: &str =
+    "/Users/example/Library/Application Support/Macus/app-identity/enrollment.token";
+
+fn issue() -> Token {
+    Token::Issue {
+        fingerprint: "c".repeat(64),
+        output: TOKEN_FILE.into(),
+    }
+}
+
+fn revoke() -> Token {
+    Token::Revoke {
+        id: "0123456789abcdef".into(),
+    }
+}
+
+fn answered(token: &Token, body: &str) -> Result<Outcome, Failure> {
+    token.decode(Path::new(OBSERVED), Some(0), body.as_bytes(), b"")
+}
+
+#[test]
+fn token_requests_name_the_observed_state_and_nothing_secret() {
+    let state = Path::new(OBSERVED);
+    let fingerprint = "c".repeat(64);
+    let words = ["--state-dir", OBSERVED, "server", "trust", "token"];
+    let issued = [
+        "issue",
+        "--name",
+        "Macus.app",
+        "--client-fingerprint",
+        &fingerprint,
+        "--expires-in",
+        "5m",
+        "--output",
+        TOKEN_FILE,
+        "--json",
+    ];
+    assert_eq!(issue().args(state), [&words[..], &issued].concat());
+    let revoked = ["revoke", "0123456789abcdef", "--json"];
+    assert_eq!(revoke().args(state), [&words[..], &revoked].concat());
+    for token in [issue(), revoke()] {
+        assert_eq!(token.timeout(), Duration::from_secs(15));
+        assert!(token.is_valid(state));
+        for other in ["", "relative", "/a/../b", "/a\nb", "/a\0b"] {
+            assert!(!token.is_valid(Path::new(other)), "{other:?}");
+        }
+    }
+    let with = |fingerprint: &str, output: &str| Token::Issue {
+        fingerprint: fingerprint.into(),
+        output: output.into(),
+    };
+    for token in [
+        with("", TOKEN_FILE),
+        with(&"c".repeat(63), TOKEN_FILE),
+        with(&"C".repeat(64), TOKEN_FILE),
+        with(&"g".repeat(64), TOKEN_FILE),
+        with(&fingerprint, "enrollment.token"),
+        with(&fingerprint, "/a/../enrollment.token"),
+        with(&fingerprint, "/a/enrollment\n.token"),
+        Token::Revoke { id: "".into() },
+        Token::Revoke { id: "--all".into() },
+        Token::Revoke {
+            id: "0123456789abcdeF".into(),
+        },
+    ] {
+        assert!(!token.is_valid(state), "{token:?}");
+    }
+}
+
+#[test]
+fn a_token_reply_must_match_its_request() {
+    use serde_json::json;
+    let id = "0123456789abcdef".to_owned();
+    assert_eq!(answered(&issue(), ISSUED), Ok(Outcome::Issued { id }));
+    assert_eq!(answered(&revoke(), REVOKED), Ok(Outcome::Revoked));
+    let again = edit(REVOKED, "already_revoked", json!(true));
+    assert_eq!(answered(&revoke(), &again), Ok(Outcome::Revoked));
+
+    let change = |body: &str, key: &str, value: Value| {
+        let mut token = serde_json::from_str::<Value>(body).unwrap()["trust_token"].take();
+        match value {
+            Value::Null => _ = token.as_object_mut().unwrap().remove(key),
+            value => token[key] = value,
+        }
+        edit(body, "trust_token", token)
+    };
+    let mut wrong = vec![
+        (issue(), REVOKED.to_owned()),
+        (revoke(), ISSUED.to_owned()),
+        (issue(), edit(ISSUED, "error", json!({}))),
+        (issue(), edit(ISSUED, "removed", json!(true))),
+        (issue(), edit(ISSUED, "ready", json!(true))),
+        (issue(), edit(ISSUED, "already_revoked", json!(false))),
+        (revoke(), edit(REVOKED, "state_directory", json!("/other"))),
+        (revoke(), edit(REVOKED, "state_directory", Value::Null)),
+        (revoke(), edit(REVOKED, "already_revoked", Value::Null)),
+        (revoke(), edit(REVOKED, "trust_token", Value::Null)),
+        (issue(), format!("{ISSUED}{ISSUED}")),
+        (issue(), ISSUED.replace("\"id\"", "\"id\":\"x\",\"id\"")),
+    ];
+    for (key, value) in [
+        ("scope", json!("docker")),
+        ("name", json!("laptop")),
+        ("client_fingerprint", json!("d".repeat(64))),
+        ("state_directory", json!("/Users/example/.tama/incus-mac")),
+        ("output", json!("/tmp/enrollment.token")),
+        ("id", json!("0123456789ABCDEF")),
+        ("revoked_at", json!("2026-12-24T09:01:00Z")),
+        ("redeemed_at", json!("2026-12-24T09:01:00Z")),
+    ] {
+        wrong.push((issue(), change(ISSUED, key, value)));
+        wrong.push((issue(), change(ISSUED, key, Value::Null)));
+    }
+    for (key, value) in [
+        ("scope", json!("docker")),
+        ("id", json!("fedcba9876543210")),
+        ("revoked_at", Value::Null),
+        ("redeemed_at", json!("2026-12-24T09:01:00Z")),
+    ] {
+        wrong.push((revoke(), change(REVOKED, key, value)));
+    }
+    for (token, body) in wrong {
+        assert_eq!(answered(&token, &body), Err(Failure::Protocol), "{body}");
+    }
+    // A service request never accepts a token's reply.
+    for request in [Request::Remove, Request::Inspect, Request::Setup] {
+        let body = edit(REVOKED, "state_directory", json!(STATE));
+        assert_eq!(success(request, &body), Err(Failure::Protocol));
+    }
+}
+
+#[test]
+fn token_failures_are_typed_without_their_text() {
+    for (exit, code, expected) in [
+        // An older helper does not know the option.
+        (2, "invalid_request", Failure::InvalidRequest),
+        // The server is stopped or has published no endpoint.
+        (1, "unavailable", Failure::Unavailable),
+        // The token was redeemed or has expired.
+        (1, "conflict", Failure::Conflict),
+        (1, "not_found", Failure::NotFound),
+        (1, "io", Failure::Io),
+    ] {
+        let stderr = format!("{{\"error\":{{\"code\":\"{code}\",\"message\":\"canary\"}}}}\n");
+        for token in [issue(), revoke()] {
+            let result = token.decode(Path::new(OBSERVED), Some(exit), b"", stderr.as_bytes());
+            assert_eq!(result, Err(expected));
+        }
+    }
+    for (exit, stdout, stderr) in [
+        (Some(2), &b""[..], &b"Usage: macus\n"[..]),
+        (Some(1), ISSUED.as_bytes(), b""),
+        (None, b"", b""),
+        // Token requests have no progress lines.
+        (Some(0), ISSUED.as_bytes(), b"progress\n"),
+    ] {
+        let result = issue().decode(Path::new(OBSERVED), exit, stdout, stderr);
+        assert_eq!(result, Err(Failure::Protocol));
+    }
+}
