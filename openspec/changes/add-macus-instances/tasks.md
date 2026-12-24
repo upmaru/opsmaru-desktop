@@ -30,7 +30,9 @@ Implementation starts after the owner approves this plan. Sections 1 and 2 are o
 
 Use a temporary home, an isolated state directory and a build that has `/live` and the Macus task. Never use the owner's installation.
 
-- [ ] 5.1 Assemble the packaged app with its matching helper. Connect once and check that trust gains one `Macus.app` entry with the `incus` scope and that the token is redeemed. Relaunch and check that nothing enrolls again.
-- [ ] 5.2 Start, stop, create and delete a container and a VM in two projects with the `incus` command, and check each change on the page. Repeat across a server restart and an upgrade.
-- [ ] 5.3 Remove the certificate while the page is open. Check that the list clears within 5 seconds and that only a new click connects again.
+- [x] 5.1 Assemble the packaged app with its matching helper. Connect once and check that trust gains one `Macus.app` entry with the `incus` scope and that the token is redeemed. Relaunch and check that nothing enrolls again.
+- [x] 5.2 Start, stop, create and delete a container and a VM in two projects with the `incus` command, and check each change on the page. Repeat across a server restart and an upgrade.
+- [x] 5.3 Remove the certificate while the page is open. Check that the list clears within 5 seconds and that only a new click connects again.
 - [ ] 5.4 Check the page with VoiceOver. Record the hardware, OS, both revisions and redacted results apart from section 4.
+
+Results for 5.1 to 5.3, with three faults found in Macus: [hardware check](../../../docs/macus.md#hardware-check). VoiceOver is still to be checked.

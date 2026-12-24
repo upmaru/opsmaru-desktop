@@ -53,7 +53,7 @@ The `instances` topic follows [Macus cfde3dd](https://github.com/upmaru/macus/tr
 - `server/lib/macus/live/instances.ex` defines the fields of an instance and when the list is unavailable.
 - `server/test/macus_web/instances_channel_test.exs` gives the expected exchanges.
 
-[instances-messages.json](../crates/macus/tests/fixtures/instances-messages.json) was written from that source with synthetic instances. It was not recorded from a server. The list has not been checked against a real Macus.
+[instances-messages.json](../crates/macus/tests/fixtures/instances-messages.json) was written from that source with synthetic instances. It was not recorded from a server. The [hardware check](#hardware-check) covers the list against a real Macus.
 
 Joining needs a client certificate that Macus trusts with the `incus` scope. The owner-local credential is not enough. The app gets one only when the owner [connects it to workloads](#connect-to-workloads). Without a certificate it never joins the topic. The tests use the fixture and a local test server. They shorten the 10-second limit below to one second and do not run the longer waits.
 
@@ -104,4 +104,40 @@ On Apple Silicon, with the production code of `0dfb894`, the locked workspace bu
 - **Enrollment** ran against a local TLS 1.3 server that reads the client certificate, with a stand-in for the helper. The tests cover every row of the table above except the app quitting, plus a wrong certificate, a token for another server, repeated clicks, removal and a server that keeps closing. Undoing each of eight safeguards, one at a time, made a test fail.
 - **Isolation** found the identity and enrollment code in the macOS desktop only, not in design review. The Linux result comes from the CI run of the pull request.
 
-Not covered: the packaged app with its helper, a real Macus, real instances and VoiceOver. Those are section 5 of [the tasks](../openspec/changes/add-macus-instances/tasks.md) and need the owner's approval.
+Not covered by these checks: the packaged app with its helper, a real Macus, real instances and VoiceOver. The [hardware check](#hardware-check) covers all of them except VoiceOver.
+
+#### Hardware check
+
+Run on December 24, 2026, with the owner's approval, against an isolated Macus with real containers and virtual machines. This is separate from the fixture evidence above.
+
+| Item | Value |
+| --- | --- |
+| Mac | Mac16,5, Apple M4 Max, 64 GB |
+| macOS | 27.2.1 (26B131) |
+| Desktop | `298f0f6bc7ac64690c753e1191adc181087234b9`, the attested CI build |
+| Macus | `2ae18b39d2443f6a8bdea520cf48f8513c4906fa`, helper and server in the same ad-hoc signed `Macus.app` |
+| Linux image | `exos-26.05-lts-2` with Incus 7.0.2 |
+| Instances | Alpine 3.22 container `web` and VM `box`, with the same names in the projects `default` and `hw-two` |
+
+The state directory, port, launchd labels, client configuration and app home were separate from the owner's Macus. The app starts its helper with the account's real home, and launchd does the same for both services. In a separate run with the real home blocked, issuing and revoking a token worked, and the only file there that the helper and server tried to read was `.CFUserTextEncoding`. The service that runs Linux was not part of that run. Afterwards the owner's Macus had the same launchd jobs, and its settings and credential files had the same names, sizes and modification times.
+
+| Task | Result |
+| --- | --- |
+| 5.1 Connect | Passed. With the page open and no click, there was no identity, helper process, token or request. One click created one identity, one redeemed token with the `incus` scope and one unrestricted `Macus.app` trust entry for that certificate. After a relaunch the list was live with the same identity and no new token, entry or request. |
+| 5.2 Changes | Passed. Creating, starting, stopping and deleting showed correctly for all four instances each time. In the first round a stale row from a failed create, described below, was also listed. The four changes were repeated after a server restart and after an upgrade, with the same result. |
+| 5.2 Server restart | Passed. The page showed "Last known list" while the server was away, then a complete live list. It did not enroll again. |
+| 5.2 Upgrade | Passed for the page. While Incus was closed it showed "Last known list" and "Incus is closed to clients, for example during an upgrade." It returned to a live list by itself. |
+| 5.3 Removal | Passed. The rows were gone from a capture taken about half a second after the removal was sent. Nothing connected again in the next 25 seconds or after switching pages. One new click added one token and one entry. |
+| 5.4 VoiceOver | Not run. |
+
+The upgrade used a second isolated state made by Macus `159babd3b742fabf3d743422e2ec1ee4d457b9e4`. That revision has the same Linux image with an older guest payload, so this was a reversible upgrade with no change of Incus version. It ran twice, with a rollback between. Only the second run was captured while Incus was closed.
+
+The owner made the first connection in the window before the check had control of it. The check removed that entry and repeated the connection with an empty home, and the results for 5.1 are from the repeat. A press sent while other windows fully covered the app had no effect, so the app was restarted in view and the press repeated.
+
+The check found three faults in Macus. None is fixed here.
+
+- **A failed create leaves a row on a live list.** Creating a VM with too small a disk failed. `incus list` did not show it, but the page did, as Stopped. The rows were still there 20 seconds later, and one stayed for about a minute until the server restarted. Incus reported `instance-created` and then a failed operation, but no `instance-deleted`. The server's list follows lifecycle events only, so the app received no removal.
+- **`macus runtime upgrade` reported a lost connection although the upgrade finished.** Both runs failed 60 seconds after the request. That equals the server's default idle timeout, which is the likely cause but was not confirmed.
+- **`macus services remove` failed while a job was stopping.** launchd reported `SIGTERMed`, a state the helper does not accept. Running the command again finished the removal.
+
+Not covered: VoiceOver, an upgrade that changes the Incus version, the trust of a certificate for Docker only, the menu and a notarized app.
