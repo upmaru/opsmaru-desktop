@@ -24,7 +24,7 @@ Instances stays the open page in the sidebar. The header shows the instance name
 
 **Open** appears beside the selected instance. Rows are not buttons for assistive technology, so the button is needed as well as the double-click.
 
-Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If the list reported it removed, nothing is selected, even if a new instance has its name, and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
+Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If the list is still on its way, as after a hidden window, both happen when it arrives, but focus stays where the owner has moved it since. If the list reported it removed, nothing is selected, even if a new instance has its name, and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
 
 Hiding the window drops the data but keeps the instance open. A change of installation, or losing access to workloads, returns to the list page, which already explains both.
 

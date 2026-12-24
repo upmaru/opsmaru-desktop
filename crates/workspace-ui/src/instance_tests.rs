@@ -470,6 +470,86 @@ fn hiding_keeps_the_instance_open_without_its_data(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility;
+    let mut page = Fixture::new(cx, &[("default", "db"), ("default", "web")]);
+    // Whether the instance is still there, and whether the owner moves on.
+    for (exists, moves) in [(true, false), (true, true), (false, false)] {
+        page.focus_list();
+        page.keys("home down enter");
+        page.product.open("default", "web");
+        page.report(Report::Reading(reading(sample())));
+        page.w.simulate_visibility_change(WindowVisibility::Hidden);
+        page.w.simulate_visibility_change(WindowVisibility::Visible);
+        page.product.visit.as_mut().unwrap().hide();
+        page.product.roster = Roster::default();
+        page.show();
+        let waiting = page.keys("escape");
+        page.product.visit = None;
+        assert!(waiting.contains("Waiting for the first list"));
+        assert!(page.on_sidebar());
+        page.product
+            .roster
+            .outdated(observation::Outdated::Interrupted);
+        assert!(page.show().contains("No current list"));
+        if moves {
+            let view = page.view.clone();
+            page.w.update(|w, cx| {
+                let overview = view.read(cx).focus(Page::Overview).clone();
+                w.focus(&overview, cx)
+            });
+        }
+        let mut rows = vec![instance("default", "db")];
+        rows.extend(exists.then(|| instance("default", "web")));
+        page.product.roster.complete(rows);
+        let list = page.show();
+        assert_eq!(list.contains("Selected web · default"), exists);
+        assert!(!list.contains("Selected db"));
+        assert_eq!(page.on_list(), !moves);
+        assert!(!page.on_sidebar());
+    }
+
+    // Without the gateway there is no list either.
+    page.product
+        .roster
+        .complete(vec![instance("default", "web")]);
+    page.show();
+    let back = |page: &mut Fixture, update: Update| {
+        page.focus_list();
+        page.keys("home enter");
+        page.view.update(page.w, |v, cx| v.receive(update, cx));
+        page.keys("escape");
+        assert!(page.on_sidebar());
+    };
+    let mut lost = page.product.update();
+    lost.observation = observe(Event::Offline);
+    back(&mut page, lost);
+    assert!(page.show().contains("Selected web · default"));
+    assert!(page.on_list());
+
+    // Any other answer ends the wait. A later list selects nothing.
+    use InstanceState::*;
+    let refused = Failed(observation::ConnectFailure::Refused);
+    for state in [Current, NotConnected, Connecting, refused, Removed] {
+        for state in [Waiting, state] {
+            let mut next = page.product.update();
+            let list = next.instances.as_mut().unwrap();
+            (list.state, list.rows) = (state, Default::default());
+            if state == Waiting {
+                back(&mut page, next);
+            } else {
+                page.view.update(page.w, |v, cx| v.receive(next, cx));
+                tree(page.w);
+            }
+        }
+        let list = page.show();
+        assert!(list.contains("Live list"), "{state:?}");
+        assert!(!list.contains("Selected web"), "{state:?}");
+        assert!(page.on_sidebar(), "{state:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn losing_access_closes_the_instance(cx: &mut TestAppContext) {
     let remove = |page: &mut Fixture| {
         page.asked();

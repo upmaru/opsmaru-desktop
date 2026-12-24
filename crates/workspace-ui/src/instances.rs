@@ -111,8 +111,8 @@ pub(super) struct List {
     table: Option<(Entity<TableState<Rows>>, Subscription)>,
     connect_focus: FocusHandle,
     open_focus: FocusHandle,
-    /// The owner has just come back from an instance. The table takes focus,
-    /// and selects that instance if it still exists.
+    /// The owner has come back from an instance. Once there are rows, the
+    /// table selects that instance if it still exists, and takes focus.
     returning: Option<Option<InstanceKey>>,
 }
 
@@ -434,9 +434,15 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         // No rows are shown, so the table and its selection go.
         self.instances.table = None;
-        self.instances.returning = None;
         let p = palette(cx);
         let state = self.instances.data.as_ref().map(|data| data.state);
+        // After a hidden window the list can still be on its way.
+        if !matches!(
+            state,
+            None | Some(InstanceState::Waiting | InstanceState::NotCurrent(_))
+        ) {
+            self.instances.returning = None;
+        }
         // Without rows, the page still says how to make changes.
         let unlisted = reachable
             && matches!(
@@ -515,6 +521,8 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let p = palette(cx);
         let returning = self.instances.returning.take();
+        // Going back put focus there. The owner may have moved it since.
+        let waited = self.focus(Page::Instances).is_focused(window);
         let (table, _) = self.instances.table.get_or_insert_with(|| {
             let rows = data.rows.clone();
             let table = cx.new(|cx| {
@@ -533,7 +541,9 @@ impl Workspace {
             (table, selection)
         });
         if let Some(instance) = returning {
-            window.focus(&table.focus_handle(cx), cx);
+            if waited {
+                window.focus(&table.focus_handle(cx), cx);
+            }
             let same = |row: &Arc<Instance>| instance.as_ref() == Some(&row.key());
             let row = data.rows.iter().position(same);
             if let Some(row) = row.filter(|row| table.read(cx).selected_row() != Some(*row)) {

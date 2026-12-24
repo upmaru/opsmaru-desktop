@@ -25,6 +25,13 @@ The Instances page SHALL let the owner open any listed instance by pointer, keyb
 - **WHEN** the owner returns after the list reported the instance removed
 - **THEN** no other instance is selected in its place, even one with the same name, and focus is on the table, or on Instances in the sidebar if the list is empty
 
+#### Scenario: Returned before the list has reloaded
+
+- **WHEN** the owner returns while the list is still on its way, for example after the window was hidden and shown again, and the list then arrives
+- **THEN** the same instance is selected if the list contains it, and otherwise nothing is
+- **AND** focus moves from Instances in the sidebar to the table, or stays where the owner has moved it since
+- **AND** if the list turns out empty or the app has no access to workloads, a later list selects nothing
+
 ### Requirement: Observe an instance only while it is shown
 
 The app SHALL join the live topic of one instance only while its view is open in a visible window and the server admits the app to workloads. It SHALL leave when the view closes, the window is hidden or the list reports the instance removed. It SHALL identify the instance by project and name, as the server does. It MUST NOT poll or join more than one instance. Losing this topic MUST NOT interrupt the list or runtime status.
