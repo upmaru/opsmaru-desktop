@@ -1,0 +1,43 @@
+{
+  "source": "Written from server/lib/macus_web/instances_channel.ex and its tests in upmaru/macus at cfde3dd11a15e0306c7e35386d15a57697e9c69b. Synthetic instances.",
+  "join": {
+    "list": {
+      "status": "ok",
+      "response": {
+        "v": 1,
+        "instances": [
+          { "project": "default", "name": "c1", "type": "container", "status": "Running", "image": "Alpine 3.22" },
+          { "project": "macus-containers", "name": "docker-engine", "type": "container", "status": "Running", "image": null }
+        ]
+      }
+    },
+    "pending": { "status": "ok", "response": { "v": 1, "pending": true } },
+    "unavailable": { "status": "ok", "response": { "v": 1, "unavailable": "incus_closed" } },
+    "unauthorized": { "status": "error", "response": { "reason": "unauthorized" } },
+    "failed": { "status": "error", "response": { "reason": "unavailable" } }
+  },
+  "push": {
+    "started": [
+      "upsert",
+      {
+        "v": 1,
+        "instances": [
+          { "project": "default", "name": "c2", "type": "virtual-machine", "status": "Running", "image": null }
+        ]
+      }
+    ],
+    "deleted": ["remove", { "v": 1, "instances": [{ "project": "macus-containers", "name": "docker-engine" }] }],
+    "closed": ["unavailable", { "v": 1, "reason": "incus_closed" }],
+    "restarted": ["unavailable", { "v": 1, "reason": "observer_restarted" }],
+    "complete": [
+      "upsert",
+      {
+        "v": 1,
+        "complete": true,
+        "instances": [
+          { "project": "macus-containers", "name": "docker-engine", "type": "container", "status": "Stopped", "image": null }
+        ]
+      }
+    ]
+  }
+}

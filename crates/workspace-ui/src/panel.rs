@@ -23,7 +23,7 @@ pub(super) struct Tone {
 
 impl Tone {
     /// A state that is neither progress nor failure.
-    fn neutral(p: Palette) -> Self {
+    pub(super) fn neutral(p: Palette) -> Self {
         Self {
             text: p.secondary,
             fill: p.sidebar,
@@ -46,7 +46,7 @@ pub(super) struct Status {
     target: String,
     health_label: &'static str,
     pub(super) connection: &'static str,
-    message: &'static str,
+    pub(super) message: &'static str,
     health: &'static str,
     freshness: &'static str,
     pub(super) tone: Tone,
@@ -236,7 +236,8 @@ impl Workspace {
             .role(Role::Group)
             .aria_label(format!(
                 "Local workspace, {}, {}",
-                TABS[self.page], status.target
+                label(self.page),
+                status.target
             ))
             .flex()
             .flex_col()
@@ -275,6 +276,7 @@ impl Workspace {
 
     fn inspect(&self, cx: &Context<Self>, p: Palette) -> impl IntoElement + use<> {
         let card = |index: usize,
+                    page: Page,
                     icon: IconName,
                     description: &'static str,
                     action: &'static str| {
@@ -283,7 +285,7 @@ impl Workspace {
                 .small()
                 .outline()
                 .track_focus(&self.inspect[index - 1])
-                .on_click(cx.listener(move |this, _, w, cx| this.select(index, w, cx)));
+                .on_click(cx.listener(move |this, _, w, cx| this.select(page, w, cx)));
             div()
                 .debug_selector(|| format!("card-{index}"))
                 .flex_1()
@@ -302,7 +304,7 @@ impl Workspace {
                                     .gap_2()
                                     .child(Icon::new(icon).text_color(rgb(p.text)))
                                     .child(
-                                        div().font_weight(FontWeight::SEMIBOLD).child(TABS[index]),
+                                        div().font_weight(FontWeight::SEMIBOLD).child(label(page)),
                                     ),
                             )
                             .child(div().text_color(rgb(p.secondary)).child(description))
@@ -317,13 +319,15 @@ impl Workspace {
             .gap(px(theme::GAP))
             .child(card(
                 1,
+                Page::Connection,
                 IconName::Globe,
                 "Check the local service and its access scope.",
                 "View connection",
             ))
-            .when(self.page_count() == 3, |row| {
+            .when(self.pages().contains(&Page::History), |row| {
                 row.child(card(
                     2,
+                    Page::History,
                     IconName::RotateCcwClock,
                     "Review requests recorded on this Mac.",
                     "View history",
@@ -362,7 +366,7 @@ impl Workspace {
             obs.connection(),
             obs.snapshot().map(|s| s.health),
         ) {
-            (0, Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
+            (Page::Overview, Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
                 if cfg!(target_os = "macos") {
                     "The local service is ready on this Mac."
                 } else {
@@ -386,7 +390,7 @@ impl Workspace {
             .label_width(px(150.))
             .item("Installation", fact("Installation", obs.installation()), 1)
             .item("Target", fact("Target", &status.target), 1);
-        if self.page == 1 {
+        if self.page == Page::Connection {
             facts = facts
                 .item(
                     status.health_label,
@@ -407,7 +411,7 @@ impl Workspace {
             .track_scroll(&self.scroll)
             .p(px(theme::GUTTER))
             .gap(px(theme::GAP));
-        if self.page == 1 {
+        if self.page == Page::Connection {
             return page
                 .child(
                     group("health", p)
@@ -432,14 +436,13 @@ impl Workspace {
                 .child(status.badge()),
         )
         .children(self.location_warning())
-        .when(self.removed, |s| {
-            s.child(
-                Alert::info(
-                    "removed",
-                    "History is unavailable for this installation. Showing Overview.",
-                )
-                .small(),
-            )
+        .when_some(self.removed, |s, page| {
+            let message = if page == Page::Instances {
+                "Instances are unavailable for this installation. Showing Overview."
+            } else {
+                "History is unavailable for this installation. Showing Overview."
+            };
+            s.child(Alert::info("removed", message).small())
         })
         .child(group("health", p).child(status.readings(p)))
         .child(section("Workspace"))

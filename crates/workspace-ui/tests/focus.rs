@@ -21,7 +21,7 @@ use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace,
 };
 
-const PAGES: [&str; 3] = ["Overview", "Connection", "Access history"];
+const PAGES: [&str; 4] = ["Overview", "Instances", "Connection", "Access history"];
 const OPTIONS: [&str; 3] = ["System", "Light", "Dark"];
 
 /// The ring this repository draws.
@@ -84,7 +84,31 @@ struct Views {
     desktop: Entity<Desktop<Workspace>>,
 }
 
-fn history() -> observation::Update {
+type Sample = fn() -> observation::Update;
+
+fn listed() -> observation::Update {
+    let mut roster = observation::Roster::default();
+    roster.complete(vec![observation::Instance {
+        project: "sample".into(),
+        name: "sample-web".into(),
+        kind: "container".into(),
+        status: "Running".into(),
+        image: None,
+    }]);
+    observation::Update {
+        instances: Some(roster.snapshot()),
+        ..sample::sample(sample::Scenario::Healthy)
+    }
+}
+
+fn unconnected() -> observation::Update {
+    observation::Update {
+        instances: Some(Default::default()),
+        ..sample::sample(sample::Scenario::Healthy)
+    }
+}
+
+fn history_update() -> observation::Update {
     observation::Update {
         access: Some(observation::Access {
             source: observation::AccessSource::Live,
@@ -101,6 +125,7 @@ fn build(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
         let update = sample::sample(sample::Scenario::Healthy);
         let mut view = Workspace::new(update.observation, window, cx);
         view.bind(window, cx, |_, _| {});
+        view.offer_instances(|| {}, cx);
         let inspect = || Box::pin(ready(Registration::Current)) as workspace_ui::Reply;
         view.present(
             Installation {
@@ -281,6 +306,18 @@ impl Rig {
         (focused.and_then(name), open)
     }
 
+    /// The table shares the name of its page.
+    fn on_table(&mut self) -> bool {
+        self.screen.run_until_parked();
+        let tree = self.screen.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            w.debug_a11y_tree_json().expect("accessibility tree")
+        });
+        let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+        let focused = tree["gpui_focus"].as_str().expect("focus");
+        tree["nodes"][focused]["aria"]["role"] != "Button"
+    }
+
     fn bounds(&mut self, selector: &'static str) -> Bounds<Pixels> {
         self.screen.debug_bounds(selector).expect(selector)
     }
@@ -302,6 +339,9 @@ impl Rig {
         }
         match name {
             "Overview" => (self.bounds("Overview"), own([8.; 4])),
+            "Instances table" => (self.bounds("instances"), own([8.; 4])),
+            "Instances" => (self.bounds("Instances"), own([8.; 4])),
+            "Connect to workloads" => (self.bounds("connect-workloads"), own([8.; 4])),
             "Connection" => (self.bounds("Connection"), own([8.; 4])),
             "Access history" => (self.bounds("Access history"), own([8.; 4])),
             "Requests" => (self.bounds("requests"), own([8.; 4])),
@@ -369,6 +409,7 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
         "Light",
         "Dark",
         "Overview",
+        "Instances",
         "Connection",
         "Access history",
     ];
@@ -378,14 +419,24 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
         "Light",
         "Dark",
         "Overview",
+        "Instances",
         "Connection",
         "Access history",
         "Filter requests",
     ];
-    for (page, controls) in [("Overview", &overview[..]), ("Access history", &history)] {
+    let sidebar = &history[1..8];
+    let list = [&["Instances table"], sidebar].concat();
+    let connect = [&["Connect to workloads"], sidebar].concat();
+    let pages: [(&str, &[&str], Sample); 4] = [
+        ("Overview", &overview, shown_on("Overview")),
+        ("Instances", &list, listed),
+        ("Instances", &connect, unconnected),
+        ("Access history", &history, history_update),
+    ];
+    for (page, controls, update) in pages {
         let row = rig.control(page, focus).0;
         rig.click(row.center());
-        rig.receive(history_or_status(page));
+        rig.receive(update);
         // Move off the row, so nothing is hovered.
         rig.point(gpui_kit::point(px(1.), px(1.)));
         let start = rig.exposed().0;
@@ -393,7 +444,10 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
         loop {
             rig.key("tab");
             let (name, open) = rig.exposed();
-            let name = name.expect("a focused control");
+            let mut name = name.expect("a focused control");
+            if name == "Instances" && rig.on_table() {
+                name = "Instances table".into();
+            }
             assert_eq!(open, [page]);
             assert!(seen.insert(name.clone()), "{appearance} {page}: {name}");
             let (area, ring) = rig.control(&name, focus);
@@ -411,11 +465,11 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
     }
 }
 
-fn history_or_status(page: &str) -> fn() -> observation::Update {
-    if page == "Access history" {
-        history
-    } else {
-        || sample::sample(sample::Scenario::Healthy)
+fn shown_on(page: &str) -> Sample {
+    match page {
+        "Access history" => history_update,
+        "Instances" => listed,
+        _ => || sample::sample(sample::Scenario::Healthy),
     }
 }
 
@@ -429,16 +483,16 @@ fn opening_a_page_moves_its_mark(rig: &mut Rig, tokens: &Tokens, appearance: &st
     let rows = PAGES.map(|page| rig.control(page, focus).0);
     let away = gpui_kit::point(px(1.), px(1.));
     // Coverage of each label when its page is open and when it is not.
-    let mut weight = [[0.; 2]; 3];
+    let mut weight = [[0.; 2]; PAGES.len()];
     for (index, page) in PAGES.into_iter().enumerate() {
         let at = format!("{appearance} · {page}");
         rig.click(rows[index].center());
-        rig.receive(history_or_status(page));
+        rig.receive(shown_on(page));
         let (_, open) = rig.exposed();
         assert_eq!(open, [page], "{at}");
 
         // The page keeps its fill under the pointer. Another gets half.
-        for pointed in [Some(index), Some((index + 1) % 3), None] {
+        for pointed in [Some(index), Some((index + 1) % PAGES.len()), None] {
             rig.point(pointed.map_or(away, |i| rows[i].center()));
             let Some(frame) = rig.frame() else { continue };
             for (i, row) in rows.into_iter().enumerate() {

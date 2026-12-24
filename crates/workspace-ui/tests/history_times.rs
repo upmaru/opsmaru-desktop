@@ -140,6 +140,7 @@ fn open(
                     rows: rows(),
                     ..Default::default()
                 }),
+                instances: None,
             },
             cx,
         )

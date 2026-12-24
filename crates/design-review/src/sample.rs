@@ -1,4 +1,8 @@
-use observation::{AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot};
+use observation::{
+    AccessSource, ConnectFailure, Event, Health, Instance, InstanceState, Instances, Observation,
+    Outdated, PROTOCOL, Product, Snapshot,
+};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
@@ -12,9 +16,28 @@ pub enum Scenario {
     Incompatible,
     Denied,
     Upgrading,
+    // Healthy, with another state of the list on the Instances page.
+    Unenrolled,
+    Enrolling,
+    DockerOnly,
+    Untrusted,
+    Pending,
+    Empty,
+    Closed,
 }
 
-pub const SCENARIOS: [(&str, Scenario); 10] = [
+impl Scenario {
+    /// Whether it differs from Healthy only on the Instances page.
+    pub fn list_only(self) -> bool {
+        use Scenario::*;
+        matches!(
+            self,
+            Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed
+        )
+    }
+}
+
+pub const SCENARIOS: [(&str, Scenario); 17] = [
     ("Healthy", Scenario::Healthy),
     ("Starting", Scenario::Starting),
     ("Interrupted", Scenario::Interrupted),
@@ -25,7 +48,15 @@ pub const SCENARIOS: [(&str, Scenario); 10] = [
     ("Incompatible", Scenario::Incompatible),
     ("Denied", Scenario::Denied),
     ("Upgrading", Scenario::Upgrading),
+    ("Unenrolled", Scenario::Unenrolled),
+    ("Enrolling", Scenario::Enrolling),
+    ("DockerOnly", Scenario::DockerOnly),
+    ("Untrusted", Scenario::Untrusted),
+    ("Pending", Scenario::Pending),
+    ("Empty", Scenario::Empty),
+    ("Closed", Scenario::Closed),
 ];
+
 pub fn sample(scenario: Scenario) -> observation::Update {
     use Scenario::*;
     let mut observation = Observation::new(Product::Macus, "Sample installation");
@@ -39,7 +70,8 @@ pub fn sample(scenario: Scenario) -> observation::Update {
             } else {
                 Health::Ready
             },
-            access_history: matches!(scenario, Healthy | Starting | Recovered | Upgrading),
+            access_history: scenario.list_only()
+                || matches!(scenario, Healthy | Starting | Recovered | Upgrading),
         })
     };
     if scenario != Unavailable {
@@ -69,7 +101,97 @@ pub fn sample(scenario: Scenario) -> observation::Update {
         observation,
         detail: detail.into(),
         access: None,
+        instances: Some(instances(scenario)),
     }
+}
+
+/// The list each scenario supplies. The workspace reads it only on its page.
+fn instances(scenario: Scenario) -> Instances {
+    use Scenario::*;
+    let state = match scenario {
+        Healthy | Recovered | Empty => InstanceState::Current,
+        Starting => InstanceState::NotCurrent(Outdated::Unavailable),
+        Interrupted => InstanceState::NotCurrent(Outdated::Interrupted),
+        Upgrading | Closed => InstanceState::NotCurrent(Outdated::Closed),
+        Unenrolled => InstanceState::NotConnected,
+        Enrolling => InstanceState::Connecting,
+        DockerOnly => InstanceState::Failed(ConnectFailure::DockerOnly),
+        Untrusted => InstanceState::Removed,
+        Missing | Offline | Unavailable | Incompatible | Denied | Pending => InstanceState::Waiting,
+    };
+    let rows = match scenario {
+        Healthy | Recovered | Interrupted | Upgrading | Closed => instance_rows(),
+        _ => Vec::new(),
+    };
+    Instances {
+        state,
+        rows: rows.into_iter().map(Arc::new).collect(),
+        more: false,
+    }
+}
+
+/// Synthetic instances in the adapter's order: project, then name.
+pub fn instance_rows() -> Vec<Instance> {
+    const LONG: &str = "sample-instance-with-a-name-longer-than-its-column";
+    [
+        (
+            "default",
+            "sample-build",
+            "container",
+            "Stopped",
+            Some("Sample Linux 12"),
+        ),
+        (
+            "default",
+            LONG,
+            "container",
+            "Running",
+            Some("Sample Linux 12 with a description longer than its column"),
+        ),
+        (
+            "default",
+            "sample-vm",
+            "virtual-machine",
+            "Running",
+            Some("Sample Linux 13"),
+        ),
+        (
+            "default",
+            "sample-web",
+            "container",
+            "Running",
+            Some("Sample Linux 13"),
+        ),
+        (
+            "macus-containers",
+            "sample-engine",
+            "container",
+            "Running",
+            None,
+        ),
+        (
+            "sample-project",
+            "sample-desktop",
+            "virtual-machine",
+            "Stopped",
+            Some("Sample Desktop 7"),
+        ),
+        (
+            "sample-project",
+            "sample-web",
+            "container",
+            "Running",
+            Some("Sample Linux 12"),
+        ),
+    ]
+    .map(|(project, name, kind, status, image)| Instance {
+        project: project.into(),
+        name: name.into(),
+        kind: kind.into(),
+        status: status.into(),
+        image: image.map(Into::into),
+    })
+    .into()
 }
 
 /// Synthetic access history. Its times have the gateway's form.
@@ -110,6 +232,9 @@ pub fn source(scenario: Scenario) -> AccessSource {
     use Scenario::*;
     match scenario {
         Healthy | Recovered | Upgrading => AccessSource::Live,
+        Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed => {
+            AccessSource::Live
+        }
         Starting => AccessSource::CatchingUp,
         Interrupted | Offline => AccessSource::Saved,
         Missing => AccessSource::Unsafe,

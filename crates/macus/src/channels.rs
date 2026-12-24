@@ -1,7 +1,7 @@
 //! The pure Phoenix Channels V2 protocol machine for one `/live` socket session
 //! (add-shared-desktop task 2.3), against the pinned Swift `ChannelClient` and the
-//! server's `runtime`, `access` and `LiveSocket` modules. Read-only: the client
-//! joins `runtime` and `access`, leaves them and beats; it sends no other event.
+//! server's `runtime`, `access`, `instances` and `LiveSocket` modules. Read-only: the
+//! client joins those topics, leaves them and beats; it sends no other event.
 //!
 //! The adapter owns the socket, the clock and the session lifetime. One machine
 //! serves one connection: send the frames [`Channels::subscribe`],
@@ -10,6 +10,7 @@
 //! topic refused on a connection stays refused until then. Backoff, rejoin
 //! scheduling, join timeouts, authorization and transport live outside this machine.
 
+use crate::instances::{self, Change};
 use serde_json::{Value, json};
 
 /// A read-only topic on `/live` this client may observe.
@@ -19,6 +20,8 @@ pub enum Topic {
     Runtime,
     /// The gateway access records; joining needs the owner-local credential.
     Access,
+    /// Every instance; joining needs a client certificate trusted for Incus.
+    Instances,
 }
 
 impl Topic {
@@ -26,6 +29,7 @@ impl Topic {
         match self {
             Topic::Runtime => "runtime",
             Topic::Access => "access",
+            Topic::Instances => "instances",
         }
     }
 
@@ -33,6 +37,7 @@ impl Topic {
         match name {
             "runtime" => Some(Topic::Runtime),
             "access" => Some(Topic::Access),
+            "instances" => Some(Topic::Instances),
             _ => None,
         }
     }
@@ -47,16 +52,18 @@ pub enum Event {
     Runtime(Value),
     /// A batch of access records, oldest first: the join reply or a `records` push.
     Records(Vec<Value>),
+    /// What a join reply or push does to the instance list, or the loss of its topic.
+    Instances(Change),
     /// The runtime has no first status yet.
     Pending,
     /// The runtime cannot be observed; nothing earlier is current.
     Unavailable,
     /// The server refused the join. The topic is blocked until a new connection.
     Denied(Topic),
-    /// The joined topic failed or closed. Rejoin when able.
+    /// The runtime or access topic failed or closed. Rejoin when able.
     Retry,
     /// A payload carries a contract version this client does not support.
-    Incompatible,
+    Incompatible(Topic),
     /// The server answered a heartbeat.
     Ack,
 }
@@ -76,7 +83,15 @@ struct TopicState {
 #[derive(serde::Deserialize)]
 struct Message(Option<String>, Option<String>, String, String, Value);
 
-/// Every runtime and access payload carries `"v": 1` (design decision 3). A payload with
+/// The loss of one topic. Losing the instance list does not end the session.
+fn lost(topic: Topic) -> Event {
+    match topic {
+        Topic::Instances => Event::Instances(Change::Lost),
+        _ => Event::Retry,
+    }
+}
+
+/// Every payload of a topic carries `"v": 1` (design decision 3). A payload with
 /// another or no version is a contract this client does not support.
 fn compatible(payload: &Value) -> bool {
     payload.get("v").and_then(Value::as_i64) == Some(1)
@@ -92,6 +107,7 @@ fn index(topic: Topic) -> usize {
     match topic {
         Topic::Runtime => 0,
         Topic::Access => 1,
+        Topic::Instances => 2,
     }
 }
 
@@ -100,7 +116,7 @@ fn index(topic: Topic) -> usize {
 /// send and the events delivered. The adapter starts a fresh machine per connection.
 #[derive(Debug, Default)]
 pub struct Channels {
-    topics: [TopicState; 2],
+    topics: [TopicState; 3],
 
     heartbeat_ref: Option<String>,
     last_ref: u64,
@@ -207,8 +223,17 @@ impl Channels {
             }
             if payload["status"] != "ok" {
                 state.join_ref = None;
-                if payload["response"]["reason"] == "unavailable" {
-                    return Some(Event::Retry);
+                match (topic, payload["response"]["reason"].as_str()) {
+                    (_, Some("unavailable")) => return Some(lost(topic)),
+                    (Topic::Instances, Some("unauthorized")) => {}
+                    // A server without the topic.
+                    (Topic::Instances, Some("unmatched topic")) => {
+                        return Some(Event::Incompatible(topic));
+                    }
+                    // The channel failed. Only the server's own answer says
+                    // that it does not trust this app.
+                    (Topic::Instances, _) => return Some(lost(topic)),
+                    _ => {}
                 }
                 state.denied = true;
                 return Some(Event::Denied(topic));
@@ -221,18 +246,20 @@ impl Channels {
             }
             if matches!(event.as_str(), "phx_error" | "phx_close") {
                 *state = TopicState::default();
-                return Some(Event::Retry);
+                return Some(lost(topic));
             }
             if !matches!(
                 (topic, event.as_str()),
-                (Topic::Runtime, "status" | "unavailable") | (Topic::Access, "records")
+                (Topic::Runtime, "status" | "unavailable")
+                    | (Topic::Access, "records")
+                    | (Topic::Instances, "upsert" | "remove" | "unavailable")
             ) {
                 return None;
             }
             payload
         };
         if !compatible(&data) {
-            return Some(Event::Incompatible);
+            return Some(Event::Incompatible(topic));
         }
         match topic {
             Topic::Runtime if event == "unavailable" || data.get("unavailable").is_some() => {
@@ -242,8 +269,15 @@ impl Channels {
             Topic::Runtime => Some(Event::Runtime(data)),
             Topic::Access => match data["records"].as_array() {
                 Some(rows) => Some(Event::Records(rows.clone())),
-                None => Some(Event::Incompatible),
+                None => Some(Event::Incompatible(topic)),
             },
+            Topic::Instances => {
+                let push = (!reply).then_some(event.as_str());
+                match instances::change(push, &data) {
+                    Some(change) => Some(Event::Instances(change)),
+                    None => Some(Event::Incompatible(topic)),
+                }
+            }
         }
     }
 
@@ -434,7 +468,7 @@ mod tests {
         // A malformed batch cannot be reported as an empty history.
         assert_eq!(
             channels.receive("[\"1\",null,\"access\",\"records\",{\"v\":1}]"),
-            Some(Event::Incompatible)
+            Some(Event::Incompatible(Topic::Access))
         );
         assert_eq!(
             channels.leave(Topic::Access).as_deref(),
@@ -466,17 +500,17 @@ mod tests {
         channels.subscribe(Topic::Runtime).expect("join frame");
         assert_eq!(
             channels.receive("[\"1\",\"1\",\"runtime\",\"phx_reply\",{\"status\":\"ok\",\"response\":{\"v\":2,\"status\":\"ready\"}}]"),
-            Some(Event::Incompatible)
+            Some(Event::Incompatible(Topic::Runtime))
         );
 
         let mut channels = joined_runtime();
         assert_eq!(
             channels.receive("[\"1\",null,\"runtime\",\"status\",{\"status\":\"ready\"}]"),
-            Some(Event::Incompatible)
+            Some(Event::Incompatible(Topic::Runtime))
         );
         assert_eq!(
             channels.receive("[\"1\",null,\"runtime\",\"status\",{\"v\":0,\"status\":\"ready\"}]"),
-            Some(Event::Incompatible)
+            Some(Event::Incompatible(Topic::Runtime))
         );
     }
 
