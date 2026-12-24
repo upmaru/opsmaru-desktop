@@ -26,7 +26,7 @@ Implementation starts after the owner approves this plan. Section 1 is one pull 
 
 ## 4. Client checks, fixtures only
 
-- [ ] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
+- [x] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
 - [x] 4.2 In a release build, apply a changed snapshot of 4,096 processes with the largest accepted message every 2 seconds for 10 minutes. Verify that reading and building stay off the UI thread and take under 500 ms, that the UI update takes under 16 ms, and that memory stops growing. Record the machine and the measurements.
 
 ## 5. Packaged app and native window, without a real Macus

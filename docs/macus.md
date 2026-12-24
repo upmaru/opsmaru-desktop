@@ -88,9 +88,13 @@ Command lines and working directories can hold passwords. They stay in memory, i
 
 #### Verification of one instance
 
-These are fixture and client checks on Apple Silicon. They do not show that an installed Macus behaves the same way.
+These are fixture and client checks. Except where another system is named, they ran on Apple Silicon. They do not show that an installed Macus behaves the same way.
 
 With `4072b46`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 310 workspace tests passed, with the 2 opt-in disk image tests and the ten-minute measurement below ignored. The candidate script tests passed, and a release candidate was built and verified.
+
+`12d9711` adds only documents and tasks. [Its CI run](https://github.com/upmaru/opsmaru-desktop/actions/runs/51577766780) passed the same checks from a clean checkout on Ubuntu 24.04 on x86-64 and on macOS 26 on Apple Silicon, including a release candidate built and verified on each. 292 tests passed on Ubuntu, which leaves out the macOS-only ones, and 310 on macOS. OpenSpec validation passed in a separate job.
+
+Two later commits change the view. `dc02cf7` makes the note below the command line say when hidden values are showing. `92a638b` selects the instance again when the list arrives only after going back. With `92a638b`, the workspace build, formatting, Clippy, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon, with 311 tests. The 4 frames with values showing were rendered again and looked at. No Ubuntu run or release candidate of these two is recorded here. The results below are from `4072b46`.
 
 - **Messages and sessions** ran against the fixture and a local TLS 1.3 server that reads the client certificate. The tests cover every join reply, reason and state, a stop and start, removal, replacement, a lost topic, a lost connection, removed access and another installation. They shorten the 10-second limit for a join to one second and do not run the longer waits.
 - **Redaction** ran every case in the plan, every listed name, prefix and program, and 50,000 random command lines.
@@ -116,7 +120,7 @@ cargo run --locked --release -p workspace-ui --example processes
 
 **How the test data was written.** All of it is by hand, and none comes from a server or an instance. `instance-messages.json` follows the server source at the revision above. The processes in [the design review](../crates/design-review/src/sample.rs) and in the tests of the view are invented, and their addresses are from the ranges reserved for documentation. Values that stand for secrets contain `example`.
 
-Not covered: the packaged app, a native window, a real Macus, real instances and VoiceOver. The Linux result comes from the CI run of the pull request.
+Not covered: the packaged app, a native window, a real Macus, real instances and VoiceOver.
 
 ### Connect to workloads
 
