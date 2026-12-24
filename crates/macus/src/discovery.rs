@@ -24,6 +24,13 @@ pub struct Endpoint {
     pub token: String,
 }
 
+impl Endpoint {
+    /// Host and port, as in a `Host` header.
+    pub fn authority(&self) -> &str {
+        &self.url[url::Position::BeforeHost..url::Position::AfterPort]
+    }
+}
+
 impl std::fmt::Debug for Endpoint {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -143,7 +150,7 @@ use rustix::fs::{Mode, OFlags, openat};
 use rustix::process::getuid;
 use std::os::unix::fs::MetadataExt;
 
-fn component(parent: &File, name: &str, dir: bool) -> Result<File, Error> {
+pub fn component(parent: &File, name: &str, dir: bool) -> Result<File, Error> {
     if matches!(name, "" | "." | "..") || name.contains('/') {
         return Err(Error::Invalid);
     }
@@ -297,7 +304,7 @@ fn is_lower_hex(byte: u8) -> bool {
     byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
 }
 
-fn read_limited(file: &File, limit: usize) -> Result<Vec<u8>, Error> {
+pub fn read_limited(file: &File, limit: usize) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)

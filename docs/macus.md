@@ -33,7 +33,7 @@ The reference is [Macus 213290a](https://github.com/upmaru/macus/tree/213290aacb
 
 - `App/Sources/MacusAppCore/{StateSelection,EndpointDiscovery,GatewaySocket,ChannelClient}.swift` and matching tests define selection, publication, TLS and Phoenix Channels V2 behavior.
 - `Sources/Macus/Client/{GatewayClient,GatewayAccessLog}.swift` and `Sources/Macus/Gateway/{GatewayDocument,BearerTokenStore}.swift` define path, permission, rotation and token checks.
-- `server/lib/macus_web/{live_socket,runtime_channel,access_channel}.ex` and `server/lib/macus/proxy/access_log.ex` define topic permissions and record shape. Only the owner-local credential is used. The server enforces `runtime.read` and owner-only access independently. The client sends only joins, leaves and heartbeats.
+- `server/lib/macus_web/{live_socket,runtime_channel,access_channel}.ex` and `server/lib/macus/proxy/access_log.ex` define topic permissions and record shape. The owner-local credential admits these topics. Only the [instance list](#instance-list) needs more. The server enforces `runtime.read` and owner-only access independently. The client sends only joins, leaves and heartbeats.
 - [live-frames.json](../crates/macus/tests/fixtures/live-frames.json) is the unchanged synthetic exchange from `App/Tests/MacusAppCoreTests/Fixtures`, distributed with the [upstream MIT notice](../crates/macus/tests/fixtures/LICENSE). SHA-256 is `fae11a80a5ac7830bf4d8193bb200b28b8ac548f522092dc76cd8ceb92bc3a39`. The replay skips the reference's unrelated topic probes. Discovery inputs reproduce `StateFixture.swift` in temporary directories. TLS tests generate an ephemeral certificate and use a loopback listener. No installed credentials or gateway records are fixtures.
 
 To verify an update, check out that revision of Macus and run the reference suite before copying any inputs.
@@ -55,7 +55,7 @@ The `instances` topic follows [Macus cfde3dd](https://github.com/upmaru/macus/tr
 
 [instances-messages.json](../crates/macus/tests/fixtures/instances-messages.json) was written from that source with synthetic instances. It was not recorded from a server. The list has not been checked against a real Macus.
 
-Joining needs a client certificate that Macus trusts with the `incus` scope. The owner-local credential is not enough. This build has no certificate, so the app never joins the topic and does not show the [Instances page](overview.md#instances). The tests use the fixture and a local test server. They shorten the 10-second limit below to one second and do not run the longer waits.
+Joining needs a client certificate that Macus trusts with the `incus` scope. The owner-local credential is not enough. The app gets one only when the owner [connects it to workloads](#connect-to-workloads). Without a certificate it never joins the topic. The tests use the fixture and a local test server. They shorten the 10-second limit below to one second and do not run the longer waits.
 
 - The client joins only while the Instances page is open in a visible window. The menu never joins. Opening another page, or hiding or closing the window, leaves the topic and drops the list.
 - A complete list replaces every row. Other messages add, change or remove single rows, identified by project and name. Once a list is not current, only a complete list makes it current again. The client does not poll.
@@ -63,3 +63,45 @@ Joining needs a client certificate that Macus trusts with the `incus` scope. The
 - If Macus answers that this app is not trusted, the rows are cleared. The client does not ask again on that connection. Any other failed join is tried again as above. A server without the topic counts as unsupported.
 - A message with another version, or with a missing or mistyped field, stops only the list. The client leaves the topic and keeps the last rows as not current. It asks again when the owner reopens the page or the connection is made again. Runtime status continues.
 - The page gets at most 10,000 rows, the first by project and name, and whether there are more. The client reads messages up to 16 MiB. A larger list ends the connection once. The client then reconnects without the list and asks again only when the owner reopens the page. Unknown types and statuses stay as received.
+
+### Connect to workloads
+
+**Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.
+
+1. Load the app's identity, or create it the first time.
+2. Ask the [bundled helper](macus-helper.md#enrollment-token) for a token that only this certificate can redeem. It expires after five minutes.
+3. Read the token, delete its file and check that the token names the published server.
+4. Send one `POST /1.0/certificates` over a new TLS 1.3 connection to the published certificate. It carries the app's certificate and the token, and not the owner-local credential.
+5. Connect `/live` again with the certificate and ask for the list. Only that answer decides whether the app is connected.
+
+The identity is a P-256 key and a self-signed certificate named `Macus.app`, valid for ten years. Both files are in `~/Library/Application Support/Macus/app-identity`, readable by the owner only. Every state directory uses the same identity. If a file is missing, has another owner or mode, is a link, does not match the other file or has expired, the app says so and does not use the identity. It never repairs or replaces one. **Anyone who can read the key can control instances**, because Macus has no read-only scope for them.
+
+| What happened | What the app does |
+| --- | --- |
+| Macus accepted the certificate | Connects again and shows the list. |
+| Macus already had the certificate (409) | Revokes the token and connects again. If the list is refused, the certificate is trusted for Docker only, and the page says how to remove it. |
+| Any other answer | Revokes the token and reports the failure. |
+| No answer after sending | Revokes the token and connects again. It never sends the request twice. |
+| The app has no bundled helper, or the helper is too old | Says so. Overview and Access history continue. |
+| Another installation was selected | Stops the attempt and ignores a late answer. If the helper is still working, it finishes and its token is revoked. |
+| The app quit during the attempt | The token expires after five minutes. A file left behind is deleted by a later attempt. |
+
+When the owner removes the certificate, Macus closes the connection without saying which credential was removed. The app connects again once. If Macus refuses that, the page shows **Access denied**. If only the list is refused, the rows are cleared, the page says that access was removed and the other pages continue. A server that keeps closing the connection is asked again after 1 second, then more slowly, up to 30 seconds.
+
+The enrollment contract follows [Macus 8884857](https://github.com/upmaru/macus/tree/8884857303b601d0abd5e942d62a3a5cd2236f6c).
+
+- `server/lib/macus/proxy/{host,enrollment,trust}.ex` and `server/test/macus/proxy/enrollment_test.exs` define the request, its answers and who may redeem a token.
+- `server/lib/macus_web/live_socket.ex` and `server/lib/macus/live/revocation.ex` define how a certificate is admitted and what closing means.
+- `Sources/Macus/Client/{MacusCLI,ServerAdministration}.swift` define the helper's arguments and replies.
+
+#### Verification
+
+These are fixture and client checks. They do not show that an installed Macus behaves the same way.
+
+On Apple Silicon, with the production code of `0dfb894`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 228 workspace tests passed with the 2 opt-in disk image tests ignored. The candidate script tests passed, and a release candidate was built and verified.
+
+- **Helper requests** ran against a recording test double and [fixtures](../crates/macus-helper/tests/fixtures/README.md) written from the Macus source.
+- **Enrollment** ran against a local TLS 1.3 server that reads the client certificate, with a stand-in for the helper. The tests cover every row of the table above except the app quitting, plus a wrong certificate, a token for another server, repeated clicks, removal and a server that keeps closing. Undoing each of eight safeguards, one at a time, made a test fail.
+- **Isolation** found the identity and enrollment code in the macOS desktop only, not in design review. The Linux result comes from the CI run of the pull request.
+
+Not covered: the packaged app with its helper, a real Macus, real instances and VoiceOver. Those are section 5 of [the tasks](../openspec/changes/add-macus-instances/tasks.md) and need the owner's approval.

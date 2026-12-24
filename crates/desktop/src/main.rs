@@ -32,7 +32,7 @@ fn main() {
         "Macus",
         workspace_ui::WindowLayout::Sidebar,
         |window, cx| {
-            let (client, updates) = macus_observer::start();
+            let (client, updates) = macus_observer::start(enrollment::tokens());
             // Location is local and passive. Inspection is only bound here,
             // to the observer's own selection, and runs on explicit request.
             let installation = installation::present(client.selection());
@@ -54,6 +54,8 @@ fn main() {
             cx.new(|cx| {
                 let mut view = Workspace::new(initial, window, cx);
                 view.present(installation, cx);
+                let owner = client.clone();
+                view.offer_instances(move || owner.connect(), cx);
                 view.bind(window, cx, move |visible, page| {
                     client.window(visible, page)
                 });
@@ -77,6 +79,8 @@ fn main() {
     );
 }
 
+#[cfg(target_os = "macos")]
+mod enrollment;
 #[cfg(target_os = "macos")]
 mod installation;
 

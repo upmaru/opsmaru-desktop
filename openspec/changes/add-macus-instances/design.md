@@ -56,12 +56,12 @@ Write both files into a private temporary directory beside the final one, then r
 
 | Answer | What the app does |
 | --- | --- |
-| 2xx | Connected. The same answer comes back if the certificate was already trusted. |
-| 409 | The certificate is trusted for Docker only. Explain how to remove it. Do not try again. |
+| 2xx | Macus trusts the certificate. Reconnect and join. |
+| 409 | Macus already holds this certificate, for workloads or for Docker only. The answer is the same for both, and the token may be unused. Revoke the token, reconnect once with the certificate and let the join decide. If it is refused, the certificate is trusted for Docker only. Explain how to remove it. Do not try again. |
 | Other status | Revoke the token and report the failure. |
 | Connection lost after sending | The server may have accepted it. Do not send again. Revoke the token, reconnect once with the certificate and let the join decide. |
 
-Whenever the token was not redeemed and its ID is known, revoke it. If the app quits or the helper is cancelled before the ID arrives, the token expires within five minutes and only this app's key could have used it. A planned reconnect is not shown or announced as a lost connection unless it fails. Changing the selection cancels the attempt and drops late replies. A second click during an attempt does nothing.
+Whenever the token was not redeemed and its ID is known, revoke it. An ID in a reply that was refused is not trusted. In that case, or if the app quits during the attempt, the token expires within five minutes and only this app's key could have used it. Before sending, check that the token names the published server certificate. A planned reconnect is not shown or announced as a lost connection unless it fails. Changing the selection cancels the attempt and drops late replies. A helper already at work finishes, so that its token can be revoked and its file deleted. A second click during an attempt does nothing.
 
 ### 4. The server decides whether the app is trusted
 

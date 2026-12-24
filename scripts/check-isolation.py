@@ -52,19 +52,22 @@ if any(line.startswith("design-review ") for line in tree.splitlines()):
 if any(d["name"] == "omacus-observer" for p in workspace["packages"] for d in p["dependencies"]):
     raise SystemExit("The Omacus adapter has no published contract to ship with")
 
-# The only production consumer of the new adapter is the macOS desktop.
+# The only production consumer of the Macus adapters is the macOS desktop.
+adapters = ("macus-helper", "macus-observer")
 for package in workspace["packages"]:
-    deps = [d for d in package["dependencies"] if d["name"] == "macus-helper"]
-    if package["name"] == "opsmaru-desktop":
-        if len(deps) != 1 or deps[0]["target"] != 'cfg(target_os = "macos")':
-            raise SystemExit("Helper dependency must be macOS-only")
-    elif deps:
-        raise SystemExit(f"Unexpected helper dependency in {package['name']}")
+    for adapter in adapters:
+        deps = [d for d in package["dependencies"] if d["name"] == adapter]
+        if package["name"] == "opsmaru-desktop":
+            if len(deps) != 1 or deps[0]["target"] != 'cfg(target_os = "macos")':
+                raise SystemExit(f"{adapter} must be a macOS-only dependency")
+        elif deps:
+            raise SystemExit(f"Unexpected {adapter} dependency in {package['name']}")
 
 host = subprocess.check_output(["rustc", "-vV"], text=True)
 mac = "apple-darwin" in host
-if any(line.startswith("macus-helper ") for line in tree.splitlines()) != mac:
-    raise SystemExit("Helper linked on wrong platform")
+for adapter in adapters:
+    if any(line.startswith(f"{adapter} ") for line in tree.splitlines()) != mac:
+        raise SystemExit(f"{adapter} linked on wrong platform")
 
 build = Path(workspace["target_directory"]) / "debug"
 production = (build / "opsmaru-desktop").read_bytes()
@@ -76,6 +79,11 @@ if marker in review or (marker in production) != mac:
 marker = b"SecTranslocateIsTranslocatedURL"
 if marker in review or (marker in production) != mac:
     raise SystemExit("Location probe in wrong binary")
+# Only the Mac desktop has an identity to enroll: its files, the token request
+# to the helper and the request that redeems the token.
+for marker in (b"client.key", b"--client-fingerprint", b"POST /1.0/certificates "):
+    if marker in review or (marker in production) != mac:
+        raise SystemExit(f"Enrollment in wrong binary: {marker!r}")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:

@@ -2,7 +2,9 @@
 //! visibility and socket events. Dropping the last handle cancels it.
 mod channels;
 mod discovery;
+mod enrollment;
 mod history;
+mod identity;
 mod instances;
 mod runtime;
 mod transport;
@@ -10,16 +12,20 @@ mod watch;
 
 use channels::{Channels, Event as Frame, Topic};
 use discovery::{Endpoint, Error};
+use enrollment::{Answer, Attempt};
+pub use enrollment::{Reply, TokenRequest, Tokens};
 use futures_util::{SinkExt, StreamExt};
 use history::History;
+use identity::{Identity, Refusal, Store};
 use instances::Change;
 use observation::{
-    Access, AccessSource, Event, InstanceState, Instances, Observation, Outdated, Page, Product,
-    Roster, Update,
+    Access, AccessSource, ConnectFailure, Event, InstanceState, Instances, Observation, Outdated,
+    Page, Product, Roster, Update,
 };
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     sync::watch as signal,
+    task::JoinSet,
     time::{Instant, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::{
@@ -32,6 +38,8 @@ struct Interest {
     window: bool,
     menu: bool,
     page: Page,
+    /// How often the owner has asked to connect to workloads.
+    asked: u64,
 }
 impl Interest {
     fn runtime(self) -> bool {
@@ -72,6 +80,11 @@ impl Client {
             old != *v
         });
     }
+    /// Ask Macus to trust this app with workloads. Call this only when the
+    /// owner chooses it. It does nothing while an attempt is under way.
+    pub fn connect(&self) {
+        self.0.send_modify(|v| v.asked += 1);
+    }
     pub fn menu(&self, visible: bool) {
         self.0.send_if_modified(|v| {
             let old = v.menu;
@@ -83,7 +96,9 @@ impl Client {
 
 const INVALID: &str = "Invalid selection";
 
-pub fn start() -> (Client, async_channel::Receiver<Update>) {
+/// Observe the selected installation. `tokens` is used only by
+/// [`Client::connect`].
+pub fn start(tokens: Tokens) -> (Client, async_channel::Receiver<Update>) {
     let env = ["MACUS_STATE_DIR", "TIM_STATE_DIR"]
         .into_iter()
         .filter_map(|k| {
@@ -94,15 +109,19 @@ pub fn start() -> (Client, async_channel::Receiver<Update>) {
         .skip(1)
         .map(|s| s.into_string().unwrap_or_default())
         .collect::<Vec<_>>();
-    let selection = discovery::select(&args, None, &env, &std::env::home_dir().unwrap_or_default());
-    // This build cannot enroll, so it holds no certificate to join with.
-    launch(selection.map(|path| discovery::system_alias(&path)), false)
+    let home = std::env::home_dir().unwrap_or_default();
+    let selection = discovery::select(&args, None, &env, &home);
+    launch(
+        selection.map(|path| discovery::system_alias(&path)),
+        Store::new(home),
+        tokens,
+    )
 }
 
-/// `workloads` says that the app has a certificate the server may trust.
 fn launch(
     selection: Result<PathBuf, Error>,
-    workloads: bool,
+    store: Store,
+    tokens: Tokens,
 ) -> (Client, async_channel::Receiver<Update>) {
     let (tx, rx) = signal::channel(Interest::default());
     let (out, updates) = async_channel::bounded(1);
@@ -120,7 +139,7 @@ fn launch(
             });
             return;
         };
-        let mut driver = Driver::new(state, out, workloads);
+        let mut driver = Driver::new(state, out, store, tokens);
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -128,7 +147,12 @@ fn launch(
             driver.stop("Cannot start observation worker", Event::Offline);
             return;
         };
-        rt.block_on(driver.run(rx));
+        rt.block_on(async {
+            driver.run(rx).await;
+            // Cancel an attempt, but let it revoke its token.
+            driver.attempt = None;
+            while driver.tasks.join_next().await.is_some() {}
+        });
     });
     (Client(tx, selected), updates)
 }
@@ -144,7 +168,23 @@ struct Driver {
     access_denied: Option<Endpoint>,
     joined: bool,
     retry: u64,
-    workloads: bool,
+    store: Store,
+    tokens: Tokens,
+    /// Where an attempt goes. Absent while Macus cannot be used.
+    endpoint: Option<Endpoint>,
+    /// What this connection was made with: this app's certificate, or why not.
+    presented: Result<(), Refusal>,
+    /// The last request to connect that was seen.
+    asked: u64,
+    attempt: Option<Attempt>,
+    /// Attempts, including cancelled ones that still clean up.
+    tasks: JoinSet<()>,
+    /// An attempt ended and the next join decides. If it is refused, this is
+    /// what the owner reads.
+    verifying: Option<InstanceState>,
+    /// How many short sessions with the certificate in a row the server
+    /// closed.
+    closes: u32,
     roster: Roster,
     /// How the server refused the list. Shown until it answers otherwise.
     refusal: Option<InstanceState>,
@@ -156,7 +196,12 @@ struct Driver {
 }
 
 impl Driver {
-    fn new(state: PathBuf, out: async_channel::Sender<Update>, workloads: bool) -> Self {
+    fn new(
+        state: PathBuf,
+        out: async_channel::Sender<Update>,
+        store: Store,
+        tokens: Tokens,
+    ) -> Self {
         let obs = Observation::new(Product::Macus, state.display().to_string());
         Self {
             state,
@@ -169,7 +214,15 @@ impl Driver {
             access_denied: None,
             joined: false,
             retry: 1,
-            workloads,
+            store,
+            tokens,
+            endpoint: None,
+            presented: Err(Refusal::Missing),
+            asked: 0,
+            attempt: None,
+            tasks: JoinSet::new(),
+            verifying: None,
+            closes: 0,
             roster: Roster::default(),
             refusal: None,
             trusted: false,
@@ -184,26 +237,90 @@ impl Driver {
             self.roster = Roster::default();
             self.oversized = false;
         }
+        if interest.asked != self.asked {
+            self.asked = interest.asked;
+            self.enroll();
+        }
+    }
+    /// Start the one attempt that the owner asked for, if the page offers it.
+    fn enroll(&mut self) {
+        // The owner may have left the page since the click.
+        let offered = matches!(
+            self.list().state,
+            InstanceState::NotConnected | InstanceState::Failed(_) | InstanceState::Removed
+        );
+        if let Some(endpoint) = self.endpoint.clone().filter(|_| offered) {
+            self.refusal = None;
+            self.attempt = Some(Attempt::start(
+                &mut self.tasks,
+                self.store.clone(),
+                self.tokens.clone(),
+                self.state.clone(),
+                endpoint,
+            ));
+        }
+    }
+    /// Whether to connect again, now with the certificate.
+    fn settle(&mut self, answer: Answer) -> bool {
+        self.attempt = None;
+        match answer {
+            Answer::Failed(why) => {
+                self.refusal = Some(InstanceState::Failed(why));
+                false
+            }
+            Answer::Accepted => {
+                self.trusted = true;
+                self.verifying = Some(InstanceState::Removed);
+                true
+            }
+            Answer::Verify(why) => {
+                self.verifying = Some(InstanceState::Failed(why));
+                true
+            }
+        }
+    }
+    /// The certificate for the next connection. Never creates one.
+    fn identity(&mut self) -> Option<Identity> {
+        let identity = self.store.load();
+        self.presented = identity.as_ref().map(|_| ()).map_err(|why| *why);
+        if self.presented.is_err() {
+            self.verifying = None;
+        } else if self.refusal == Some(InstanceState::Failed(ConnectFailure::Identity)) {
+            self.refusal = None;
+        }
+        identity.ok()
     }
     fn forget_instances(&mut self) {
         self.roster = Roster::default();
         self.refusal = None;
         self.trusted = false;
         self.oversized = false;
+        self.attempt = None;
+        self.verifying = None;
+        self.closes = 0;
     }
     fn instances(&self) -> Option<Instances> {
-        let state = if !self.workloads {
-            Some(InstanceState::NotConnected)
+        self.interest.instances().then(|| self.list())
+    }
+    /// What the page would show.
+    fn list(&self) -> Instances {
+        let list = self.roster.snapshot();
+        let verifying = self.verifying.is_some() && list.state == InstanceState::Waiting;
+        let state = if self.attempt.is_some() || verifying {
+            InstanceState::Connecting
+        } else if let Some(refusal) = self.refusal {
+            refusal
         } else {
-            self.refusal
+            match self.presented {
+                Ok(()) => return list,
+                Err(Refusal::Missing) => InstanceState::NotConnected,
+                Err(Refusal::Unsafe) => InstanceState::Failed(ConnectFailure::Identity),
+            }
         };
-        self.interest.instances().then(|| match state {
-            Some(state) => Instances {
-                state,
-                ..Default::default()
-            },
-            None => self.roster.snapshot(),
-        })
+        Instances {
+            state,
+            ..Default::default()
+        }
     }
     fn publish(&self) {
         let _ = self.out.force_send(Update {
@@ -360,6 +477,11 @@ impl Driver {
                     next = Instant::now();
                 }
             }
+            self.endpoint = current
+                .as_ref()
+                .ok()
+                .filter(|_| rejected.is_none() && outdated.is_none())
+                .cloned();
             self.follow(*input.borrow_and_update());
             if !self.interest.access() {
                 self.access = None;
@@ -380,21 +502,26 @@ impl Driver {
                             }
                         }
                         changed = input.changed() => if changed.is_err() {return},
+                        answer = enrollment::answer(&mut self.attempt) => {
+                            self.settle(answer);
+                        }
                     }
                     continue;
                 }
             };
+            let identity = self.identity();
             let connect = async move {
                 sleep_until(next).await;
-                transport::connect(endpoint).await
+                transport::connect(endpoint, identity.as_ref()).await
             };
             tokio::pin!(connect);
+            let mut opened = None;
             let result = loop {
                 tokio::select! {
                     changed = input.changed() => {
                         if changed.is_err() { return; }
                         self.follow(*input.borrow_and_update());
-                        if !self.interest.runtime() { break Ok(()); }
+                        if !self.interest.runtime() { break Ok(End::Changed); }
                         if self.interest.access() {
                             self.update_history(None);
                         } else {
@@ -408,12 +535,21 @@ impl Driver {
                             self.stop("Cannot monitor publication", Event::Offline);
                             return;
                         }
-                        if discovery::discover(&self.state) != current { break Ok(()); }
+                        if discovery::discover(&self.state) != current { break Ok(End::Changed); }
                         self.update_history(None);
                         self.publish();
                     }
+                    // This connection has no certificate, or one that Macus
+                    // did not trust yet.
+                    answer = enrollment::answer(&mut self.attempt) => {
+                        if self.settle(answer) { break Ok(End::Enrolled); }
+                        self.publish();
+                    }
                     socket = &mut connect => break match socket {
-                        Ok(socket) => self.session(socket, endpoint, &mut input, &mut files).await,
+                        Ok(socket) => {
+                            opened = Some(Instant::now());
+                            self.session(socket, endpoint, &mut input, &mut files).await
+                        }
                         Err(error) => Err(error),
                     }
                 }
@@ -424,13 +560,40 @@ impl Driver {
             if self.oversized {
                 self.roster.outdated(Outdated::TooLarge);
             }
+            // What the attempt means was up to this connection, if the page
+            // asked. Later the owner may have removed the certificate.
+            if opened.is_some()
+                && !matches!(result, Ok(End::Enrolled))
+                && !self.interest.instances()
+            {
+                self.verifying = None;
+            }
             match result {
-                Ok(()) => {
+                Ok(end) => {
                     if input.has_changed().is_err() {
                         return;
                     }
-                    self.apply(Event::Offline);
+                    // The reconnect after enrolling is planned. It is a lost
+                    // connection only if it fails. History needs to know, or
+                    // it would hide its rows meanwhile.
+                    if end != End::Enrolled || self.interest.access() {
+                        self.apply(Event::Offline);
+                    }
                     next = Instant::now();
+                    if end == End::Closed {
+                        // The server trusts something less than before, so
+                        // no earlier reason holds.
+                        self.verifying = None;
+                        self.refusal = None;
+                        // Follow a removal at once, but never loop with a
+                        // server that keeps closing, even if it answers first.
+                        if opened.is_some_and(|at| at.elapsed() >= SHORT_SESSION) {
+                            self.closes = 0;
+                        }
+                        next += closed_delay(self.closes);
+                        self.closes += 1;
+                        self.detail = "Checking access again".into();
+                    }
                 }
                 Err(Failure::Transient) => {
                     self.apply(Event::Offline);
@@ -439,6 +602,7 @@ impl Driver {
                 }
                 Err(Failure::Outdated) => {
                     // The endpoint is trusted, so saved history stays.
+                    self.forget_instances();
                     self.apply(Event::Outdated);
                     self.detail = "Update Macus to see its status here".into();
                     outdated = Some((endpoint.clone(), published));
@@ -462,12 +626,33 @@ impl Driver {
     }
 }
 
+/// Why a session ended without a failure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// The owner's view or the publication changed.
+    Changed,
+    /// Macus may trust the certificate now.
+    Enrolled,
+    /// The server closed a session that had the certificate. It does not say
+    /// which credential was removed. The next connection does.
+    Closed,
+}
+
 fn backoff(delay: &mut u64) -> Duration {
     let seconds = *delay;
     *delay = (seconds * 2).min(30);
     Duration::from_secs(seconds)
 }
 
+/// No wait after the first close, then 1 second, doubling up to 30.
+fn closed_delay(closes: u32) -> Duration {
+    Duration::from_secs(match closes {
+        0 => 0,
+        n => (1 << (n - 1).min(5)).min(30),
+    })
+}
+
+const SHORT_SESSION: Duration = Duration::from_secs(10);
 const HEARTBEAT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a join of the list may take.
@@ -490,19 +675,27 @@ impl Driver {
             // Only the page is affected. The session leaves the topic.
             Frame::Incompatible(Topic::Instances) => {
                 self.refusal = None;
+                self.verifying = None;
                 self.roster.outdated(Outdated::Incompatible);
             }
             Frame::Denied(Topic::Instances) => {
-                self.refusal = Some(if self.trusted {
-                    InstanceState::Removed
-                } else {
-                    InstanceState::NotConnected
+                // A reconnect does not make the last attempt's reason wrong.
+                let failed = self
+                    .refusal
+                    .filter(|state| matches!(state, InstanceState::Failed(_)));
+                self.refusal = Some(match self.verifying.take().or(failed) {
+                    Some(state) => state,
+                    None if self.trusted => InstanceState::Removed,
+                    None => InstanceState::NotConnected,
                 });
                 self.roster = Roster::default();
             }
             Frame::Instances(change) => {
                 self.refusal = None;
-                self.trusted |= change != Change::Lost;
+                if change != Change::Lost {
+                    self.trusted = true;
+                    self.verifying = None;
+                }
                 match change {
                     Change::Complete(instances) => self.roster.complete(instances),
                     Change::Upsert(instances) => self.roster.upsert(instances),
@@ -562,7 +755,7 @@ impl Driver {
         endpoint: &Endpoint,
         input: &mut signal::Receiver<Interest>,
         files: &mut watch::Changes,
-    ) -> Result<(), Failure> {
+    ) -> Result<End, Failure> {
         let mut channels = Channels::default();
         let mut heartbeat = Instant::now() + HEARTBEAT;
         let runtime_deadline = Instant::now() + REQUEST_TIMEOUT;
@@ -597,7 +790,7 @@ impl Driver {
                 self.publish();
             }
             blocked &= self.interest.instances();
-            let want = self.interest.instances() && self.workloads && !blocked;
+            let want = self.interest.instances() && self.presented.is_ok() && !blocked;
             if want != listing {
                 listing = want;
                 rejoin = None;
@@ -616,7 +809,7 @@ impl Driver {
                         send(&mut socket, channels.leave(Topic::Instances)).await?;
                         send(&mut socket, channels.leave(Topic::Access)).await?;
                         send(&mut socket, channels.leave(Topic::Runtime)).await?;
-                        return Ok(());
+                        return Ok(End::Changed);
                     }
                     if self.interest.access() && self.access_denied.is_some() {
                         self.update_history(None);
@@ -627,11 +820,15 @@ impl Driver {
                 }
                 _ = files.changed() => {
                     files.arm(&self.state).map_err(|_| Failure::Transient)?;
-                    if discovery::discover(&self.state).as_ref() != Ok(endpoint) { return Ok(()); }
+                    if discovery::discover(&self.state).as_ref() != Ok(endpoint) { return Ok(End::Changed); }
                     if access {
                         self.update_history(None);
                         self.publish();
                     }
+                }
+                answer = enrollment::answer(&mut self.attempt) => {
+                    if self.settle(answer) { return Ok(End::Enrolled); }
+                    self.publish();
                 }
                 _ = sleep_until(runtime_deadline), if channels.joining(Topic::Runtime) => return Err(Failure::Transient),
                 _ = sleep_until(access_deadline), if channels.joining(Topic::Access) => return Err(Failure::Transient),
@@ -656,7 +853,14 @@ impl Driver {
                         Some(Ok(Message::Text(text))) => text,
                         // Phoenix disconnects revoked sockets with a normal close.
                         Some(Ok(Message::Close(Some(frame))))
-                            if matches!(frame.code, CloseCode::Normal | CloseCode::Policy) => return Err(Failure::Refused),
+                            if matches!(frame.code, CloseCode::Normal | CloseCode::Policy) =>
+                        {
+                            return if self.presented.is_ok() {
+                                Ok(End::Closed)
+                            } else {
+                                Err(Failure::Refused)
+                            };
+                        }
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
                         // Only the list can be this large. Reconnect without
                         // it, or it would end every connection.
@@ -691,6 +895,6 @@ impl Driver {
 }
 
 #[cfg(test)]
-mod instances_tests;
+pub(crate) mod instances_tests;
 #[cfg(test)]
 mod tests;

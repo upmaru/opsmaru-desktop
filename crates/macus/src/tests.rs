@@ -39,27 +39,35 @@ pub(crate) struct Peer {
     pub tls: tokio_rustls::TlsAcceptor,
 }
 
+pub(crate) type Stream = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+
+/// The SHA-256 of the certificate the client presented.
+pub(crate) fn presented(stream: &Stream) -> Option<String> {
+    use sha2::Digest;
+    let certificates = stream.get_ref().1.peer_certificates()?;
+    Some(hex::encode(sha2::Sha256::digest(&certificates[0])))
+}
+
 impl Peer {
-    pub async fn accept(&self) -> Served {
+    pub async fn stream(&self) -> Stream {
         let (tcp, _) = self.listener.accept().await.unwrap();
-        let stream = self.tls.accept(tcp).await.unwrap();
+        self.tls.accept(tcp).await.unwrap()
+    }
+    pub async fn accept_with_certificate(&self) -> (Served, Option<String>) {
+        let stream = self.stream().await;
+        let certificate = presented(&stream);
         let accept = |_: &Request, mut reply: Response| {
             reply
                 .headers_mut()
                 .insert("Sec-WebSocket-Protocol", "phoenix".parse().unwrap());
             Ok(reply)
         };
-        Served(
-            tokio_tungstenite::accept_hdr_async(stream, accept)
-                .await
-                .unwrap(),
-        )
+        let served = tokio_tungstenite::accept_hdr_async(stream, accept).await;
+        (Served(served.unwrap()), certificate)
     }
 }
 
-pub(crate) struct Served(
-    tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<tokio::net::TcpStream>>,
-);
+pub(crate) struct Served(tokio_tungstenite::WebSocketStream<Stream>);
 
 impl Served {
     pub async fn frame(&mut self) -> Value {
@@ -72,6 +80,15 @@ impl Served {
     /// Send a message that the client may refuse before its end.
     pub async fn offer(&mut self, text: String) {
         let _ = self.0.send(Message::text(text)).await;
+    }
+    /// End the session as the server does when a credential is removed.
+    pub async fn close(mut self) {
+        let frame = CloseFrame {
+            code: CloseCode::Normal,
+            reason: "".into(),
+        };
+        self.0.close(Some(frame)).await.unwrap();
+        while let Some(Ok(_)) = self.0.next().await {}
     }
     /// The client sends nothing for a while.
     pub async fn silent(&mut self) {
@@ -100,7 +117,9 @@ async fn exercise_session() {
     let (endpoint, listener, tls) = transport::tests::server().await;
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().canonicalize().unwrap().join("selected");
-    let (client, updates) = launch(Ok(state.clone()), false);
+    let account = identity::tests::Account::new();
+    let tokens = enrollment::tests::unused();
+    let (client, updates) = launch(Ok(state.clone()), account.store.clone(), tokens);
     assert_eq!(client.selection(), Some(state.as_path()));
     client.window(true, Page::Overview);
     until(&updates, Connection::Missing).await;
@@ -213,7 +232,9 @@ async fn exercise_outdated() {
     )
     .unwrap();
     fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
-    let (client, updates) = launch(Ok(state.clone()), false);
+    let account = identity::tests::Account::new();
+    let tokens = enrollment::tests::unused();
+    let (client, updates) = launch(Ok(state.clone()), account.store.clone(), tokens);
     // Before anything is known, the window waits rather than blaming the build.
     let initial = client.observation();
     assert_eq!(initial.connection(), Connection::Connecting);
