@@ -248,15 +248,17 @@ impl Workspace {
             .pl(px(theme::GUTTER))
             .pr(px(theme::GUTTER + selector))
             .child(
-                // A row, so that the heading is as wide as its text.
+                // A row, so that the heading is as wide as its text. The label
+                // keeps a shortened instance name whole.
                 div().flex().child(
                     div()
                         .id("page")
                         .debug_selector(|| "page".into())
                         .role(Role::Heading)
-                        .aria_label(title)
+                        .aria_label(title.clone())
                         .aria_level(1)
-                        .flex_shrink_0()
+                        .min_w_0()
+                        .truncate()
                         .text_size(px(theme::TITLE))
                         .line_height(px(26.))
                         .font_weight(FontWeight::SEMIBOLD)

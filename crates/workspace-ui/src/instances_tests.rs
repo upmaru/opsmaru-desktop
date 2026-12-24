@@ -51,7 +51,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Rc<Cell<usize>>, Cx<'_>)
     let (view, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(live(), w, cx);
         view.bind(w, cx, |_, _| {});
-        view.offer_instances(move || count.set(count.get() + 1), cx);
+        view.offer_instances(move || count.set(count.get() + 1), |_| {}, cx);
         view.select(Page::Instances, w, cx);
         view
     });
@@ -420,7 +420,7 @@ fn the_page_exists_only_where_a_macus_product_offers_it(cx: &mut TestAppContext)
             let mut view = Workspace::new(Observation::new(product, "Local"), w, cx);
             view.bind(w, cx, |_, _| {});
             if offered {
-                view.offer_instances(|| {}, cx);
+                view.offer_instances(|| {}, |_| {}, cx);
             }
             view.select(Page::Instances, w, cx);
             view

@@ -24,7 +24,7 @@ Instances stays the open page in the sidebar. The header shows the instance name
 
 **Open** appears beside the selected instance. Rows are not buttons for assistive technology, so the button is needed as well as the double-click.
 
-Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If the list reported it removed, nothing is selected, even if a new instance has its name, and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
+Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If the list is still on its way, as after a hidden window, both happen when it arrives, but focus stays where the owner has moved it since. If the list reported it removed, nothing is selected, even if a new instance has its name, and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
 
 Hiding the window drops the data but keeps the instance open. A change of installation, or losing access to workloads, returns to the list page, which already explains both.
 
@@ -117,7 +117,7 @@ The page says that Macus runs a small script inside the instance while the view 
 
 In the details of the selected process, replace each value that looks like a secret with `••••••`. The mask has the same length for every value, even an empty one. The rest stays readable, for example `python3 server.py --password ••••••`.
 
-**This is best effort.** It misses secrets in unusual forms and sometimes hides something harmless. So decision 5 stays as it is for the whole command line, recognized or not. The page always shows the same line below it, whether or not something was hidden: "Values that look like passwords or tokens are hidden. Other secrets may still be visible."
+**This is best effort.** It misses secrets in unusual forms and sometimes hides something harmless. So decision 5 stays as it is for the whole command line, recognized or not. The page always shows a note below it. It is "Values that look like passwords or tokens are hidden. Other secrets may still be visible.", also when nothing was hidden. While the owner shows the hidden values it is "Hidden values are showing. Other secrets may also be visible." The state that draws the values also picks the note, so the two cannot disagree. A change of the note is not announced.
 
 **The control.** A **Show hidden values** button sits beside the command line, only when something is hidden there or in the working directory. It covers both, for the selected process only. Click it, press Enter or Space on it, or press it with VoiceOver. It then reads **Hide values**, keeps focus and announces "Hidden values shown" or "Values hidden", never a value.
 

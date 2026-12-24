@@ -204,7 +204,7 @@ fn build(window: &mut Window, cx: &mut gpui_kit::App) -> Views {
     let workspace = cx.new(|cx| {
         let mut view = Workspace::new(update(&STATES[0]).observation, window, cx);
         view.bind(window, cx, |_, _| {});
-        view.offer_instances(|| {}, cx);
+        view.offer_instances(|| {}, |_| {}, cx);
         view
     });
     let desktop = cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));

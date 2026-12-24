@@ -55,7 +55,12 @@ fn main() {
                 let mut view = Workspace::new(initial, window, cx);
                 view.present(installation, cx);
                 let owner = client.clone();
-                view.offer_instances(move || owner.connect(), cx);
+                let watcher = client.clone();
+                view.offer_instances(
+                    move || owner.connect(),
+                    move |instance| watcher.open(instance),
+                    cx,
+                );
                 view.bind(window, cx, move |visible, page| {
                     client.window(visible, page)
                 });

@@ -66,7 +66,7 @@ Joining needs a client certificate that Macus trusts with the `incus` scope. The
 
 ### One instance
 
-**The app cannot open an instance yet.** The client can already read one, and the view follows separately. The `instance:PROJECT:NAME` topic follows [Macus 11785ec](https://github.com/upmaru/macus/tree/11785ec20d8e065ba667298d7c3229db814218eb).
+The app reads one instance at a time, while its [view](overview.md#one-instance) is open. The `instance:PROJECT:NAME` topic follows [Macus 11785ec](https://github.com/upmaru/macus/tree/11785ec20d8e065ba667298d7c3229db814218eb).
 
 - `server/lib/macus_web/instance_channel.ex` defines the topic name, who may join, the join replies and the messages.
 - `server/lib/macus/live/instance.ex` defines when there is no reading and why.
@@ -88,14 +88,39 @@ Command lines and working directories can hold passwords. They stay in memory, i
 
 #### Verification of one instance
 
-These are fixture and client checks on Apple Silicon. They do not show that an installed Macus behaves the same way.
+These are fixture and client checks. Except where another system is named, they ran on Apple Silicon. They do not show that an installed Macus behaves the same way.
+
+With `4072b46`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 310 workspace tests passed, with the 2 opt-in disk image tests and the ten-minute measurement below ignored. The candidate script tests passed, and a release candidate was built and verified.
+
+`12d9711` adds only documents and tasks. [Its CI run](https://github.com/upmaru/opsmaru-desktop/actions/runs/51577766780) passed the same checks from a clean checkout on Ubuntu 24.04 on x86-64 and on macOS 26 on Apple Silicon, including a release candidate built and verified on each. 292 tests passed on Ubuntu, which leaves out the macOS-only ones, and 310 on macOS. OpenSpec validation passed in a separate job.
+
+Two later commits change the view. `dc02cf7` makes the note below the command line say when hidden values are showing. `92a638b` selects the instance again when the list arrives only after going back. With `92a638b`, the workspace build, formatting, Clippy, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon, with 311 tests. The 4 frames with values showing were rendered again and looked at. No Ubuntu run or release candidate of these two is recorded here. The results below are from `4072b46`.
 
 - **Messages and sessions** ran against the fixture and a local TLS 1.3 server that reads the client certificate. The tests cover every join reply, reason and state, a stop and start, removal, replacement, a lost topic, a lost connection, removed access and another installation. They shorten the 10-second limit for a join to one second and do not run the longer waits.
 - **Redaction** ran every case in the plan, every listed name, prefix and program, and 50,000 random command lines.
 - **Leaks**: a session with marked process data went through every kind of message and failure. The marker was in no update text, debug output, standard output, standard error or file in the state and identity directories.
 - **Safeguards**: undoing each of 32, one at a time, made a test fail in 31 cases. The other one only keeps the client from using the processor while it waits for the list, and no test measures that.
+- **View** ran in GPUI's headless window with invented readings: every way in and out, focus, names and announcements for assistive technology, each state at 960 × 640 and 800 × 540 in both themes, selection and scroll while processes come and go, and that command lines, directories and hidden values appear only where the plan allows. Undoing each of 20 safeguards, one at a time, made a test fail.
+- **Appearance**: the design review rendered 68 frames of an instance with GPUI's Metal renderer, at both sizes and in both themes. Each was looked at. They exclude native window controls and blur.
+- **Isolation** found the instance topic in the macOS desktop only, and the invented processes in design review only. The change adds no dependency or permission.
 
-Not covered: the view, a release build with 4,096 processes, the packaged app, a real Macus, real instances and VoiceOver. The Linux result comes from the CI run of the pull request.
+**Size and time.** Release builds received a changed reading of 4,096 processes every 2 seconds for 10 minutes. This was on a Mac16,5 with an Apple M4 Max and 64 GB, running macOS 27.2.1 (26B131). The two halves ran as separate programs.
+
+| Half | Median | Longest | Limit | Memory |
+| --- | --- | --- | --- | --- |
+| Client, on its own thread: receive, check and build the reading from a message at the limit of 16 MiB | 31 ms | 37 ms | 500 ms | 219 MiB after 1 minute, 220 MiB after 10, with the test server in the same process |
+| UI thread: take the reading, drop the last one and draw, with a process selected and an accessibility tree | 8.7 ms | 12.1 ms | 16 ms | 80 MiB after 1 minute, 84 MiB from the sixth to the tenth |
+
+The second half used the platform's text system but no GPU, so it leaves out presenting the frame. To repeat them, run
+
+```sh
+cargo test --locked --release -p macus-observer -- --ignored --nocapture the_largest_readings
+cargo run --locked --release -p workspace-ui --example processes
+```
+
+**How the test data was written.** All of it is by hand, and none comes from a server or an instance. `instance-messages.json` follows the server source at the revision above. The processes in [the design review](../crates/design-review/src/sample.rs) and in the tests of the view are invented, and their addresses are from the ranges reserved for documentation. Values that stand for secrets contain `example`.
+
+Not covered: the packaged app, a native window, a real Macus, real instances and VoiceOver.
 
 ### Connect to workloads
 

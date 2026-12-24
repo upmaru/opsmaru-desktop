@@ -36,7 +36,7 @@ Displaying Overview requests no history. Opening Access history starts a separat
 
 ## Instances
 
-The Macus workspace can list the containers and virtual machines of every project. It needs access that you give with **Connect to workloads** on the page. The app asks Macus only when you choose it. See [what connecting does](macus.md#connect-to-workloads). It needs the packaged app. The offline design review shows the page with synthetic instances. The page was [checked against an isolated Macus](macus.md#hardware-check), but not with VoiceOver. Omacus does not have it.
+The Macus workspace can list the containers and virtual machines of every project. It needs access that you give with **Connect to workloads** on the page. The app asks Macus only when you choose it. See [what connecting does](macus.md#connect-to-workloads). It needs the packaged app. The offline design review shows the page with synthetic instances. The list was [checked against an isolated Macus](macus.md#hardware-check), but not with VoiceOver. [An open instance](#one-instance) was checked with synthetic data only. Omacus does not have it.
 
 **Instances** comes after Overview in the sidebar. Rows are sorted by project, then name.
 
@@ -72,6 +72,39 @@ Opening the page keeps focus in the sidebar, where Up and Down switch pages. Tab
 
 The page is read-only. It cannot start, stop, create, change or delete an instance. Use the `incus` command to make changes.
 
+### One instance
+
+Select an instance and choose **Open**, press Enter in the table or double-click the row. The view shows what runs inside that instance. **Back to Instances**, Escape, Command-[ or Instances in the sidebar returns to the list with the same row selected.
+
+**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Nothing in the view changes the instance or a process.
+
+| Part | What it shows |
+| --- | --- |
+| Summary | Project, type, status and image from the list. Start time, CPU use, memory and addresses from inside the instance. The first reading after a start has no CPU use. At most eight addresses are listed, with the number of the others. |
+| Processes | Name, PID, CPU time, memory and start time. Each process is below its parent, in PID order, and always visible. There is no filter, sorting or collapsing. Indents stop after eight levels. Macus lists at most 4,096 processes, and the view says how many there are. |
+| Selected process | State, parent, working directory and command line. No other process shows its command line or directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
+
+Times are in UTC. A dash marks a missing value.
+
+**Passwords and tokens.** Values that look like secrets are hidden in the command line and the working directory. This cannot find all of them, and a note in the view says so. **Show hidden values** appears when something is hidden, and shows both for the selected process only. Until they are hidden again, the note says that hidden values are showing. They are hidden again when you select another process, when the process changes its command line, when it ends, and when you leave the view or hide the window. Screen readers get "hidden value" instead of a value until then. See [what is hidden and what is missed](../openspec/changes/add-macus-instance-detail/tasks.md#redaction-cases).
+
+| State | Color | Icon | Processes |
+| --- | --- | --- | --- |
+| Waiting for the first reading | Cyan | Information | None yet. |
+| Live processes | Green | Check in a circle | Current. They change when Macus sends a new reading. |
+| Last known processes | Amber | Clock with an alert | From the last reading, with the reason and the time since when they are not current. |
+| No current reading | Amber | Clock with an alert | None, with the reason. |
+| The instance is not running | Gray | Information | Cleared. The view continues by itself when the instance starts. |
+| Macus cannot read the processes | Red | Cross in a circle | Cleared. The image has no `sh`. |
+| This instance cannot be watched | Red | Cross in a circle | None. The live channel does not accept the name. |
+| This instance no longer exists | Red | Cross in a circle | Cleared. The view stays until you go back, and does not follow a new instance with the same name. |
+
+If the list is not current, the status is marked as last known. A reading does not become old by its age, because Macus sends nothing while nothing changes.
+
+**A replaced instance can go unnoticed.** Macus identifies an instance only by project and name. If another client deletes it and creates one with the same name while the connection is down or the window is hidden, the view continues with the new one. The same can happen while connected if Macus does not report the removal. The next reading then replaces everything shown.
+
+Opening moves focus to **Back to Instances** and announces the name, project and state. Later only changes of state are announced, not readings. Tab moves to the processes, then to **Show hidden values** and the command line, which scrolls with the arrow and page keys. If you lose access to workloads or select another installation, the view closes and the list page explains why.
+
 ## Compare synthetic screens
 
 Run the [interactive offline review](../README.md#offline-design-review) for the sample controls. To render just the shared workspace with a sample marker, run the following from the repository root with a fresh output directory.
@@ -80,7 +113,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 160 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 228 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 68 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

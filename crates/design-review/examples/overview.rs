@@ -3,13 +3,18 @@
 mod sample;
 
 use gpui_kit::{
-    Context, Entity, HeadlessAppContext, IntoElement, Keystroke, Render, Window, div, prelude::*,
-    px, rgb, size,
+    AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
+    PlatformInput, PlatformTextSystem, Render, Window, div, prelude::*, px, rgb, size,
 };
 use observation::{
     Event, Health, InstanceState, Instances, Observation, PROTOCOL, Product, Snapshot, Update,
 };
-use std::{future::ready, path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    future::ready,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
 };
@@ -103,6 +108,166 @@ fn installation() -> Installation {
     }
 }
 
+/// One headless window with the workspace.
+struct Stage {
+    app: HeadlessAppContext,
+    window: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    desktop: Entity<Desktop<Workspace>>,
+}
+
+impl Stage {
+    fn open(
+        text: Arc<dyn PlatformTextSystem>,
+        (width, height): (u32, u32),
+        first: Update,
+        installation: Option<Installation>,
+    ) -> Self {
+        let mut app = HeadlessAppContext::with_platform(
+            text,
+            Arc::new(workspace_ui::assets::Source),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        app.update(workspace_ui::initialize);
+        let mut views = None;
+        let window = app
+            .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
+                let workspace = cx.new(|cx| {
+                    let mut view = Workspace::new(first.observation.clone(), window, cx);
+                    view.receive(first, cx);
+                    view.bind(window, cx, |_, _| {});
+                    view.offer_instances(|| {}, |_| {}, cx);
+                    if let Some(installation) = installation {
+                        view.present(installation, cx);
+                    }
+                    view
+                });
+                let desktop =
+                    cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
+                views = Some((workspace, desktop.clone()));
+                let preview = cx.new(|_| Preview(desktop));
+                cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
+            })
+            .expect("Headless window")
+            .into();
+        let (workspace, desktop) = views.unwrap();
+        Self {
+            app,
+            window,
+            workspace,
+            desktop,
+        }
+    }
+
+    /// Lay out the page before each key, because scrolling needs its height.
+    fn press(&mut self, keys: &'static str) {
+        let keys = keys
+            .split_whitespace()
+            .map(|key| Some(Keystroke::parse(key).expect("Known key")));
+        for key in keys.chain([None]) {
+            self.app
+                .update_window(self.window, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    if let Some(keystroke) = key {
+                        w.dispatch_keystroke(keystroke.clone(), cx);
+                        // A button acts when the key is released.
+                        let up = KeyUpEvent { keystroke };
+                        w.dispatch_event(PlatformInput::KeyUp(up), cx);
+                    }
+                })
+                .unwrap();
+            self.app.run_until_parked();
+        }
+    }
+
+    fn receive(&mut self, update: Update) {
+        let workspace = &self.workspace;
+        self.app
+            .update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
+    }
+
+    /// Both appearances of what the window shows now.
+    fn save(&mut self, out: &Path, name: &str) {
+        for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
+            let desktop = &self.desktop;
+            self.app
+                .update_window(self.window, |_, w, cx| {
+                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+                })
+                .unwrap();
+            self.app.run_until_parked();
+            self.app
+                .update_window(self.window, |_, w, cx| w.draw(cx).clear(cx))
+                .unwrap();
+            self.app
+                .capture_screenshot(self.window)
+                .expect("GPUI renderer")
+                .save(out.join(format!("{name}-{label}.png")))
+                .expect("Write synthetic frame");
+        }
+    }
+}
+
+const SIZES: [(u32, u32); 2] = [(800, 540), (960, 640)];
+
+/// Open an instance as the owner does, by keyboard, and show each scene. The
+/// container and the virtual machine also show the details of a process.
+fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use sample::{SCENES, Scenario, Scene};
+    let rows = sample::instance_rows();
+    let find = |name: &str| {
+        let found = |row: &observation::Instance| row.project == "default" && row.name == name;
+        rows.iter().position(found).unwrap()
+    };
+    let (web, vm) = (find("sample-web"), find("sample-vm"));
+    let update = |opened| Update {
+        opened,
+        ..sample::sample(Scenario::Healthy)
+    };
+    for (width, height) in SIZES {
+        let open = |row: usize| {
+            let first = update(None);
+            let mut stage = Stage::open(text.clone(), (width, height), first, None);
+            stage.press("down");
+            stage.receive(update(None));
+            // Past the other pages in the sidebar to the table.
+            stage.press("tab tab tab");
+            for _ in 0..=row {
+                stage.press("down");
+            }
+            stage
+        };
+        let mut stage = open(web);
+        stage.save(out, &format!("Instance-selected-{width}"));
+        stage.press("enter");
+        let key = rows[web].key();
+        // Only a virtual machine has an agent, so that scene comes later.
+        let container = |scene: &(_, Scene)| scene.1 != Scene::AgentSilent;
+        for (name, scene) in SCENES.into_iter().filter(container) {
+            stage.receive(update(Some(sample::opened(scene, &key))));
+            stage.press("");
+            stage.save(out, &format!("Instance-{name}-{width}"));
+        }
+        stage.receive(update(Some(sample::opened(Scene::Live, &key))));
+        // The table, then the process with the longest command line.
+        stage.press("tab down down down down down down down");
+        stage.save(out, &format!("Instance-details-{width}"));
+        stage.press("tab enter");
+        stage.save(out, &format!("Instance-values-{width}"));
+
+        let mut stage = open(vm);
+        stage.press("enter");
+        for (name, scene) in [
+            ("VirtualMachine", Scene::Live),
+            ("AgentSilent", Scene::AgentSilent),
+        ] {
+            stage.receive(update(Some(sample::opened(scene, &rows[vm].key()))));
+            stage.press("");
+            stage.save(out, &format!("Instance-{name}-{width}"));
+        }
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -111,6 +276,7 @@ fn main() {
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
+    instances(&out, &text);
     use sample::Scenario::*;
     let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
@@ -133,45 +299,11 @@ fn main() {
         } else {
             &FRAMES[..1]
         };
-        for (width, height) in [(800, 540), (960, 640)] {
-            let mut app = HeadlessAppContext::with_platform(
-                text.clone(),
-                Arc::new(workspace_ui::assets::Source),
-                gpui_kit::platform::current_headless_renderer,
-            );
-            app.update(workspace_ui::initialize);
-            let mut selected = None;
-            let first = update();
-            let handle = app
-                .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
-                    let workspace = cx.new(|cx| {
-                        let mut view = Workspace::new(first.observation.clone(), window, cx);
-                        view.receive(first, cx);
-                        view.bind(window, cx, |_, _| {});
-                        view.offer_instances(|| {}, cx);
-                        if long {
-                            view.present(installation(), cx);
-                        }
-                        view
-                    });
-                    let desktop = cx.new(|cx| {
-                        Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx)
-                    });
-                    selected = Some((workspace, desktop.clone()));
-                    let preview = cx.new(|_| Preview(desktop));
-                    cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
-                })
-                .expect("Headless window");
-            let (workspace, desktop) = selected.unwrap();
+        for (width, height) in SIZES {
+            let installation = long.then(installation);
+            let mut stage = Stage::open(text.clone(), (width, height), update(), installation);
             for &(page, keys) in frames {
-                // Lay out the page first, because scrolling needs its height.
-                app.update_window(handle.into(), |_, w, cx| {
-                    w.draw(cx).clear(cx);
-                    if !keys.is_empty() {
-                        w.dispatch_keystroke(Keystroke::parse(keys).unwrap(), cx);
-                    }
-                })
-                .unwrap();
+                stage.press(keys);
                 // The workspace keeps the data of these pages only while open.
                 if matches!(page, "instances" | "history") {
                     let mut update = update();
@@ -181,23 +313,9 @@ fn main() {
                             ..sample::history(1000)
                         });
                     }
-                    app.update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
+                    stage.receive(update);
                 }
-                for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
-                    app.update_window(handle.into(), |_, w, cx| {
-                        desktop.update(cx, |d, cx| d.choose(choice, w, cx))
-                    })
-                    .unwrap();
-                    app.run_until_parked();
-                    app.update_window(handle.into(), |_, w, cx| w.draw(cx).clear(cx))
-                        .unwrap();
-                    let image = app
-                        .capture_screenshot(handle.into())
-                        .expect("GPUI renderer");
-                    image
-                        .save(out.join(format!("{name}-{page}-{width}-{label}.png")))
-                        .expect("Write synthetic frame");
-                }
+                stage.save(&out, &format!("{name}-{page}-{width}"));
             }
         }
     }

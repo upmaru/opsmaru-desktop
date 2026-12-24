@@ -25,6 +25,13 @@ The Instances page SHALL let the owner open any listed instance by pointer, keyb
 - **WHEN** the owner returns after the list reported the instance removed
 - **THEN** no other instance is selected in its place, even one with the same name, and focus is on the table, or on Instances in the sidebar if the list is empty
 
+#### Scenario: Returned before the list has reloaded
+
+- **WHEN** the owner returns while the list is still on its way, for example after the window was hidden and shown again, and the list then arrives
+- **THEN** the same instance is selected if the list contains it, and otherwise nothing is
+- **AND** focus moves from Instances in the sidebar to the table, or stays where the owner has moved it since
+- **AND** if the list turns out empty or the app has no access to workloads, a later list selects nothing
+
 ### Requirement: Observe an instance only while it is shown
 
 The app SHALL join the live topic of one instance only while its view is open in a visible window and the server admits the app to workloads. It SHALL leave when the view closes, the window is hidden or the list reports the instance removed. It SHALL identify the instance by project and name, as the server does. It MUST NOT poll or join more than one instance. Losing this topic MUST NOT interrupt the list or runtime status.
@@ -149,7 +156,7 @@ Command lines and working directories SHALL be shown only for the process the ow
 
 ### Requirement: Hide values that look like secrets
 
-In the details of the selected process, the view SHALL replace values that look like passwords, tokens or keys in the command line and working directory with a mask of fixed length, and keep the rest readable. The owner SHALL be able to show and hide them for that process by pointer, keyboard and assistive technology. They SHALL be hidden again when the selection changes, the process ends, its command line or working directory changes, the reading is cleared, the view closes or the window is hidden. The choice MUST NOT be saved. Accessible text MUST match what is visible, and announcements MUST NOT contain a value. The view SHALL say that other secrets may still be visible. Hiding MUST NOT relax any rule for private process details.
+In the details of the selected process, the view SHALL replace values that look like passwords, tokens or keys in the command line and working directory with a mask of fixed length, and keep the rest readable. The owner SHALL be able to show and hide them for that process by pointer, keyboard and assistive technology. They SHALL be hidden again when the selection changes, the process ends, its command line or working directory changes, the reading is cleared, the view closes or the window is hidden. The choice MUST NOT be saved. Accessible text MUST match what is visible, and announcements MUST NOT contain a value. The view SHALL say that values that look like secrets are hidden and that other secrets may still be visible. While the owner shows them, it SHALL instead say that hidden values are showing and that other secrets may also be visible. A change between the two MUST NOT be announced on its own. Hiding MUST NOT relax any rule for private process details.
 
 #### Scenario: Recognized secret
 
@@ -165,6 +172,7 @@ In the details of the selected process, the view SHALL replace values that look 
 
 - **WHEN** the owner chooses **Show hidden values** and later selects another process and returns
 - **THEN** the values were visible for the first process only, and are hidden again on return
+- **AND** the note below the command line says that hidden values are showing only while they are, and otherwise that values that look like passwords or tokens are hidden
 
 #### Scenario: Command line changes while shown
 

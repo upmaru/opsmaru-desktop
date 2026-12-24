@@ -1135,3 +1135,77 @@ fn process_details_appear_in_no_message_output_or_file() {
     assert!(output.status.success(), "{printed}");
     assert!(printed.contains("session finished"));
 }
+
+/// The largest message with as many processes as Macus lists, as a frame.
+fn largest(join: &Value, cpu: f64) -> String {
+    let frame = |padding: usize| {
+        let processes: Vec<_> = (1..=4_096)
+            .map(|pid| {
+                json!({
+                    "pid": pid, "ppid": pid / 2, "name": "sample-task", "state": "S",
+                    "args": ["sample-task", "--token", "example-one", "x".repeat(padding)],
+                    "cwd": "/srv/sample", "started_at": 1_700_000_000 + pid,
+                    "cpu_s": cpu, "rss": 1_048_576
+                })
+            })
+            .collect();
+        let resources =
+            json!({"cpus": 4, "cpu_percent": 1.5, "memory_total": null, "memory_available": null});
+        let snapshot = json!({
+            "processes": processes, "process_count": 4_096, "addresses": [], "resources": resources
+        });
+        json!([join, null, C1, "snapshot", {"v": 1, "snapshot": snapshot}]).to_string()
+    };
+    let room = transport::MESSAGE_LIMIT - frame(0).len();
+    let text = frame(room / 4_096);
+    assert!((transport::MESSAGE_LIMIT - 8_192..=transport::MESSAGE_LIMIT).contains(&text.len()));
+    text
+}
+
+/// Half of task 4.2, with the example `processes` of `workspace-ui`. Run it in
+/// a release build. The client reads on its own thread.
+#[tokio::test]
+#[ignore = "takes ten minutes"]
+async fn the_largest_readings_for_ten_minutes() {
+    let mut s = session().await;
+    let join = respond(&mut s.ws, "pending").await;
+    let frames = [largest(&join, 1.), largest(&join, 2.)];
+    let start = Instant::now();
+    let mut times = vec![];
+    for i in 0..300 {
+        let due = start + Duration::from_secs(2 * i as u64);
+        while let Ok(beat) = tokio::time::timeout_at(due, s.ws.frame()).await {
+            assert_eq!(beat[3], "heartbeat");
+            let ok = json!({"status": "ok", "response": {}});
+            s.ws.push(json!([null, beat[1], "phoenix", "phx_reply", ok]))
+                .await;
+        }
+        let frame = frames[i % 2].clone();
+        let cpu = [1., 2.][i % 2];
+        let sent = Instant::now();
+        // From before the first byte is sent until the reading arrives.
+        let receive = until(&s.updates, |u| {
+            let reading = u.opened.as_ref().and_then(|o| o.reading.as_ref());
+            reading.is_some_and(|r| r.rows()[0].process.cpu_seconds == cpu)
+        });
+        let (_, update) = tokio::join!(s.ws.offer(frame), receive);
+        times.push(sent.elapsed());
+        assert_eq!(update.opened.unwrap().reading.unwrap().rows().len(), 4_096);
+        if i % 30 == 29 {
+            println!("{} s: {} MiB", start.elapsed().as_secs(), resident());
+        }
+    }
+    times.sort();
+    println!("median {:?}, longest {:?}", times[150], times[299]);
+    assert!(times[299] < Duration::from_millis(500));
+}
+
+/// The memory of this process in MiB.
+fn resident() -> u64 {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    let kib = String::from_utf8(output.stdout).unwrap();
+    kib.trim().parse::<u64>().unwrap() / 1_024
+}
