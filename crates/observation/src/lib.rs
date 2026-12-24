@@ -31,6 +31,8 @@ pub enum Connection {
     Offline,
     Denied,
     Incompatible,
+    /// The service runs, but its version does not offer observation.
+    Outdated,
     Live,
     Stale,
 }
@@ -69,6 +71,7 @@ pub enum Event {
     Offline,
     Denied,
     Incompatible,
+    Outdated,
     Authenticated(Snapshot),
 }
 
@@ -168,6 +171,7 @@ impl Observation {
             Event::Missing => self.clear(Connection::Missing),
             Event::Denied => self.clear(Connection::Denied),
             Event::Incompatible => self.clear(Connection::Incompatible),
+            Event::Outdated => self.clear(Connection::Outdated),
             Event::Offline => {
                 self.active = None;
                 self.connection = if self.snapshot.is_some() {

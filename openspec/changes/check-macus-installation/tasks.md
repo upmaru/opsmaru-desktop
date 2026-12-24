@@ -18,4 +18,7 @@
 ## 3. Product qualification
 
 - [ ] 3.1 Verify an Apple Silicon artifact from a clean revision with the matching Macus helper. Record the exact pair and results for both accepted folders, all location refusals and synthetic registration scenarios. Keep Macus tasks 4.2 and 4.3 open until their respective product checks pass.
+
+[Packaged app evidence](../../../docs/macus-helper.md#packaged-app-check) covers both accepted folders, two refused locations and one registration result. The other refusals and registration scenarios remain.
+
 - [ ] 3.2 Record any opt-in installed hardware checks separately from fixture results. Leave signing, notarization and distribution evidence with Macus.

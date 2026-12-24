@@ -6,7 +6,6 @@ fn main() {
 #[cfg(target_os = "macos")]
 fn main() {
     use gpui_kit::prelude::*;
-    use observation::{Observation, Product};
     use workspace_ui::Workspace;
     // Dispatch before constructing GPUI or starting the observer. This is the
     // sole CLI entry to the adapter. Mutations have no CLI forwarding path.
@@ -37,9 +36,7 @@ fn main() {
             // Location is local and passive. Inspection is only bound here,
             // to the observer's own selection, and runs on explicit request.
             let installation = installation::present(client.selection());
-            let name = client
-                .selection()
-                .map_or_else(|| "Local".into(), |path| path.display().to_string());
+            let initial = client.observation();
             let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
                 .then(|| std::rc::Rc::new(menu::Status::new()));
             if let Some(status) = menu.clone() {
@@ -55,7 +52,7 @@ fn main() {
                 });
             }
             cx.new(|cx| {
-                let mut view = Workspace::new(Observation::new(Product::Macus, name), window, cx);
+                let mut view = Workspace::new(initial, window, cx);
                 view.present(installation, cx);
                 let owner = client.clone();
                 view.offer_instances(move || owner.connect(), cx);

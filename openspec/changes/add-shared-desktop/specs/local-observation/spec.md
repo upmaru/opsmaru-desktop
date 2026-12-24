@@ -35,6 +35,16 @@ The Macus client SHALL validate the selected state and endpoint ownership, pin t
 - **WHEN** a transient disconnect interrupts an authorized topic
 - **THEN** the client uses bounded reconnect delays, rejoins only still-visible authorized topics and ignores obsolete replies
 
+#### Scenario: Service without live observation
+
+- **WHEN** the trusted gateway answers that it has no live channel
+- **THEN** the client says that the service needs an update, keeps saved history available and connects again only after the service publishes its endpoint anew
+
+#### Scenario: No observation yet
+
+- **WHEN** the workspace opens before the first observation arrives
+- **THEN** it shows that it is connecting and does not report a missing adapter
+
 ### Requirement: Bounded Macus access history
 
 Only the authorized local owner SHALL see access history. The client SHALL validate file access, load at most 5,000 recent records initially and keep at most 50,000 rows. It SHALL preserve record identity, order and loss indicators across file rotation and live reconnection.

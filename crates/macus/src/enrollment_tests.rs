@@ -601,6 +601,34 @@ async fn a_failure_stays_explained_after_a_reconnect() {
     .await;
 }
 
+/// Macus was replaced by a version without the live channel meanwhile.
+#[tokio::test]
+async fn an_outdated_macus_is_not_enrolled_with() {
+    bounded(async {
+        let (home, peer) = home().await;
+        let helper = Helper::default();
+        let (client, updates, ws) = unconnected(&home, &peer, &helper).await;
+        client.connect();
+        let mut enrolling = peer.stream().await;
+        request(&mut enrolling).await;
+        drop(ws);
+        let mut stream = peer.stream().await;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        respond(stream, 404).await;
+        until(&updates, Connection::Outdated).await;
+        helper.revoked().await;
+        assert_eq!(helper.calls(), ["issue", "revoke"]);
+        client.connect();
+        no_connection(&peer).await;
+        assert_eq!(helper.calls(), ["issue", "revoke"]);
+        drop(enrolling);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_click_counts_even_if_the_page_closes_at_once() {
     bounded(async {

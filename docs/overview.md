@@ -19,7 +19,7 @@ Each connection state has one color and one icon, on Overview, on Connection and
 | Connected | Green | Check in a circle | The service answers. |
 | Connecting | Cyan | Information | Waiting for the first verified response. |
 | Connection lost | Amber | Clock with an alert | Shows the last known facts, which are stale. |
-| Offline, Access denied, Incompatible version | Red | Cross in a circle | The service is unreachable, refused access or cannot be read. |
+| Offline, Access denied, Incompatible version, Update required | Red | Cross in a circle | The service is unreachable, refused access, cannot be read or is too old for live status. |
 | Setup required, Adapter unavailable | Gray with a border | Information | Nothing has been checked. This is neither progress nor failure. |
 
 The Freshness reading repeats the state's color. In the sidebar only the icon takes it.
@@ -80,7 +80,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 156 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other six review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 160 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

@@ -32,6 +32,7 @@ fn startup_diagnostics(cx: &mut TestAppContext) {
         (observe(Event::Offline), "Offline"),
         (observe(Event::Denied), "Access denied"),
         (observe(Event::Incompatible), "Incompatible version"),
+        (observe(Event::Outdated), "Update required"),
     ] {
         let (_, window) = cx.add_window_view(|w, cx| Workspace::new(obs, w, cx));
         window.simulate_accessibility_activation();
@@ -117,6 +118,12 @@ fn each_connection_takes_one_color_and_icon(cx: &mut TestAppContext) {
             (
                 observe(Event::Incompatible),
                 Connection::Incompatible,
+                p.denied.into(),
+                IconName::CircleX,
+            ),
+            (
+                observe(Event::Outdated),
+                Connection::Outdated,
                 p.denied.into(),
                 IconName::CircleX,
             ),

@@ -1,6 +1,6 @@
 use observation::{
     AccessSource, ConnectFailure, Event, Health, Instance, InstanceState, Instances, Observation,
-    Outdated, PROTOCOL, Product, Snapshot,
+    PROTOCOL, Product, Snapshot,
 };
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ pub enum Scenario {
     Offline,
     Unavailable,
     Incompatible,
+    Outdated,
     Denied,
     Upgrading,
     // Healthy, with another state of the list on the Instances page.
@@ -37,7 +38,7 @@ impl Scenario {
     }
 }
 
-pub const SCENARIOS: [(&str, Scenario); 17] = [
+pub const SCENARIOS: [(&str, Scenario); 18] = [
     ("Healthy", Scenario::Healthy),
     ("Starting", Scenario::Starting),
     ("Interrupted", Scenario::Interrupted),
@@ -46,6 +47,7 @@ pub const SCENARIOS: [(&str, Scenario); 17] = [
     ("Offline", Scenario::Offline),
     ("Unavailable", Scenario::Unavailable),
     ("Incompatible", Scenario::Incompatible),
+    ("Outdated", Scenario::Outdated),
     ("Denied", Scenario::Denied),
     ("Upgrading", Scenario::Upgrading),
     ("Unenrolled", Scenario::Unenrolled),
@@ -81,6 +83,7 @@ pub fn sample(scenario: Scenario) -> observation::Update {
             Missing => Event::Missing,
             Offline => Event::Offline,
             Incompatible => Event::Incompatible,
+            Outdated => Event::Outdated,
             _ => verified(),
         };
         observation.apply(&generation, event);
@@ -110,14 +113,16 @@ fn instances(scenario: Scenario) -> Instances {
     use Scenario::*;
     let state = match scenario {
         Healthy | Recovered | Empty => InstanceState::Current,
-        Starting => InstanceState::NotCurrent(Outdated::Unavailable),
-        Interrupted => InstanceState::NotCurrent(Outdated::Interrupted),
-        Upgrading | Closed => InstanceState::NotCurrent(Outdated::Closed),
+        Starting => InstanceState::NotCurrent(observation::Outdated::Unavailable),
+        Interrupted => InstanceState::NotCurrent(observation::Outdated::Interrupted),
+        Upgrading | Closed => InstanceState::NotCurrent(observation::Outdated::Closed),
         Unenrolled => InstanceState::NotConnected,
         Enrolling => InstanceState::Connecting,
         DockerOnly => InstanceState::Failed(ConnectFailure::DockerOnly),
         Untrusted => InstanceState::Removed,
-        Missing | Offline | Unavailable | Incompatible | Denied | Pending => InstanceState::Waiting,
+        Missing | Offline | Unavailable | Incompatible | Outdated | Denied | Pending => {
+            InstanceState::Waiting
+        }
     };
     let rows = match scenario {
         Healthy | Recovered | Interrupted | Upgrading | Closed => instance_rows(),
@@ -236,7 +241,7 @@ pub fn source(scenario: Scenario) -> AccessSource {
             AccessSource::Live
         }
         Starting => AccessSource::CatchingUp,
-        Interrupted | Offline => AccessSource::Saved,
+        Interrupted | Offline | Outdated => AccessSource::Saved,
         Missing => AccessSource::Unsafe,
         Unavailable => AccessSource::Checking,
         Incompatible | Denied => AccessSource::Denied,

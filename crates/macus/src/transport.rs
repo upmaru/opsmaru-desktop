@@ -34,6 +34,8 @@ pub enum Failure {
     Refused,
     Transient,
     Protocol,
+    /// This Macus has no live channel.
+    Outdated,
 }
 
 #[derive(Debug)]
@@ -153,6 +155,7 @@ async fn upgrade(endpoint: &Endpoint, identity: Option<&Identity>) -> Result<Soc
         .await
         .map_err(|e| match e {
             Error::Http(resp) if matches!(resp.status().as_u16(), 401 | 403) => Failure::Refused,
+            Error::Http(resp) if resp.status() == 404 => Failure::Outdated,
             Error::Http(resp) if resp.status().is_redirection() => Failure::Protocol,
             _ => Failure::Transient,
         })?;

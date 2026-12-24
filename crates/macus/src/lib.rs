@@ -62,6 +62,15 @@ impl Client {
     pub fn selection(&self) -> Option<&std::path::Path> {
         self.1.as_deref()
     }
+    /// What to show until the first update arrives. Nothing is known yet.
+    pub fn observation(&self) -> Observation {
+        let mut obs = match &self.1 {
+            Some(path) => Observation::new(Product::Macus, path.display().to_string()),
+            None => Observation::new(Product::Macus, INVALID),
+        };
+        obs.begin();
+        obs
+    }
     /// Report the open page. The adapter reads only what that page shows.
     pub fn window(&self, visible: bool, page: Page) {
         self.0.send_if_modified(|v| {
@@ -84,6 +93,8 @@ impl Client {
         });
     }
 }
+
+const INVALID: &str = "Invalid selection";
 
 /// Observe the selected installation. `tokens` is used only by
 /// [`Client::connect`].
@@ -117,7 +128,7 @@ fn launch(
     let selected = selection.as_ref().ok().cloned();
     std::thread::spawn(move || {
         let Ok(state) = selection else {
-            let mut obs = Observation::new(Product::Macus, "Invalid selection");
+            let mut obs = Observation::new(Product::Macus, INVALID);
             let generation = obs.begin();
             obs.apply(&generation, Event::Missing);
             let _ = out.force_send(Update {
@@ -364,6 +375,7 @@ impl Driver {
                 self.obs.connection(),
                 observation::Connection::Missing
                     | observation::Connection::Offline
+                    | observation::Connection::Outdated
                     | observation::Connection::Stale
             )
         {
@@ -395,9 +407,14 @@ impl Driver {
         // Removing a refused endpoint cannot grant access to saved history.
         // Only a different complete publication permits another attempt.
         let mut rejected: Option<Endpoint> = None;
+        // The endpoint of a Macus without the live channel, and its
+        // publication. Asking again is pointless until the server restarts.
+        let mut outdated: Option<(Endpoint, Option<Vec<u8>>)> = None;
 
         let mut next = Instant::now();
         loop {
+            // Read before connecting, so a restart during the attempt shows.
+            let published = discovery::publication(&self.state);
             let current = discovery::discover(&self.state);
             if publication.as_ref() != Some(&current) {
                 self.obs.cancel();
@@ -449,10 +466,21 @@ impl Driver {
                     }
                 }
             }
+            if let Some((endpoint, seen)) = &outdated
+                && (current.as_ref() != Ok(endpoint) || published != *seen)
+            {
+                outdated = None;
+                if current.is_ok() && rejected.is_none() {
+                    self.obs.begin();
+                    self.detail.clear();
+                    self.retry = 1;
+                    next = Instant::now();
+                }
+            }
             self.endpoint = current
                 .as_ref()
                 .ok()
-                .filter(|_| rejected.is_none())
+                .filter(|_| rejected.is_none() && outdated.is_none())
                 .cloned();
             self.follow(*input.borrow_and_update());
             if !self.interest.access() {
@@ -464,7 +492,7 @@ impl Driver {
             self.publish();
 
             let endpoint = match &current {
-                Ok(e) if rejected.is_none() && self.interest.runtime() => e,
+                Ok(e) if rejected.is_none() && outdated.is_none() && self.interest.runtime() => e,
                 _ => {
                     tokio::select! {
                         _ = files.changed() => {
@@ -571,6 +599,13 @@ impl Driver {
                     self.apply(Event::Offline);
                     self.detail = "Waiting for the local gateway".into();
                     next = Instant::now() + backoff(&mut self.retry);
+                }
+                Err(Failure::Outdated) => {
+                    // The endpoint is trusted, so saved history stays.
+                    self.forget_instances();
+                    self.apply(Event::Outdated);
+                    self.detail = "Update Macus to see its status here".into();
+                    outdated = Some((endpoint.clone(), published));
                 }
                 Err(failure) => {
                     rejected = Some(endpoint.clone());
