@@ -69,7 +69,7 @@ const fn state(
 
 /// The review's connection scenarios in order, then the state none of them
 /// shows.
-const STATES: [State; 11] = [
+const STATES: [State; 12] = [
     state("Healthy", "Connected", "Current", READY, OK, SUCCESS),
     state(
         "Starting",
@@ -117,6 +117,14 @@ const STATES: [State; 11] = [
         "Incompatible version",
         "Unavailable",
         "Incompatible version. Service health: Unknown. Freshness: Unavailable. This client cannot read the service version. Check the installed versions.",
+        DANGER,
+        FAILED,
+    ),
+    state(
+        "Outdated",
+        "Update required",
+        "Unavailable",
+        "Update required. Service health: Unknown. Freshness: Unavailable. The service is running, but its version does not offer live status.",
         DANGER,
         FAILED,
     ),
@@ -525,10 +533,10 @@ impl Check<'_> {
 fn main() {
     let names: Vec<_> = STATES.iter().map(|s| s.scenario).collect();
     let review: Vec<_> = sample::SCENARIOS.iter().map(|s| s.0).collect();
-    assert_eq!(names[..10], review[..10], "every connection, in order");
+    assert_eq!(names[..11], review[..11], "every connection, in order");
     // The other scenarios repeat Healthy on these pages.
     let healthy = sample::sample(sample::Scenario::Healthy);
-    for (name, scenario) in &sample::SCENARIOS[10..] {
+    for (name, scenario) in &sample::SCENARIOS[11..] {
         let update = sample::sample(*scenario);
         let same = format!("{:?}", update.observation) == format!("{:?}", healthy.observation);
         assert!(same && update.detail == healthy.detail, "{name}");

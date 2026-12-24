@@ -146,7 +146,7 @@ On frosted glass a neutral icon is `ink`, like its label. `muted` reaches 3.89:1
 
 ### Apple Silicon, macOS
 
-- `cargo test -p workspace-ui --test status` replays the ten review scenarios in order, then Connecting, which none of them shows, and returns to Healthy. It does so on Overview and Connection, in both appearances. For each state it checks the labels, that its icon is drawn exactly twice and no other status icon is drawn, and the badge's painted fill and border against `tokens.json`.
+- `cargo test -p workspace-ui --test status` replays the review scenarios in order (ten when this was recorded), then Connecting, which none of them shows, and returns to Healthy. It does so on Overview and Connection, in both appearances. For each state it checks the labels, that its icon is drawn exactly twice and no other status icon is drawn, and the badge's painted fill and border against `tokens.json`.
 - The same test renders 48 frames with GPUI's Metal renderer at 960 × 640 and scale 2. The badge text, the badge icon and the icon beside the device contain solid pixels of the state's color and none of another status color. No pixel in any frame has the `ask` or `ask-tint` color.
 - Every state change gives the one live region one new text, equal to its text at `e0e7434`. Switching appearance or receiving the same state again changes nothing, and the region stays the same node.
 - The accessibility tree of all ten scenarios and Connecting on Overview, Connection and Access history, dumped at `e0e7434` and at this revision, is identical.

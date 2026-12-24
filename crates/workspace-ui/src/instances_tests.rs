@@ -349,6 +349,7 @@ fn a_missing_gateway_shows_its_message_instead_of_the_list(cx: &mut TestAppConte
         (Event::Missing, "Setup required"),
         (Event::Denied, "Access denied"),
         (Event::Incompatible, "Incompatible version"),
+        (Event::Outdated, "Update required"),
     ] {
         for data in [rows.clone(), only(InstanceState::NotConnected)] {
             let gone = observe_after(&event);
@@ -376,6 +377,7 @@ fn observe_after(event: &Event) -> Observation {
         Event::Offline => Event::Offline,
         Event::Missing => Event::Missing,
         Event::Denied => Event::Denied,
+        Event::Outdated => Event::Outdated,
         _ => Event::Incompatible,
     })
 }

@@ -612,6 +612,7 @@ mod interactions {
                     Offline => "Offline.",
                     Unavailable => "Adapter unavailable.",
                     Incompatible => "Incompatible version.",
+                    Outdated => "Update required.",
                     _ => "Connected. Service health: Ready. Freshness: Current.",
                 };
                 for mode in [ThemeMode::Dark, ThemeMode::Light] {
@@ -686,6 +687,7 @@ mod interactions {
                 Offline => ("Offline", false, false),
                 Unavailable => ("Adapter unavailable", false, false),
                 Incompatible => ("Incompatible version", false, false),
+                Outdated => ("Update required", false, false),
                 Denied => ("Access denied", false, false),
             };
             let check = |window: &mut VisualTestContext, tree: &str, at: &str| {
