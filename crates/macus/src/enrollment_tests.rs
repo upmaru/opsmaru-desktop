@@ -112,6 +112,16 @@ async fn respond(mut stream: Stream, status: u16) {
     let _ = stream.shutdown().await;
 }
 
+/// Answer a request for the live channel without one.
+async fn refuse_upgrade(peer: &Peer, status: u16) {
+    let mut stream = peer.stream().await;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+    }
+    respond(stream, status).await;
+}
+
 /// Open the page in an app that was never connected.
 async fn unconnected(
     home: &Home,
@@ -601,6 +611,22 @@ async fn a_failure_stays_explained_after_a_reconnect() {
     .await;
 }
 
+/// Without an identity, only the version stands in the way.
+#[tokio::test]
+async fn an_outdated_macus_cannot_be_connected_to() {
+    bounded(async {
+        let (home, peer) = home().await;
+        let (client, updates) = home.launch_with(unused());
+        client.window(true, Page::Instances);
+        refuse_upgrade(&peer, 404).await;
+        until(&updates, Connection::Outdated).await;
+        client.connect();
+        no_connection(&peer).await;
+        assert!(!home.account.folder().exists());
+    })
+    .await;
+}
+
 /// Macus was replaced by a version without the live channel meanwhile.
 #[tokio::test]
 async fn an_outdated_macus_is_not_enrolled_with() {
@@ -617,12 +643,7 @@ async fn an_outdated_macus_is_not_enrolled_with() {
             tokio::task::yield_now().await;
         }
         drop(ws);
-        let mut stream = peer.stream().await;
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(stream.read_u8().await.unwrap());
-        }
-        respond(stream, 404).await;
+        refuse_upgrade(&peer, 404).await;
         until(&updates, Connection::Outdated).await;
         held.notify_one();
         helper.revoked().await;
@@ -660,12 +681,7 @@ async fn losing_both_credentials_denies_access() {
         answer(&mut ws, "list").await;
         live(&updates, InstanceState::Current).await;
         ws.close().await;
-        let mut stream = peer.stream().await;
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(stream.read_u8().await.unwrap());
-        }
-        respond(stream, 403).await;
+        refuse_upgrade(&peer, 403).await;
         let update = until(&updates, Connection::Denied).await;
         assert!(update.observation.snapshot().is_none());
         no_connection(&peer).await;

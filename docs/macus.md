@@ -98,7 +98,7 @@ The enrollment contract follows [Macus 8884857](https://github.com/upmaru/macus/
 
 These are fixture and client checks. They do not show that an installed Macus behaves the same way.
 
-On Apple Silicon at `0dfb894`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 227 workspace tests passed with the 2 opt-in disk image tests ignored. The candidate script tests passed, and a release candidate was built and verified.
+On Apple Silicon, with the production code of `0dfb894`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check and strict OpenSpec validation passed. 228 workspace tests passed with the 2 opt-in disk image tests ignored. The candidate script tests passed, and a release candidate was built and verified.
 
 - **Helper requests** ran against a recording test double and [fixtures](../crates/macus-helper/tests/fixtures/README.md) written from the Macus source.
 - **Enrollment** ran against a local TLS 1.3 server that reads the client certificate, with a stand-in for the helper. The tests cover every row of the table above except the app quitting, plus a wrong certificate, a token for another server, repeated clicks, removal and a server that keeps closing. Undoing each of eight safeguards, one at a time, made a test fail.
