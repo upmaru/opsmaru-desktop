@@ -22,12 +22,12 @@ The Instances page SHALL let the owner open any listed instance by pointer, keyb
 
 #### Scenario: Instance gone on return
 
-- **WHEN** the owner returns after the instance was deleted
-- **THEN** no other instance is selected in its place, and focus is on the table, or on Instances in the sidebar if the list is empty
+- **WHEN** the owner returns after the list reported the instance removed
+- **THEN** no other instance is selected in its place, even one with the same name, and focus is on the table, or on Instances in the sidebar if the list is empty
 
 ### Requirement: Observe an instance only while it is shown
 
-The app SHALL join the live topic of one instance only while its view is open in a visible window and the server admits the app to workloads. It SHALL leave when the view closes, the window is hidden or the instance no longer exists. It MUST NOT poll or join more than one instance. Losing this topic MUST NOT interrupt the list or runtime status.
+The app SHALL join the live topic of one instance only while its view is open in a visible window and the server admits the app to workloads. It SHALL leave when the view closes, the window is hidden or the list reports the instance removed. It SHALL identify the instance by project and name, as the server does. It MUST NOT poll or join more than one instance. Losing this topic MUST NOT interrupt the list or runtime status.
 
 #### Scenario: View closed
 
@@ -41,9 +41,15 @@ The app SHALL join the live topic of one instance only while its view is open in
 
 #### Scenario: Instance deleted
 
-- **WHEN** another client deletes the open instance
+- **WHEN** the list reports that the open instance was removed
 - **THEN** the app leaves the topic, clears the reading and says that the instance no longer exists
-- **AND** it does not follow a new instance with the same name
+- **AND** it does not join for a new instance with the same name until the owner opens that one from the list
+
+#### Scenario: Replaced without a reported removal
+
+- **WHEN** the open instance is replaced by one with the same project and name, and the list never reports a removal because the connection was down, the window was hidden or the server did not notice
+- **THEN** the view continues with the instance that has the name now, and its first reading replaces the earlier one completely
+- **AND** after a lost connection or a hidden window, no earlier reading is shown as current
 
 #### Scenario: Topic lost
 

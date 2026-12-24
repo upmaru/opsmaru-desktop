@@ -24,7 +24,7 @@ Instances stays the open page in the sidebar. The header shows the instance name
 
 **Open** appears beside the selected instance. Rows are not buttons for assistive technology, so the button is needed as well as the double-click.
 
-Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If it is gone, nothing is selected and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
+Opening moves focus to **Back to Instances** and announces the name, project and state once. Going back selects the same instance and returns focus to the table. If the list reported it removed, nothing is selected, even if a new instance has its name, and focus goes to the table, or to Instances in the sidebar when there are no rows. In the process table, the first Escape clears the selection and the next one goes back.
 
 Hiding the window drops the data but keeps the instance open. A change of installation, or losing access to workloads, returns to the list page, which already explains both.
 
@@ -34,10 +34,14 @@ The `instances` topic stays joined. It decides whether the instance exists and s
 
 - Join after a current list contains the instance. Join a stopped one too: the server runs nothing in it, and sends a reading by itself once it starts.
 - Leave when the owner goes back, opens another page, or hides or closes the window. The menu never joins. The server ends its script about 5 seconds after the last subscriber leaves.
-- Leave when a current list no longer contains the instance, clear the reading and say that it no longer exists. Stay on the view, so that the page does not change under the owner. Do not follow a new instance that takes the same name.
+- Leave when the list reports the instance removed, by a `remove` or by a complete list without it. Clear the reading and say that it no longer exists. Stay on the view, so that the page does not change under the owner. From then on, do not join for a new instance with the same name, even after a reconnect or a hidden window. The owner opens that one from the list.
 - Never hold more than one `instance` topic. Leave the old one before joining another, and drop late replies by their join reference.
 - If only this topic is lost, or a join is not answered within 10 seconds, rejoin on the same connection after 1 to 30 seconds, as for the list. The list and Overview continue. A current reading resets the wait. If only the list is lost, its status is marked as last known and the reading continues.
 - Check the name with the server's own rule before joining: 1 to 255 bytes of printable ASCII without `/`, and no `:` in the instance name.
+
+**A replacement can go unnoticed.** Macus identifies an instance [only by project and name](https://github.com/upmaru/macus/blob/11785ec20d8e065ba667298d7c3229db814218eb/server/lib/macus/live/instances.ex). The list has no creation time or other lasting identity. If another client deletes an instance and creates one with the same name while the connection is down or the window is hidden, the next list looks as if nothing happened. The same can happen while connected, because the server answers a delete event by reading that name again. The view then continues with whichever instance has the name now. Its next snapshot replaces the whole reading, so the two are never mixed. A reading kept through a lost connection stays marked as last known until then, and hiding the window drops it.
+
+Asking the owner to reopen the instance after every gap would avoid this, but it would close the view on each server restart and upgrade. A new start time proves nothing, because a restart changes it too.
 
 ### 3. What the reading shows
 
@@ -72,7 +76,7 @@ No message means no change, not a problem: the server stays silent while a readi
 | Waiting | `pending`, or `not_running` or `not_found` although the list says Running | That the first reading has not arrived | Cleared |
 | Live | A snapshot | The tree | Replaced |
 | Not running | `not_running` | The status from the list, and that Macus reads only running instances | Cleared |
-| No longer exists | The current list lacks it | That it was deleted or renamed, and **Back to Instances** | Cleared |
+| No longer exists | The list reported it removed | That it was deleted or renamed, and **Back to Instances** | Cleared |
 | No shell | `no_shell` | That the image has no `sh`, which Macus needs | Cleared |
 | Agent not answering | `agent_unavailable` | That the virtual machine may still be starting, or lacks the Incus agent | Last known |
 | Incus closed | `incus_closed`, and the list says the same | That Incus is closed, for example during an upgrade | Last known |
@@ -113,10 +117,11 @@ Macus plans to group processes that look like coding agents, such as `claude` or
 
 ## Macus
 
-No server change is needed before or during this work. These limits are worth a follow-up there, and the page explains each one honestly until then.
+No server change is needed before or during this work. These limits are worth a follow-up there. Until then the page or the workspace guide explains them.
 
 - A snapshot above 1 MiB fails as a whole, so an instance with many long command lines shows nothing.
 - Nothing marks a command line that was cut at 4 KiB.
+- The list does not say when an instance was created, so the app cannot recognize a replacement with the same name. A lasting identity in the list would let it.
 - `incus_closed` also covers a script that ended for another reason.
 
 ## What the checks prove
