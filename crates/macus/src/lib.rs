@@ -49,6 +49,9 @@ struct Interest {
     /// How often the owner has opened or left one. The same name can be
     /// another instance the next time.
     visits: u64,
+    /// How often the instances page went out of sight. The driver can miss
+    /// one that lasts only a moment.
+    hides: u64,
 }
 impl Interest {
     fn runtime(&self) -> bool {
@@ -84,7 +87,11 @@ impl Client {
     pub fn window(&self, visible: bool, page: Page) {
         self.0.send_if_modified(|v| {
             let old = (v.window, v.page);
+            let shown = v.instances();
             (v.window, v.page) = (visible, page);
+            if shown && !v.instances() {
+                v.hides += 1;
+            }
             old != (visible, page)
         });
     }
@@ -219,6 +226,8 @@ struct Driver {
     visit: Option<Visit>,
     /// The last opening or leaving that was seen.
     visits: u64,
+    /// The last time the page went out of sight that was seen.
+    hides: u64,
     /// The certificate of the installation the instance was opened in. It
     /// stays the same when the server restarts.
     visited: Option<String>,
@@ -258,6 +267,7 @@ impl Driver {
             oversized: false,
             visit: None,
             visits: 0,
+            hides: 0,
             visited: None,
         }
     }
@@ -272,6 +282,9 @@ impl Driver {
         if !self.interest.instances() {
             self.roster = Roster::default();
             self.oversized = false;
+        }
+        if self.interest.hides != self.hides {
+            self.hides = self.interest.hides;
             if let Some(visit) = &mut self.visit {
                 visit.hide();
             }
@@ -281,11 +294,12 @@ impl Driver {
             self.enroll();
         }
     }
-    /// The number of the visit to watch now, if any.
-    fn watched(&self) -> Option<u64> {
+    /// What to watch now, if anything. It differs after each opening and each
+    /// time out of sight, which both start over.
+    fn watched(&self) -> Option<(u64, u64)> {
         let visit = self.visit.as_ref()?;
         let wanted = self.interest.instances() && self.presented.is_ok() && !visit.is_gone();
-        wanted.then_some(self.visits)
+        wanted.then_some((self.visits, self.hides))
     }
     fn report(&mut self, report: Report) {
         if let Some(visit) = &mut self.visit {

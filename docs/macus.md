@@ -93,7 +93,7 @@ These are fixture and client checks on Apple Silicon. They do not show that an i
 - **Messages and sessions** ran against the fixture and a local TLS 1.3 server that reads the client certificate. The tests cover every join reply, reason and state, a stop and start, removal, replacement, a lost topic, a lost connection, removed access and another installation. They shorten the 10-second limit for a join to one second and do not run the longer waits.
 - **Redaction** ran every case in the plan, every listed name, prefix and program, and 50,000 random command lines.
 - **Leaks**: a session with marked process data went through every kind of message and failure. The marker was in no update text, debug output, standard output, standard error or file in the state and identity directories.
-- **Safeguards**: undoing each of 31, one at a time, made a test fail in 30 cases. The other one only keeps the client from using the processor while it waits for the list, and no test measures that.
+- **Safeguards**: undoing each of 32, one at a time, made a test fail in 31 cases. The other one only keeps the client from using the processor while it waits for the list, and no test measures that.
 
 Not covered: the view, a release build with 4,096 processes, the packaged app, a real Macus, real instances and VoiceOver. The Linux result comes from the CI run of the pull request.
 

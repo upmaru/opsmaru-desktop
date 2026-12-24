@@ -442,6 +442,36 @@ async fn an_instance_is_watched_only_while_it_shows() {
 }
 
 #[tokio::test]
+async fn a_view_left_for_a_moment_starts_over() {
+    bounded(async {
+        let mut s = session().await;
+        respond(&mut s.ws, "snapshot").await;
+        opened(&s.updates, LIVE).await;
+        // The driver sees only the last of these.
+        for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
+            s.client.window(visible, page);
+            s.client.window(true, Page::Instances);
+            frame(&mut s.ws, "phx_leave").await;
+            let shown = opened(&s.updates, WAITING).await;
+            assert!(shown.reading.is_none());
+            let join = respond(&mut s.ws, "pending").await;
+            snapshot(&mut s.ws, &join).await;
+            assert_eq!(pids(&opened(&s.updates, LIVE).await), [1]);
+        }
+        // A removal stays final.
+        list(&mut s.ws, "remove", "").await;
+        frame(&mut s.ws, "phx_leave").await;
+        opened(&s.updates, ReadingState::Gone).await;
+        list(&mut s.ws, "upsert", "Running").await;
+        s.client.window(false, Page::Instances);
+        s.client.window(true, Page::Instances);
+        s.ws.silent().await;
+        opened(&s.updates, ReadingState::Gone).await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_live_reading_asks_for_nothing_more() {
     bounded(async {
         let mut s = session().await;
