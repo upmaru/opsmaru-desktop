@@ -101,6 +101,39 @@ fn listed() -> observation::Update {
     }
 }
 
+/// The listed instance, open with a process that has hidden values.
+fn opened() -> observation::Update {
+    let mut roster = observation::Roster::default();
+    roster.complete(sample::instance_rows());
+    let key = ("default".into(), "sample-web".into());
+    observation::Update {
+        instances: Some(roster.snapshot()),
+        opened: Some(sample::opened(sample::Scene::Live, &key)),
+        ..sample::sample(sample::Scenario::Healthy)
+    }
+}
+
+/// As the owner does: select the row and open it, then select a process.
+fn select_instance(rig: &mut Rig) {
+    while rig.focused() != "Instances table" {
+        rig.key("tab");
+    }
+    rig.key("down");
+}
+
+fn open_instance(rig: &mut Rig) {
+    rig.receive(opened);
+    select_instance(rig);
+    for _ in 0..3 {
+        rig.key("down");
+    }
+    rig.key("enter");
+    rig.receive(opened);
+    rig.key("tab");
+    rig.key("down");
+    rig.key("down");
+}
+
 fn unconnected() -> observation::Update {
     observation::Update {
         instances: Some(Default::default()),
@@ -125,7 +158,7 @@ fn build(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
         let update = sample::sample(sample::Scenario::Healthy);
         let mut view = Workspace::new(update.observation, window, cx);
         view.bind(window, cx, |_, _| {});
-        view.offer_instances(|| {}, cx);
+        view.offer_instances(|| {}, |_| {}, cx);
         let inspect = || Box::pin(ready(Registration::Current)) as workspace_ui::Reply;
         view.present(
             Installation {
@@ -306,7 +339,15 @@ impl Rig {
         (focused.and_then(name), open)
     }
 
-    /// The table shares the name of its page.
+    /// The name of the focused control. The table shares that of its page.
+    fn focused(&mut self) -> String {
+        let name = self.exposed().0.expect("a focused control");
+        if name == "Instances" && self.on_table() {
+            return "Instances table".into();
+        }
+        name
+    }
+
     fn on_table(&mut self) -> bool {
         self.screen.run_until_parked();
         let tree = self.screen.update(|w, cx| {
@@ -349,6 +390,14 @@ impl Rig {
             "View history" => (self.bounds("View history"), BORDER),
             "Check installation" => (self.bounds("check-installation"), BORDER),
             "Filter requests" => (self.focused_border(focus), BORDER),
+            "Open sample-web in project sample" => (self.bounds("open-instance"), BORDER),
+            "Back to Instances" => (self.bounds("back-to-instances"), BORDER),
+            "Processes" => (self.bounds("processes"), own([8.; 4])),
+            "Show hidden values" => (self.bounds("hidden-values"), BORDER),
+            // Its name holds the command line.
+            "Command line: sample-web --port 8080 --password hidden value" => {
+                (self.bounds("process-command"), own([8.; 4]))
+            }
             _ => panic!("{name} is new. Give it a ring here."),
         }
     }
@@ -427,27 +476,39 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
     let sidebar = &history[1..8];
     let list = [&["Instances table"], sidebar].concat();
     let connect = [&["Connect to workloads"], sidebar].concat();
-    let pages: [(&str, &[&str], Sample); 4] = [
-        ("Overview", &overview, shown_on("Overview")),
-        ("Instances", &list, listed),
-        ("Instances", &connect, unconnected),
-        ("Access history", &history, history_update),
+    let selected = [&["Open sample-web in project sample"], &list[..]].concat();
+    let instance = [
+        &[
+            "Back to Instances",
+            "Processes",
+            "Show hidden values",
+            "Command line: sample-web --port 8080 --password hidden value",
+        ],
+        sidebar,
+    ]
+    .concat();
+    type Prepare = fn(&mut Rig);
+    let pages: [(&str, &[&str], Sample, Prepare); 6] = [
+        ("Overview", &overview, shown_on("Overview"), |_| ()),
+        ("Instances", &list, listed, |_| ()),
+        ("Instances", &selected, listed, select_instance),
+        ("Instances", &connect, unconnected, |_| ()),
+        ("Instances", &instance, listed, open_instance),
+        ("Access history", &history, history_update, |_| ()),
     ];
-    for (page, controls, update) in pages {
+    for (page, controls, update, prepare) in pages {
         let row = rig.control(page, focus).0;
         rig.click(row.center());
         rig.receive(update);
         // Move off the row, so nothing is hovered.
         rig.point(gpui_kit::point(px(1.), px(1.)));
-        let start = rig.exposed().0;
+        prepare(rig);
+        let start = rig.focused();
         let mut seen = BTreeSet::new();
         loop {
             rig.key("tab");
-            let (name, open) = rig.exposed();
-            let mut name = name.expect("a focused control");
-            if name == "Instances" && rig.on_table() {
-                name = "Instances table".into();
-            }
+            let open = rig.exposed().1;
+            let name = rig.focused();
             assert_eq!(open, [page]);
             assert!(seen.insert(name.clone()), "{appearance} {page}: {name}");
             let (area, ring) = rig.control(&name, focus);
@@ -457,7 +518,7 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
                     Err(wrong) => panic!("{appearance} · {page} · {name}: {wrong}"),
                 }
             }
-            if Some(name) == start {
+            if name == start {
                 break;
             }
         }

@@ -12,17 +12,17 @@ Implementation starts after the owner approves this plan. Section 1 is one pull 
 
 ## 2. Instance view
 
-- [ ] 2.1 Open and close the view from the list. Test **Open**, Enter, double-click, **Back to Instances**, Escape, Command-[ and the sidebar. Test the focus, accessible names and single announcement in decision 1, the return to the same row, and the return when that instance is gone. Verify that Omacus is unchanged.
-- [ ] 2.2 Build the summary and process tree. Test at 960 × 640 and 800 × 540 in both themes. Test that selection, focus and scroll position hold while processes start, exit and reorder, and that row labels give the level and parent.
-- [ ] 2.3 Show the selected process's details. Test a long command line, quoted arguments, no arguments and no working directory. Verify with marker values that arguments and directories appear for that process only, and in no other text or accessible label.
-- [ ] 2.4 Hide recognized values by default and add **Show hidden values**. Test it by pointer, Enter, Space and accessible press, its label, focus and announcements, and that it is absent when nothing is hidden. Verify that values are hidden again after each event in decision 6, including a process that changes its command line while keeping its PID and start time. Verify that the accessible text equals the visible text with "hidden value" for each mask, that no announcement contains a value, and that the notice about other secrets shows with and without a mask.
-- [ ] 2.5 Build every state in decision 4. Test text, icon, accessible name and announcement, that old readings are marked or cleared as listed, and that no control changes an instance or process.
-- [ ] 2.6 Add review scenarios with invented processes for a live container, a live VM, 4,096 processes, a process with hidden values and each other state. Update the README, workspace guide, `docs/macus.md`, icon record and candidate inventory. Say in the guide that an instance is identified by project and name, so a replacement can go unnoticed.
+- [x] 2.1 Open and close the view from the list. Test **Open**, Enter, double-click, **Back to Instances**, Escape, Command-[ and the sidebar. Test the focus, accessible names and single announcement in decision 1, the return to the same row, and the return when that instance is gone. Verify that Omacus is unchanged.
+- [x] 2.2 Build the summary and process tree. Test at 960 × 640 and 800 × 540 in both themes. Test that selection, focus and scroll position hold while processes start, exit and reorder, and that row labels give the level and parent.
+- [x] 2.3 Show the selected process's details. Test a long command line, quoted arguments, no arguments and no working directory. Verify with marker values that arguments and directories appear for that process only, and in no other text or accessible label.
+- [x] 2.4 Hide recognized values by default and add **Show hidden values**. Test it by pointer, Enter, Space and accessible press, its label, focus and announcements, and that it is absent when nothing is hidden. Verify that values are hidden again after each event in decision 6, including a process that changes its command line while keeping its PID and start time. Verify that the accessible text equals the visible text with "hidden value" for each mask, that no announcement contains a value, and that the notice about other secrets shows with and without a mask.
+- [x] 2.5 Build every state in decision 4. Test text, icon, accessible name and announcement, that old readings are marked or cleared as listed, and that no control changes an instance or process.
+- [x] 2.6 Add review scenarios with invented processes for a live container, a live VM, 4,096 processes, a process with hidden values and each other state. Update the README, workspace guide, `docs/macus.md`, icon record and candidate inventory. Say in the guide that an instance is identified by project and name, so a replacement can go unnoticed.
 
 ## 3. Boundaries
 
-- [ ] 3.1 Extend the isolation check so that Linux and design review contain no instance subscription and production contains no invented processes. Verify that no dependency or permission was added.
-- [ ] 3.2 Review every committed fixture, screenshot and record for real process data before opening each pull request. Record how each fixture was written.
+- [x] 3.1 Extend the isolation check so that Linux and design review contain no instance subscription and production contains no invented processes. Verify that no dependency or permission was added.
+- [x] 3.2 Review every committed fixture, screenshot and record for real process data before opening each pull request. Record how each fixture was written.
 
 ## 4. Client checks, fixtures only
 
@@ -113,3 +113,4 @@ Missed. Tested so that the limits stay known, and the reason the page never call
 | `sudo sshpass -p example-one ssh host.example` | `sudo sshpass -p example-one ssh host.example` | A known program started by another |
 | `server --password --example-one` | `server --password --example-one` | A value that looks like an option |
 | `server --password my example phrase` | `server --password •••••• example phrase` | A value with spaces that was not quoted |
+| `app postgres://app:exam/ple-one@db/main` | `app postgres://app:exam/ple-one@db/main` | A URL whose password has a raw `/`, `?` or `#`. In a valid URL these end the host, as in `http://host.example:8080/a@b` |

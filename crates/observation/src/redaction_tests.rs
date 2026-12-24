@@ -161,6 +161,10 @@ const CASES: &[(&str, &str)] = &[
         r#"server --password my example phrase"#,
         r#"server --password •••••• example phrase"#,
     ),
+    (
+        r#"app postgres://app:exam/ple-one@db/main"#,
+        r#"app postgres://app:exam/ple-one@db/main"#,
+    ),
 ];
 
 /// Split a command line as a shell does.

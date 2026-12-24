@@ -5,6 +5,7 @@ pub mod assets;
 pub mod fonts;
 mod history;
 mod installation;
+mod instance;
 mod instances;
 mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
@@ -256,7 +257,7 @@ impl Workspace {
             this.interest();
             if !this.visible {
                 this.history = history::History::default();
-                this.instances.clear();
+                this.instances.hide();
             }
             cx.notify();
         })
@@ -269,9 +270,18 @@ impl Workspace {
     }
 
     /// Offer the Instances page. `connect` runs only when the owner asks to
-    /// connect to workloads. Without this call the page does not exist.
-    pub fn offer_instances(&mut self, connect: impl Fn() + 'static, cx: &mut Context<Self>) {
-        self.instances.connect = Some(std::rc::Rc::new(connect));
+    /// connect to workloads. `open` gets the instance the owner opens, and
+    /// none when they leave it. Without this call the page does not exist.
+    pub fn offer_instances(
+        &mut self,
+        connect: impl Fn() + 'static,
+        open: impl Fn(Option<observation::InstanceKey>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.instances.actions = Some(instances::Actions {
+            connect: std::rc::Rc::new(connect),
+            open: std::rc::Rc::new(open),
+        });
         cx.notify();
     }
 
@@ -281,7 +291,7 @@ impl Workspace {
         use Page::*;
         if self.observation.product() != Product::Macus || self.observe.is_none() {
             &[Overview, Connection]
-        } else if self.instances.connect.is_some() {
+        } else if self.instances.actions.is_some() {
             &[Overview, Instances, Connection, History]
         } else {
             &[Overview, Connection, History]
@@ -292,11 +302,14 @@ impl Workspace {
         &self.focus[page as usize]
     }
 
-    fn title(&self) -> &'static str {
+    fn title(&self) -> String {
         match (self.page, self.observation.product()) {
-            (Page::Overview, Product::Macus) => "Runtime overview",
-            (Page::Overview, Product::Omacus) => "Service overview",
-            _ => label(self.page),
+            (Page::Overview, Product::Macus) => "Runtime overview".into(),
+            (Page::Overview, Product::Omacus) => "Service overview".into(),
+            _ => match &self.instances.opened {
+                Some(instance) => instance.title(),
+                None => label(self.page).into(),
+            },
         }
     }
 
@@ -314,10 +327,12 @@ impl Workspace {
         self.detail = update.detail;
         if self.page == Page::Instances && self.visible {
             let connection = self.observation.connection();
+            let state = update.instances.as_ref().map(|data| data.state);
             let listed = update
                 .instances
                 .and_then(|d| instances::known(connection, d));
             self.instances.update(listed, cx);
+            self.instances.follow(state, update.opened, cx);
         }
         if self.page == Page::History && self.visible {
             let access = match self.observation.connection() {
@@ -383,6 +398,10 @@ impl Workspace {
         if !self.pages().contains(&page) {
             return;
         }
+        if page == Page::Instances && self.instances.opened.is_some() {
+            self.close_instance(window, cx);
+            return;
+        }
         self.removed = None;
         self.scroll.set_offset(Default::default());
         self.page = page;
@@ -431,7 +450,12 @@ impl Workspace {
             self.scroll.set_offset(Default::default());
         }
         if content_gone || page_gone.is_some() {
-            window.focus(self.focus(self.page), cx);
+            let inside = match self.page {
+                Page::Instances if content_gone => self.instances.fallback(cx),
+                _ => None,
+            };
+            let target = inside.unwrap_or_else(|| self.focus(self.page).clone());
+            window.focus(&target, cx);
             self.awaiting_filter = self.page == Page::History;
         }
         // Once the filter exists, the page has focus for itself.
@@ -502,6 +526,27 @@ impl Render for Workspace {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                let opened = this.instances.opened.is_some();
+                let command = key.modifiers.platform;
+                let back = match key.key.as_str() {
+                    "escape" => !key.modifiers.modified(),
+                    "[" => command,
+                    _ => false,
+                };
+                if opened && back {
+                    this.close_instance(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key.key == "enter"
+                    && !opened
+                    && let Some(row) = this.instances.focused_row(window, cx)
+                {
+                    this.open_instance(row, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 // A table scrolls itself.
                 if this.page != Page::History && !this.instances.shows_rows() {
                     let scroll = &this.scroll;
@@ -521,6 +566,10 @@ impl Render for Workspace {
                         cx.stop_propagation();
                         return;
                     }
+                }
+                // Inside an instance only the sidebar switches pages.
+                if opened && !this.focus.iter().any(|page| page.is_focused(window)) {
+                    return;
                 }
                 match event.keystroke.key.as_str() {
                     "up" => this.step(-1, window, cx),

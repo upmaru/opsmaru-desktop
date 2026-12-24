@@ -1,5 +1,6 @@
-//! The read-only Instances page. The product supplies the list and the
-//! connect request. Nothing here starts, stops or changes an instance.
+//! The read-only Instances page. The product supplies the list, the connect
+//! request and the reading of an open instance. Nothing here starts, stops or
+//! changes an instance.
 use super::*;
 use gpui_kit::{
     Focusable, SharedString, Subscription,
@@ -11,8 +12,8 @@ use gpui_kit::{
     },
 };
 use observation::{
-    ConnectFailure, INSTANCE_LIMIT, Instance, InstanceRows, InstanceState, Instances, Outdated,
-    visible,
+    ConnectFailure, INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState, Instances,
+    Outdated, visible,
 };
 use panel::Tone;
 use std::{rc::Rc, sync::Arc};
@@ -28,7 +29,7 @@ const COLUMNS: [(&str, f32); 5] = [
 const RING_GAP: f32 = 4.;
 const READ_ONLY: &str = "This page is read-only. Use the incus command to make changes.";
 
-fn cell(instance: &Instance, column: usize) -> String {
+pub(super) fn cell(instance: &Instance, column: usize) -> String {
     let text = match column {
         0 => &instance.name,
         1 => &instance.project,
@@ -93,28 +94,105 @@ pub(super) fn known(connection: Connection, mut data: Instances) -> Option<Insta
     }
 }
 
+/// What the product does when the owner asks.
+#[derive(Clone)]
+pub(super) struct Actions {
+    pub(super) connect: Rc<dyn Fn()>,
+    pub(super) open: Rc<dyn Fn(Option<InstanceKey>)>,
+}
+
 /// The page's data and controls. Both go when the owner leaves the page.
 pub(super) struct List {
     /// Present once the product offers the page.
-    pub(super) connect: Option<Rc<dyn Fn()>>,
-    data: Option<Instances>,
+    pub(super) actions: Option<Actions>,
+    pub(super) data: Option<Instances>,
+    /// The instance shown instead of the list.
+    pub(super) opened: Option<instance::Open>,
     table: Option<(Entity<TableState<Rows>>, Subscription)>,
     connect_focus: FocusHandle,
+    open_focus: FocusHandle,
+    /// The owner has just come back from an instance. The table takes focus,
+    /// and selects that instance if it still exists.
+    returning: Option<Option<InstanceKey>>,
 }
 
 impl List {
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
         Self {
-            connect: None,
+            actions: None,
             data: None,
+            opened: None,
             table: None,
             connect_focus: cx.focus_handle().tab_stop(true),
+            open_focus: cx.focus_handle().tab_stop(true),
+            returning: None,
         }
     }
 
+    /// The owner left the page, or may no longer see it.
     pub(super) fn clear(&mut self) {
+        self.close();
+        self.hide();
+    }
+
+    /// Nobody sees the page. An open instance stays open without its data.
+    pub(super) fn hide(&mut self) {
         self.data = None;
         self.table = None;
+        self.returning = None;
+        if let Some(opened) = &mut self.opened {
+            opened.hide();
+        }
+    }
+
+    pub(super) fn open(&self) -> Option<Rc<dyn Fn(Option<InstanceKey>)>> {
+        self.actions.as_ref().map(|actions| actions.open.clone())
+    }
+
+    /// Stop reading the open instance and show the list.
+    pub(super) fn close(&mut self) -> Option<instance::Open> {
+        let opened = self.opened.take()?;
+        if let Some(open) = self.open() {
+            open(None);
+        }
+        Some(opened)
+    }
+
+    pub(super) fn come_back(&mut self, from: &instance::Open, cx: &mut Context<Workspace>) {
+        // A new instance can have the name of one that is gone.
+        let same = (!from.is_gone()).then(|| from.key().clone());
+        if same.is_none()
+            && let Some((table, _)) = &self.table
+        {
+            table.update(cx, |state, cx| state.clear_selection(cx));
+        }
+        self.returning = Some(same);
+    }
+
+    pub(super) fn row(&self, row: usize, cx: &App) -> Option<Arc<Instance>> {
+        let (table, _) = self.table.as_ref()?;
+        table.read(cx).delegate().0.get(row).cloned()
+    }
+
+    /// The selected row, if the table has focus.
+    pub(super) fn focused_row(&self, window: &Window, cx: &App) -> Option<usize> {
+        let (table, _) = self.table.as_ref()?;
+        let focused = table.focus_handle(cx).is_focused(window);
+        table.read(cx).selected_row().filter(|_| focused)
+    }
+
+    /// Pass on what the product says about the open instance.
+    pub(super) fn follow(
+        &mut self,
+        list: Option<InstanceState>,
+        opened: Option<observation::Opened>,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(open) = &mut self.opened
+            && !open.follow(list, opened, cx)
+        {
+            self.close();
+        }
     }
 
     pub(super) fn update(&mut self, data: Option<Instances>, cx: &mut Context<Workspace>) {
@@ -141,13 +219,29 @@ impl List {
     }
 
     pub(super) fn shows_rows(&self) -> bool {
-        self.table.is_some()
+        self.table.is_some() && self.opened.is_none()
+    }
+
+    /// Where focus goes when a control that had it is gone, if not to the
+    /// page's own entry in the sidebar.
+    pub(super) fn fallback(&self, cx: &App) -> Option<FocusHandle> {
+        match (&self.opened, &self.table) {
+            (Some(opened), _) => Some(opened.fallback(cx)),
+            (None, Some((table, _))) => Some(table.focus_handle(cx)),
+            _ => None,
+        }
     }
 
     pub(super) fn focus_handles(&self, cx: &App) -> Vec<FocusHandle> {
+        if let Some(opened) = &self.opened {
+            return opened.focus_handles(cx);
+        }
         let mut handles = Vec::new();
         if let Some((table, _)) = &self.table {
             handles.push(table.focus_handle(cx));
+            if table.read(cx).selected_row().is_some() {
+                handles.push(self.open_focus.clone());
+            }
         }
         if self.can_connect() {
             handles.push(self.connect_focus.clone());
@@ -183,14 +277,21 @@ fn publish(state: &mut TableState<Rows>, rows: InstanceRows, cx: &mut Context<Ta
 }
 
 /// A state in words. The icon and color repeat it.
-struct Notice {
+pub(super) struct Notice {
     tone: Tone,
     icon: IconName,
     title: &'static str,
-    body: String,
+    pub(super) body: String,
 }
 
-fn notice(tone: Tone, icon: IconName, title: &'static str, body: &str) -> Notice {
+impl Notice {
+    /// For the live region.
+    pub(super) fn words(&self) -> String {
+        format!("{}. {}", self.title, self.body).trim().to_owned()
+    }
+}
+
+pub(super) fn notice(tone: Tone, icon: IconName, title: &'static str, body: &str) -> Notice {
     let body = body.to_owned();
     Notice {
         tone,
@@ -290,6 +391,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (gpui_kit::AnyElement, String) {
+        if let Some(view) = self.instance_view(status, window, cx) {
+            return view;
+        }
         let p = palette(cx);
         let connection = self.observation.connection();
         let data = self.instances.data.clone();
@@ -305,9 +409,7 @@ impl Workspace {
             };
             describe(data, p)
         };
-        let announcement = format!("{}. {}", notice.title, notice.body)
-            .trim()
-            .to_owned();
+        let announcement = notice.words();
         let rows = data
             .filter(|data| !gone && !data.rows.is_empty())
             .filter(|data| {
@@ -332,6 +434,7 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         // No rows are shown, so the table and its selection go.
         self.instances.table = None;
+        self.instances.returning = None;
         let p = palette(cx);
         let state = self.instances.data.as_ref().map(|data| data.state);
         // Without rows, the page still says how to make changes.
@@ -362,9 +465,9 @@ impl Workspace {
                         .focus_ring(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if this.instances.can_connect()
-                                && let Some(connect) = this.instances.connect.clone()
+                                && let Some(actions) = this.instances.actions.clone()
                             {
-                                connect();
+                                (actions.connect)();
                                 cx.notify();
                             }
                         })),
@@ -411,6 +514,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = palette(cx);
+        let returning = self.instances.returning.take();
         let (table, _) = self.instances.table.get_or_insert_with(|| {
             let rows = data.rows.clone();
             let table = cx.new(|cx| {
@@ -418,13 +522,27 @@ impl Workspace {
                     .loop_selection(false)
                     .col_selectable(false)
             });
-            let selection = cx.subscribe(&table, |_, _, event: &TableEvent, cx| {
-                if matches!(event, TableEvent::SelectRow(_) | TableEvent::ClearSelection) {
-                    cx.notify();
-                }
-            });
+            let selection =
+                cx.subscribe_in(&table, window, |this, _, event: &TableEvent, window, cx| {
+                    match event {
+                        TableEvent::SelectRow(_) | TableEvent::ClearSelection => cx.notify(),
+                        TableEvent::DoubleClickedRow(row) => this.open_instance(*row, window, cx),
+                        _ => {}
+                    }
+                });
             (table, selection)
         });
+        if let Some(instance) = returning {
+            window.focus(&table.focus_handle(cx), cx);
+            let same = |row: &Arc<Instance>| instance.as_ref() == Some(&row.key());
+            let row = data.rows.iter().position(same);
+            if let Some(row) = row.filter(|row| table.read(cx).selected_row() != Some(*row)) {
+                table.update(cx, |state, cx| {
+                    state.set_selected_row(row, cx);
+                    state.scroll_to_row(row, cx);
+                });
+            }
+        }
         let ring = theme::focus_ring(&table.focus_handle(cx), window, cx);
         let count = match data.rows.len() {
             1 => "1 instance".to_owned(),
@@ -433,7 +551,8 @@ impl Workspace {
         let selected = table.read(cx).selected_row().and_then(|i| {
             let instance = data.rows.get(i)?;
             let fields: Vec<_> = (0..COLUMNS.len()).map(|c| cell(instance, c)).collect();
-            Some(format!("Selected {}", fields.join(" · ")))
+            let open = format!("Open {} in project {}", fields[0], fields[1]);
+            Some((i, format!("Selected {}", fields.join(" · ")), open))
         });
         let more = data
             .more
@@ -459,14 +578,40 @@ impl Workspace {
             })
             .children(more.map(|more| text("instances-more", &more, p)))
             .child(text("instances-read-only", READ_ONLY, p))
-            .children(selected.map(|selected| {
+            .children(selected.map(|(row, selected, open)| {
                 div()
-                    .id("selected-instance")
-                    .role(Role::Group)
-                    .aria_label(selected.clone())
-                    .text_size(px(theme::RECORD))
-                    .truncate()
-                    .child(selected)
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("selected-instance")
+                            .role(Role::Group)
+                            .aria_label(selected.clone())
+                            .flex_1()
+                            .text_size(px(theme::RECORD))
+                            .truncate()
+                            .child(selected),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "open-instance".into())
+                            .flex_shrink_0()
+                            .child(
+                                Button::new("open-instance")
+                                    .label("Open")
+                                    // Rows are not buttons for assistive
+                                    // technology, so this names the row.
+                                    .accessibility_label(open)
+                                    .small()
+                                    .outline()
+                                    .track_focus(&self.instances.open_focus)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_instance(row, window, cx)
+                                    })),
+                            ),
+                    )
             }))
             .child(
                 div()
@@ -489,7 +634,7 @@ impl Workspace {
     }
 }
 
-fn heading(notice: &Notice) -> impl IntoElement + use<> {
+pub(super) fn heading(notice: &Notice) -> impl IntoElement + use<> {
     div()
         .id("instances-title")
         .debug_selector(|| "instances-title".into())
@@ -510,7 +655,7 @@ fn heading(notice: &Notice) -> impl IntoElement + use<> {
         .child(notice.title)
 }
 
-fn text(id: &'static str, text: &str, p: Palette) -> impl IntoElement + use<> {
+pub(super) fn text(id: &'static str, text: &str, p: Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .debug_selector(|| id.into())

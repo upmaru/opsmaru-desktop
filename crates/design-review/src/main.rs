@@ -16,7 +16,7 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod sample;
-use sample::{SCENARIOS, Scenario, sample};
+use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
         "Gateway",
@@ -46,6 +46,10 @@ struct Review {
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
+    /// The open instance and the scene it shows. **Next scenario** changes
+    /// the scene while there is one.
+    instance: Option<observation::InstanceKey>,
+    scene: usize,
     node: usize,
     errors: bool,
     pinned: bool,
@@ -82,13 +86,20 @@ impl Review {
         // The adapter would ask Macus here. The review shows that step.
         let connecting = std::rc::Rc::new(std::cell::Cell::new(false));
         let connect = connecting.clone();
+        // The adapter would start or stop reading an instance here.
+        let chosen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let choose = chosen.clone();
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
             view.bind(window, cx, move |visible, page| {
                 interest.set(visible.then_some(page))
             });
-            view.offer_instances(move || connect.set(true), cx);
+            view.offer_instances(
+                move || connect.set(true),
+                move |instance| *choose.borrow_mut() = Some(instance),
+                cx,
+            );
             view
         });
         cx.observe(&workspace, move |this, _, cx| {
@@ -103,7 +114,14 @@ impl Review {
                 this.scenario = SCENARIOS.iter().position(enrolling).unwrap();
                 cx.notify();
             }
-            if connect || matches!(opened, Some(History | Instances)) {
+            let chosen = chosen.borrow_mut().take();
+            let chose = chosen.is_some();
+            if let Some(instance) = chosen {
+                this.instance = instance;
+                this.scene = 0;
+                cx.notify();
+            }
+            if connect || chose || matches!(opened, Some(History | Instances)) {
                 this.publish(cx);
             }
         })
@@ -113,6 +131,8 @@ impl Review {
             history: None,
             page: Page::Status,
             scenario: 0,
+            instance: None,
+            scene: 0,
             node: 0,
             errors: false,
             pinned: false,
@@ -122,6 +142,9 @@ impl Review {
     fn publish(&self, cx: &mut Context<Self>) {
         let scenario = SCENARIOS[self.scenario].1;
         let mut update = sample(scenario);
+        if let Some(instance) = &self.instance {
+            update.opened = Some(sample::opened(SCENES[self.scene].1, instance));
+        }
         if let Some(history) = &self.history {
             update.access = Some(observation::Access {
                 source: sample::source(scenario),
@@ -388,21 +411,29 @@ impl Render for Review {
         }
         let content = match self.page {
             Page::Status => {
+                let name = match self.instance {
+                    Some(_) => SCENES[self.scene].0,
+                    None => SCENARIOS[self.scenario].0,
+                };
                 bar = bar
                     .child(div().flex_1())
                     .child(
                         div()
                             .id("scenario")
                             .role(Role::Status)
-                            .aria_label(SCENARIOS[self.scenario].0)
-                            .child(SCENARIOS[self.scenario].0),
+                            .aria_label(name)
+                            .child(name),
                     )
                     .child(button(
                         "Next scenario",
                         None,
                         p,
                         cx.listener(|this, _, _, cx| {
-                            this.scenario = (this.scenario + 1) % SCENARIOS.len();
+                            if this.instance.is_some() {
+                                this.scene = (this.scene + 1) % SCENES.len();
+                            } else {
+                                this.scenario = (this.scenario + 1) % SCENARIOS.len();
+                            }
                             this.publish(cx);
                             cx.notify();
                         }),
@@ -728,6 +759,36 @@ mod interactions {
                 "{name}: {tree}"
             );
         }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_an_open_instance(cx: &mut TestAppContext) {
+        use super::{SCENES, sample::Scene::*};
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        let mut tree = click(window, "open-instance");
+        for (name, scene) in SCENES {
+            let (title, rows) = match scene {
+                Live | Many => ("Live processes", true),
+                Waiting => ("Waiting for the first reading", false),
+                NotRunning => ("The instance is not running", false),
+                Gone => ("This instance no longer exists", false),
+                NoShell => ("Macus cannot read the processes", false),
+                BadName => ("This instance cannot be watched", false),
+                AgentSilent | Closed | TooLarge | Busy | Interrupted | Incompatible => {
+                    ("Last known processes", true)
+                }
+            };
+            let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
+            assert!(label(name) && label(title), "{name}: {tree}");
+            assert_eq!(label("Processes"), rows, "{name}");
+            tree = click(window, "Next scenario");
+        }
+        // The scenes repeat, and the list keeps its own scenario.
+        assert!(tree.contains("Live processes"));
+        let list = click(window, "back-to-instances");
+        assert!(list.contains("Healthy") && list.contains("Live list"));
     }
 
     #[gpui_kit::test]

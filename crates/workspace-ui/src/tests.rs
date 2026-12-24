@@ -688,7 +688,7 @@ fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
             let view = cx.new(|cx| {
                 let mut view = Workspace::new(start(), w, cx);
                 view.bind(w, cx, |_, _| {});
-                view.offer_instances(|| {}, cx);
+                view.offer_instances(|| {}, |_| {}, cx);
                 view
             });
             workspace = Some(view.clone());

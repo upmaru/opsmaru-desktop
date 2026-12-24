@@ -81,7 +81,7 @@ fn only_keyboard_focus_draws_a_ring_on_a_page(cx: &mut TestAppContext) {
     let (view, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
         view.bind(w, cx, |_, _| {});
-        view.offer_instances(|| {}, cx);
+        view.offer_instances(|| {}, |_| {}, cx);
         view
     });
     // The first page has focus from the start, before any key.
@@ -114,7 +114,7 @@ fn only_the_open_page_is_exposed_as_open(cx: &mut TestAppContext) {
     let (_, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
         view.bind(w, cx, |_, _| {});
-        view.offer_instances(|| {}, cx);
+        view.offer_instances(|| {}, |_| {}, cx);
         view
     });
     w.simulate_accessibility_activation();

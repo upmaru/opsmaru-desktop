@@ -96,6 +96,10 @@ if marker in review or (marker in production) != mac:
 for marker in (b"client.key", b"--client-fingerprint", b"POST /1.0/certificates "):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"Enrollment in wrong binary: {marker!r}")
+# Only the Mac desktop reads one instance: two of the reasons in its topic.
+for marker in (b"snapshot_too_large", b"agent_unavailable"):
+    if marker in review or (marker in production) != mac:
+        raise SystemExit(f"Instance subscription in wrong binary: {marker!r}")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
@@ -108,7 +112,8 @@ for name, executable in (("desktop", production), ("review", review)):
             raise SystemExit(f"Missing extra icon in {name}: {path}")
     if (record.parent / "mark.svg").read_bytes() not in executable:
         raise SystemExit(f"Missing product mark in {name}")
-for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review"):
+for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
+               b"sample-worker", b"sample-backup"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):
