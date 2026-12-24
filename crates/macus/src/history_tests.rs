@@ -128,9 +128,9 @@ fn unchanged_notifications_keep_the_published_rows_until_a_real_change() {
     let (root, file) = setup();
     append(&file, 1..=1);
     let (tx, _) = async_channel::bounded(1);
-    let mut driver = crate::Driver::new(root.path().to_owned(), tx);
+    let mut driver = crate::Driver::new(root.path().to_owned(), tx, false);
     driver.interest.window = true;
-    driver.interest.history = true;
+    driver.interest.page = observation::Page::History;
     driver.apply(observation::Event::Offline);
     driver.update_history(None);
     let saved = driver.access.clone().unwrap();

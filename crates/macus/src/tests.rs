@@ -7,7 +7,7 @@ use tokio_tungstenite::tungstenite::{
     protocol::CloseFrame,
 };
 
-fn publish(root: &Path, endpoint: &Endpoint) {
+pub(crate) fn publish(root: &Path, endpoint: &Endpoint) {
     let server = root.join("server");
     fs::create_dir_all(&server).unwrap();
     fs::set_permissions(&server, fs::Permissions::from_mode(0o700)).unwrap();
@@ -21,12 +21,62 @@ fn publish(root: &Path, endpoint: &Endpoint) {
     }
 }
 
-async fn until(updates: &async_channel::Receiver<Update>, connection: Connection) -> Update {
+pub(crate) async fn until(
+    updates: &async_channel::Receiver<Update>,
+    connection: Connection,
+) -> Update {
     loop {
         let update = updates.recv().await.unwrap();
         if update.observation.connection() == connection {
             return update;
         }
+    }
+}
+
+/// The server's side of the loopback listener.
+pub(crate) struct Peer {
+    pub listener: tokio::net::TcpListener,
+    pub tls: tokio_rustls::TlsAcceptor,
+}
+
+impl Peer {
+    pub async fn accept(&self) -> Served {
+        let (tcp, _) = self.listener.accept().await.unwrap();
+        let stream = self.tls.accept(tcp).await.unwrap();
+        let accept = |_: &Request, mut reply: Response| {
+            reply
+                .headers_mut()
+                .insert("Sec-WebSocket-Protocol", "phoenix".parse().unwrap());
+            Ok(reply)
+        };
+        Served(
+            tokio_tungstenite::accept_hdr_async(stream, accept)
+                .await
+                .unwrap(),
+        )
+    }
+}
+
+pub(crate) struct Served(
+    tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<tokio::net::TcpStream>>,
+);
+
+impl Served {
+    pub async fn frame(&mut self) -> Value {
+        let frame = self.0.next().await.unwrap().unwrap();
+        serde_json::from_str(frame.to_text().unwrap()).unwrap()
+    }
+    pub async fn push(&mut self, frame: Value) {
+        self.0.send(Message::text(frame.to_string())).await.unwrap();
+    }
+    /// Send a message that the client may refuse before its end.
+    pub async fn offer(&mut self, text: String) {
+        let _ = self.0.send(Message::text(text)).await;
+    }
+    /// The client sends nothing for a while.
+    pub async fn silent(&mut self) {
+        let sent = timeout(Duration::from_millis(300), self.0.next()).await;
+        assert!(sent.is_err(), "{sent:?}");
     }
 }
 
@@ -50,9 +100,9 @@ async fn exercise_session() {
     let (endpoint, listener, tls) = transport::tests::server().await;
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().canonicalize().unwrap().join("selected");
-    let (client, updates) = launch(Ok(state.clone()));
+    let (client, updates) = launch(Ok(state.clone()), false);
     assert_eq!(client.selection(), Some(state.as_path()));
-    client.window(true, false);
+    client.window(true, Page::Overview);
     until(&updates, Connection::Missing).await;
     assert!(!state.exists());
     publish(&state, &endpoint);
@@ -89,7 +139,7 @@ async fn exercise_session() {
         }
         if attempt == 1 {
             client.menu(true);
-            client.window(false, false);
+            client.window(false, Page::Overview);
             // An update still reaches the menu. No second runtime join.
             ws.send(Message::text(
                 json!(["1",null,"runtime","unavailable",{"v":1,"reason":"runtime_unavailable"}])
@@ -102,7 +152,7 @@ async fn exercise_session() {
             let frame = ws.next().await.unwrap().unwrap();
             let leave: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
             assert_eq!(leave, json!(["1", "2", "runtime", "phx_leave", {}]));
-            client.window(true, true);
+            client.window(true, Page::History);
         } else {
             let frame = ws.next().await.unwrap().unwrap();
             let join: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
@@ -129,8 +179,8 @@ async fn exercise_session() {
             assert!(removed.access.is_none());
             publish(&state, &endpoint);
             until(&updates, Connection::Denied).await;
-            client.window(false, false);
-            client.window(true, true);
+            client.window(false, Page::Overview);
+            client.window(true, Page::History);
             assert!(
                 timeout(Duration::from_millis(1200), listener.accept())
                     .await
@@ -163,12 +213,12 @@ async fn exercise_outdated() {
     )
     .unwrap();
     fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
-    let (client, updates) = launch(Ok(state.clone()));
+    let (client, updates) = launch(Ok(state.clone()), false);
     // Before anything is known, the window waits rather than blaming the build.
     let initial = client.observation();
     assert_eq!(initial.connection(), Connection::Connecting);
     assert_eq!(initial.installation(), state.display().to_string());
-    client.window(true, true);
+    client.window(true, Page::History);
 
     for _ in 0..2 {
         let (tcp, _) = listener.accept().await.unwrap();

@@ -5,6 +5,7 @@ pub mod assets;
 pub mod fonts;
 mod history;
 mod installation;
+mod instances;
 mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
@@ -15,7 +16,7 @@ use gpui_kit::{
     Window, WindowBounds, WindowOptions, component::live_region::LiveRegion, div, prelude::*, px,
     rgb, size,
 };
-use observation::{Connection, Freshness, Health, Observation, Product};
+use observation::{Connection, Freshness, Health, Observation, Page, Product};
 use theme::{Palette, palette};
 
 /// Shared by the native launcher and headless view tests.
@@ -159,21 +160,31 @@ fn diagnostic(connection: Connection) -> (&'static str, &'static str) {
     }
 }
 
-const TABS: [&str; 3] = ["Overview", "Connection", "Access history"];
+fn label(page: Page) -> &'static str {
+    match page {
+        Page::Overview => "Overview",
+        Page::Instances => "Instances",
+        Page::Connection => "Connection",
+        Page::History => "Access history",
+    }
+}
 
 pub struct Workspace {
     observation: Observation,
-    page: usize,
-    focus: [FocusHandle; 3],
+    page: Page,
+    /// One for each `Page`, in its order.
+    focus: [FocusHandle; 4],
     inspect: [FocusHandle; 2],
     detail: String,
     history: history::History,
-    observe: Option<Box<dyn Fn(bool, bool)>>,
+    instances: instances::List,
+    observe: Option<Box<dyn Fn(bool, Page)>>,
     visible: bool,
-    removed: bool,
-    /// Everything in the history last shown that can hold focus. It outlives
-    /// the controls until the next render, which moves focus if they had it.
-    history_focus: Vec<FocusHandle>,
+    removed: Option<Page>,
+    /// Everything on the page last shown that can go away while it has focus.
+    /// It outlives the controls until the next render, which moves focus if
+    /// they had it.
+    page_focus: Vec<FocusHandle>,
     /// The history page holds focus for a filter that is not there yet: the
     /// owner has just opened the page, or the previous filter or table had
     /// focus. Ends when focus moves elsewhere.
@@ -202,20 +213,21 @@ impl Workspace {
             })
             .detach();
         }
-        window.focus(&focus[0], cx);
+        window.focus(&focus[Page::Overview as usize], cx);
         let identity = identity(&observation);
         Self {
             inspect,
             identity,
             observation,
-            page: 0,
+            page: Page::Overview,
             focus,
             detail: String::new(),
             history: history::History::default(),
+            instances: instances::List::new(cx),
             observe: None,
             visible: true,
-            removed: false,
-            history_focus: Vec::new(),
+            removed: None,
+            page_focus: Vec::new(),
             awaiting_filter: false,
             scroll: Default::default(),
             embedded: false,
@@ -235,7 +247,7 @@ impl Workspace {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        observe: impl Fn(bool, bool) + 'static,
+        observe: impl Fn(bool, Page) + 'static,
     ) {
         self.observe = Some(Box::new(observe));
         self.interest();
@@ -244,6 +256,7 @@ impl Workspace {
             this.interest();
             if !this.visible {
                 this.history = history::History::default();
+                this.instances.clear();
             }
             cx.notify();
         })
@@ -255,21 +268,35 @@ impl Workspace {
         .detach();
     }
 
+    /// Offer the Instances page. `connect` runs only when the owner asks to
+    /// connect to workloads. Without this call the page does not exist.
+    pub fn offer_instances(&mut self, connect: impl Fn() + 'static, cx: &mut Context<Self>) {
+        self.instances.connect = Some(std::rc::Rc::new(connect));
+        cx.notify();
+    }
+
     // The Mac adapter can present saved history even without a live join.
     // Snapshot.access_history only describes the last verified scope.
-    fn page_count(&self) -> usize {
-        if self.observation.product() == Product::Macus && self.observe.is_some() {
-            3
+    fn pages(&self) -> &'static [Page] {
+        use Page::*;
+        if self.observation.product() != Product::Macus || self.observe.is_none() {
+            &[Overview, Connection]
+        } else if self.instances.connect.is_some() {
+            &[Overview, Instances, Connection, History]
         } else {
-            2
+            &[Overview, Connection, History]
         }
+    }
+
+    fn focus(&self, page: Page) -> &FocusHandle {
+        &self.focus[page as usize]
     }
 
     fn title(&self) -> &'static str {
         match (self.page, self.observation.product()) {
-            (0, Product::Macus) => "Runtime overview",
-            (0, Product::Omacus) => "Service overview",
-            _ => TABS[self.page],
+            (Page::Overview, Product::Macus) => "Runtime overview",
+            (Page::Overview, Product::Omacus) => "Service overview",
+            _ => label(self.page),
         }
     }
 
@@ -277,7 +304,7 @@ impl Workspace {
         if let Some(observe) = &self.observe {
             observe(
                 self.visible && self.observation.product() == Product::Macus,
-                self.page == 2,
+                self.page,
             );
         }
     }
@@ -285,7 +312,14 @@ impl Workspace {
     pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
         self.replace(update.observation, cx);
         self.detail = update.detail;
-        if self.page == 2 && self.visible {
+        if self.page == Page::Instances && self.visible {
+            let connection = self.observation.connection();
+            let listed = update
+                .instances
+                .and_then(|d| instances::known(connection, d));
+            self.instances.update(listed, cx);
+        }
+        if self.page == Page::History && self.visible {
             let access = match self.observation.connection() {
                 Connection::Denied | Connection::Incompatible => Some(observation::Access {
                     source: observation::AccessSource::Denied,
@@ -326,9 +360,10 @@ impl Workspace {
             )
         {
             self.history = history::History::default();
-            self.removed = self.page >= self.page_count();
-            if self.removed {
-                self.page = 0;
+            self.instances.clear();
+            self.removed = (!self.pages().contains(&self.page)).then_some(self.page);
+            if self.removed.is_some() {
+                self.page = Page::Overview;
             }
             if product_changed {
                 self.interest();
@@ -339,46 +374,69 @@ impl Workspace {
 
     fn escape_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.history.clear_filter(w, cx) {
-            self.select(0, w, cx);
+            self.select(Page::Overview, w, cx);
         }
         cx.stop_propagation();
     }
 
-    fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.page_count() {
+    fn select(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pages().contains(&page) {
             return;
         }
-        self.removed = false;
+        self.removed = None;
         self.scroll.set_offset(Default::default());
-        self.page = index;
-        if index != 2 {
+        self.page = page;
+        if page != Page::History {
             self.history = history::History::default();
         }
+        if page != Page::Instances {
+            self.instances.clear();
+        }
         self.interest();
-        window.focus(&self.focus[index], cx);
-        self.awaiting_filter = index == 2;
+        window.focus(self.focus(page), cx);
+        self.awaiting_filter = page == Page::History;
         cx.notify();
+    }
+
+    /// Open the page `step` places further in the sidebar, around its ends.
+    fn step(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let pages = self.pages();
+        let open = pages.iter().position(|p| *p == self.page).unwrap_or(0);
+        let next = (open as isize + step).rem_euclid(pages.len() as isize);
+        self.select(pages[next as usize], window, cx);
+    }
+
+    /// What the open page holds now that can go away.
+    fn page_handles(&self, window: &Window, cx: &App) -> Vec<FocusHandle> {
+        match self.page {
+            Page::Instances => self.instances.focus_handles(cx),
+            Page::History => self.history.focus_handles(window, cx),
+            _ => Vec::new(),
+        }
     }
 
     /// Move focus to the open page if the control that had it is gone. Focus
     /// anywhere else is the owner's choice, so leave it there.
     fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let history_gone = !self.history.has_focus(window, cx)
-            && self.history_focus.iter().any(|h| h.is_focused(window));
-        let page_gone = self.page_count() < 3
-            && [&self.inspect[1], &self.focus[2]]
-                .iter()
-                .any(|h| h.is_focused(window));
-        if page_gone {
-            self.removed = true;
+        let focused = |handles: &[FocusHandle]| handles.iter().any(|h| h.is_focused(window));
+        let content_gone = focused(&self.page_focus) && !focused(&self.page_handles(window, cx));
+        let pages = self.pages();
+        let page_gone = [Page::Instances, Page::History].into_iter().find(|page| {
+            !pages.contains(page)
+                && (self.focus(*page).is_focused(window)
+                    || *page == Page::History && self.inspect[1].is_focused(window))
+        });
+        if page_gone.is_some() {
+            self.removed = page_gone;
             self.scroll.set_offset(Default::default());
         }
-        if history_gone || page_gone {
-            window.focus(&self.focus[self.page], cx);
-            self.awaiting_filter = self.page == 2;
+        if content_gone || page_gone.is_some() {
+            window.focus(self.focus(self.page), cx);
+            self.awaiting_filter = self.page == Page::History;
         }
         // Once the filter exists, the page has focus for itself.
-        self.awaiting_filter &= !self.history.shown() && self.focus[2].is_focused(window);
+        self.awaiting_filter &=
+            !self.history.shown() && self.focus(Page::History).is_focused(window);
     }
 }
 
@@ -389,7 +447,10 @@ impl Render for Workspace {
         let status = panel::Status::new(&self.observation, p);
         let connection = self.observation.connection();
         // Without access, the announcement is all that the page shows.
-        let (content, announcement) = if self.page != 2 {
+        let (content, announcement) = if self.page == Page::Instances {
+            let (panel, announcement) = self.instances_panel(&status, window, cx);
+            (Some(panel), announcement)
+        } else if self.page != Page::History {
             let panel = self.panel(&status, p, cx).into_any_element();
             (Some(panel), self.announcement(&status))
         } else if matches!(connection, Connection::Denied | Connection::Incompatible) {
@@ -412,7 +473,7 @@ impl Render for Workspace {
         } else {
             live.flex_1().p(px(theme::GUTTER))
         };
-        self.history_focus = self.history.focus_handles(window, cx);
+        self.page_focus = self.page_handles(window, cx);
         div()
             .size_full()
             .flex()
@@ -422,13 +483,13 @@ impl Render for Workspace {
             // Use the same two-step Escape behavior as the search field.
             .capture_action(
                 cx.listener(|this, _: &gpui_kit::base::actions::Cancel, w, cx| {
-                    if this.page == 2 {
+                    if this.page == Page::History {
                         this.escape_history(w, cx);
                     }
                 }),
             )
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.page != 2 {
+                if this.page != Page::History {
                     return;
                 }
                 match event.keystroke.key.as_str() {
@@ -441,8 +502,8 @@ impl Render for Workspace {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let n = this.page_count();
-                if this.page != 2 {
+                // A table scrolls itself.
+                if this.page != Page::History && !this.instances.shows_rows() {
                     let scroll = &this.scroll;
                     let offset = scroll.offset();
                     let height = scroll.bounds().size.height;
@@ -462,8 +523,8 @@ impl Render for Workspace {
                     }
                 }
                 match event.keystroke.key.as_str() {
-                    "up" => this.select((this.page + n - 1) % n, window, cx),
-                    "down" => this.select((this.page + 1) % n, window, cx),
+                    "up" => this.step(-1, window, cx),
+                    "down" => this.step(1, window, cx),
                     _ => return,
                 }
                 cx.stop_propagation();

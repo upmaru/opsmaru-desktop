@@ -3,6 +3,7 @@
 mod channels;
 mod discovery;
 mod history;
+mod instances;
 mod runtime;
 mod transport;
 mod watch;
@@ -11,27 +12,36 @@ use channels::{Channels, Event as Frame, Topic};
 use discovery::{Endpoint, Error};
 use futures_util::{SinkExt, StreamExt};
 use history::History;
-use observation::{Access, AccessSource, Event, Observation, Product, Update};
+use instances::Change;
+use observation::{
+    Access, AccessSource, Event, InstanceState, Instances, Observation, Outdated, Page, Product,
+    Roster, Update,
+};
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     sync::watch as signal,
     time::{Instant, sleep_until, timeout},
 };
-use tokio_tungstenite::tungstenite::{Message, protocol::frame::coding::CloseCode};
+use tokio_tungstenite::tungstenite::{
+    Error as SocketError, Message, protocol::frame::coding::CloseCode,
+};
 use transport::{Failure, Socket};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Interest {
     window: bool,
     menu: bool,
-    history: bool,
+    page: Page,
 }
 impl Interest {
     fn runtime(self) -> bool {
         self.window || self.menu
     }
     fn access(self) -> bool {
-        self.window && self.history
+        self.window && self.page == Page::History
+    }
+    fn instances(self) -> bool {
+        self.window && self.page == Page::Instances
     }
 }
 
@@ -53,11 +63,12 @@ impl Client {
         obs.begin();
         obs
     }
-    pub fn window(&self, visible: bool, history: bool) {
+    /// Report the open page. The adapter reads only what that page shows.
+    pub fn window(&self, visible: bool, page: Page) {
         self.0.send_if_modified(|v| {
             let old = *v;
             v.window = visible;
-            v.history = history;
+            v.page = page;
             old != *v
         });
     }
@@ -84,10 +95,15 @@ pub fn start() -> (Client, async_channel::Receiver<Update>) {
         .map(|s| s.into_string().unwrap_or_default())
         .collect::<Vec<_>>();
     let selection = discovery::select(&args, None, &env, &std::env::home_dir().unwrap_or_default());
-    launch(selection.map(|path| discovery::system_alias(&path)))
+    // This build cannot enroll, so it holds no certificate to join with.
+    launch(selection.map(|path| discovery::system_alias(&path)), false)
 }
 
-fn launch(selection: Result<PathBuf, Error>) -> (Client, async_channel::Receiver<Update>) {
+/// `workloads` says that the app has a certificate the server may trust.
+fn launch(
+    selection: Result<PathBuf, Error>,
+    workloads: bool,
+) -> (Client, async_channel::Receiver<Update>) {
     let (tx, rx) = signal::channel(Interest::default());
     let (out, updates) = async_channel::bounded(1);
     let selected = selection.as_ref().ok().cloned();
@@ -100,10 +116,11 @@ fn launch(selection: Result<PathBuf, Error>) -> (Client, async_channel::Receiver
                 observation: obs,
                 detail: "Invalid state directory selection".into(),
                 access: None,
+                instances: None,
             });
             return;
         };
-        let mut driver = Driver::new(state, out);
+        let mut driver = Driver::new(state, out, workloads);
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -127,10 +144,19 @@ struct Driver {
     access_denied: Option<Endpoint>,
     joined: bool,
     retry: u64,
+    workloads: bool,
+    roster: Roster,
+    /// How the server refused the list. Shown until it answers otherwise.
+    refusal: Option<InstanceState>,
+    /// Whether the server has admitted this app to the list before.
+    trusted: bool,
+    /// The list ended the connection by its size. Not joined again until the
+    /// owner opens the page again.
+    oversized: bool,
 }
 
 impl Driver {
-    fn new(state: PathBuf, out: async_channel::Sender<Update>) -> Self {
+    fn new(state: PathBuf, out: async_channel::Sender<Update>, workloads: bool) -> Self {
         let obs = Observation::new(Product::Macus, state.display().to_string());
         Self {
             state,
@@ -143,13 +169,48 @@ impl Driver {
             access_denied: None,
             joined: false,
             retry: 1,
+            workloads,
+            roster: Roster::default(),
+            refusal: None,
+            trusted: false,
+            oversized: false,
         }
+    }
+    /// Follow the owner's view. A list nobody sees is dropped, so that it
+    /// cannot return as if it were current.
+    fn follow(&mut self, interest: Interest) {
+        self.interest = interest;
+        if !interest.instances() {
+            self.roster = Roster::default();
+            self.oversized = false;
+        }
+    }
+    fn forget_instances(&mut self) {
+        self.roster = Roster::default();
+        self.refusal = None;
+        self.trusted = false;
+        self.oversized = false;
+    }
+    fn instances(&self) -> Option<Instances> {
+        let state = if !self.workloads {
+            Some(InstanceState::NotConnected)
+        } else {
+            self.refusal
+        };
+        self.interest.instances().then(|| match state {
+            Some(state) => Instances {
+                state,
+                ..Default::default()
+            },
+            None => self.roster.snapshot(),
+        })
     }
     fn publish(&self) {
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
             detail: self.detail.clone(),
             access: self.access.clone(),
+            instances: self.instances(),
         });
     }
     fn apply(&mut self, event: Event) {
@@ -160,6 +221,7 @@ impl Driver {
         self.history = History::default();
         self.access = None;
         self.joined = false;
+        self.forget_instances();
         self.obs.cancel();
         self.apply(event);
         self.detail = why.into();
@@ -251,6 +313,7 @@ impl Driver {
                 }
                 self.history = History::default();
                 self.joined = false;
+                self.forget_instances();
                 self.retry = 1;
                 next = Instant::now();
 
@@ -297,7 +360,7 @@ impl Driver {
                     next = Instant::now();
                 }
             }
-            self.interest = *input.borrow_and_update();
+            self.follow(*input.borrow_and_update());
             if !self.interest.access() {
                 self.access = None;
                 self.history = History::default();
@@ -330,7 +393,7 @@ impl Driver {
                 tokio::select! {
                     changed = input.changed() => {
                         if changed.is_err() { return; }
-                        self.interest = *input.borrow_and_update();
+                        self.follow(*input.borrow_and_update());
                         if !self.interest.runtime() { break Ok(()); }
                         if self.interest.access() {
                             self.update_history(None);
@@ -357,6 +420,10 @@ impl Driver {
             };
             self.joined = false;
             self.history.disconnected();
+            self.roster.disconnected();
+            if self.oversized {
+                self.roster.outdated(Outdated::TooLarge);
+            }
             match result {
                 Ok(()) => {
                     if input.has_changed().is_err() {
@@ -403,6 +470,8 @@ fn backoff(delay: &mut u64) -> Duration {
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a join of the list may take.
+const LIST_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 async fn send(socket: &mut Socket, text: Option<String>) -> Result<(), Failure> {
     if let Some(text) = text {
@@ -418,7 +487,32 @@ impl Driver {
     fn frame(&mut self, event: Frame, endpoint: &Endpoint, access: bool) -> Result<(), Failure> {
         match event {
             Frame::Retry => return Err(Failure::Transient),
-            Frame::Incompatible => return Err(Failure::Protocol),
+            // Only the page is affected. The session leaves the topic.
+            Frame::Incompatible(Topic::Instances) => {
+                self.refusal = None;
+                self.roster.outdated(Outdated::Incompatible);
+            }
+            Frame::Denied(Topic::Instances) => {
+                self.refusal = Some(if self.trusted {
+                    InstanceState::Removed
+                } else {
+                    InstanceState::NotConnected
+                });
+                self.roster = Roster::default();
+            }
+            Frame::Instances(change) => {
+                self.refusal = None;
+                self.trusted |= change != Change::Lost;
+                match change {
+                    Change::Complete(instances) => self.roster.complete(instances),
+                    Change::Upsert(instances) => self.roster.upsert(instances),
+                    Change::Remove(keys) => self.roster.remove(&keys),
+                    Change::Pending => self.roster.pending(),
+                    Change::Outdated(why) => self.roster.outdated(why),
+                    Change::Lost => self.roster.outdated(Outdated::Interrupted),
+                }
+            }
+            Frame::Incompatible(_) => return Err(Failure::Protocol),
             Frame::Denied(Topic::Runtime) => return Err(Failure::Refused),
             Frame::Denied(Topic::Access) => {
                 self.access_denied = Some(endpoint.clone());
@@ -474,6 +568,15 @@ impl Driver {
         let runtime_deadline = Instant::now() + REQUEST_TIMEOUT;
         let mut access_deadline = runtime_deadline;
         let mut access = false;
+        // The list has its own deadline and backoff. Losing it leaves the
+        // rest of the session alone.
+        let mut listing = false;
+        let mut list_deadline = runtime_deadline;
+        let mut list_retry = 1;
+        let mut rejoin: Option<Instant> = None;
+        // After an unsupported message, ask again when the owner opens the
+        // page again. A refusal lasts until a new connection.
+        let mut blocked = self.oversized;
         send(&mut socket, channels.subscribe(Topic::Runtime)).await?;
         loop {
             let want = self.interest.access() && self.access_denied.is_none();
@@ -493,18 +596,34 @@ impl Driver {
                 }
                 self.publish();
             }
+            blocked &= self.interest.instances();
+            let want = self.interest.instances() && self.workloads && !blocked;
+            if want != listing {
+                listing = want;
+                rejoin = None;
+                if want {
+                    list_deadline = Instant::now() + LIST_TIMEOUT;
+                    send(&mut socket, channels.subscribe(Topic::Instances)).await?;
+                } else {
+                    send(&mut socket, channels.leave(Topic::Instances)).await?;
+                }
+                self.publish();
+            }
             tokio::select! {
                 changed = input.changed() => {
-                    self.interest = *input.borrow_and_update();
+                    self.follow(*input.borrow_and_update());
                     if changed.is_err() || !self.interest.runtime() {
+                        send(&mut socket, channels.leave(Topic::Instances)).await?;
                         send(&mut socket, channels.leave(Topic::Access)).await?;
                         send(&mut socket, channels.leave(Topic::Runtime)).await?;
                         return Ok(());
                     }
                     if self.interest.access() && self.access_denied.is_some() {
                         self.update_history(None);
-                        self.publish();
                     }
+                    // The view forgets a page it leaves, and a refused topic
+                    // sends nothing that would show it again.
+                    self.publish();
                 }
                 _ = files.changed() => {
                     files.arm(&self.state).map_err(|_| Failure::Transient)?;
@@ -516,6 +635,17 @@ impl Driver {
                 }
                 _ = sleep_until(runtime_deadline), if channels.joining(Topic::Runtime) => return Err(Failure::Transient),
                 _ = sleep_until(access_deadline), if channels.joining(Topic::Access) => return Err(Failure::Transient),
+                _ = sleep_until(list_deadline), if channels.joining(Topic::Instances) => {
+                    send(&mut socket, channels.leave(Topic::Instances)).await?;
+                    self.roster.outdated(Outdated::Interrupted);
+                    rejoin = Some(Instant::now() + backoff(&mut list_retry));
+                    self.publish();
+                }
+                _ = sleep_until(rejoin.unwrap_or(list_deadline)), if rejoin.is_some() => {
+                    rejoin = None;
+                    list_deadline = Instant::now() + LIST_TIMEOUT;
+                    send(&mut socket, channels.subscribe(Topic::Instances)).await?;
+                }
                 _ = sleep_until(heartbeat) => {
                     let beat = channels.heartbeat().ok_or(Failure::Transient)?;
                     send(&mut socket, Some(beat)).await?;
@@ -528,13 +658,31 @@ impl Driver {
                         Some(Ok(Message::Close(Some(frame))))
                             if matches!(frame.code, CloseCode::Normal | CloseCode::Policy) => return Err(Failure::Refused),
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                        // Only the list can be this large. Reconnect without
+                        // it, or it would end every connection.
+                        Some(Err(SocketError::Capacity(_))) if listing => {
+                            self.oversized = true;
+                            return Err(Failure::Transient);
+                        }
                         _ => return Err(Failure::Transient),
                     };
                     let Some(event) = channels.receive(&text) else {
                         if channels.protocol_error() { return Err(Failure::Protocol); }
                         continue;
                     };
+                    match event {
+                        Frame::Instances(Change::Lost) => {
+                            rejoin = Some(Instant::now() + backoff(&mut list_retry));
+                        }
+                        Frame::Denied(Topic::Instances) | Frame::Incompatible(Topic::Instances) => {
+                            blocked = true;
+                        }
+                        _ => {}
+                    }
                     self.frame(event, endpoint, access)?;
+                    if self.roster.is_current() {
+                        list_retry = 1;
+                    }
                     self.publish();
                 }
             }
@@ -542,5 +690,7 @@ impl Driver {
     }
 }
 
+#[cfg(test)]
+mod instances_tests;
 #[cfg(test)]
 mod tests;

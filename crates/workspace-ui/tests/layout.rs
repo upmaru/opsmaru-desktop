@@ -383,6 +383,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
                     source: AccessSource::Saved,
                     ..Default::default()
                 }),
+                instances: None,
             },
             cx,
         )

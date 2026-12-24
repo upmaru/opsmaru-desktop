@@ -1,6 +1,6 @@
 use super::Workspace;
 use gpui_kit::{TestAppContext, VisualTestContext};
-use observation::{Event, Health, Observation, PROTOCOL, Product, Snapshot};
+use observation::{Event, Health, Observation, PROTOCOL, Page, Product, Snapshot};
 
 pub(super) fn observe(event: Event) -> Observation {
     let mut obs = Observation::new(Product::Macus, "Test installation");
@@ -200,6 +200,7 @@ fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
                 observation: status(Health::Ready),
                 detail: "Upgrade · verifying · Instance access closed".into(),
                 access: None,
+                instances: None,
             },
             cx,
         )
@@ -208,15 +209,15 @@ fn keyboard_selection_survives_status_refresh(cx: &mut TestAppContext) {
     assert!(updated.contains("Instance access closed"));
     assert!(updated.contains("Connected. Service health: Ready. Freshness: Current."));
     window.update(|w, app| {
-        assert_eq!(view.read(app).page, 1);
-        assert!(view.read(app).focus[1].is_focused(w));
+        assert_eq!(view.read(app).page, Page::Connection);
+        assert!(view.read(app).focus(Page::Connection).is_focused(w));
     });
     view.update(window, |v, cx| v.replace(observe(Event::Denied), cx));
     let denied = tree(window);
     assert!(denied.contains("Access denied") && !denied.contains("Host A"));
     assert!(!denied.contains("Instance access closed") && !denied.contains("Status only"));
     window.simulate_keystrokes("up");
-    window.update(|w, app| assert!(view.read(app).focus[0].is_focused(w)));
+    window.update(|w, app| assert!(view.read(app).focus(Page::Overview).is_focused(w)));
 }
 
 #[gpui_kit::test]
@@ -245,6 +246,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
                     ]
                     .into(),
                 }),
+                instances: None,
             },
             cx,
         )
@@ -279,6 +281,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
                 observation: observe(Event::Denied),
                 detail: "Authorization refused".into(),
                 access: None,
+                instances: None,
             },
             cx,
         )
@@ -317,11 +320,11 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     });
     w.simulate_accessibility_activation();
     assert!(tree(w).contains("Access history"));
-    for (index, key) in [(1, "enter"), (2, "space")] {
+    for (page, key) in [(Page::Connection, "enter"), (Page::History, "space")] {
         w.update(|w, cx| w.focus_next(cx));
-        w.update(|w, cx| assert!(view.read(cx).focus[index].is_focused(w)));
+        w.update(|w, cx| assert!(view.read(cx).focus(page).is_focused(w)));
         activate(w, key);
-        w.update(|_, cx| assert_eq!(view.read(cx).page, index));
+        w.update(|_, cx| assert_eq!(view.read(cx).page, page));
     }
     view.update(w, |v, cx| {
         v.receive(
@@ -333,6 +336,7 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
                     context: Default::default(),
                     rows: vec![sample_row("a", "GET", "/prior")].into(),
                 }),
+                instances: None,
             },
             cx,
         )
@@ -347,18 +351,18 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
         "{labels}"
     );
     assert!(!labels.contains("Access history") && !labels.contains("/prior"));
-    assert_eq!(calls.borrow().last(), Some(&(false, false)));
+    assert_eq!(calls.borrow().last(), Some(&(false, Page::Overview)));
     w.update(|w, cx| {
-        assert!(view.read(cx).focus[0].is_focused(w));
+        assert!(view.read(cx).focus(Page::Overview).is_focused(w));
         assert!(view.read(cx).history.blocked());
     });
     w.simulate_keystrokes("up");
     assert!(!tree(w).contains("History is unavailable"));
-    w.update(|_, cx| assert_eq!(view.read(cx).page, 1));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Connection));
     w.update(|w, cx| w.focus_next(cx));
-    w.update(|w, cx| assert!(view.read(cx).focus[0].is_focused(w)));
+    w.update(|w, cx| assert!(view.read(cx).focus(Page::Overview).is_focused(w)));
     activate(w, "enter");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
 }
 
 #[cfg(debug_assertions)]
@@ -557,7 +561,7 @@ fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestA
     w.simulate_resize(size(px(800.), px(540.)));
     let labels = tree(w);
     assert!(labels.contains("View connection") && labels.contains("View history"));
-    assert_eq!(&*calls.borrow(), &[(true, false)]);
+    assert_eq!(&*calls.borrow(), &[(true, Page::Overview)]);
     let tab = |w: &mut VisualTestContext, n| {
         for _ in 0..n {
             w.update(|w, cx| w.focus_next(cx));
@@ -582,14 +586,19 @@ fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestA
     tree(w);
     let button = w.debug_bounds("View history").unwrap();
     assert!(button.bottom() < px(540.));
-    assert!(!calls.borrow().iter().any(|&(_, history)| history));
+    assert!(
+        !calls
+            .borrow()
+            .iter()
+            .any(|&(_, page)| page == Page::History)
+    );
     w.simulate_click(button.center(), Default::default());
     let history = tree(w);
     assert!(
         history.contains("Local workspace, Access history, Unverified")
             && history.contains("Checking access")
     );
-    assert_eq!(calls.borrow().last(), Some(&(true, true)));
+    assert_eq!(calls.borrow().last(), Some(&(true, Page::History)));
     w.simulate_keystrokes("escape");
     tree(w);
     tab(w, 4);
@@ -604,11 +613,11 @@ fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestA
     });
     let labels = tree(w);
     assert!(!labels.contains("View history") && labels.contains("History is unavailable"));
-    w.update(|w, cx| assert!(view.read(cx).focus[0].is_focused(w)));
+    w.update(|w, cx| assert!(view.read(cx).focus(Page::Overview).is_focused(w)));
     tab(w, 2);
     activate(w, "enter");
     assert!(tree(w).contains("Local workspace, Connection, Unverified"));
-    assert_eq!(calls.borrow().last(), Some(&(false, false)));
+    assert_eq!(calls.borrow().last(), Some(&(false, Page::Connection)));
 }
 
 /// The name, role and heading level of every node assistive technology reads.
@@ -675,6 +684,7 @@ fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
             let view = cx.new(|cx| {
                 let mut view = Workspace::new(start(), w, cx);
                 view.bind(w, cx, |_, _| {});
+                view.offer_instances(|| {}, cx);
                 view
             });
             workspace = Some(view.clone());
@@ -685,27 +695,29 @@ fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
         w.simulate_resize(size(px(800.), px(540.)));
         let pages: &[_] = match product {
             Product::Macus => &[
-                ("Overview", "Runtime overview"),
-                ("Connection", "Connection"),
-                ("Access history", "Access history"),
+                (Page::Overview, "Runtime overview"),
+                (Page::Instances, "Instances"),
+                (Page::Connection, "Connection"),
+                (Page::History, "Access history"),
             ],
             Product::Omacus => &[
-                ("Overview", "Service overview"),
-                ("Connection", "Connection"),
+                (Page::Overview, "Service overview"),
+                (Page::Connection, "Connection"),
             ],
         };
-        for (index, (page, title)) in pages.iter().enumerate() {
+        for &(page, title) in pages {
             for (obs, target) in &states {
                 workspace.update(w, |v, cx| v.replace(obs.clone(), cx));
-                w.update(|w, cx| workspace.update(cx, |v, cx| v.select(index, w, cx)));
+                w.update(|w, cx| workspace.update(cx, |v, cx| v.select(page, w, cx)));
                 let tree = tree(w);
                 let nodes = nodes(&tree);
+                let page = super::label(page);
                 let at = format!("{product:?} {page} {:?}", obs.connection());
                 let named = |role: &str, level| {
                     let found = nodes.iter().filter(|n| n.0 == role && n.2 == level);
                     found.map(|n| n.1.as_str()).collect::<Vec<_>>()
                 };
-                assert_eq!(named("Heading", Some(1)), [*title], "{at}");
+                assert_eq!(named("Heading", Some(1)), [title], "{at}");
                 assert_eq!(named("Heading", None), [super::name(product)], "{at}");
                 let groups = named("Group", None);
                 let context = format!("Local workspace, {page}, {target}");

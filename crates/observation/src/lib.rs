@@ -3,6 +3,9 @@
 
 use std::sync::{Arc, OnceLock};
 
+mod instances;
+pub use instances::*;
+
 /// Internal observation schema version, independent of product wire protocols.
 pub const PROTOCOL: u16 = 1;
 
@@ -39,6 +42,16 @@ pub enum Freshness {
     Unavailable,
     Current,
     Stale,
+}
+
+/// The open page. Adapters read only what it shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Overview,
+    Instances,
+    Connection,
+    History,
 }
 
 /// A complete observation. The principal and target must be verified identifiers.
@@ -292,6 +305,8 @@ pub struct Update {
     pub observation: Observation,
     pub detail: String,
     pub access: Option<Access>,
+    /// Present only while the instances page asks for it.
+    pub instances: Option<Instances>,
 }
 
 #[cfg(test)]

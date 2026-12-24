@@ -1,7 +1,7 @@
-//! Replays the ten design review scenarios, then the first connection, in both
-//! appearances. Checks the text, icon and colors of each state, that the
-//! wording is the one the workspace had before the Upmaru colors, and that
-//! each change is announced once.
+//! Replays the design review's ten connection scenarios, then the first
+//! connection, in both appearances. Checks the text, icon and colors of each
+//! state, that the wording is the one the workspace had before the Upmaru
+//! colors, and that each change is announced once.
 //!
 //! Colors come from `tokens.json` rather than the palette. Painted quads are
 //! checked on every platform. Text and icon pixels need GPUI's headless
@@ -67,7 +67,8 @@ const fn state(
     }
 }
 
-/// The review scenarios in their order, then the state none of them shows.
+/// The review's connection scenarios in order, then the state none of them
+/// shows.
 const STATES: [State; 12] = [
     state("Healthy", "Connected", "Current", READY, OK, SUCCESS),
     state(
@@ -170,6 +171,7 @@ fn update(state: &State) -> Update {
         observation,
         detail: String::new(),
         access: None,
+        instances: None,
     }
 }
 
@@ -201,6 +203,7 @@ fn build(window: &mut Window, cx: &mut gpui_kit::App) -> Views {
     let workspace = cx.new(|cx| {
         let mut view = Workspace::new(update(&STATES[0]).observation, window, cx);
         view.bind(window, cx, |_, _| {});
+        view.offer_instances(|| {}, cx);
         view
     });
     let desktop = cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
@@ -441,6 +444,7 @@ impl Check<'_> {
         // The page in the sidebar, and its card on Overview.
         let history = if self.page == "Overview" { 2 } else { 1 };
         assert_eq!(count("icons/rotate-ccw-clock.svg"), history, "{at}");
+        assert_eq!(count("icons/boxes.svg"), 1, "{at}: {icons:?}");
 
         // GPUI slices one rounded quad into several, each filling or bordering.
         let badge = screen.bounds("connection-badge");
@@ -529,11 +533,14 @@ impl Check<'_> {
 fn main() {
     let names: Vec<_> = STATES.iter().map(|s| s.scenario).collect();
     let review: Vec<_> = sample::SCENARIOS.iter().map(|s| s.0).collect();
-    assert_eq!(
-        names[..review.len()],
-        review,
-        "every review scenario, in order"
-    );
+    assert_eq!(names[..11], review[..11], "every connection, in order");
+    // The other scenarios repeat Healthy on these pages.
+    let healthy = sample::sample(sample::Scenario::Healthy);
+    for (name, scenario) in &sample::SCENARIOS[11..] {
+        let update = sample::sample(*scenario);
+        let same = format!("{:?}", update.observation) == format!("{:?}", healthy.observation);
+        assert!(same && update.detail == healthy.detail, "{name}");
+    }
 
     // `initialize` registers the bundled fonts, as the launcher does.
     let text = gpui_kit::platform::current_platform(true).text_system();
@@ -543,11 +550,13 @@ fn main() {
     for page in ["Overview", "Connection"] {
         let mut screen = Screen::open(text.clone());
         if page == "Connection" {
-            let down = Keystroke::parse("down").unwrap();
-            screen.w.simulate_keystrokes("down");
+            // Past Instances.
+            screen.w.simulate_keystrokes("down down");
             if let Some(r) = &mut renderer {
                 r.window(|_, w, cx| {
-                    w.dispatch_keystroke(down, cx);
+                    for _ in 0..2 {
+                        w.dispatch_keystroke(Keystroke::parse("down").unwrap(), cx);
+                    }
                 });
             }
         }

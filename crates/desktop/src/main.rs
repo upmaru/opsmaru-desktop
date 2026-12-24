@@ -54,8 +54,8 @@ fn main() {
             cx.new(|cx| {
                 let mut view = Workspace::new(initial, window, cx);
                 view.present(installation, cx);
-                view.bind(window, cx, move |visible, history| {
-                    client.window(visible, history)
+                view.bind(window, cx, move |visible, page| {
+                    client.window(visible, page)
                 });
                 cx.spawn(async move |view, cx| {
                     while let Ok(update) = updates.recv().await {

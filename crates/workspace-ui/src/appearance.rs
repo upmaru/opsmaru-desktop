@@ -187,6 +187,7 @@ mod tests {
         assets::Assets,
         component::{IconNamed, Theme},
     };
+    use observation::Page;
     use std::sync::Arc;
 
     #[test]
@@ -331,8 +332,8 @@ mod tests {
             tree(window);
             window.update(|w, cx| {
                 let view = content.read(cx);
-                assert_eq!(view.page, 1);
-                assert!(view.focus[1].is_focused(w));
+                assert_eq!(view.page, Page::Connection);
+                assert!(view.focus(Page::Connection).is_focused(w));
                 assert_eq!(view.scroll.offset(), offset);
             });
         }
@@ -444,8 +445,8 @@ mod tests {
         window.update(|w, cx| {
             assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
             assert_eq!(palette(cx).canvas, 0x0e131f);
-            assert_eq!(content.read(cx).page, 1);
-            assert!(content.read(cx).focus[1].is_focused(w));
+            assert_eq!(content.read(cx).page, Page::Connection);
+            assert!(content.read(cx).focus(Page::Connection).is_focused(w));
         });
         for (i, expected) in [(1, Choice::Light), (2, Choice::Dark), (0, Choice::System)] {
             window.update(|w, cx| w.focus(&desktop.read(cx).focus[i].clone(), cx));
@@ -473,7 +474,7 @@ mod tests {
                     expected.resolve(Some(w.appearance()))
                 );
                 assert_eq!(view.content, content);
-                assert_eq!(content.read(cx).page, 1);
+                assert_eq!(content.read(cx).page, Page::Connection);
             });
         }
     }

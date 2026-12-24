@@ -25,6 +25,8 @@ macro_rules! extra {
 }
 
 extra!(
+    // Instances
+    Boxes,
     // Access history
     RotateCcwClock,
     // This Mac / this Linux device
