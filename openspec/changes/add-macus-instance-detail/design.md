@@ -57,7 +57,7 @@ A snapshot replaces the last one. The app keeps no history.
 
 A missing value is a dash, never zero.
 
-**Process tree.** Use the table that the list uses, with Name, PID, CPU time, Memory and Started. Kit's own tree has no columns. Indent a child under its parent, in PID order among siblings, so that rows do not jump as usage changes. Stop indenting after eight levels. The accessible row label gives the level and the parent's name. A process whose parent is not listed is a root. The snapshot is not taken at one instant, so also break any parent loop.
+**Process tree.** Use the table that the list uses, with Name, PID, CPU time, Memory and Started. Kit's own tree has no columns. Indent a child under its parent, in PID order among siblings, so that rows do not jump as usage changes. The tree is always fully expanded, with no filter, sorting or collapsing. Stop indenting after eight levels. The accessible row label gives the level and the parent's name. A process whose parent is not listed is a root. The snapshot is not taken at one instant, so also break any parent loop.
 
 Show CPU time rather than a percentage for each process. A snapshot has no timestamp to divide by.
 
@@ -155,7 +155,7 @@ In a working directory, the same rules apply to the path as one argument, so `/s
 
 ### 7. Agents come later
 
-Macus plans to group processes that look like coding agents, such as `claude` or `codex`. **Leave it out of this change.** It needs an editable list of names, and the app has no settings page to edit it. It also has to match on arguments, which this change keeps out of the table. The tree is useful without it, and the matching can be added on top without another server message.
+Macus plans to group processes that look like coding agents, such as `claude` or `codex`. **This change leaves that out.** It needs an editable list of names, and the app has no settings page to edit it. It also has to match on arguments, which this change keeps out of the table. The tree is useful without it, and the matching can be added on top without another server message.
 
 ## Macus
 
