@@ -6,11 +6,13 @@ use crate::{
     identity::{Identity, Store},
     transport,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use observation::ConnectFailure;
 use std::{path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     sync::oneshot,
+    task::JoinSet,
     time::timeout,
 };
 
@@ -28,7 +30,7 @@ pub struct TokenRequest {
 }
 
 /// How the host application gets a token from the selected Macus. This crate
-/// cannot issue one itself. Dropping a reply stops the request.
+/// cannot issue one itself. Every reply must arrive within a deadline.
 #[derive(Clone)]
 pub struct Tokens {
     /// Write a token to the requested file and answer with its ID.
@@ -40,6 +42,8 @@ pub struct Tokens {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Failed(ConnectFailure),
+    /// Macus trusts the certificate. Connect again and ask for the list.
+    Accepted,
     /// Connect again and ask for the list. If Macus refuses, this is why.
     Verify(ConnectFailure),
 }
@@ -54,19 +58,27 @@ enum Sent {
     Unknown,
 }
 
-/// An attempt under way. Dropping it cancels the attempt and its answer.
+/// An attempt under way. Dropping it cancels the attempt and its answer. The
+/// task still revokes a token it got.
 pub struct Attempt {
     _cancel: oneshot::Sender<()>,
     answer: oneshot::Receiver<Answer>,
 }
 
 impl Attempt {
-    pub fn start(store: Store, tokens: Tokens, state: PathBuf, endpoint: Endpoint) -> Self {
+    /// The task runs in `tasks`, apart from the connection, so that losing
+    /// one cannot leave a token behind unrevoked.
+    pub fn start(
+        tasks: &mut JoinSet<()>,
+        store: Store,
+        tokens: Tokens,
+        state: PathBuf,
+        endpoint: Endpoint,
+    ) -> Self {
         let (cancel, cancelled) = oneshot::channel();
         let (send, answer) = oneshot::channel();
-        // Apart from the connection, so that losing one cannot leave a token
-        // behind unrevoked.
-        tokio::spawn(async move {
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(async move {
             let _ = send.send(attempt(store, tokens, state, endpoint, cancelled).await);
         });
         Self {
@@ -101,17 +113,19 @@ async fn attempt(
         fingerprint: identity.fingerprint(),
         output: file.path.clone(),
     };
-    let issued = tokio::select! {
-        _ = &mut cancelled => return Answer::Failed(ConnectFailure::Refused),
-        issued = (tokens.issue)(request) => issued,
-    };
-    let id = match issued {
+    // Not stopped when cancelled. Only a finished helper can no longer write
+    // the file, and only its ID can revoke the token.
+    let id = match (tokens.issue)(request).await {
         Ok(id) => id,
         Err(why) => return Answer::Failed(why),
     };
-    let sent = match file.take() {
+    let token = file
+        .take()
+        .filter(|token| names(token, &endpoint.fingerprint));
+    let sent = match token {
         Some(token) => tokio::select! {
             biased;
+            // The request may be under way. Nobody reads this answer.
             _ = &mut cancelled => Sent::Unknown,
             sent = redeem(&endpoint, &identity, &token) => sent,
         },
@@ -122,12 +136,23 @@ async fn attempt(
         (tokens.revoke)(state, id).await;
     }
     match sent {
-        Sent::Status(200..300) | Sent::Unknown => Answer::Verify(ConnectFailure::Refused),
+        Sent::Status(200..300) => Answer::Accepted,
+        Sent::Unknown => Answer::Verify(ConnectFailure::Refused),
         // Macus holds this certificate already. It answers the same for one
         // it trusts with workloads and one it trusts for Docker only.
         Sent::Status(409) => Answer::Verify(ConnectFailure::DockerOnly),
         Sent::Status(_) | Sent::No => Answer::Failed(ConnectFailure::Refused),
     }
+}
+
+/// Whether the token is for the server with this certificate. The helper reads
+/// the publication itself, which may have changed since the click.
+fn names(token: &str, fingerprint: &str) -> bool {
+    STANDARD
+        .decode(token)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|token| token["fingerprint"] == *fingerprint)
 }
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });

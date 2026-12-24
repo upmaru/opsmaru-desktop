@@ -25,6 +25,7 @@ use observation::{
 use std::{path::PathBuf, time::Duration};
 use tokio::{
     sync::watch as signal,
+    task::JoinSet,
     time::{Instant, sleep_until, timeout},
 };
 use tokio_tungstenite::tungstenite::{
@@ -135,7 +136,12 @@ fn launch(
             driver.stop("Cannot start observation worker", Event::Offline);
             return;
         };
-        rt.block_on(driver.run(rx));
+        rt.block_on(async {
+            driver.run(rx).await;
+            // Cancel an attempt, but let it revoke its token.
+            driver.attempt = None;
+            while driver.tasks.join_next().await.is_some() {}
+        });
     });
     (Client(tx, selected), updates)
 }
@@ -160,9 +166,11 @@ struct Driver {
     /// The last request to connect that was seen.
     asked: u64,
     attempt: Option<Attempt>,
+    /// Attempts, including cancelled ones that still clean up.
+    tasks: JoinSet<()>,
     /// An attempt ended and the next join decides. If it is refused, this is
     /// what the owner reads.
-    verifying: Option<ConnectFailure>,
+    verifying: Option<InstanceState>,
     /// How many short sessions with the certificate in a row the server
     /// closed.
     closes: u32,
@@ -201,6 +209,7 @@ impl Driver {
             presented: Err(Refusal::Missing),
             asked: 0,
             attempt: None,
+            tasks: JoinSet::new(),
             verifying: None,
             closes: 0,
             roster: Roster::default(),
@@ -224,13 +233,15 @@ impl Driver {
     }
     /// Start the one attempt that the owner asked for, if the page offers it.
     fn enroll(&mut self) {
+        // The owner may have left the page since the click.
         let offered = matches!(
-            self.instances().map(|instances| instances.state),
-            Some(InstanceState::NotConnected | InstanceState::Failed(_) | InstanceState::Removed)
+            self.list().state,
+            InstanceState::NotConnected | InstanceState::Failed(_) | InstanceState::Removed
         );
         if let Some(endpoint) = self.endpoint.clone().filter(|_| offered) {
             self.refusal = None;
             self.attempt = Some(Attempt::start(
+                &mut self.tasks,
                 self.store.clone(),
                 self.tokens.clone(),
                 self.state.clone(),
@@ -246,8 +257,13 @@ impl Driver {
                 self.refusal = Some(InstanceState::Failed(why));
                 false
             }
+            Answer::Accepted => {
+                self.trusted = true;
+                self.verifying = Some(InstanceState::Removed);
+                true
+            }
             Answer::Verify(why) => {
-                self.verifying = Some(why);
+                self.verifying = Some(InstanceState::Failed(why));
                 true
             }
         }
@@ -258,6 +274,8 @@ impl Driver {
         self.presented = identity.as_ref().map(|_| ()).map_err(|why| *why);
         if self.presented.is_err() {
             self.verifying = None;
+        } else if self.refusal == Some(InstanceState::Failed(ConnectFailure::Identity)) {
+            self.refusal = None;
         }
         identity.ok()
     }
@@ -271,9 +289,10 @@ impl Driver {
         self.closes = 0;
     }
     fn instances(&self) -> Option<Instances> {
-        if !self.interest.instances() {
-            return None;
-        }
+        self.interest.instances().then(|| self.list())
+    }
+    /// What the page would show.
+    fn list(&self) -> Instances {
         let list = self.roster.snapshot();
         let verifying = self.verifying.is_some() && list.state == InstanceState::Waiting;
         let state = if self.attempt.is_some() || verifying {
@@ -282,15 +301,15 @@ impl Driver {
             refusal
         } else {
             match self.presented {
-                Ok(()) => return Some(list),
+                Ok(()) => return list,
                 Err(Refusal::Missing) => InstanceState::NotConnected,
                 Err(Refusal::Unsafe) => InstanceState::Failed(ConnectFailure::Identity),
             }
         };
-        Some(Instances {
+        Instances {
             state,
             ..Default::default()
-        })
+        }
     }
     fn publish(&self) {
         let _ = self.out.force_send(Update {
@@ -468,7 +487,7 @@ impl Driver {
                 transport::connect(endpoint, identity.as_ref()).await
             };
             tokio::pin!(connect);
-            let mut opened = Instant::now();
+            let mut opened = None;
             let result = loop {
                 tokio::select! {
                     changed = input.changed() => {
@@ -500,7 +519,7 @@ impl Driver {
                     }
                     socket = &mut connect => break match socket {
                         Ok(socket) => {
-                            opened = Instant::now();
+                            opened = Some(Instant::now());
                             self.session(socket, endpoint, &mut input, &mut files).await
                         }
                         Err(error) => Err(error),
@@ -512,6 +531,14 @@ impl Driver {
             self.roster.disconnected();
             if self.oversized {
                 self.roster.outdated(Outdated::TooLarge);
+            }
+            // What the attempt means was up to this connection, if the page
+            // asked. Later the owner may have removed the certificate.
+            if opened.is_some()
+                && !matches!(result, Ok(End::Enrolled))
+                && !self.interest.instances()
+            {
+                self.verifying = None;
             }
             match result {
                 Ok(end) => {
@@ -526,9 +553,13 @@ impl Driver {
                     }
                     next = Instant::now();
                     if end == End::Closed {
+                        // The server trusts something less than before, so
+                        // no earlier reason holds.
+                        self.verifying = None;
+                        self.refusal = None;
                         // Follow a removal at once, but never loop with a
                         // server that keeps closing, even if it answers first.
-                        if opened.elapsed() >= SHORT_SESSION {
+                        if opened.is_some_and(|at| at.elapsed() >= SHORT_SESSION) {
                             self.closes = 0;
                         }
                         next += closed_delay(self.closes);
@@ -613,8 +644,12 @@ impl Driver {
                 self.roster.outdated(Outdated::Incompatible);
             }
             Frame::Denied(Topic::Instances) => {
-                self.refusal = Some(match self.verifying.take() {
-                    Some(why) => InstanceState::Failed(why),
+                // A reconnect does not make the last attempt's reason wrong.
+                let failed = self
+                    .refusal
+                    .filter(|state| matches!(state, InstanceState::Failed(_)));
+                self.refusal = Some(match self.verifying.take().or(failed) {
+                    Some(state) => state,
                     None if self.trusted => InstanceState::Removed,
                     None => InstanceState::NotConnected,
                 });

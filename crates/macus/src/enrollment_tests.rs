@@ -6,15 +6,8 @@ use crate::{
     },
     tests::{Peer, Stream, presented, publish, until},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use observation::{Connection, InstanceState, Page, Update};
-use std::{
-    os::unix::fs::OpenOptionsExt,
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{os::unix::fs::OpenOptionsExt, sync::Mutex};
 
 const ID: &str = "0123456789abcdef";
 const SECRET: &str = "a synthetic secret";
@@ -27,13 +20,13 @@ pub(crate) fn unused() -> Tokens {
     }
 }
 
-fn token() -> String {
+fn token(fingerprint: &str) -> String {
     STANDARD.encode(format!(
-        r#"{{"client_name":"Macus.app","secret":"{SECRET}"}}"#
+        r#"{{"client_name":"Macus.app","fingerprint":"{fingerprint}","secret":"{SECRET}"}}"#
     ))
 }
 
-/// Stands in for the bundled helper.
+/// Stands in for the bundled helper. Like it, reads the publication itself.
 #[derive(Clone, Default)]
 struct Helper {
     calls: Arc<Mutex<Vec<String>>>,
@@ -41,16 +34,7 @@ struct Helper {
     refuse: Option<ConnectFailure>,
     /// Do not answer until this is set.
     held: Option<Arc<tokio::sync::Notify>>,
-    /// A held request was dropped.
-    stopped: Arc<AtomicBool>,
     output: Arc<Mutex<Option<PathBuf>>>,
-}
-
-struct Stopped(Arc<AtomicBool>);
-impl Drop for Stopped {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
-    }
 }
 
 impl Helper {
@@ -64,17 +48,17 @@ impl Helper {
                     helper.record("issue", &request.state, &request.fingerprint);
                     *helper.output.lock().unwrap() = Some(request.output.clone());
                     if let Some(held) = &helper.held {
-                        let _stopped = Stopped(helper.stopped.clone());
                         held.notified().await;
                     }
                     if let Some(why) = helper.refuse {
                         return Err(why);
                     }
+                    let endpoint = crate::discovery::discover(&request.state).ok().unwrap();
+                    let text = format!("{}\n", token(&endpoint.fingerprint));
                     let mut options = std::fs::File::options();
                     let file = options.write(true).create_new(true).mode(0o600);
                     let mut file = file.open(&request.output).unwrap();
-                    std::io::Write::write_all(&mut file, format!("{}\n", token()).as_bytes())
-                        .unwrap();
+                    std::io::Write::write_all(&mut file, text.as_bytes()).unwrap();
                     Ok(ID.into())
                 })
             }),
@@ -87,6 +71,11 @@ impl Helper {
     fn record(&self, what: &str, state: &std::path::Path, value: &str) {
         let call = format!("{what} {} {value}", state.display());
         self.calls.lock().unwrap().push(call);
+    }
+    async fn revoked(&self) {
+        while self.calls.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
     /// The names of the calls so far, and that no token file remains.
     fn calls(&self) -> Vec<String> {
@@ -180,7 +169,7 @@ async fn one_click_enrolls_once_and_lists_instances() {
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"type": "client", "trust_token": token()})
+            serde_json::json!({"type": "client", "trust_token": token(&endpoint.fingerprint)})
         );
         // The token's file is gone before Macus has even answered.
         assert_eq!(helper.calls(), ["issue"]);
@@ -192,7 +181,7 @@ async fn one_click_enrolls_once_and_lists_instances() {
         answer(&mut ws, "list").await;
         // The planned reconnect never looks like a lost connection, and the
         // owner sees only progress until the list arrives.
-        let secrets = [token(), SECRET.into(), endpoint.token.clone()];
+        let secrets = [token(&endpoint.fingerprint), SECRET.into(), endpoint.token.clone()];
         loop {
             let update = updates.recv().await.unwrap();
             let Update { observation, detail, instances, .. } = &update;
@@ -371,6 +360,7 @@ async fn the_token_never_reaches_another_server() {
         let helper = Helper::default();
         let mut endpoint = crate::discovery::discover(&home.state).ok().unwrap();
         endpoint.fingerprint = "00".repeat(32);
+        publish(&home.state, &endpoint);
         let (_cancel, cancelled) = oneshot::channel();
         let store = home.account.store.clone();
         let attempt = attempt(
@@ -387,6 +377,27 @@ async fn the_token_never_reaches_another_server() {
         let (answer, ()) = tokio::join!(attempt, refused);
         assert_eq!(answer, Answer::Failed(ConnectFailure::Refused));
         assert_eq!(helper.calls(), ["issue", "revoke"]);
+    })
+    .await;
+}
+
+/// The helper read a newer publication than the one the owner clicked for.
+#[tokio::test]
+async fn a_token_for_another_server_is_not_sent() {
+    bounded(async {
+        let (home, peer) = home().await;
+        let helper = Helper::default();
+        let endpoint = crate::discovery::discover(&home.state).ok().unwrap();
+        let mut newer = endpoint.clone();
+        newer.fingerprint = "00".repeat(32);
+        publish(&home.state, &newer);
+        let (_cancel, cancelled) = oneshot::channel();
+        let store = home.account.store.clone();
+        let state = home.state.clone();
+        let answer = attempt(store, helper.tokens(), state, endpoint, cancelled).await;
+        assert_eq!(answer, Answer::Failed(ConnectFailure::Refused));
+        assert_eq!(helper.calls(), ["issue", "revoke"]);
+        no_connection(&peer).await;
     })
     .await;
 }
@@ -426,14 +437,12 @@ async fn another_installation_cancels_the_attempt() {
             }
             answer(&mut ws, "unauthorized").await;
             live(&updates, InstanceState::NotConnected).await;
-            let expected: &[&str] = if sent {
-                &["issue", "revoke"]
-            } else {
-                &["issue"]
-            };
-            assert_eq!(helper.calls(), expected);
-            assert_eq!(helper.stopped.load(Ordering::Acquire), !sent);
+            // A helper still at work finishes, and its token is withdrawn.
+            held.notify_one();
+            helper.revoked().await;
+            assert_eq!(helper.calls(), ["issue", "revoke"]);
             no_connection(&other).await;
+            no_connection(&peer).await;
         })
         .await;
     }
@@ -494,6 +503,115 @@ async fn a_removal_is_noticed_behind_another_page() {
         client.window(true, Page::Instances);
         answer(&mut ws, "unauthorized").await;
         live(&updates, InstanceState::Removed).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_observer_that_ends_still_revokes_the_token() {
+    for sent in [false, true] {
+        bounded(async {
+            let (home, peer) = home().await;
+            let held = Arc::new(tokio::sync::Notify::new());
+            let helper = Helper {
+                held: (!sent).then(|| held.clone()),
+                ..Default::default()
+            };
+            let (client, updates, _ws) = unconnected(&home, &peer, &helper).await;
+            client.connect();
+            shown(&updates, state(InstanceState::Connecting)).await;
+            let mut stream = None;
+            if sent {
+                let mut open = peer.stream().await;
+                request(&mut open).await;
+                stream = Some(open);
+            } else {
+                while helper.calls().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            }
+            drop(client);
+            held.notify_one();
+            helper.revoked().await;
+            assert_eq!(helper.calls(), ["issue", "revoke"]);
+            drop(stream);
+        })
+        .await;
+    }
+}
+
+/// The page was closed before the answer, so no join used it. A removal much
+/// later is a removal, whatever the answer was.
+#[tokio::test]
+async fn an_old_answer_does_not_explain_a_later_removal() {
+    for (status, expected) in [
+        (200, InstanceState::Removed),
+        (409, InstanceState::NotConnected),
+    ] {
+        bounded(async {
+            let (home, peer) = home().await;
+            let helper = Helper::default();
+            let (client, updates, _ws) = unconnected(&home, &peer, &helper).await;
+            client.connect();
+            let mut stream = peer.stream().await;
+            request(&mut stream).await;
+            client.window(true, Page::Overview);
+            respond(stream, status).await;
+            let ws = admit(&peer).await;
+            until(&updates, Connection::Live).await;
+            ws.close().await;
+            let mut ws = admit(&peer).await;
+            client.window(true, Page::Instances);
+            answer(&mut ws, "unauthorized").await;
+            live(&updates, expected).await;
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn a_failure_stays_explained_after_a_reconnect() {
+    bounded(async {
+        let (home, peer) = home().await;
+        let helper = Helper::default();
+        let (client, updates, _ws) = unconnected(&home, &peer, &helper).await;
+        client.connect();
+        let mut stream = peer.stream().await;
+        request(&mut stream).await;
+        respond(stream, 409).await;
+        let docker = InstanceState::Failed(ConnectFailure::DockerOnly);
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "unauthorized").await;
+        live(&updates, docker).await;
+        // Lost without a close, as when the server restarts.
+        drop(ws);
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "unauthorized").await;
+        while updates.try_recv().is_ok() {}
+        client.window(true, Page::Overview);
+        client.window(true, Page::Instances);
+        ws.silent().await;
+        live(&updates, docker).await;
+        // The owner removed the Docker entry. The reason is gone with it.
+        ws.close().await;
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "unauthorized").await;
+        live(&updates, InstanceState::NotConnected).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_click_counts_even_if_the_page_closes_at_once() {
+    bounded(async {
+        let (home, peer) = home().await;
+        let helper = Helper::default();
+        let (client, _updates, _ws) = unconnected(&home, &peer, &helper).await;
+        client.connect();
+        client.window(true, Page::Overview);
+        let mut stream = peer.stream().await;
+        request(&mut stream).await;
+        assert_eq!(helper.calls(), ["issue"]);
     })
     .await;
 }

@@ -68,7 +68,7 @@ Joining needs a client certificate that Macus trusts with the `incus` scope. The
 
 1. Load the app's identity, or create it the first time.
 2. Ask the [bundled helper](macus-helper.md#enrollment-token) for a token that only this certificate can redeem. It expires after five minutes.
-3. Read the token and delete its file.
+3. Read the token, delete its file and check that the token names the published server.
 4. Send one `POST /1.0/certificates` over a new TLS 1.3 connection to the published certificate. It carries the app's certificate and the token, and not the owner-local credential.
 5. Connect `/live` again with the certificate and ask for the list. Only that answer decides whether the app is connected.
 
@@ -81,7 +81,8 @@ The identity is a P-256 key and a self-signed certificate named `Macus.app`, val
 | Any other answer | Revokes the token and reports the failure. |
 | No answer after sending | Revokes the token and connects again. It never sends the request twice. |
 | The app has no bundled helper, or the helper is too old | Says so. Overview and Access history continue. |
-| Another installation was selected | Stops the attempt, revokes the token if its ID is known and ignores a late answer. |
+| Another installation was selected | Stops the attempt and ignores a late answer. If the helper is still working, it finishes and its token is revoked. |
+| The app quit during the attempt | The token expires after five minutes. A file left behind is deleted by a later attempt. |
 
 When the owner removes the certificate, Macus closes the connection without saying which credential was removed. The app connects again once. If Macus refuses that, the page shows **Access denied**. If only the list is refused, the rows are cleared, the page says that access was removed and the other pages continue. A server that keeps closing the connection is asked again after 1 second, then more slowly, up to 30 seconds.
 

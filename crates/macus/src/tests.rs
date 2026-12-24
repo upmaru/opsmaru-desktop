@@ -53,9 +53,6 @@ impl Peer {
         let (tcp, _) = self.listener.accept().await.unwrap();
         self.tls.accept(tcp).await.unwrap()
     }
-    pub async fn accept(&self) -> Served {
-        self.accept_with_certificate().await.0
-    }
     pub async fn accept_with_certificate(&self) -> (Served, Option<String>) {
         let stream = self.stream().await;
         let certificate = presented(&stream);

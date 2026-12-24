@@ -49,7 +49,7 @@ The child gets EOF on stdin, the account home from the password database, the ow
 
 `Token::Issue` and `Token::Revoke` serve [Connect to workloads](macus.md#connect-to-workloads). They do not touch launchd, so they accept the state directory that the observer selected and an app outside Applications. The state is an argument and never comes from the environment.
 
-The state directory, fingerprint, token ID and output file are checked before launch. The reply must name the same state directory, and for a new token the same output file and fingerprint and only the `incus` scope. A reply or error that contains a token is refused. An older helper rejects the option or answers without these fields, which the app reports as a helper that needs an update. Token requests can run beside another operation.
+The state directory, fingerprint, token ID and output file are checked before launch. The reply must name the same state directory, and for a new token the same output file and fingerprint and only the `incus` scope. An ID in a refused reply is not used, not even to revoke, and that token expires after five minutes. An older helper rejects the option or answers without these fields, which the app reports as a helper that needs an update. Token requests can run beside another operation.
 
 ## Results and cancellation
 
