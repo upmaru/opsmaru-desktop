@@ -45,7 +45,9 @@ Read up to 5,000 recent log records using Macus ownership, rotation and schema r
 
 ### 4. Deliver inputs for product packaging
 
-Produce one archive per supported target, `aarch64-apple-darwin` and `x86_64-unknown-linux-gnu`. Include the executable and required resources. Pair each with a manifest identifying version, full source revision, target, minimum OS or platform baseline, required libraries, supported protocol range, resource inventory and SHA-256 of the archive. Keep the digest outside the archive. A checksum supplied alongside a download alone cannot establish trust. Consumers pin reviewed values independently and verify before extraction.
+Produce one archive per supported target: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. Include the executable and required resources. Pair each with a manifest identifying version, full source revision, target, minimum OS or platform baseline, required libraries, supported protocol range, resource inventory and SHA-256 of the archive. Keep the digest outside the archive. A checksum supplied alongside a download alone cannot establish trust. Consumers pin reviewed values independently and verify before extraction.
+
+The two Linux targets have the same baseline, loaders and owner protocol, and differ in the ELF machine and the dynamic loader. Build each on its own architecture instead of cross-compiling, so that the tests run on it too. The verifier rejects an archive for the other architecture, even if its manifest and pin claim the right one. A CI build does not qualify real hardware or a graphics driver, and evidence from one architecture does not count for the other.
 
 Each product tests its own compatible pair. Macus assembles the signed app with the matched Swift helper and Elixir release and owns Sparkle updates. Omacus owns Arch packaging, dependencies and optional shell integration. No desktop self-updater, universal installer or implicit service upgrade is needed. A failed check leaves the previous pair available.
 

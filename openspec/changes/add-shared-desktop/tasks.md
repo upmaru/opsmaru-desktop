@@ -27,9 +27,11 @@
 - [x] 4.1 Build each target's candidate independently. Check the executable and resource inventory excludes fixtures, installers, runtime services and an independent updater. Document target baselines and required libraries.
 - [x] 4.2 Generate a manifest and external archive digest. Verify an independently pinned candidate and reject changed bytes, wrong revision or architecture, missing assets and incompatible contracts in consumer tests.
 - [ ] 4.3 Test each available candidate with the corresponding product assembly workflow. Record the exact pair and demonstrate that an invalid candidate leaves the prior pair intact. Keep public release approval separate.
+- [ ] 4.4 Build, test and verify an ARM64 Linux candidate in its own native CI job. Check the ELF machine, dynamic loader, glibc limit, libraries and owner protocol, and reject an archive for the other Linux architecture in both directions. Verify that existing pins for the other two targets still pass.
 
 ## 5. Opt-in platform qualification
 
 - [ ] 5.1 On isolated Apple Silicon hardware, compare the shared workspace with the Swift reference on identical synthetic inputs. Record startup, idle energy, memory and median and p95 interaction latency during log filtering and graph inspection. Document the baseline and review regressions.
 - [ ] 5.2 On a supported Macus installation, verify the packaged client with VoiceOver, menu visibility changes, service loss, reconnect and client exit during independent work. Record redacted results with OS and both revisions.
 - [ ] 5.3 On an isolated x86-64 Omarchy host, verify the packaged client with Orca and native Wayland without XWayland or a shell plugin. Disconnect the service, restore it and close the desktop during a read. Confirm CLI continuity and record both revisions.
+- [ ] 5.4 Repeat 5.3 on an isolated ARM64 Omarchy host. Record the hardware and graphics driver, and keep the evidence separate from x86-64.

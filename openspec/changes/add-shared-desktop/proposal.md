@@ -7,7 +7,7 @@ Macus and Omacus need to tell an owner which machine they are looking at, what i
 ## What Changes
 
 - Build one Rust and GPUI Kit workspace. First deliver a read-only local overview that identifies the selected installation, service health and freshness without a central account.
-- On Apple Silicon, observe Macus runtime status and authorized access history through the Macus adapter. On x86-64 Omarchy, show the selected target and health through the Omacus owner socket. Keep the CLI and services independent of the window.
+- On Apple Silicon, observe Macus runtime status and authorized access history through the Macus adapter. On x86-64 and ARM64 Omarchy, show the selected target and health through the Omacus owner socket. Keep the CLI and services independent of the window.
 - Make unavailable features explicit. Isolate subscriptions and data by verified context. A disconnected or denied source cannot silently switch to another machine.
 - Provide a separate design review executable for synthetic scenarios and performance comparisons. Produce versioned desktop archives for the two product packagers.
 
