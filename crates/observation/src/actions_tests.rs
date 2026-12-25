@@ -221,6 +221,11 @@ fn a_blocked_confirmation_stays_blocked() {
             actions.follow(&list(RUNNING));
             actions.follow(&roster);
             assert_eq!(asked(&actions), &AskState::Blocked(why));
+            // A later reason does not replace the first.
+            for later in [Roster::default(), list("Frozen")] {
+                actions.follow(&later);
+                assert_eq!(asked(&actions), &AskState::Blocked(why));
+            }
             // The old name returns, and a late answer arrives.
             actions.follow(&list(RUNNING));
             actions.checked(Ok(subject(RUNNING)));
