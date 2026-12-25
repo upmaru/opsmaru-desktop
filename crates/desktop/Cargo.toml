@@ -11,6 +11,7 @@ gpui-kit.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 omacus-observer = { path = "../omacus" }
+notify = "9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 macus-observer = { path = "../macus" }

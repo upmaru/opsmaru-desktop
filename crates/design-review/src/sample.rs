@@ -5,7 +5,7 @@ use observation::{
 };
 use std::{
     sync::Arc,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,12 +259,17 @@ pub enum Scene {
     Live,
     /// More processes than the reading lists.
     Many,
+    /// Coding agents, two of them in one folder.
+    Agents,
+    /// As many processes as a reading lists, some of them agents.
+    ManyAgents,
     Waiting,
     NotRunning,
     Gone,
     NoShell,
     BadName,
     // An earlier reading stays as last known.
+    LastAgents,
     AgentSilent,
     Closed,
     TooLarge,
@@ -273,14 +278,17 @@ pub enum Scene {
     Incompatible,
 }
 
-pub const SCENES: [(&str, Scene); 13] = [
+pub const SCENES: [(&str, Scene); 16] = [
     ("Live", Scene::Live),
     ("ManyProcesses", Scene::Many),
+    ("Agents", Scene::Agents),
+    ("ManyAgents", Scene::ManyAgents),
     ("Waiting", Scene::Waiting),
     ("NotRunning", Scene::NotRunning),
     ("Gone", Scene::Gone),
     ("NoShell", Scene::NoShell),
     ("BadName", Scene::BadName),
+    ("LastAgents", Scene::LastAgents),
     ("AgentSilent", Scene::AgentSilent),
     ("IncusClosed", Scene::Closed),
     ("TooLarge", Scene::TooLarge),
@@ -292,9 +300,14 @@ pub const SCENES: [(&str, Scene); 13] = [
 /// 2026-11-23 10:15 UTC.
 const NOW: i64 = 1_795_428_900;
 
+/// The time that the ages of agents count to.
+pub fn clock() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(NOW as u64)
+}
+
 /// The instance as the adapter would describe it, by the same rules.
 pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
-    let now = UNIX_EPOCH + Duration::from_secs(NOW as u64);
+    let now = clock();
     let mut rows = instance_rows();
     let vm = rows.iter().any(|row| {
         let same = row.key() == *key;
@@ -311,7 +324,9 @@ pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
     visit.follow(&roster, now);
     let read = match scene {
         Scene::Waiting | Scene::NotRunning | Scene::NoShell | Scene::BadName => None,
-        Scene::Many => Some(many()),
+        Scene::Many => Some(many(false)),
+        Scene::ManyAgents => Some(many(true)),
+        Scene::Agents | Scene::LastAgents => Some(agents()),
         _ if vm => Some(virtual_machine()),
         _ => Some(container()),
     };
@@ -319,7 +334,7 @@ pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
         visit.report(Report::Reading(reading), now);
     }
     let report = match scene {
-        Scene::Live | Scene::Many => return visit.snapshot(),
+        Scene::Live | Scene::Many | Scene::Agents | Scene::ManyAgents => return visit.snapshot(),
         Scene::Waiting => Report::Pending,
         Scene::NotRunning => Report::NotRunning,
         Scene::Gone => {
@@ -337,7 +352,7 @@ pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
         }
         Scene::TooLarge => Report::TooLarge,
         Scene::Busy => Report::Busy,
-        Scene::Interrupted => Report::Lost,
+        Scene::Interrupted | Scene::LastAgents => Report::Lost,
         Scene::Incompatible => Report::Incompatible,
     };
     visit.report(report, now);
@@ -590,23 +605,179 @@ fn virtual_machine() -> Reading {
     )
 }
 
+/// Agents as their rules describe them, with invented folders and words. None
+/// of this comes from a process that ran.
+fn agents() -> Reading {
+    const NODE: &str = "/opt/sample/node_modules/@openai/codex/bin/codex.js";
+    const PROCESSES: [Sample; 13] = [
+        (
+            1,
+            0,
+            "sample-init",
+            "S",
+            1.4,
+            2_048,
+            &["/sbin/sample-init"],
+            Some("/"),
+        ),
+        (
+            210,
+            1,
+            "sample-shell",
+            "S",
+            0.2,
+            4_096,
+            &["-sample-shell"],
+            Some("/home/sample"),
+        ),
+        (
+            212,
+            210,
+            "claude",
+            "S",
+            184.6,
+            412_672,
+            &["claude", "sample words for an agent"],
+            Some("/srv/sample-shop"),
+        ),
+        (
+            230,
+            212,
+            "sh",
+            "S",
+            0.0,
+            1_536,
+            &["sh", "-c", "sample-test --watch"],
+            Some("/srv/sample-shop"),
+        ),
+        (
+            231,
+            230,
+            "sample-test",
+            "R",
+            96.3,
+            88_064,
+            &["sample-test", "--watch"],
+            Some("/srv/sample-shop"),
+        ),
+        // The launcher is not counted, only the program it starts.
+        (
+            300,
+            210,
+            "node",
+            "S",
+            0.3,
+            46_080,
+            &["node", NODE],
+            Some("/srv/sample-shop"),
+        ),
+        (
+            307,
+            300,
+            "codex",
+            "S",
+            61.0,
+            96_256,
+            &["codex"],
+            Some("/srv/sample-shop"),
+        ),
+        (
+            402,
+            1,
+            "claude",
+            "S",
+            2_870.4,
+            530_432,
+            &["claude", "--resume", "sample"],
+            Some("/home/sample/projects/customer-portal/services/invoices"),
+        ),
+        (
+            415,
+            402,
+            "sample-build",
+            "R",
+            311.9,
+            204_800,
+            &["sample-build", "--jobs", "4"],
+            Some("/home/sample/projects/customer-portal/services/invoices"),
+        ),
+        (
+            520,
+            1,
+            "opencode",
+            "S",
+            12.7,
+            151_552,
+            &["opencode"],
+            Some("/srv/token=example-six"),
+        ),
+        (
+            640,
+            1,
+            "goose",
+            "S",
+            3.1,
+            73_728,
+            &["goose", "session"],
+            None,
+        ),
+        (
+            700,
+            1,
+            "sample-editor",
+            "S",
+            0.9,
+            9_216,
+            &["sample-editor", "claude"],
+            Some("/srv/sample-shop"),
+        ),
+        (
+            12_840,
+            1,
+            "aider",
+            "S",
+            0.6,
+            61_440,
+            &["python3", "-m", "aider"],
+            Some("/srv/sample-notes"),
+        ),
+    ];
+    Reading::new(
+        PROCESSES.map(process).into(),
+        PROCESSES.len() as u64,
+        vec![address("192.0.2.24", None)],
+        Resources {
+            cpus: Some(4),
+            cpu_percent: Some(38.2),
+            memory_total: Some(8 << 30),
+            memory_available: Some(5 << 30),
+        },
+    )
+}
+
 /// As many processes as a reading lists, of more, ten levels deep.
-fn many() -> Reading {
+fn many(agents: bool) -> Reading {
     let processes = (1..=observation::PROCESS_LIMIT as u64).map(|pid| {
         let parent = if pid % 10 == 1 {
             pid.min(2) - 1
         } else {
             pid - 1
         };
+        let (name, args, folder): (_, &[&str], _) = if agents && pid % 200 == 3 {
+            ("claude", &["claude"], "/srv/sample-shop")
+        } else {
+            let args = &["sample-task", "--queue", "sample"];
+            ("sample-task", args, "/srv/sample")
+        };
         process((
             pid,
             parent,
-            "sample-task",
+            name,
             "S",
             pid as f64 / 8.,
             pid % 97 * 128,
-            &["sample-task", "--queue", "sample"],
-            Some("/srv/sample"),
+            args,
+            Some(folder),
         ))
     });
     Reading::new(

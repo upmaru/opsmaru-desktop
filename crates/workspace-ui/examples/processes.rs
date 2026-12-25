@@ -2,6 +2,8 @@
 //! takes for a changed reading of 4,096 processes with long command lines,
 //! every 2 seconds for ten minutes. The test `the_largest_readings_for_ten_minutes`
 //! of `macus-observer` measures the other half. All processes are invented.
+//! Pass how many of them are coding agents, for task 4.2 of
+//! `add-macus-instance-agents`. An agent is then selected in both tables.
 //!
 //! The window has the platform's text system and an accessibility client, but
 //! no GPU. Run it in a release build.
@@ -20,8 +22,13 @@ use workspace_ui::{Desktop, WindowLayout, Workspace};
 const READINGS: u32 = 300;
 const EVERY: Duration = Duration::from_secs(2);
 
-fn reading(cpu_seconds: f64) -> Report {
+fn reading(cpu_seconds: f64, agents: usize) -> Report {
     let long = "x".repeat(3_900);
+    let every = PROCESS_LIMIT.checked_div(agents).unwrap_or(usize::MAX) as u64;
+    let program = |pid: u64| match pid.is_multiple_of(every) && pid / every <= agents as u64 {
+        true => "claude",
+        false => "sample-task",
+    };
     let processes = (1..=PROCESS_LIMIT as u64).map(|pid| Process {
         pid,
         parent: pid / 2,
@@ -31,7 +38,7 @@ fn reading(cpu_seconds: f64) -> Report {
         cpu_seconds,
         memory: 1 << 20,
         details: Details::new(
-            ["sample-task", "--token", "example-one", &long]
+            [program(pid), "--token", "example-one", &long]
                 .map(str::to_owned)
                 .into(),
             Some("/srv/sample".into()),
@@ -67,6 +74,8 @@ fn press(window: &mut VisualTestContext, keys: &'static str) {
 }
 
 fn main() {
+    let agents = std::env::args().nth(1).map_or(0, |n| n.parse().unwrap());
+    assert!(agents <= PROCESS_LIMIT);
     let instance = Instance {
         project: "default".into(),
         name: "sample".into(),
@@ -128,18 +137,22 @@ fn main() {
     press(window, "tab tab tab down enter");
     let mut visit = Visit::new(key);
     visit.follow(&roster, SystemTime::now());
-    visit.report(reading(0.), SystemTime::now());
+    visit.report(reading(0., agents), SystemTime::now());
     send(window, Some(&visit));
     press(window, "tab down down down");
 
     let start = Instant::now();
     let mut times = vec![];
     for i in 1..=READINGS {
-        visit.report(reading(f64::from(i)), SystemTime::now());
+        visit.report(reading(f64::from(i), agents), SystemTime::now());
         std::thread::sleep((start + EVERY * i).saturating_duration_since(Instant::now()));
         times.push(send(window, Some(&visit)));
         let tree = window.update(|w, _| w.debug_a11y_tree_json().unwrap());
         assert!(tree.contains("--token hidden value"), "no process selected");
+        assert_eq!(
+            tree.contains(&format!(", agent 3 of {agents}\"")),
+            agents > 0
+        );
         // The frame of this reading, not of the one before.
         assert!(i >= 60 || tree.contains(&format!("{i}.0 s")), "not drawn");
         if i % 30 == 0 {

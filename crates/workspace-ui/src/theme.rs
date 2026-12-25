@@ -62,6 +62,8 @@ pub struct Palette {
     pub sidebar: u32,
     /// `raised`
     pub surface: u32,
+    /// `hover`: a row or button under the pointer.
+    pub hover: u32,
     /// `ink`: text, and the text and icons of a selected item.
     pub text: u32,
     /// `muted`
@@ -74,6 +76,8 @@ pub struct Palette {
     pub link: u32,
     /// `action`: the ink fill of a primary button.
     pub action: u32,
+    /// `action-hover`: a primary button under the pointer or pressed.
+    pub action_hover: u32,
     /// `selected`: a selected row or button. The open page has its own fill.
     pub selection: u32,
     /// `nav-selected`: the open page in the sidebar, as `0xrrggbbaa`. It is
@@ -158,12 +162,14 @@ const LIGHT: Palette = Palette {
     canvas: 0xffffff,
     sidebar: 0xf1f3f8,
     surface: 0xffffff,
+    hover: 0xe8ebf3,
     text: 0x0f1630,
     secondary: 0x4c5673,
     divider: 0xdce1eb,
     control: 0x7c879f,
     link: 0x2450d3,
     action: 0x0f1630,
+    action_hover: 0x263052,
     selection: 0xdfe8ff,
     open_page: 0x0f163014,
     focus: 0x2450d3,
@@ -189,12 +195,14 @@ const DARK: Palette = Palette {
     canvas: 0x0e131f,
     sidebar: 0x161d2c,
     surface: 0x1c2538,
+    hover: 0x222d43,
     text: 0xf3f6fc,
     secondary: 0xa9b4ca,
     divider: 0x2a354d,
     control: 0x66769a,
     link: 0x8fc8ff,
     action: 0xf3f6fc,
+    action_hover: 0xd3dbea,
     selection: 0x20345c,
     open_page: 0xf3f6fc1c,
     focus: 0x7cc4ff,
@@ -312,56 +320,254 @@ impl Palette {
         }
     }
 
-    /// Every text and indicator pair below its threshold, named.
-    fn failures(self) -> Vec<String> {
-        let mut failed = vec![];
-        let mut need = |what: &str, fg: u32, on: &str, bg: u32, min: f64| {
-            let got = contrast(fg, bg);
-            if got < min {
-                failed.push(format!(
-                    "{what} {fg:06x} on {on} {bg:06x}: {got:.2} < {min}"
-                ));
-            }
+    /// Every text and indicator pair the workspace draws.
+    fn pairs(self) -> Vec<Check> {
+        let mut pairs = vec![];
+        let mut need = |what, fg, on, bg, min| {
+            pairs.push(Check {
+                what,
+                fg,
+                on,
+                bg,
+                min,
+            })
         };
-        let surfaces = [
-            ("page", self.canvas),
-            ("panel", self.sidebar),
-            ("raised", self.surface),
-        ];
         let statuses = [
             ("ok", self.current),
             ("live", self.live),
             ("warn", self.stale),
             ("danger", self.denied),
         ];
-        // Hovered, pressed and selected controls reuse these backgrounds.
-        for (on, bg) in surfaces.into_iter().chain([("selected", self.selection)]) {
+        let surfaces = [
+            ("page", self.canvas),
+            ("panel", self.sidebar),
+            ("raised", self.surface),
+        ];
+        // Pressed controls reuse these backgrounds too.
+        let rows = [("hover", self.hover), ("selected", self.selection)];
+        for (on, bg) in surfaces.into_iter().chain(rows) {
             need("ink", self.text, on, bg, TEXT);
             need("muted", self.secondary, on, bg, TEXT);
             need("focus", self.focus, on, bg, INDICATOR);
         }
-        let bar = self.sidebar_style(Material::Solid);
-        for (on, label, fill) in [
-            ("nav-selected", self.text, bar.open),
-            ("half of nav-selected", bar.label, bar.hover),
-        ] {
-            let bg = over(fill, self.sidebar);
-            need("label", label, on, bg, TEXT);
-            need("focus", self.focus, on, bg, INDICATOR);
-        }
         for (on, bg) in surfaces {
             need("link", self.link, on, bg, TEXT);
-            need("control", self.control, on, bg, INDICATOR);
             need("action", self.action, on, bg, INDICATOR);
             for (what, pair) in statuses {
                 need(what, pair.text, on, bg, TEXT);
             }
         }
+        for (on, bg) in rows {
+            // A row shows a status as an icon, never as text.
+            for (what, pair) in statuses {
+                need(what, pair.text, on, bg, INDICATOR);
+            }
+        }
+        // The fill and icon of a selected button show it without its border.
+        for (on, bg) in surfaces.into_iter().chain([rows[0]]) {
+            need("control", self.control, on, bg, INDICATOR);
+        }
+        let field = self.field();
+        need("ink", self.text, "text field", field, TEXT);
+        need("muted", self.secondary, "text field", field, TEXT);
+        let bar = self.sidebar_style(Material::Solid);
+        for (what, on, label, fill) in [
+            ("label", "nav-selected", self.text, bar.open),
+            ("muted", "half of nav-selected", bar.label, bar.hover),
+        ] {
+            let bg = over(fill, self.sidebar);
+            need(what, label, on, bg, TEXT);
+            need("focus", self.focus, on, bg, INDICATOR);
+        }
         need("on-action", self.on_action, "action", self.action, TEXT);
+        need(
+            "on-action",
+            self.on_action,
+            "action-hover",
+            self.action_hover,
+            TEXT,
+        );
         for (what, pair) in statuses {
             need(what, pair.text, "its tint", pair.fill, TEXT);
         }
-        failed
+        pairs
+    }
+
+    /// Kit fills a text field on the page with 30% of its border if the theme
+    /// is dark.
+    fn field(self) -> u32 {
+        if luminance(self.text) > luminance(self.canvas) {
+            mix(self.canvas, self.control, 0.3)
+        } else {
+            self.canvas
+        }
+    }
+
+    /// Every pair below its threshold, named.
+    fn failures(self) -> Vec<String> {
+        let failed = self.pairs().into_iter().filter(|pair| !pair.passes());
+        failed.map(|pair| pair.to_string()).collect()
+    }
+
+    /// Moves each color that may move toward the text, in small steps, until
+    /// its own pairs pass. None if any pair still fails.
+    fn adjusted(mut self) -> Option<Self> {
+        // `muted` is drawn on a text field, whose fill depends on `control`.
+        type Slot = fn(&mut Palette) -> &mut u32;
+        let movable: [(&str, bool, Slot); 8] = [
+            ("control", false, |p| &mut p.control),
+            ("muted", false, |p| &mut p.secondary),
+            ("link", false, |p| &mut p.link),
+            ("focus", false, |p| &mut p.focus),
+            ("ok", true, |p| &mut p.current.text),
+            ("live", true, |p| &mut p.live.text),
+            ("warn", true, |p| &mut p.stale.text),
+            ("danger", true, |p| &mut p.denied.text),
+        ];
+        for (what, status, slot) in movable {
+            let own = *slot(&mut self);
+            // A status that is mostly text color no longer says anything.
+            let furthest = if status { STEPS / 2 } else { STEPS };
+            let passing = (0..=furthest).find_map(|step| {
+                let mut moved = self;
+                let value = mix(own, self.text, step as f32 / STEPS as f32);
+                *slot(&mut moved) = value;
+                let mut pairs = moved.pairs().into_iter().filter(|pair| pair.what == what);
+                (pairs.all(|pair| pair.passes()) && (!status || same_hue(own, value)))
+                    .then_some(value)
+            });
+            *slot(&mut self) = passing?;
+        }
+        self.pairs().iter().all(Check::passes).then_some(self)
+    }
+}
+
+/// One color drawn on another, and the contrast it needs.
+#[derive(Clone, Copy)]
+struct Check {
+    what: &'static str,
+    fg: u32,
+    on: &'static str,
+    bg: u32,
+    min: f64,
+}
+
+impl Check {
+    fn passes(&self) -> bool {
+        contrast(self.fg, self.bg) >= self.min
+    }
+}
+
+impl std::fmt::Display for Check {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let Self {
+            what,
+            fg,
+            on,
+            bg,
+            min,
+        } = self;
+        let got = contrast(*fg, *bg);
+        write!(f, "{what} {fg:06x} on {on} {bg:06x}: {got:.2} < {min}")
+    }
+}
+
+/// How many steps lead from a color to the text color.
+const STEPS: u32 = 20;
+
+/// `share` of `top` in `below`, mixed in sRGB.
+fn mix(below: u32, top: u32, share: f32) -> u32 {
+    over(
+        Rgba {
+            a: share,
+            ..rgb(top)
+        },
+        below,
+    )
+}
+
+/// Whether two colors are within 20 degrees on the color wheel.
+fn same_hue(a: u32, b: u32) -> bool {
+    let turn = (Hsla::from(rgb(a)).h - Hsla::from(rgb(b)).h).abs();
+    turn.min(1. - turn) <= 20. / 360.
+}
+
+/// What a desktop theme says about colors, as far as it could be read. The
+/// default says nothing, so the built-in themes follow the system.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DesktopTheme {
+    pub mode: Option<ThemeMode>,
+    pub background: Option<u32>,
+    pub text: Option<u32>,
+    pub accent: Option<u32>,
+}
+
+impl Global for DesktopTheme {}
+
+/// The contrast a desktop theme needs between its text and its background.
+const DESKTOP_TEXT: f64 = 7.;
+
+impl DesktopTheme {
+    /// The theme's own mode, or the one its background suggests. A background
+    /// brighter than medium gray is light, as for Omarchy's own apps.
+    pub(crate) fn mode(&self) -> Option<ThemeMode> {
+        let bright = |rgb: u32| (rgb >> 16) + (rgb >> 8 & 255) + (rgb & 255) > 382;
+        self.mode.or(self.background.map(|background| {
+            if bright(background) {
+                ThemeMode::Light
+            } else {
+                ThemeMode::Dark
+            }
+        }))
+    }
+
+    /// The colors to show, or why the built-in theme has to replace them all.
+    pub fn palette(&self) -> Result<Palette, &'static str> {
+        let (Some(background), Some(text), Some(accent), Some(mode)) =
+            (self.background, self.text, self.accent, self.mode())
+        else {
+            return Err("a color is missing or is not a color");
+        };
+        if contrast(text, background) < DESKTOP_TEXT {
+            return Err("its text is too faint");
+        }
+        let built_in = upmaru(mode);
+        let shade = |share| mix(background, text, share);
+        let palette = Palette {
+            canvas: background,
+            sidebar: shade(0.04),
+            surface: shade(0.07),
+            hover: shade(0.1),
+            text,
+            secondary: shade(0.7),
+            divider: shade(0.14),
+            control: shade(0.45),
+            link: accent,
+            action: text,
+            action_hover: shade(0.9),
+            selection: mix(background, accent, 0.2),
+            // As translucent as in the built-in theme.
+            open_page: text << 8 | built_in.open_page & 0xff,
+            focus: accent,
+            on_action: background,
+            // Themes give these names other colors, so a failure could look
+            // healthy.
+            current: built_in.current,
+            live: built_in.live,
+            stale: built_in.stale,
+            denied: built_in.denied,
+        };
+        palette
+            .adjusted()
+            .ok_or("a color made from it is too faint")
+    }
+}
+
+/// Hand over what the desktop theme says now. Windows whose appearance is
+/// System change to it at once.
+pub fn supply(cx: &mut App, theme: DesktopTheme) {
+    if cx.try_global() != Some(&theme) {
+        cx.set_global(theme);
     }
 }
 
@@ -380,121 +586,59 @@ fn resolve(mode: ThemeMode, candidate: Option<Palette>, material: Material) -> P
 
 /// The Kit colors each palette role stands for. The theme file gives every
 /// one of them the role's token, so writing the Upmaru palette changes nothing.
+/// The tests name the colors that are left out.
 fn kit_slots<'a>(c: &'a mut ThemeColor, p: &Palette) -> Vec<(&'a mut Hsla, u32)> {
-    let mut slots = vec![];
-    let mut role = |value: u32, colors: Vec<&'a mut Hsla>| {
-        slots.extend(colors.into_iter().map(|slot| (slot, value)));
-    };
-    role(
-        p.canvas,
-        vec![
-            &mut c.background,
-            &mut c.accordion,
-            &mut c.list,
-            &mut c.list_even,
-            &mut c.table,
-            &mut c.tab_active,
-            &mut c.title_bar,
-            &mut c.title_bar_border,
-        ],
-    );
-    role(
-        p.sidebar,
-        vec![
-            &mut c.muted,
-            &mut c.secondary,
-            &mut c.sidebar,
-            &mut c.group_box,
-            &mut c.description_list_label,
-            &mut c.list_head,
-            &mut c.table_even,
-            &mut c.table_head,
-            &mut c.table_foot,
-            &mut c.tab,
-            &mut c.tab_bar,
-            &mut c.tab_bar_segmented,
-            &mut c.status_bar,
-        ],
-    );
-    role(p.surface, vec![&mut c.button, &mut c.popover]);
-    role(
-        p.text,
-        vec![
-            &mut c.foreground,
-            &mut c.accent_foreground,
-            &mut c.button_foreground,
-            &mut c.secondary_foreground,
-            &mut c.popover_foreground,
-            &mut c.group_box_foreground,
-            &mut c.sidebar_foreground,
-            &mut c.sidebar_accent_foreground,
-            &mut c.tab_active_foreground,
-            &mut c.link_hover,
-            &mut c.link_active,
-        ],
-    );
-    role(
-        p.secondary,
-        vec![
-            &mut c.muted_foreground,
-            &mut c.description_list_label_foreground,
-            &mut c.table_head_foreground,
-            &mut c.table_foot_foreground,
-            &mut c.tab_foreground,
-        ],
-    );
-    role(
-        p.divider,
-        vec![
-            &mut c.border,
-            &mut c.window_border,
-            &mut c.sidebar_border,
-            &mut c.table_row_border,
-            &mut c.status_bar_border,
-            &mut c.chart_grid,
-        ],
-    );
-    role(
-        p.control,
-        vec![&mut c.input, &mut c.switch, &mut c.scrollbar_thumb],
-    );
-    role(
-        p.link,
-        vec![&mut c.link, &mut c.list_highlight_foreground, &mut c.blue],
-    );
-    role(p.action, vec![&mut c.primary, &mut c.sidebar_primary]);
-    role(
-        p.on_action,
-        vec![&mut c.primary_foreground, &mut c.sidebar_primary_foreground],
-    );
-    role(
-        p.selection,
-        vec![
-            &mut c.selection,
-            &mut c.button_active,
-            &mut c.secondary_active,
-            &mut c.list_active,
-            &mut c.table_active,
-        ],
-    );
-    role(
-        p.focus,
-        vec![
-            &mut c.ring,
-            &mut c.list_active_border,
-            &mut c.table_active_border,
-            &mut c.drag_border,
-        ],
-    );
-    role(p.current.text, vec![&mut c.success, &mut c.green]);
-    role(p.current.fill, vec![&mut c.green_light]);
-    role(p.live.text, vec![&mut c.info, &mut c.cyan]);
-    role(p.live.fill, vec![&mut c.cyan_light]);
-    role(p.stale.text, vec![&mut c.warning, &mut c.yellow]);
-    role(p.stale.fill, vec![&mut c.yellow_light]);
-    role(p.denied.text, vec![&mut c.danger, &mut c.red]);
-    role(p.denied.fill, vec![&mut c.red_light]);
-    slots
+    macro_rules! slots {
+        ($($value:expr => $($slot:ident)+;)+) => {
+            vec![$($((&mut c.$slot, $value),)+)+]
+        };
+    }
+    slots! {
+        p.canvas => background accordion list list_even table tab_active title_bar
+            title_bar_border switch_thumb;
+        p.sidebar => muted secondary button_secondary sidebar group_box
+            description_list_label list_head table_even table_head table_foot tab
+            tab_bar tab_bar_segmented status_bar;
+        p.surface => button popover slider_thumb;
+        p.hover => accent button_hover secondary_hover button_secondary_hover
+            list_hover table_hover skeleton;
+        p.text => foreground accent_foreground button_foreground secondary_foreground
+            button_secondary_foreground popover_foreground group_box_foreground
+            sidebar_foreground sidebar_accent_foreground tab_active_foreground
+            link_hover link_active;
+        p.secondary => muted_foreground description_list_label_foreground
+            table_head_foreground table_foot_foreground tab_foreground
+            scrollbar_thumb_hover chart_5;
+        p.divider => border window_border sidebar_border table_row_border
+            status_bar_border chart_grid;
+        p.control => input switch scrollbar_thumb;
+        p.link => link list_highlight_foreground blue caret;
+        p.action => primary button_primary sidebar_primary;
+        p.action_hover => primary_hover primary_active button_primary_hover
+            button_primary_active;
+        p.on_action => primary_foreground button_primary_foreground
+            sidebar_primary_foreground;
+        p.selection => selection button_active secondary_active button_secondary_active
+            list_active table_active blue_light;
+        p.focus => ring list_active_border table_active_border drag_border;
+        p.current.text => success success_hover success_active green chart_3 chart_bullish;
+        p.current.fill => success_foreground green_light;
+        p.live.text => info info_hover info_active cyan chart_1 progress_bar slider_bar;
+        p.live.fill => info_foreground cyan_light;
+        p.stale.text => warning warning_hover warning_active yellow chart_4;
+        p.stale.fill => warning_foreground yellow_light;
+        p.denied.text => danger danger_hover danger_active red chart_bearish;
+        p.denied.fill => danger_foreground red_light;
+    }
+}
+
+/// The translucent Kit colors, as `0xrrggbbaa`.
+fn kit_tints<'a>(c: &'a mut ThemeColor, p: &Palette) -> [(&'a mut Hsla, u32); 3] {
+    [
+        (&mut c.sidebar_accent, p.open_page),
+        (&mut c.drop_target, p.focus << 8 | 0x33),
+        (&mut c.scrollbar, p.canvas << 8),
+    ]
 }
 
 /// Makes the Upmaru themes Kit's light and dark themes. Returns whether this
@@ -522,13 +666,20 @@ fn install(cx: &mut App) -> bool {
 /// colors. Kit takes its radii and type sizes from the file.
 fn refine(cx: &mut App) {
     let p = palette(cx);
+    let contrast = material(cx) == Material::Contrast;
     Theme::update(cx, |theme| {
         theme.focus_ring = true;
+        let thumb = theme.colors.scrollbar_thumb_hover;
         for (slot, value) in kit_slots(&mut theme.colors, &p) {
             *slot = rgb(value).into();
         }
-        // The one role that is translucent.
-        theme.colors.sidebar_accent = rgba(p.open_page).into();
+        for (slot, value) in kit_tints(&mut theme.colors, &p) {
+            *slot = rgba(value).into();
+        }
+        if contrast {
+            // Only text takes the stronger `muted`.
+            theme.colors.scrollbar_thumb_hover = thumb;
+        }
     });
 }
 
