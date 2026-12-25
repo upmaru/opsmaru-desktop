@@ -44,6 +44,29 @@
         }
       }
     ],
+    "agents": [
+      "snapshot",
+      {
+        "v": 1,
+        "snapshot": {
+          "processes": [
+            { "pid": 1, "ppid": 0, "name": "init", "state": "S", "args": ["/sbin/init"], "cwd": "/", "started_at": 1700009005, "cpu_s": 0.05, "rss": 1048576 },
+            { "pid": 300, "ppid": 1, "name": "MainThread", "state": "S", "args": ["node", "/usr/local/bin/codex", "exec", "example"], "cwd": "/srv/one", "started_at": 1700009100, "cpu_s": 0.1, "rss": 2097152 },
+            { "pid": 301, "ppid": 300, "name": "codex", "state": "S", "args": ["/opt/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex", "exec", "example"], "cwd": "/srv/one", "started_at": 1700009101, "cpu_s": 7.5, "rss": 67108864 },
+            { "pid": 302, "ppid": 301, "name": "sleep", "state": "S", "args": ["sleep", "5"], "cwd": "/srv/one", "started_at": 1700009160, "cpu_s": 0.0, "rss": 524288 },
+            { "pid": 310, "ppid": 1, "name": "pi", "state": "S", "args": ["pi", "", "", ""], "cwd": "/srv/token=example-three", "started_at": 1700009200, "cpu_s": 1.5, "rss": 33554432 },
+            { "pid": 320, "ppid": 1, "name": "claude", "state": "S", "args": ["/root/.local/share/claude/versions/2.1.358", "--resume", "example"], "cwd": null, "started_at": null, "cpu_s": 2.5, "rss": 134217728 },
+            { "pid": 330, "ppid": 1, "name": "claude", "state": "S", "args": ["vim", "claude"], "cwd": "/srv/claude", "started_at": 1700009300, "cpu_s": 0.2, "rss": 4194304 },
+            { "pid": 340, "ppid": 1, "name": "codex", "state": "S", "args": ["codex", "app-server"], "cwd": "/srv/one", "started_at": 1700009400, "cpu_s": 0.3, "rss": 8388608 },
+            { "pid": 350, "ppid": 1, "name": "claude", "state": "Z", "args": [], "cwd": null, "started_at": 1700009500, "cpu_s": 0.0, "rss": 0 }
+          ],
+          "process_count": 9,
+          "addresses": [],
+          "booted_at": null,
+          "resources": { "cpus": null, "cpu_percent": null, "memory_total": null, "memory_available": null }
+        }
+      }
+    ],
     "closed": ["unavailable", { "v": 1, "reason": "incus_closed" }]
   }
 }
