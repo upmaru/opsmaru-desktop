@@ -130,7 +130,7 @@ There is one selected process and one set of details. Both tables show it.
 | Current, with agents | "Agents" and their number |
 | Current, without | "No known agents", then "The app looks for Claude Code, Codex, pi, Gemini CLI, OpenCode, Aider, Amp and Goose. Others are only in the process list." |
 | Current, not all processes listed | The same, with "Only the 4,096 listed processes were checked." |
-| Last known, with agents | "Last known agents", with ages up to the time in the notice above. It never says that they still run. |
+| Last known, with agents | "Last known agents", with ages up to the time in the notice above. The sentence below the heading is in the past: "A listed agent's process existed at the last reading. The app cannot tell whether it was working or waiting." It never says that they still run. |
 | Last known, without | Nothing. An old reading cannot say that there are none now. |
 | Not running, no shell, no longer exists, waiting and all others without a reading | Nothing. The notice above gives the reason. |
 

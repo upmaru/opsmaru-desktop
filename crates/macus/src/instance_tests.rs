@@ -1197,13 +1197,18 @@ fn process_details_appear_in_no_message_output_or_file() {
 }
 
 /// The largest message with as many processes as Macus lists, as a frame.
-fn largest(join: &Value, cpu: f64) -> String {
+fn largest(join: &Value, cpu: f64, agents: usize) -> String {
+    let every = 4_096_usize.checked_div(agents).unwrap_or(usize::MAX);
+    let program = |pid: usize| match pid.is_multiple_of(every) && pid / every <= agents {
+        true => "claude",
+        false => "sample-task",
+    };
     let frame = |padding: usize| {
         let processes: Vec<_> = (1..=4_096)
             .map(|pid| {
                 json!({
                     "pid": pid, "ppid": pid / 2, "name": "sample-task", "state": "S",
-                    "args": ["sample-task", "--token", "example-one", "x".repeat(padding)],
+                    "args": [program(pid), "--token", "example-one", "x".repeat(padding)],
                     "cwd": "/srv/sample", "started_at": 1_700_000_000 + pid,
                     "cpu_s": cpu, "rss": 1_048_576
                 })
@@ -1223,13 +1228,15 @@ fn largest(join: &Value, cpu: f64) -> String {
 }
 
 /// Half of task 4.2, with the example `processes` of `workspace-ui`. Run it in
-/// a release build. The client reads on its own thread.
+/// a release build. The client reads on its own thread. `OPSMARU_AGENTS` is how
+/// many of the processes are coding agents.
 #[tokio::test]
 #[ignore = "takes ten minutes"]
 async fn the_largest_readings_for_ten_minutes() {
     let mut s = session().await;
     let join = respond(&mut s.ws, "pending").await;
-    let frames = [largest(&join, 1.), largest(&join, 2.)];
+    let agents = std::env::var("OPSMARU_AGENTS").map_or(0, |n| n.parse().unwrap());
+    let frames = [1., 2.].map(|cpu| largest(&join, cpu, agents));
     let start = Instant::now();
     let mut times = vec![];
     for i in 0..300 {
@@ -1250,7 +1257,9 @@ async fn the_largest_readings_for_ten_minutes() {
         });
         let (_, update) = tokio::join!(s.ws.offer(frame), receive);
         times.push(sent.elapsed());
-        assert_eq!(update.opened.unwrap().reading.unwrap().rows().len(), 4_096);
+        let reading = update.opened.unwrap().reading.unwrap();
+        assert_eq!(reading.rows().len(), 4_096);
+        assert_eq!(reading.agents().len(), agents);
         if i % 30 == 29 {
             println!("{} s: {} MiB", start.elapsed().as_secs(), resident());
         }

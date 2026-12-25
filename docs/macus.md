@@ -86,6 +86,25 @@ It needs the same certificate as the list. While the app is joined, Macus runs a
 
 Command lines and working directories can hold passwords. They stay in memory, in a type that prints nothing about them, and the text to show has values that look like secrets hidden. The full text needs a separate call. No log, error or file contains them, and the isolation check fails if production gets a logger. [The redaction cases](../openspec/changes/add-macus-instance-detail/tasks.md#redaction-cases) say what is hidden and what is missed.
 
+#### Coding agents
+
+The app finds coding agents in the reading of the open instance, where that reading is built. It joins no other topic, asks for nothing more, and keeps nothing after the view closes. The result names the agent and holds no argument. The [view](overview.md#coding-agents) shows the folder of each with values that look like secrets hidden.
+
+A program is recognized by the file name of its first argument or, if an interpreter runs it, by the script or module. These are the versions whose packages, source code or documentation were read on 2026-12-25. **None was run or checked on a real process.**
+
+| Agent | Read | Recognized by |
+| --- | --- | --- |
+| Claude Code | 2.1.358 | `claude`, a program in `claude/versions/`, or its npm script |
+| Codex | 0.180.0 | `codex`, its native programs, or its npm script |
+| pi | 1.11.0 | `pi`, `pi-rpc`, or its npm script |
+| Gemini CLI | 0.74.1 | Its npm script |
+| OpenCode | npm packages 1.3 to 1.19 | `opencode`, `opencode2`, `.opencode`, or its npm script |
+| Aider | Source at `5dc9490` | `aider` or its Python script or module |
+| Amp | Its npm packages | `amp` or its npm script |
+| Goose | 1.64.0 | `goose` without a word after it, or with one that starts a session |
+
+Background servers and commands that are no session are left out. A script that only starts the agent counts with it as one. [The rules](../openspec/changes/add-macus-instance-agents/design.md#2-how-an-agent-is-recognized) and [their cases](../openspec/changes/add-macus-instance-agents/tasks.md#recognition-cases) list every name, and what is missed or wrong. These projects change often, so a new version can start in a way that the rules do not know. The agent is then only in the process tree.
+
 #### Verification of one instance
 
 These are fixture and client checks. Except where another system is named, they ran on Apple Silicon. They do not show that an installed Macus behaves the same way.

@@ -187,6 +187,8 @@ pub struct Workspace {
     /// target is compared with this rather than with the previous update.
     identity: Option<(String, String)>,
     check_focus: FocusHandle,
+    /// Tells how long ago an agent started.
+    clock: fn() -> std::time::SystemTime,
 }
 
 impl Workspace {
@@ -223,7 +225,13 @@ impl Workspace {
             embedded: false,
             check: Default::default(),
             check_focus,
+            clock: std::time::SystemTime::now,
         }
+    }
+
+    /// Count ages to another time than now, for data that has its own.
+    pub fn use_clock(&mut self, clock: fn() -> std::time::SystemTime) {
+        self.clock = clock;
     }
 
     /// Place the workspace below another toolbar, as the design review does.
@@ -523,6 +531,13 @@ impl Render for Workspace {
                     "[" => command,
                     _ => false,
                 };
+                if key.key == "escape"
+                    && let Some(open) = &mut this.instances.opened
+                    && open.clear_from_agents(window, cx)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
                 if opened && back {
                     this.close_instance(window, cx);
                     cx.stop_propagation();
@@ -533,6 +548,14 @@ impl Render for Workspace {
                     && let Some(row) = this.instances.focused_row(window, cx)
                 {
                     this.open_instance(row, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key.key == "enter"
+                    && let Some(open) = &this.instances.opened
+                    && open.agents_focused(window, cx)
+                {
+                    open.go_to_process(window, cx);
                     cx.stop_propagation();
                     return;
                 }

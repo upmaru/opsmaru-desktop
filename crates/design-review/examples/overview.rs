@@ -137,6 +137,7 @@ impl Stage {
                     view.receive(first, cx);
                     view.bind(window, cx, |_, _| {});
                     view.offer_instances(|| {}, |_| {}, cx);
+                    view.use_clock(sample::clock);
                     if let Some(installation) = installation {
                         view.present(installation, cx);
                     }
@@ -178,6 +179,13 @@ impl Stage {
                 .unwrap();
             self.app.run_until_parked();
         }
+    }
+
+    fn activate(&mut self) {
+        self.app
+            .update_window(self.window, |_, w, _| w.activate_window())
+            .unwrap();
+        self.app.run_until_parked();
     }
 
     fn receive(&mut self, update: Update) {
@@ -254,6 +262,20 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         stage.save(out, &format!("Instance-details-{width}"));
         stage.press("tab enter");
         stage.save(out, &format!("Instance-values-{width}"));
+
+        // The last agent by keyboard, then its process in the tree.
+        let mut stage = open(web);
+        stage.press("enter");
+        stage.receive(update(Some(sample::opened(Scene::Agents, &key))));
+        // GPUI reports a change of focus, which scrolls the page, only in an
+        // active window.
+        stage.activate();
+        stage.press("tab down down");
+        stage.save(out, &format!("Instance-agent-selected-{width}"));
+        stage.press("end");
+        stage.save(out, &format!("Instance-agent-last-{width}"));
+        stage.press("up up up enter");
+        stage.save(out, &format!("Instance-agent-process-{width}"));
 
         let mut stage = open(vm);
         stage.press("enter");
