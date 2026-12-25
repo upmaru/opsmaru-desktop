@@ -97,6 +97,13 @@ fn next(view: &Entity<Workspace>, w: Window, event: Event, minute: i8) {
     crate::tests::tree(w);
 }
 
+/// Looks only at the nodes. The dump starts with the time it was made, which
+/// can look like the time of a loss.
+fn shown(w: Window, text: &str) -> bool {
+    let tree = crate::tests::tree(w);
+    tree[tree.find("\"nodes\"").unwrap()..].contains(text)
+}
+
 fn said(view: &Entity<Workspace>, w: Window) -> String {
     crate::tests::tree(w);
     w.update(|_, cx| view.read(cx).now.said())
@@ -216,7 +223,6 @@ fn a_failed_service_shows_no_healthy_color(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_host_stays_only_as_long_as_it_is_verified(cx: &mut TestAppContext) {
     let (_, view, w) = open(after(vec![status(Health::Ready)]), cx);
-    let shown = |w: Window, text: &str| crate::tests::tree(w).contains(text);
     assert!(shown(w, "exos-example-1"));
     for end in [
         || Event::Ended(Reason::NotOwner),
@@ -359,7 +365,6 @@ fn a_time_of_loss_gains_its_date_in_silence(cx: &mut TestAppContext) {
         v.now.clock = Rc::new(move || clock.borrow().clone())
     });
     next(&view, w, Event::Ended(Reason::NoResponse), 2);
-    let shown = |w: Window, text: &str| crate::tests::tree(w).contains(text);
     let announced = said(&view, w);
     assert!(shown(w, "lost at 14:02."));
     *now.borrow_mut() = local(24, 23, 59);
