@@ -921,6 +921,31 @@ async fn special_statuses_count_only_before_anything_happened() {
 }
 
 #[tokio::test]
+async fn nothing_is_taken_while_the_status_is_read() {
+    bounded(async {
+        let mut rig = Rig::new().await;
+        let mut wires = rig.open().await;
+        assert_eq!(rig.send("x"), Ok(()));
+        typed(&mut wires.terminal, 1).await;
+        wires.terminal.send(Message::text("")).await.unwrap();
+        gone(&mut wires.terminal).await;
+        gone(&mut wires.control).await;
+        let mut stream = rig.peer.stream().await;
+        request(&mut stream).await;
+        // The reason is not known yet, and the list says that it runs.
+        for status in ["Running", "Frozen", "Running"] {
+            rig.list(status);
+            assert_eq!(rig.send("y"), Err(Untaken::NotOpen), "{status}");
+        }
+        let status = ended(200, Some(0));
+        stream.write_all(status.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+        assert_eq!(rig.end().await, ShellEnd::Exited(Some(0)));
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_missing_or_malformed_status_is_unknown() {
     let other = ended(200, Some(0)).replace(ID, "0b9f1c52-1111-4222-8333-000000000000");
     for reply in [

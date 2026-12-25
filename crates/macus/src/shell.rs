@@ -120,6 +120,8 @@ struct Gate(Mutex<Queue>);
 #[derive(Default)]
 struct Queue {
     open: bool,
+    /// The connection has ended, so nothing opens it again.
+    over: bool,
     paused: bool,
     waiting: usize,
     used: bool,
@@ -128,7 +130,11 @@ struct Queue {
 impl Gate {
     fn set(&self, open: bool, paused: bool) {
         let mut queue = self.0.lock().unwrap();
-        (queue.open, queue.paused) = (open, paused);
+        (queue.open, queue.paused) = (open && !queue.over, paused);
+    }
+    fn finish(&self) {
+        let mut queue = self.0.lock().unwrap();
+        (queue.open, queue.over) = (false, true);
     }
     fn is_open(&self) -> bool {
         self.0.lock().unwrap().open
@@ -608,6 +614,8 @@ impl Work {
             left = write => left,
             left = steer => left,
         };
+        // Nothing is sent from here on, though the reason takes longer.
+        gate.finish();
         // Incus ends the command only when both are closed.
         let _ = timeout(self.pace.close, async {
             tokio::join!(keys.close(), control.close())
