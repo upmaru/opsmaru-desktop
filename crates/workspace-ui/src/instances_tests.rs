@@ -140,7 +140,12 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
             "Create them with the incus command",
             false,
         ),
-        (current, "Live list", "This page is read-only", false),
+        (
+            current,
+            "Live list",
+            "Open an instance to start, stop or restart it",
+            false,
+        ),
         (known, "Last known list", "Incus is closed", false),
     ];
     for (why, words) in [

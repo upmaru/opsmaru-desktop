@@ -1,6 +1,6 @@
 //! One open instance on the Instances page: a summary, its coding agents, its
-//! processes and the details of the selected one. Nothing here changes an
-//! instance or a process.
+//! processes and the details of the selected one. Nothing here changes a
+//! process.
 use super::*;
 use gpui_kit::{
     Focusable, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription, Task,
@@ -41,14 +41,15 @@ const TABLE: f32 = 128.;
 /// About four lines of a command line.
 const COMMAND: f32 = 76.;
 const MISSING: &str = "—";
-const SCRIPT: &str = "While this view is open, Macus runs a small script inside the running instance to read it. Nothing here changes the instance.";
+const SCRIPT: &str =
+    "While this view is open, Macus runs a small script inside the running instance to read it.";
 const REDACTED: &str =
     "Values that look like passwords or tokens are hidden. Other secrets may still be visible.";
 const REVEALED: &str = "Hidden values are showing. Other secrets may also be visible.";
 
 /// A date and time without seconds, or a dash for a year of other than four
 /// digits.
-fn utc(seconds: i64) -> String {
+pub(super) fn utc(seconds: i64) -> String {
     let (day, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     // Count years from March, so that a leap day is the last day of one.
     let day = day.saturating_add(719_468);
@@ -109,7 +110,7 @@ fn duration(seconds: f64) -> String {
 }
 
 /// With a comma between thousands.
-fn count(n: u64) -> String {
+pub(super) fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut text = String::new();
     for (i, digit) in digits.chars().enumerate() {
@@ -429,6 +430,22 @@ impl Open {
 
     pub(super) fn key(&self) -> &InstanceKey {
         &self.key
+    }
+
+    /// As in the last list that had it.
+    pub(super) fn listed(&self) -> &Instance {
+        &self.listed
+    }
+
+    pub(super) fn back(&self) -> &FocusHandle {
+        &self.back
+    }
+
+    /// Of a live reading.
+    pub(super) fn processes(&self) -> Option<u64> {
+        let data = self.data.as_ref()?;
+        let live = data.state == ReadingState::Live;
+        data.reading.as_ref().filter(|_| live).map(|r| r.total())
     }
 
     pub(super) fn title(&self) -> String {
@@ -841,6 +858,7 @@ impl Workspace {
             .clone()
             .and_then(|data| known(connection, data))
             .is_some_and(|data| data.state == InstanceState::Current);
+        let (buttons, action) = self.action_bar(cx);
         let open = self.instances.opened.as_mut()?;
         let back = Button::new("back-to-instances")
             .icon(IconName::ArrowLeft)
@@ -849,7 +867,7 @@ impl Workspace {
             .outline()
             .track_focus(&open.back)
             .on_click(cx.listener(|this, _, window, cx| this.close_instance(window, cx)));
-        let mut top = div()
+        let top = div()
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -859,20 +877,24 @@ impl Workspace {
                     .debug_selector(|| "back-to-instances".into())
                     .flex_shrink_0()
                     .child(back),
-            );
+            )
+            .children(buttons);
+        // One part of the page, so that the others keep their places.
+        let top = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(theme::GAP))
+            .child(top)
+            .children(action);
         let mut announcement = String::new();
         let mut body = None;
+        let mut runs = false;
         // The first answer after opening or showing the view is on its way.
         if let Some(data) = open.data.clone() {
             let notice = describe(&data, connection, status, p);
             announcement = open.announcement(notice.words());
-            if data.state != ReadingState::Gone {
-                top = top.child(
-                    text("instance-script", SCRIPT, p)
-                        .flex_1()
-                        .text_size(px(theme::SMALL)),
-                );
-            }
+            runs = data.state != ReadingState::Gone;
             body = Some((data, notice));
         }
         let reading = open.data.as_ref().and_then(|data| data.reading.clone());
@@ -916,6 +938,15 @@ impl Workspace {
                             .debug_selector(|| "instance-Addresses".into())
                             .role(Role::Group)
                             .aria_label(format!("Addresses: {addresses}"))
+                    })
+                    .when(runs, |s| {
+                        // Low enough that the smallest window has room for the
+                        // whole list of agents.
+                        s.child(
+                            text("instance-script", SCRIPT, p)
+                                .text_size(px(theme::SMALL))
+                                .line_height(px(16.)),
+                        )
                     }),
             );
         if let Some((data, notice)) = body {

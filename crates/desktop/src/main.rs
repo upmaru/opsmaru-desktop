@@ -100,6 +100,26 @@ fn main() {
                     move |instance| watcher.open(instance),
                     cx,
                 );
+                // Only a confirmation in the window reaches `confirm`.
+                let (ask, confirm, dismiss) = (client.clone(), client.clone(), client.clone());
+                view.offer_actions(
+                    move |instance, action| ask.ask(instance, action),
+                    move |id| confirm.confirm(id),
+                    move || dismiss.dismiss(),
+                    cx,
+                );
+                let actions = client.actions();
+                cx.spawn_in(window, async move |view, cx| {
+                    while let Ok(actions) = actions.recv().await {
+                        let shown = view.update_in(cx, |view, window, cx| {
+                            view.receive_actions(actions, window, cx)
+                        });
+                        if shown.is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
                 view.bind(window, cx, move |visible, page| {
                     client.window(visible, page)
                 });

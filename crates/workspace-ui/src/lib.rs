@@ -1,4 +1,5 @@
 //! Shared presentation. Only the caller supplies observations.
+mod actions;
 mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod assets;
@@ -170,6 +171,8 @@ pub struct Workspace {
     detail: String,
     history: history::History,
     instances: instances::List,
+    /// The confirmation and the result of an action on an instance.
+    board: actions::Board,
     /// The adapter, and the one product it observes.
     observe: Option<(Product, Observe)>,
     visible: bool,
@@ -219,6 +222,7 @@ impl Workspace {
             detail: String::new(),
             history: history::History::default(),
             instances: instances::List::new(cx),
+            board: actions::Board::new(cx),
             observe: None,
             visible: true,
             removed: None,
@@ -252,12 +256,13 @@ impl Workspace {
     ) {
         self.observe = Some((self.observation.product(), Box::new(observe)));
         self.interest();
-        cx.observe_window_visibility(window, |this, v, _, cx| {
+        cx.observe_window_visibility(window, |this, v, window, cx| {
             this.visible = v.is_visible();
             this.interest();
             if !this.visible {
                 this.history = history::History::default();
                 this.instances.hide();
+                this.cancel_action(window, cx);
             }
             cx.notify();
         })
@@ -428,7 +433,11 @@ impl Workspace {
     /// What the open page holds now that can go away.
     fn page_handles(&self, window: &Window, cx: &App) -> Vec<FocusHandle> {
         match self.page {
-            Page::Instances => self.instances.focus_handles(cx),
+            Page::Instances => {
+                let mut handles = self.instances.focus_handles(cx);
+                handles.extend(self.action_handles());
+                handles
+            }
             Page::History => self.history.focus_handles(window, cx),
             _ => Vec::new(),
         }
@@ -451,7 +460,10 @@ impl Workspace {
         }
         if content_gone || page_gone.is_some() {
             let inside = match self.page {
-                Page::Instances if content_gone => self.instances.fallback(cx),
+                Page::Instances if content_gone => {
+                    let first = self.action_fallback(window);
+                    first.or_else(|| self.instances.fallback(cx))
+                }
                 _ => None,
             };
             let target = inside.unwrap_or_else(|| self.focus(self.page).clone());
@@ -473,6 +485,7 @@ impl Render for Workspace {
         // Without access, the announcement is all that the page shows.
         let (content, announcement) = if self.page == Page::Instances {
             let (panel, announcement) = self.instances_panel(&status, window, cx);
+            let announcement = self.board.announce(announcement, p);
             (Some(panel), announcement)
         } else if self.page != Page::History {
             let panel = self.panel(&status, p, cx).into_any_element();
