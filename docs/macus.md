@@ -199,3 +199,74 @@ The check found three faults in Macus. None is fixed here.
 - **`macus services remove` failed while a job was stopping.** launchd reported `SIGTERMed`, a state the helper does not accept. Running the command again finished the removal.
 
 Not covered: VoiceOver, an upgrade that changes the Incus version, the trust of a certificate for Docker only, the menu and a notarized app.
+
+### Terminal prototype
+
+Task 1.1 of [`add-macus-instance-terminal`](../openspec/changes/add-macus-instance-terminal/design.md#2-the-terminal-engine) asked whether `alacritty_terminal` and GPUI Kit can carry a terminal. The prototype is on the branch [`feature/terminal-prototype`](https://github.com/upmaru/opsmaru-desktop/tree/99a849d38067ad5c2e34720426f0a50f4530a1cc/crates/terminal), which is not merged. All of its content is invented. It opened no connection, and no Macus was involved.
+
+**`alacritty_terminal` stays the engine.** `vt100` was not built. The problems that appeared, unlimited memory and slow first drawing, are solved in our own code.
+
+| Point | Result | How it was checked |
+| --- | --- | --- |
+| Keys before Kit's shortcuts | Passed. Tab, Escape, arrows, function keys and Control with every letter are sent. Command is never sent. Control-Tab and Control-Shift-Tab leave the terminal. | Headless window with Kit's own root and a page where Escape goes back, and key events in a hidden macOS window. macOS passes on the first press of a letter only in the active window, so the test makes that one call itself. |
+| Key repeat | Passed. A held letter repeats and offers no accents. | Repeated key events in the hidden window |
+| Input method and dead keys | Passed as far as it could be checked. Composed text stands at the cursor and is not sent, and the list of candidates belongs directly under it. Accepting sends the text once. Cancelling sends nothing. | The calls that macOS makes, in the hidden window. **No real input method or dead key was used.** |
+| VoiceOver | Passed as far as it could be checked. macOS gets the name, the hint, every visible line with its place, the cursor and new output. | The questions that VoiceOver asks, in the hidden window. **VoiceOver was not turned on.** |
+| 100 MB of output | Passed. No update took longer than 10 ms, and memory did not grow. | Release build, measured below |
+| Endless zero-width characters | Passed with a limit before the engine. 20 MB of them take 98 MB in the engine alone and 2 MB with the limit. | Counted allocations |
+| Clipboard and answers | Passed. Clipboard, title, link and notification sequences cause nothing. Every answer is fixed, except that the number of a mode is repeated. | Written sequences, and 1.6 MB of random ones without a panic |
+
+The engine showed one more fault. 100 MB inside a title that never ends take 192 MB in the engine alone. With the limit of 4 KiB they take 6 KB.
+
+#### Speed and memory
+
+Release build of `5a1a8b2`, which differs from `99a849d` only in how the test runs on Linux, on Apple M4 Max with 64 GB, macOS 27.2.1, 2026-12-25. The window has 150 × 40 cells at double resolution and updates 60 times a second. The output arrives as fast as it is read, on another thread. Drawing used the Mac's own text system and graphics, without showing the window. `cargo test --release -p terminal --test speed` repeats it.
+
+| 100 MB of | Read in | One update: middle, longest | Control-C sent within | Heap after 50 MB, 100 MB |
+| --- | --- | --- | --- | --- |
+| Log lines | 0.6 s | 0.8 ms, 2.1 ms | 2.0 ms | 28 MB, 26 MB |
+| A new color for every cell | 0.4 s | 1.6 ms, 8.3 ms | 4.0 ms | 44 MB, 34 MB |
+| 21,000 different wide characters | 0.4 s | 5.5 ms, 5.8 ms | 10.7 ms | 56 MB, 57 MB |
+
+100 MB pass so quickly that each row has only 30 to 37 updates. 1,000 MB gave 222 to 355 updates. The longest took 8.0 ms, Control-C was sent within 15.3 ms, and the heap stayed at or below 63 MB. An update is the work on the UI thread. Sending Control-C includes one more update. Drawing the picture on the graphics chip and reading it back took at most 10.4 ms, measured apart. An app does not read it back. The time from Control-C to a program that stops needs a real connection, so task 6.2 measures it.
+
+A full scrollback of 5,000 lines with 200 cells takes 25 MB, or 110 MB if every cell has its own accents.
+
+#### Packages and size
+
+The release build of the app grows from 36,904,304 to 37,618,560 bytes, by 0.7 MB. For this the terminal was linked into the app in a build that was not kept.
+
+| Added to the macOS app | License |
+| --- | --- |
+| `alacritty_terminal` 0.26.0 | Apache-2.0 |
+| `cursor-icon` 1.2.0 | MIT, Apache-2.0 or Zlib |
+| `home` 0.5.12 | MIT or Apache-2.0 |
+| `rustix-openpty` 0.2.0 | Apache-2.0 with LLVM exception, Apache-2.0 or MIT |
+| `signal-hook` 0.4.6 | MIT or Apache-2.0 |
+| `vte` 0.15.0 | Apache-2.0 or MIT |
+
+The lock file also gains `miow` 0.6.1 and `windows-sys` 0.59.0, both MIT or Apache-2.0. They are only for Windows and are not built.
+
+#### Linux
+
+The prototype [builds and passes its tests in CI](https://github.com/upmaru/opsmaru-desktop/actions/runs/51803303253) on Ubuntu 24.04 with x86_64, at `99a849d`. Those are the engine tests, the headless keys, focus and accessibility tests, and a debug run of the speed test with 2 MB. The checks in a hidden window are for macOS only. CI has no graphics device, so no picture was drawn there, and speed in a release build was not measured on Linux. The Linux app will not link the terminal.
+
+#### Checks that need a person
+
+These need the keyboard, the input sources and the voice of the Mac, so no test covers them. The window shows an invented shell that starts no program.
+
+```bash
+git fetch origin feature/terminal-prototype
+git worktree add --detach ../terminal-prototype origin/feature/terminal-prototype
+cd ../terminal-prototype
+cargo run --release -p terminal --example try
+```
+
+1. Type `hello` and press Return. It answers `You typed: hello`. Hold `a`. It repeats, and no list of accents opens.
+2. With the ABC or U.S. layout, press Option-E, then E. An accent appears at the cursor, then `é`.
+3. Choose a Japanese input source and type `nihongo`. The text is underlined at the cursor. Press Space, and the candidates appear under it. Return accepts them. Type again and press Escape until the text is gone. Nothing of it stays.
+4. Type `keys` and press Return. Press Tab, Escape and the arrows. Each prints what it sends. Control-Tab moves to the button below. Shift-Tab comes back. Control-D ends it.
+5. Type `flood`, press Return and wait a few seconds. The window can still be moved and resized. Control-C stops the output at once.
+6. Press Command-F5 to turn VoiceOver on. It says "Terminal, sample, shell open as root" and how to leave. Read the lines with Control-Option-arrows. Press Command-F5 again.
+
+Report what differs. Task 1.1 can be ticked when all six behave as written. `git worktree remove ../terminal-prototype`, run in the first folder, cleans up.

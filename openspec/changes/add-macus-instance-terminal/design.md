@@ -38,7 +38,7 @@ GPUI Kit 1.0.0, which this repository pins, has no terminal. Neither has 1.1.0, 
 
 | Option, as of 2026-12-25 | License | Upkeep and size | Fit |
 | --- | --- | --- | --- |
-| **`alacritty_terminal` 0.26.0** | Apache-2.0 | The engine of the Alacritty app. 44 releases since 2020, the latest in April 2026. A 0.4 MB package. Needs Rust 1.85. Adds about six packages to the macOS app. | **Recommended.** It has scrollback, selection, rewrapping on resize, alternate screen and a switch that turns clipboard access off. It takes bytes from anywhere. Its code for local shells is linked but not used. |
+| **`alacritty_terminal` 0.26.0** | Apache-2.0 | The engine of the Alacritty app. 44 releases since 2020, the latest in April 2026. A 0.4 MB package. Needs Rust 1.85. Adds six packages and 0.7 MB to the macOS app. | **Recommended.** It has scrollback, selection, rewrapping on resize, alternate screen and a switch that turns clipboard access off. It takes bytes from anywhere. Its code for local shells is linked but not used. |
 | `vt100` 0.18.1 | MIT | Active. Very small. Needs Rust 1.85. | The second choice. It has a screen and scrollback. We found no selection and no rewrapping on resize, so we would write both. |
 | `avt` 0.21.0 | Apache-2.0 | Active. Small. Needs Rust 1.86. | Made for recordings. It leaves input out on purpose. |
 | `libghostty-vt` 0.2.2 | MIT or Apache-2.0 | Five releases since March 2026 | Needs the Zig compiler and a source download, or a library installed beforehand. Both work against our locked builds. |
@@ -46,11 +46,18 @@ GPUI Kit 1.0.0, which this repository pins, has no terminal. Neither has 1.1.0, 
 | Zed's own terminal | GPL-3.0 | Active | Its license would apply to our app. |
 | A web terminal such as xterm.js | MIT | Active | Adds a browser engine to draw untrusted output. |
 
-So use `alacritty_terminal` as the engine and write the view here. The versions, licenses and dependencies come from crates.io and the projects' own files. **No option has been built yet.** Task 1.1 is a prototype that must pass before anything else starts, with `vt100` as the fallback.
+So use `alacritty_terminal` as the engine and write the view here. The versions, licenses and dependencies come from crates.io and the projects' own files. Task 1.1 is a prototype that must pass before anything else starts, with `vt100` as the fallback. It has been built with `alacritty_terminal`, and [its results](../../../docs/macus.md#terminal-prototype) keep that choice. `vt100` was not built. A few points still need a person at the Mac.
 
-One fault matters. In 0.26.0 a program can make one cell use memory without limit by printing zero-width characters. The fix is [in the project's notes](https://github.com/alacritty/alacritty/blob/master/alacritty_terminal/CHANGELOG.md) for the next version, which is not released. The prototype must either use a release with the fix or limit such characters before the engine sees them.
+**A guard stands in front of the engine.** In 0.26.0 the engine keeps some of what a program prints without a limit. No release fixes this yet.
 
-The view is a GPUI element that draws only the visible rows. It draws each cell at its own place, so text cannot change the order of what is shown. It uses GPUI's text input interface, which input methods need.
+- One cell takes any number of zero-width characters. The guard passes on 8. The fix is [in the project's notes](https://github.com/alacritty/alacritty/blob/master/alacritty_terminal/CHANGELOG.md) for the next version.
+- The parser keeps the text of an unfinished command, such as a title, however long it gets. The guard cuts it at 4 KiB.
+- Links are stored with each cell, and up to 4,096 titles are kept, each of any length. The guard drops both, because the app uses neither.
+
+The view is a GPUI element that draws only the visible rows. It draws each cell at its own place, so text cannot change the order of what is shown. The prototype showed two things that it must do itself:
+
+- **Limit the time for new characters.** The first use of a character takes about 0.1 ms to find a font and draw it. A screen full of new Chinese characters held up the window for 325 ms. So the view keeps the shapes it has drawn and spends at most 5 ms of each update on new ones. The rest appear in the next updates.
+- **Have its own input handler.** Input methods need GPUI's text input interface, but the ready-made handler offers accents when a key is held. The view's own handler repeats the key.
 
 ### 3. Where the code lives
 
@@ -179,8 +186,8 @@ Any program in the instance, or a file shown with `cat`, can print control seque
 | Read or set the clipboard (OSC 52) | Ignores it. Both directions are off. |
 | Make a link (OSC 8) | Shows the text only. Nothing in the terminal can be clicked, and no address is opened. |
 | Set the title, notify or ring | Ignores titles and notifications. The bell briefly marks the state line, at most once a second, without sound. |
-| Get an answer typed into the shell | Answers only fixed questions: the kind of terminal, cursor position, modes, size and theme colors. No answer contains text the program chose. |
-| Use up memory | Scrollback holds 5,000 lines. Characters per cell and the length of a sequence are limited. |
+| Get an answer typed into the shell | Answers only fixed questions: the kind of terminal, cursor position, modes, size and theme colors. No answer contains text the program chose. Only the number of a mode that it asks about comes back. A question about a color gets the theme's color, even after the program changed it. |
+| Use up memory | Scrollback holds 5,000 lines. The guard in decision 2 limits characters per cell and the length of a sequence, and drops links and titles. |
 | Hide or reorder text | Cells are drawn in place, so text direction marks have no effect |
 
 **Paste.** Remove control characters except tab and line break, including the sequence that would end a bracketed paste. Limit a paste to 1 MiB and refuse more. If it has a line break, ask first: "Paste 3 lines?" with the first lines, because each line can run at once. Do not ask when the program in the shell has said that it takes pasted text as one block, as most current shells do.
@@ -214,7 +221,7 @@ Kit binds Tab and Command-C for the whole window, so the terminal needs its own 
 
 Drag to select, double-click for a word, triple-click for a line. New output does not move the view while the owner has scrolled up. A program that uses the whole screen gets arrow keys from the scroll wheel. It gets no other mouse input in this version.
 
-**VoiceOver.** The terminal is one element with the terminal role, the name "Terminal, web, shell open as root" and a hint for Control-Tab. Its text is the visible screen, readable line by line, with the cursor's place. Opening, ending, pausing and the bell are announced once. New output is not read by itself in this version. Whether GPUI gives VoiceOver the text well enough is not known, and the prototype has to show it.
+**VoiceOver.** The terminal is one element with the terminal role, the name "Terminal, web, shell open as root" and a hint for Control-Tab. Its text is the visible screen, readable line by line, with the cursor's place. Opening, ending, pausing and the bell are announced once. New output is not read by itself in this version. The prototype gives macOS the text, each line's place and the cursor. How it sounds still needs a person to hear.
 
 **Colors.** Each theme gets 16 terminal colors that contrast with its background by at least 4.5 to 1, except the one closest to the background. Colors that a program chooses itself are left as they are. Bold text uses the bright colors, because only the regular font is bundled. Changing the theme redraws an open shell without reconnecting. No new font or icon is needed, so the list of bundled files that Macus checks does not change.
 
