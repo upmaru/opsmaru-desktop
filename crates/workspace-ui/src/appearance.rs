@@ -1,4 +1,4 @@
-use crate::theme::{self, palette};
+use crate::theme::{self, DesktopTheme, palette};
 use gpui_kit::{
     Context, Entity, FocusHandle, Role, Window, WindowAppearance,
     component::{
@@ -79,6 +79,10 @@ impl<V: Render> Desktop<V> {
             }
         })
         .detach();
+        cx.observe_global_in::<DesktopTheme>(window, |this, w, cx| {
+            this.refresh(Some(w.appearance()), cx)
+        })
+        .detach();
         desktop
     }
 
@@ -89,7 +93,17 @@ impl<V: Render> Desktop<V> {
     }
 
     fn refresh(&self, appearance: Option<WindowAppearance>, cx: &mut Context<Self>) {
-        theme::apply(cx, self.choice.resolve(appearance), None);
+        // System means the desktop's own theme if there is one. Its mode comes
+        // first even if its colors cannot be used, because the system reports
+        // light or dark later.
+        let desktop = match self.choice {
+            Choice::System => cx.try_global::<DesktopTheme>().copied(),
+            Choice::Light | Choice::Dark => None,
+        }
+        .unwrap_or_default();
+        let mode = desktop.mode();
+        let mode = mode.unwrap_or_else(|| self.choice.resolve(appearance));
+        theme::apply(cx, mode, desktop.palette().ok());
     }
 }
 
@@ -337,6 +351,152 @@ mod tests {
                 assert_eq!(view.scroll.offset(), offset);
             });
         }
+    }
+
+    /// Invented themes, one for each mode.
+    fn desktop_theme(mode: ThemeMode) -> DesktopTheme {
+        let (background, text, accent) = if mode.is_dark() {
+            (0x101418, 0xe8ecf0, 0x90b8f0)
+        } else {
+            (0xfdfcfa, 0x0c0a08, 0x1c4c9c)
+        };
+        DesktopTheme {
+            mode: Some(mode),
+            background: Some(background),
+            text: Some(text),
+            accent: Some(accent),
+        }
+    }
+
+    /// Views and controls show the colors of `theme`, or the built-in ones.
+    fn assert_shown(cx: &gpui_kit::App, mode: ThemeMode, theme: Option<DesktopTheme>) {
+        let canvas = match (theme, mode) {
+            (Some(theme), _) => theme.background.unwrap(),
+            (None, ThemeMode::Light) => 0xffffff,
+            (None, ThemeMode::Dark) => 0x0e131f,
+        };
+        assert_eq!(Theme::global(cx).mode, mode);
+        assert_eq!(palette(cx).canvas, canvas);
+        assert_eq!(Theme::global(cx).background, rgb(canvas).into());
+    }
+
+    #[gpui_kit::test]
+    fn a_desktop_theme_keeps_page_focus_scroll_and_connection(cx: &mut TestAppContext) {
+        use crate::{Workspace, tests::tree};
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let record = calls.clone();
+        let (desktop, window) = cx.add_window_view(|w, cx| {
+            let content = cx.new(|cx| {
+                let mut workspace =
+                    Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
+                workspace.bind(w, cx, move |_, _| record.set(record.get() + 1));
+                workspace
+            });
+            Desktop::new(content, WindowLayout::Sidebar, w, cx)
+        });
+        window.simulate_accessibility_activation();
+        window.simulate_resize(gpui_kit::size(px(800.), px(320.)));
+        window.simulate_keystrokes("down");
+        tree(window);
+        window.simulate_keystrokes("end");
+        // Every announcement is a node. The part before them counts frames.
+        let nodes = |window: &mut _| {
+            let tree = tree(window);
+            tree[tree.find("\"nodes\"").unwrap()..].to_owned()
+        };
+        let before = nodes(window);
+        assert!(before.contains("workspace-status"));
+        let content = window.update(|_, cx| desktop.read(cx).content.clone());
+        let offset = window.update(|_, cx| content.read(cx).scroll.offset());
+        assert!(offset.y < px(0.), "the Connection page must scroll");
+        let asked = calls.get();
+        let (light, dark) = (ThemeMode::Light, ThemeMode::Dark);
+        for (theme, mode, shown) in [
+            (desktop_theme(dark), dark, true),
+            (desktop_theme(light), light, true),
+            // Refused: only its mode counts.
+            (
+                DesktopTheme {
+                    accent: None,
+                    ..desktop_theme(dark)
+                },
+                dark,
+                false,
+            ),
+            (desktop_theme(dark), dark, true),
+            // No theme: the system's mode, which is light here.
+            (DesktopTheme::default(), light, false),
+        ] {
+            window.update(|_, cx| theme::supply(cx, theme));
+            assert!(nodes(window) == before, "announced: {theme:?}");
+            window.update(|w, cx| {
+                assert_shown(cx, mode, shown.then_some(theme));
+                let view = content.read(cx);
+                assert_eq!(view.page, Page::Connection);
+                assert!(view.focus(Page::Connection).is_focused(w));
+                assert_eq!(view.scroll.offset(), offset);
+            });
+        }
+        // The adapter was not told anything, so its connection stays.
+        assert_eq!(calls.get(), asked);
+    }
+
+    #[gpui_kit::test]
+    fn only_system_follows_the_desktop_theme(cx: &mut TestAppContext) {
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        let (light, dark) = (ThemeMode::Light, ThemeMode::Dark);
+        let (paper, slate) = (desktop_theme(light), desktop_theme(dark));
+        // The theme is there before the window, so its first frame shows it.
+        cx.update(|cx| theme::supply(cx, slate));
+        let (desktop, window) = cx.add_window_view(|w, cx| {
+            let content = cx
+                .new(|cx| crate::Workspace::new(Observation::new(Product::Omacus, "Local"), w, cx));
+            Desktop::new(content, WindowLayout::Sidebar, w, cx)
+        });
+        window.update(|_, cx| assert_shown(cx, dark, Some(slate)));
+
+        // The system still reports light, now or in a late update.
+        let report = |window: &mut gpui_kit::VisualTestContext, appearance| {
+            desktop.update(window, |view, cx| view.refresh(Some(appearance), cx));
+            window.run_until_parked();
+        };
+        report(window, WindowAppearance::Light);
+        window.update(|_, cx| assert_shown(cx, dark, Some(slate)));
+
+        for (choice, mode) in [(Choice::Light, light), (Choice::Dark, dark)] {
+            window.update(|w, cx| desktop.update(cx, |view, cx| view.choose(choice, w, cx)));
+            for theme in [paper, slate] {
+                window.update(|_, cx| theme::supply(cx, theme));
+                window.run_until_parked();
+                window.update(|_, cx| assert_shown(cx, mode, None));
+            }
+        }
+        // The theme changed meanwhile. System shows the present one at once.
+        window.update(|_, cx| theme::supply(cx, paper));
+        window.run_until_parked();
+        window.update(|w, cx| {
+            desktop.update(cx, |view, cx| view.choose(Choice::System, w, cx));
+            assert_shown(cx, light, Some(paper));
+        });
+
+        // A change while the window is hidden is there when it returns.
+        window.simulate_visibility_change(WindowVisibility::Hidden);
+        window.update(|_, cx| theme::supply(cx, slate));
+        window.run_until_parked();
+        window.simulate_visibility_change(WindowVisibility::Visible);
+        window.run_until_parked();
+        window.update(|_, cx| assert_shown(cx, dark, Some(slate)));
+
+        // Without a theme the system decides again.
+        window.update(|_, cx| theme::supply(cx, DesktopTheme::default()));
+        window.run_until_parked();
+        report(window, WindowAppearance::Dark);
+        window.update(|_, cx| assert_shown(cx, dark, None));
+        report(window, WindowAppearance::Light);
+        window.update(|_, cx| assert_shown(cx, light, None));
     }
 
     /// Press, move and release on one spot. The test platform cannot move a

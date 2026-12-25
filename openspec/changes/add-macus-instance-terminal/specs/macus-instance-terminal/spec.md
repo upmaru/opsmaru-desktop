@@ -153,7 +153,7 @@ A shell SHALL end when the owner leaves the instance, selects another installati
 
 ### Requirement: Untrusted output
 
-The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or change the clipboard, open or offer a link, change the window title, show a notification or put text that a program chose into the shell's input. Scrollback, characters in a cell and the length of a control sequence SHALL be limited.
+The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or change the clipboard, open or offer a link, change the window title, show a notification or put text that a program chose into the shell's input. An answer to a program's question SHALL have a fixed form in which only the cursor's position, the size, and the number and state of a mode vary. Scrollback, characters in a cell and the length of a control sequence SHALL be limited.
 
 #### Scenario: Clipboard sequence
 
@@ -164,6 +164,11 @@ The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or 
 
 - **WHEN** a program prints a link whose text differs from its address, and a new title
 - **THEN** only the text is shown, it cannot be clicked, and the window title is unchanged
+
+#### Scenario: Question to the terminal
+
+- **WHEN** a program changes colors and the title, then asks for the colors, the title and a mode
+- **THEN** the shell receives the theme's colors and the number and state of that mode, and nothing for the title
 
 #### Scenario: Harmful file
 

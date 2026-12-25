@@ -1,12 +1,25 @@
 #[cfg(target_os = "linux")]
+mod omarchy;
+
+#[cfg(target_os = "linux")]
 fn main() {
     use gpui_kit::prelude::*;
-    use workspace_ui::Workspace;
+    use workspace_ui::{Workspace, theme::supply};
     workspace_ui::launch(
         "com.upmaru.omacus.app",
         "Omacus",
         workspace_ui::WindowLayout::Sidebar,
         |window, cx| {
+            // Before the window's first frame, so that it has the right colors.
+            if let Some((theme, changes)) = omarchy::start() {
+                supply(cx, theme);
+                cx.spawn(async move |cx| {
+                    while let Ok(theme) = changes.recv().await {
+                        cx.update(|cx| supply(cx, theme));
+                    }
+                })
+                .detach();
+            }
             let (client, initial, updates) = omacus_observer::start();
             cx.new(|cx| {
                 let mut view = Workspace::new(initial, window, cx);
