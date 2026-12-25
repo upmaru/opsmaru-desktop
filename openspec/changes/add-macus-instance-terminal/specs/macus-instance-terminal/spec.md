@@ -90,7 +90,7 @@ When no shell can be opened, the Terminal tab SHALL say why. It SHALL distinguis
 
 ### Requirement: Honest end of a shell
 
-When a shell ends, the app SHALL say so, give the reason as far as it is known and keep the last output readable but marked as ended. It MUST NOT present an ended shell as open. A lost connection SHALL be described as one, together with what probably happened to the programs in it.
+When a shell ends, the app SHALL say so, give the reason as far as it is known and keep the last output readable but marked as ended. It MUST NOT present an ended shell as open, or say that the instance stopped unless a current list confirms it. A lost connection SHALL be described as one, together with what probably happened to the programs in it.
 
 #### Scenario: Normal end
 
@@ -99,8 +99,18 @@ When a shell ends, the app SHALL say so, give the reason as far as it is known a
 
 #### Scenario: Instance stopped
 
-- **WHEN** the instance stops or restarts while a shell is open
-- **THEN** the shell is marked as ended because the instance stopped, and none is opened after the restart
+- **WHEN** a shell ends and a current list reports the instance as stopped
+- **THEN** the shell is marked as ended because the instance stopped, and none is opened when it starts again
+
+#### Scenario: Status like that of a stop
+
+- **WHEN** the owner types `exit 129` and the list still reports the instance as running
+- **THEN** the app shows the exit status and does not say that the instance stopped
+
+#### Scenario: Quick restart
+
+- **WHEN** the instance restarts so quickly that the list never reports it as stopped
+- **THEN** the shell is marked as ended with its status or a lost connection, and none is opened after the restart
 
 #### Scenario: Time limit
 

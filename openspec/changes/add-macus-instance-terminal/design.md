@@ -109,16 +109,18 @@ When the command ends, Incus sends an empty text message on the terminal connect
 | What the owner sees | When |
 | --- | --- |
 | The shell ended, with the exit status if it is not 0 | The normal end |
-| This image has no `sh` | Status 126 or 127 before any output |
-| This image has no `su`, so only root can open a shell | Status 125 before any output |
+| This image has no `sh` | Status 126 or 127 before any output, and nothing was typed |
+| This image has no `su`, so only root can open a shell | Status 125 before any output, and nothing was typed |
 | The virtual machine's agent does not answer. It may still be starting, or it has no Incus agent. | A virtual machine, and the operation failed before any output |
-| The instance stopped | Status 129, or the list no longer shows it as Running |
+| The instance stopped | A current list reports it as Stopped while the shell is open, or within 5 seconds after a shell ended with status 129, without a status or with its connection |
 | The instance no longer exists | The list reported it removed |
 | Macus reached its time limit for a connection | The gateway closed with code 1008 and its deadline text |
 | Macus ended the connection | Any other close by the gateway |
 | The connection was lost | Anything else |
 
-The last three add that programs in the shell have probably ended too. The gateway closes its side toward Incus, and Incus then ends the command it started.
+**A status alone never proves that the instance stopped.** Incus gives 129 when it does, but the owner can also type `exit 129`. So the app first shows the status, and changes the reason only when the list confirms the stop. Macus reads an instance again after each event, so a quick restart can pass without the list ever showing Stopped. Then the status or the lost connection stays as the reason, and the app claims no more.
+
+The last three rows add that programs in the shell have probably ended too. The gateway closes its side toward Incus, and Incus then ends the command it started.
 
 The last output stays on screen, dimmed and titled "Shell ended", and can still be read and copied. **Open shell** appears again. A new shell starts with an empty terminal. Nothing opens one except that button.
 
@@ -143,7 +145,7 @@ The question is "End the shell in web?" with "Programs running in it will end." 
 
 | Event | Result |
 | --- | --- |
-| The instance stops, restarts or is deleted | The shell ends with that reason. A restart does not open a new one. |
+| The instance stops, restarts or is deleted | The shell ends, with that reason if the list confirms it. A restart does not open a new one. |
 | It is renamed | Incus renames only stopped instances, so the shell has ended before. |
 | It is replaced by one with the same name | An open shell cannot move, because its secrets belong to one command. It ends with the old instance. A later **Open shell** opens in whichever instance has the name, as [the instance page already explains](../add-macus-instance-detail/design.md#2-two-topics-each-with-one-job). |
 | It is paused, which Incus calls Frozen | The shell stays open but typing is off, with "The instance is paused". What is typed meanwhile is not kept. |
