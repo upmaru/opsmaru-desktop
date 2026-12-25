@@ -16,7 +16,7 @@ expected = {
     "version": version, "target": target, "revision": revision,
     "sha256": candidate.sha(package), "manifest_sha256": candidate.sha(manifest),
     "protocol": {"aarch64-apple-darwin": "macus-live-v1",
-                 "x86_64-unknown-linux-gnu": "offline"}[target],
+                 "x86_64-unknown-linux-gnu": "omacus-owner-v1"}[target],
 }
 binary = candidate.verify(package, manifest, expected)
 release = Path(workspace["target_directory"]) / "release" / "opsmaru-desktop"

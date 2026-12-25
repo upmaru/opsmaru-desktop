@@ -19,8 +19,8 @@
 ## 3. Omacus observation
 
 - [x] 3.1 Model the status-only adapter with a fixture service. Test unavailable service, wrong peer, unsupported protocol and stale updates. Label fixture results separately from installed support. Fixture results are in [docs/omacus.md](../../../docs/omacus.md).
-- [ ] 3.2 Once Omacus publishes its owner contract, pin its revision and implement path, peer and version validation. Verify compatible status reads and rejection of unsafe sockets without any privileged or agent connection.
-- [ ] 3.3 Render target and service health on native Wayland. Document optional shell integration and test built-in theme fallback, keyboard navigation and absence of VM controls without a plugin.
+- [x] 3.2 Once Omacus publishes its owner contract, pin its revision and implement path, peer and version validation. Verify compatible status reads and rejection of unsafe sockets without any privileged or agent connection. The [pinned samples](../../../crates/omacus/tests/owner-v1/source.json) and the results over real sockets are in [docs/omacus.md](../../../docs/omacus.md). None comes from an installed service.
+- [ ] 3.3 Render target and service health on native Wayland. Document optional shell integration and test built-in theme fallback, keyboard navigation and absence of VM controls without a plugin. The Linux app reads the owner socket. [What remains](../../../docs/omacus.md#not-done-yet) is a check against an installed service, a manual Wayland check and the shell integration.
 
 ## 4. Candidate archives and consumer checks
 

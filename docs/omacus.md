@@ -1,34 +1,73 @@
 # Observe a local Omacus service
 
-**Not available yet.** Omacus has not published the contract of its owner socket, so the Linux build has no live adapter and shows **Adapter unavailable**. The `omacus-observer` crate holds the part that does not depend on that contract. No executable links it, and `scripts/check-isolation.py` keeps it that way for now.
+The Linux app shows the target and the health that the Omacus service reports on its owner socket, `/run/omacus/owner.sock`. It reads nothing else and cannot change anything.
+
+**Omacus has no installable release yet.** Until it is set up, the app shows **Setup required**. No result below comes from an installed service.
+
+## The contract
+
+The adapter follows version 1 of the [owner contract](https://github.com/upmaru/omacus/blob/8679aa160c699b8720a400f47fe502e0da7922278b373dd3f5b36babccba14bb/openspec/changes/publish-owner-contract/specs/owner-contract/spec.md) at Omacus revision `8679aa1`. Its sample messages are copied unchanged into [`crates/omacus/tests/owner-v1`](../crates/omacus/tests/owner-v1). [`source.json`](../crates/omacus/tests/owner-v1/source.json) there records the full revision, the path and the SHA-256 of each file, and a test compares them.
+
+To move to another revision, replace the samples and `source.json` together. A new or changed sample fails the tests until the adapter reads it as recorded.
 
 ## What the adapter does
 
-The adapter reads the target and the health of one selected service, and nothing else. For each connection it goes through these steps in order.
+For each connection it goes through these steps in order.
 
-1. Check who the operating system reports at the other end. If that is not the expected service, or is unknown, close the connection without reading anything.
-2. Read the protocol version. If it is not supported, close the connection without asking for a status.
-3. Read the current status, then each later one.
+1. Look up `omacus` in `/etc/passwd`. Without that account, Omacus is not set up.
+2. Check the path. `/run/omacus` must be a directory and `owner.sock` a socket, both owned by `omacus`, and neither a symbolic link. No other account may be able to replace them or a directory above them.
+3. Connect, and check that Linux reports the user ID of `omacus` for the program that listens. Root and the user's own account are never accepted. If the check fails, close the connection without reading or sending anything.
+4. Read the greeting and check its protocol version before any other field. If the version is not 1, close without asking for a status.
+5. Send `watch`, the only request this app has. Read the current status, then each later one.
 
-Connecting, both checks and the first status have 10 seconds together. If the endpoint changes meanwhile, or later, the connection is dropped before anything more is accepted from it, and the steps start over. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
+Connecting, the checks and the first status have 10 seconds together. A line may have 4,096 bytes. The service repeats its status every 10 seconds, so 30 seconds without a message count as a lost connection. A repeated status is not announced as a change.
+
+The adapter watches `/run` and `/run/omacus`. If the socket appears, disappears or is replaced, the connection is dropped before anything more is accepted from it, and the steps start over. If `/run` cannot be watched, the adapter does not connect and tries again later.
+
+No argument, setting or environment variable selects another path or account. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
 
 | Condition | Workspace | Last status | Next attempt |
 | --- | --- | --- | --- |
-| Nothing at the selected endpoint | Setup required | Cleared | When the endpoint changes |
-| No answer, or the connection ended | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30 |
-| Another program answers | Access denied | Cleared | When the endpoint changes |
-| The service refuses this owner | Access denied | Cleared | When the endpoint changes |
-| Unsupported protocol or unreadable reply | Incompatible version | Cleared | When the endpoint changes |
+| No `omacus` account | Setup required | Cleared | When the socket changes |
+| The account exists, but nothing listens | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| No answer, the connection ended, or 30 seconds of silence | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| The path is unsafe, or another account listens | Access denied | Cleared | When the socket changes |
+| The service refuses this account | Access denied | Cleared | When the socket changes |
+| Unsupported protocol version | Incompatible version | Cleared | When the socket changes |
+| Unreadable reply | Incompatible version | Cleared | When the socket changes |
 | The service reports another target | Connecting | Cleared | After 1 second, with every check repeated |
 
-The Connection page adds a line that tells the two Access denied and the two Incompatible version cases apart. A stale status becomes current only after a new connection passes every check.
+A line below the explanation tells conditions with the same heading apart, such as **The Omacus service is not running**. A stale status becomes current only after a new connection passes every check.
 
 ## Fixture results
 
-`cargo test --locked -p omacus-observer` runs 13 tests against [a fixture service](../crates/omacus/tests/fixture/mod.rs). The fixture lives in memory. Its peers, versions and messages are invented for the tests, and it opens no socket. The tests cover every row above, the order of the checks, the retry delays, late replies from a closed connection, a replaced endpoint, and hiding and quitting.
+`cargo test --locked -p omacus-observer` runs two sets of tests. In both, the test plays the service. All targets and versions are invented.
 
-These results say nothing about an installed Omacus. The following wait for the published contract.
+| Tests | Service | Cover |
+| --- | --- | --- |
+| [13 driver tests](../crates/omacus/tests/status.rs) | [A fixture](../crates/omacus/tests/fixture/mod.rs) in memory | The order of the checks, every row above, retry delays, late replies, hiding and quitting |
+| [15 socket tests](../crates/omacus/src/socket_tests.rs), on Linux only | Real Unix sockets in a temporary directory | Every sample, line limits, silence, unsafe paths, the peer check, and a directory or socket that appears, disappears or is replaced |
 
-- Finding the socket, and checking its path and the owners of its parent directories.
-- Which peer, protocol versions and messages to expect, and how to notice a changed endpoint or a service that stops answering without closing the connection.
-- Connecting the adapter to the Linux workspace, and any check against a running service.
+The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
+
+## Check with a development build of Omacus
+
+On 25 December 2026 the adapter also ran against a development build of the Omacus service that was not merged yet. Both ran on x86-64 Linux in a private user and mount namespace, with separate accounts for the service, its owner, the router and others, and the real path `/run/omacus/owner.sock` inside that namespace. The host was not changed.
+
+- The owner saw the target with `failed` while the router was missing and `ready` once it answered. A client that was already open found the service when it started.
+- Another account and root were refused. The service's own account did not accept itself.
+- Another account and root, each listening on a socket that looked right, were reported as unverified.
+- A missing account and a stopped service were told apart.
+- The app itself ran on a headless native Wayland compositor. It went from **Setup required** to **Connected** with the target, then to **Connection lost** when the service stopped.
+
+This is no evidence for an installed service. To check one, run the opt-in test as its owner.
+
+```sh
+cargo test --locked -p omacus-observer --lib -- --ignored --nocapture
+```
+
+## Not done yet
+
+- A check against an installed service, with its packages and systemd unit.
+- A manual check on native Wayland under Omarchy, with keyboard navigation, the built-in theme and Orca.
+- Documentation of the optional shell integration, which Omacus owns.

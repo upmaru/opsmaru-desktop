@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. The [Omacus adapter](docs/omacus.md) is tested against a fixture service only and no build uses it yet. Installable bundles are pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 
@@ -16,7 +16,7 @@ Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md)
 
 Users install their platform's product. Closing the desktop leaves the local service and its work running. Future access to an Opsmaru organization requires a separate managed session. Signing in never registers the local machine.
 
-[Build and verify a desktop candidate](docs/candidates.md) before handing it to a product packager. The Linux candidate currently supports offline review only.
+[Build and verify a desktop candidate](docs/candidates.md) before handing it to a product packager. The Linux candidate reads the Omacus owner socket, protocol version 1.
 
 ## Run the workspace
 
@@ -26,7 +26,7 @@ Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standa
 cargo run --locked -p opsmaru-desktop
 ```
 
-The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux **Adapter unavailable** means the build has no live connection and has not inspected your installation. The [workspace guide](docs/overview.md) explains the Overview readings, Inspect shortcuts, history access and synthetic screen comparisons. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
+The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux it reads the local Omacus service and shows **Setup required** if Omacus is not set up. See [the checks and states](docs/omacus.md). The [workspace guide](docs/overview.md) explains the Overview readings, Inspect shortcuts, history access and synthetic screen comparisons. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
 
 ### Appearance
 

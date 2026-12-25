@@ -1,7 +1,16 @@
-//! Status-only Omacus observations. This is the part that does not depend on
-//! the owner contract, which Omacus has not published. The contract will
-//! supply a [`Service`]. Until then only the test fixture does, and no
-//! executable links this crate.
+//! Status-only Omacus observations. The driver here decides what to show and
+//! when to try again. On Linux, `start` connects it to the owner socket of the
+//! installed service. Tests also run it against an in-memory fixture.
+#[cfg(target_os = "linux")]
+mod protocol;
+#[cfg(target_os = "linux")]
+mod socket;
+#[cfg(all(test, target_os = "linux"))]
+mod socket_tests;
+
+#[cfg(target_os = "linux")]
+pub use socket::start;
+
 use observation::{
     Connection as State, Event, Health, Observation, PROTOCOL, Product, Snapshot, Update,
 };
@@ -49,8 +58,12 @@ pub struct Status {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// Nothing is published at the selected endpoint.
+    /// Omacus is not set up on this device.
     Missing,
+    /// Omacus is set up, but nothing listens at the selected endpoint.
+    Stopped,
+    /// The endpoint is not one that only the service could have published.
+    Untrusted,
     /// The service does not answer, or the connection ended.
     Closed,
     /// The service refused this owner.
@@ -117,6 +130,7 @@ pub fn observe<S: Service>(
         visible,
         out,
         obs: Observation::new(Product::Omacus, installation),
+        shown: None,
         retry: 1,
     };
     (Client(client), updates, driver.run())
@@ -132,8 +146,12 @@ struct Driver<S: Service> {
     visible: signal::Receiver<bool>,
     out: async_channel::Sender<Update>,
     obs: Observation,
+    /// What the last update showed.
+    shown: Option<Shown>,
     retry: u64,
 }
+
+type Shown = (State, Option<Snapshot>, String);
 
 impl<S: Service> Driver<S> {
     async fn run(mut self) {
@@ -150,8 +168,11 @@ impl<S: Service> Driver<S> {
                         self.interrupt("");
                     }
                 }
-                End::Failed(Failure::Closed) => {
-                    self.interrupt("Waiting for the Omacus service");
+                End::Failed(failure @ (Failure::Closed | Failure::Stopped)) => {
+                    self.interrupt(match failure {
+                        Failure::Stopped => "The Omacus service is not running",
+                        _ => "Waiting for the Omacus service",
+                    });
                     if !self.pause().await {
                         return;
                     }
@@ -168,24 +189,25 @@ impl<S: Service> Driver<S> {
                 }
                 // Asking again cannot help until the endpoint changes.
                 End::Failed(Failure::Missing) => {
-                    if !self.stop(Event::Missing, "No Omacus service found").await {
+                    let why = "Omacus is not set up on this device";
+                    if !self.stop(Event::Missing, why).await {
                         return;
                     }
                 }
                 End::Failed(Failure::Refused) => {
-                    let why = "The service refused this owner";
+                    let why = "This account is not the owner of the Omacus service";
                     if !self.stop(Event::Denied, why).await {
                         return;
                     }
                 }
-                End::WrongPeer => {
-                    let why = "Another program answers in place of the Omacus service";
+                End::WrongPeer | End::Failed(Failure::Untrusted) => {
+                    let why = "Another program may be answering in place of the Omacus service";
                     if !self.stop(Event::Denied, why).await {
                         return;
                     }
                 }
                 End::Unsupported => {
-                    let why = "Unsupported Omacus service protocol";
+                    let why = "The service uses another protocol version. Update Omacus.";
                     if !self.stop(Event::Incompatible, why).await {
                         return;
                     }
@@ -301,7 +323,18 @@ impl<S: Service> Driver<S> {
         }
     }
 
-    fn publish(&self, detail: &str) {
+    /// The service repeats its status, and a retry can fail as before. Neither
+    /// is a change.
+    fn publish(&mut self, detail: &str) {
+        let next = (
+            self.obs.connection(),
+            self.obs.snapshot().cloned(),
+            detail.to_owned(),
+        );
+        if self.shown.as_ref() == Some(&next) {
+            return;
+        }
+        self.shown = Some(next);
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
             detail: detail.into(),

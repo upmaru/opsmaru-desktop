@@ -7,11 +7,14 @@ publish.workspace = true
 [dependencies]
 observation.workspace = true
 workspace-ui.workspace = true
+gpui-kit.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+omacus-observer = { path = "../omacus" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 macus-observer = { path = "../macus" }
 macus-helper = { path = "../macus-helper" }
-gpui-kit.workspace = true
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSThread"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSStatusItem", "NSStatusBar", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSMenu", "NSMenuItem"] }

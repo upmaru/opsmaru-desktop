@@ -1,6 +1,32 @@
 #[cfg(target_os = "linux")]
 fn main() {
-    workspace_ui::open_local(observation::Product::Omacus);
+    use gpui_kit::prelude::*;
+    use workspace_ui::Workspace;
+    workspace_ui::launch(
+        "com.upmaru.omacus.app",
+        "Omacus",
+        workspace_ui::WindowLayout::Sidebar,
+        |window, cx| {
+            let (client, initial, updates) = omacus_observer::start();
+            cx.new(|cx| {
+                let mut view = Workspace::new(initial, window, cx);
+                // Every page shows the same status, so only visibility counts.
+                view.bind(window, cx, move |visible, _| client.window(visible));
+                cx.spawn(async move |view, cx| {
+                    while let Ok(update) = updates.recv().await {
+                        if view
+                            .update(cx, |view, cx| view.receive(update, cx))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+                view
+            })
+        },
+    );
 }
 
 #[cfg(target_os = "macos")]

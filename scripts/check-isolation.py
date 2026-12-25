@@ -60,25 +60,21 @@ for source in Path(workspace["workspace_root"]).glob("crates/*/src/**/*.rs"):
     if any(call in text for call in ("set_logger", "set_boxed_logger", "set_global_default")):
         raise SystemExit(f"A logger is installed in {source}")
 
-# Omacus has published no owner contract. Its adapter runs against a fixture only.
-if any(d["name"] == "omacus-observer" for p in workspace["packages"] for d in p["dependencies"]):
-    raise SystemExit("The Omacus adapter has no published contract to ship with")
-
-# The only production consumer of the Macus adapters is the macOS desktop.
-adapters = ("macus-helper", "macus-observer")
+# The only consumer of each product's adapters is the desktop on its platform.
+adapters = {"macus-helper": "macos", "macus-observer": "macos", "omacus-observer": "linux"}
 for package in workspace["packages"]:
-    for adapter in adapters:
+    for adapter, system in adapters.items():
         deps = [d for d in package["dependencies"] if d["name"] == adapter]
         if package["name"] == "opsmaru-desktop":
-            if len(deps) != 1 or deps[0]["target"] != 'cfg(target_os = "macos")':
-                raise SystemExit(f"{adapter} must be a macOS-only dependency")
+            if len(deps) != 1 or deps[0]["target"] != f'cfg(target_os = "{system}")':
+                raise SystemExit(f"{adapter} must be a {system}-only dependency")
         elif deps:
             raise SystemExit(f"Unexpected {adapter} dependency in {package['name']}")
 
 host = subprocess.check_output(["rustc", "-vV"], text=True)
 mac = "apple-darwin" in host
-for adapter in adapters:
-    if any(line.startswith(f"{adapter} ") for line in tree.splitlines()) != mac:
+for adapter, system in adapters.items():
+    if (adapter in linked) != (system == ("macos" if mac else "linux")):
         raise SystemExit(f"{adapter} linked on wrong platform")
 
 build = Path(workspace["target_directory"]) / "debug"
@@ -100,6 +96,10 @@ for marker in (b"client.key", b"--client-fingerprint", b"POST /1.0/certificates 
 for marker in (b"snapshot_too_large", b"agent_unavailable"):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"Instance subscription in wrong binary: {marker!r}")
+# Only the Linux desktop reads the owner socket.
+marker = b"/run/omacus"
+if marker in review or (marker in production) == mac:
+    raise SystemExit("Owner socket in wrong binary")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:

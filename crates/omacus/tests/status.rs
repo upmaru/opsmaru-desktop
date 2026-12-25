@@ -116,7 +116,7 @@ async fn a_missing_service_is_found_once_it_appears() {
     let fixture = Fixture::default();
     let session = Session::open(&fixture);
     let missing = session.until(Connection::Missing).await;
-    assert_eq!(missing.detail, "No Omacus service found");
+    assert_eq!(missing.detail, "Omacus is not set up on this device");
     assert!(missing.observation.snapshot().is_none());
     session.stays_quiet(&fixture).await;
 
@@ -182,7 +182,7 @@ async fn an_unexpected_peer_is_never_read() {
         let denied = session.until(Connection::Denied).await;
         assert_eq!(
             denied.detail,
-            "Another program answers in place of the Omacus service"
+            "Another program may be answering in place of the Omacus service"
         );
         assert!(denied.observation.snapshot().is_none());
         assert_eq!(fixture.calls(), ["connect", "close"]);
@@ -203,7 +203,10 @@ async fn an_unsupported_protocol_is_rejected_before_its_status() {
         ready(&statuses);
         let session = Session::open(&fixture);
         let refused = session.until(Connection::Incompatible).await;
-        assert_eq!(refused.detail, "Unsupported Omacus service protocol");
+        assert_eq!(
+            refused.detail,
+            "The service uses another protocol version. Update Omacus."
+        );
         assert!(refused.observation.snapshot().is_none());
         assert_eq!(fixture.calls(), ["connect", "protocol", "close"]);
         session.stays_quiet(&fixture).await;

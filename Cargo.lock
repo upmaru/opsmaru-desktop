@@ -5160,7 +5160,12 @@ name = "omacus-observer"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "notify",
  "observation",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 
@@ -5241,6 +5246,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "observation",
+ "omacus-observer",
  "workspace-ui",
 ]
 

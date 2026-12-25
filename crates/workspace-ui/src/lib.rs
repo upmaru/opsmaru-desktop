@@ -98,21 +98,6 @@ pub fn launch<V: Render>(
         });
 }
 
-pub fn open_local(product: Product) {
-    let id = match product {
-        Product::Macus => "com.upmaru.macus.app",
-        Product::Omacus => "com.upmaru.omacus.app",
-    };
-    launch(
-        id,
-        name(product),
-        WindowLayout::Sidebar,
-        move |window, cx| {
-            cx.new(|cx| Workspace::new(Observation::new(product, "Default"), window, cx))
-        },
-    );
-}
-
 fn name(product: Product) -> &'static str {
     match product {
         Product::Macus => "Macus",
@@ -170,6 +155,9 @@ fn label(page: Page) -> &'static str {
     }
 }
 
+/// Tells an adapter whether the window is visible, and the open page.
+type Observe = Box<dyn Fn(bool, Page)>;
+
 pub struct Workspace {
     observation: Observation,
     page: Page,
@@ -179,7 +167,8 @@ pub struct Workspace {
     detail: String,
     history: history::History,
     instances: instances::List,
-    observe: Option<Box<dyn Fn(bool, Page)>>,
+    /// The adapter, and the one product it observes.
+    observe: Option<(Product, Observe)>,
     visible: bool,
     removed: Option<Page>,
     /// Everything on the page last shown that can go away while it has focus.
@@ -250,7 +239,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         observe: impl Fn(bool, Page) + 'static,
     ) {
-        self.observe = Some(Box::new(observe));
+        self.observe = Some((self.observation.product(), Box::new(observe)));
         self.interest();
         cx.observe_window_visibility(window, |this, v, _, cx| {
             this.visible = v.is_visible();
@@ -314,9 +303,9 @@ impl Workspace {
     }
 
     fn interest(&self) {
-        if let Some(observe) = &self.observe {
+        if let Some((product, observe)) = &self.observe {
             observe(
-                self.visible && self.observation.product() == Product::Macus,
+                self.visible && self.observation.product() == *product,
                 self.page,
             );
         }

@@ -14,7 +14,8 @@ MAC = "aarch64-apple-darwin"
 LINUX = "x86_64-unknown-linux-gnu"
 BASELINES = {MAC: "macOS 26.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan"}
 # These are gateway payload versions, independent of the internal observation schema.
-PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}}, LINUX: {}}
+PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}},
+             LINUX: {"omacus-owner": {"min": 1, "max": 1}}}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 # Drawn by Kit's own controls: the filter's clear button and a loading button.
@@ -92,7 +93,7 @@ def verify(package, manifest, pin):
             "unexpected protocol range")
     if target == LINUX:
         require(LINUX_LOADERS.issubset(libs), "missing runtime loaders")
-        require(pin["protocol"] == "offline", "no live Omacus protocol")
+        require(pin["protocol"] == "omacus-owner-v1", "incompatible Omacus protocol")
     else:
         require(pin["protocol"] == "macus-live-v1", "incompatible Macus protocol")
 
