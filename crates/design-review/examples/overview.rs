@@ -1,6 +1,8 @@
 //! Opt-in, offline rendering through GPUI's platform renderer. No screen capture.
 #[path = "../src/sample.rs"]
 mod sample;
+#[path = "../src/shell.rs"]
+mod shell;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
@@ -268,6 +270,104 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// The Terminal page in the space that the review gives it.
+struct ShellPreview(Entity<shell::Shell>);
+
+impl Render for ShellPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette(cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(p.canvas))
+            .text_color(rgb(p.text))
+            .child(
+                div()
+                    .px_4()
+                    .py_3()
+                    .bg(rgb(p.sidebar))
+                    .text_size(px(12.))
+                    .child(format!("SAMPLE DATA · {}", self.0.read(cx).scene())),
+            )
+            .child(div().flex_1().min_h_0().child(self.0.clone()))
+    }
+}
+
+/// Every state of a shell, then the question before pasting lines.
+fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    for (width, height) in SIZES {
+        let mut app = HeadlessAppContext::with_platform(
+            text.clone(),
+            Arc::new(workspace_ui::assets::Source),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        app.update(|cx| {
+            workspace_ui::initialize(cx);
+            terminal::init(cx);
+        });
+        let mut views = None;
+        let window: AnyWindowHandle = app
+            .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
+                let shell = cx.new(|cx| shell::Shell::new(window, cx));
+                let preview = cx.new(|_| ShellPreview(shell.clone()));
+                let layout = WindowLayout::Toolbar;
+                let desktop = cx.new(|cx| Desktop::new(preview, layout, window, cx));
+                views = Some((shell, desktop.clone()));
+                cx.new(|cx| gpui_kit::base::Root::new(desktop, window, cx))
+            })
+            .expect("Headless window")
+            .into();
+        let (shell, desktop) = views.unwrap();
+        // New characters are drawn over a few updates.
+        let draw = |app: &mut HeadlessAppContext| {
+            for _ in 0..12 {
+                app.run_until_parked();
+                app.update_window(window, |_, w, cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                })
+                .unwrap();
+            }
+        };
+        let save = |app: &mut HeadlessAppContext, name: &str| {
+            for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
+                app.update_window(window, |_, w, cx| {
+                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+                })
+                .unwrap();
+                draw(app);
+                app.capture_screenshot(window)
+                    .expect("GPUI renderer")
+                    .save(out.join(format!("{name}-{width}-{label}.png")))
+                    .expect("Write synthetic frame");
+            }
+        };
+        let next = |app: &mut HeadlessAppContext| {
+            app.update_window(window, |_, w, cx| {
+                shell.update(cx, |shell, cx| shell.next(w, cx));
+            })
+            .unwrap();
+            draw(app);
+        };
+        for (name, _) in shell::SCENES {
+            save(&mut app, name);
+            next(&mut app);
+        }
+        next(&mut app);
+        next(&mut app);
+        app.update_window(window, |_, w, cx| {
+            let lines = "sample-one --first\nsample-two --second\nsample-three\n";
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(lines.into()));
+            shell.update(cx, |shell, cx| shell.focus_terminal(w, cx));
+            w.draw(cx).clear(cx);
+            w.dispatch_keystroke(Keystroke::parse("cmd-v").unwrap(), cx);
+        })
+        .unwrap();
+        save(&mut app, "ShellPaste");
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -276,6 +376,7 @@ fn main() {
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
+    shells(&out, &text);
     instances(&out, &text);
     use sample::Scenario::*;
     let states = sample::SCENARIOS

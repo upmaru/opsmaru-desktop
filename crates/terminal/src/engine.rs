@@ -458,6 +458,19 @@ impl Session {
         (Self { shared, changed }, Output(output))
     }
 
+    /// A session without a program and without a thread, for design review.
+    /// [`crate::Terminal::show`] draws its output.
+    pub fn written(engine: Engine) -> Self {
+        let shared = Arc::new(Shared {
+            engine: FairMutex::new(engine),
+            dirty: AtomicBool::default(),
+            rang: AtomicBool::default(),
+        });
+        // Nothing else can change it, so there is nothing to wait for.
+        let (_, changed) = async_channel::bounded(1);
+        Self { shared, changed }
+    }
+
     /// Holds up the reader while `f` runs.
     pub fn with<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> T {
         f(&mut self.shared.engine.lock())
@@ -478,11 +491,12 @@ impl Session {
         self.shared.rang.swap(false, AcqRel)
     }
 
-    #[cfg(test)]
-    pub(crate) fn ring(&self) {
-        self.shared
-            .rang
-            .store(true, std::sync::atomic::Ordering::Release);
+    /// Reads output on this thread. It has no program to answer.
+    pub(crate) fn show(&self, output: &[u8]) {
+        let mut engine = self.shared.engine.lock();
+        engine.advance(output);
+        engine.take_answers();
+        self.shared.rang.fetch_or(engine.take_bell(), AcqRel);
     }
 }
 

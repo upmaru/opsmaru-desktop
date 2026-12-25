@@ -204,6 +204,12 @@ impl Terminal {
         Some(Bounds::new(at, drawn.cell))
     }
 
+    /// Draws written output of a session without a program.
+    pub fn show(&mut self, output: &[u8], cx: &mut Context<Self>) {
+        self.session.show(output);
+        self.changed(cx);
+    }
+
     /// Whether input goes to the program now.
     fn takes_input(&self) -> bool {
         self.state == State::Open && self.question.is_none()

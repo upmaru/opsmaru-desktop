@@ -594,10 +594,7 @@ fn a_paused_or_ended_shell_takes_nothing(cx: &mut TestAppContext) {
 fn the_bell_rings_at_most_once_a_second(cx: &mut TestAppContext) {
     let mut rig = Rig::open(cx);
     let ring = |rig: &mut Rig| {
-        rig.act(|view, _, cx| {
-            view.session.ring();
-            view.changed(cx);
-        });
+        rig.act(|view, _, cx| view.show(b"\x07\x1b[c", cx));
         rig.built.asked.borrow().bells
     };
     assert_eq!(ring(&mut rig), 1);

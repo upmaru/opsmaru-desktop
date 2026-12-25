@@ -299,6 +299,7 @@ fn random_bytes_do_no_harm() {
         b"\x1b[c",
         b"\x1b[>c",
         b"\x1b[5n",
+        b"\x1b[?2004$p",
         b"\x1b[6n",
         b"\x1b[18t",
         b"\x1b]10;?",

@@ -16,6 +16,7 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod sample;
+mod shell;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
@@ -39,6 +40,7 @@ enum Page {
     Graph,
     Logs,
     Gallery,
+    Terminal,
 }
 
 struct Review {
@@ -50,6 +52,7 @@ struct Review {
     /// the scene while there is one.
     instance: Option<observation::InstanceKey>,
     scene: usize,
+    shell: Entity<shell::Shell>,
     node: usize,
     errors: bool,
     pinned: bool,
@@ -133,6 +136,7 @@ impl Review {
             scenario: 0,
             instance: None,
             scene: 0,
+            shell: cx.new(|cx| shell::Shell::new(window, cx)),
             node: 0,
             errors: false,
             pinned: false,
@@ -153,6 +157,20 @@ impl Review {
         }
         self.workspace
             .update(cx, |view, cx| view.receive(update, cx));
+    }
+
+    fn next(&mut self, _: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Terminal {
+            self.shell.update(cx, |shell, cx| shell.next(window, cx));
+        } else {
+            if self.instance.is_some() {
+                self.scene = (self.scene + 1) % SCENES.len();
+            } else {
+                self.scenario = (self.scenario + 1) % SCENARIOS.len();
+            }
+            self.publish(cx);
+        }
+        cx.notify();
     }
 
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -398,6 +416,7 @@ impl Render for Review {
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
+            ("Terminal", Page::Terminal),
         ] {
             bar = bar.child(button(
                 title,
@@ -409,37 +428,27 @@ impl Render for Review {
                 }),
             ));
         }
+        let name = match self.page {
+            Page::Status if self.instance.is_some() => Some(SCENES[self.scene].0),
+            Page::Status => Some(SCENARIOS[self.scenario].0),
+            Page::Terminal => Some(self.shell.read(cx).scene()),
+            _ => None,
+        };
+        if let Some(name) = name {
+            bar = bar
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("scenario")
+                        .role(Role::Status)
+                        .aria_label(name)
+                        .child(name),
+                )
+                .child(button("Next scenario", None, p, cx.listener(Self::next)));
+        }
         let content = match self.page {
-            Page::Status => {
-                let name = match self.instance {
-                    Some(_) => SCENES[self.scene].0,
-                    None => SCENARIOS[self.scenario].0,
-                };
-                bar = bar
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("scenario")
-                            .role(Role::Status)
-                            .aria_label(name)
-                            .child(name),
-                    )
-                    .child(button(
-                        "Next scenario",
-                        None,
-                        p,
-                        cx.listener(|this, _, _, cx| {
-                            if this.instance.is_some() {
-                                this.scene = (this.scene + 1) % SCENES.len();
-                            } else {
-                                this.scenario = (this.scenario + 1) % SCENARIOS.len();
-                            }
-                            this.publish(cx);
-                            cx.notify();
-                        }),
-                    ));
-                self.workspace.clone().into_any_element()
-            }
+            Page::Status => self.workspace.clone().into_any_element(),
+            Page::Terminal => self.shell.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
             Page::Gallery => self.gallery(cx).into_any_element(),
@@ -460,7 +469,10 @@ fn main() {
         "com.upmaru.opsmaru.design-review",
         TITLE,
         workspace_ui::WindowLayout::Toolbar,
-        |w, cx| cx.new(|cx| Review::new(w, cx)),
+        |w, cx| {
+            terminal::init(cx);
+            cx.new(|cx| Review::new(w, cx))
+        },
     );
 }
 
@@ -487,7 +499,10 @@ mod interactions {
     }
 
     fn open_review(cx: &mut TestAppContext) -> &mut VisualTestContext {
-        cx.update(workspace_ui::initialize);
+        cx.update(|cx| {
+            workspace_ui::initialize(cx);
+            terminal::init(cx);
+        });
         let (_, window) = cx.add_window_view(|w, cx| {
             let review = cx.new(|cx| Review::new(w, cx));
             workspace_ui::Desktop::new(review, workspace_ui::WindowLayout::Toolbar, w, cx)
@@ -533,11 +548,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and four page tabs.
+    /// focus, so traverse the three appearance choices and five page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 4 + 1) {
+            for _ in 0..(3 + 5 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -889,13 +904,15 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Four pages in the toolbar, and what each page adds.
+            // Five pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 4 + 1),
-                (Page::Graph, false, 4 + 3),
-                (Page::Logs, false, 4 + 1),
-                (Page::Gallery, false, 4 + 1),
-                (Page::Gallery, true, 4 + 1),
+                (Page::Status, false, 5 + 1),
+                (Page::Graph, false, 5 + 3),
+                (Page::Logs, false, 5 + 1),
+                (Page::Gallery, false, 5 + 1),
+                (Page::Gallery, true, 5 + 1),
+                // Next scenario, the user and Open shell.
+                (Page::Terminal, false, 5 + 3),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -939,6 +956,116 @@ mod interactions {
                 let inspect = if page == Page::Status { 2 } else { 0 };
                 assert_eq!(found.len(), buttons + inspect, "{choice:?}: {found:?}");
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_a_shell(cx: &mut TestAppContext) {
+        use super::shell::{SCENES, Scene::*};
+        let window = open_review(cx);
+        for (width, height) in [(960., 640.), (800., 540.)] {
+            window.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+            labels(window);
+            click(window, "Terminal");
+            for (name, scene) in SCENES {
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    let (title, body) = scene.words();
+                    for text in [name, title, body] {
+                        assert!(tree.contains(text), "{name}: {text}");
+                    }
+                    let shown = match scene {
+                        Ready | Opening | NotRunning | NotCurrent => None,
+                        NoShell | NoSu | AgentSilent => None,
+                        Open | WholeScreen | Bell => Some("shell open as root"),
+                        Paused => Some("paused"),
+                        Ended | Status | Stopped | Gone | TimeLimit | Closed | Lost => {
+                            Some("shell ended")
+                        }
+                    };
+                    let terminal = shown.map(|s| format!("Terminal, sample-web, {s}"));
+                    match terminal {
+                        Some(label) => assert!(tree.contains(&label), "{name}: {label}"),
+                        None => assert!(!tree.contains("Terminal, sample-web"), "{name}"),
+                    }
+                    let open = matches!(scene, Opening | Open | WholeScreen | Bell | Paused);
+                    // An element that is gone keeps no bounds.
+                    let button = window.debug_bounds("open-shell");
+                    assert_eq!(button.is_none(), open, "{name}");
+                    let right = button.map_or(gpui_kit::px(0.), |b| b.right());
+                    assert!(right <= gpui_kit::px(width), "{name}");
+                }
+                // A button that cannot open anything changes nothing.
+                if matches!(scene, NotRunning | NotCurrent | Stopped | Gone) {
+                    assert!(click(window, "open-shell").contains(name), "{name}");
+                }
+                click(window, "Next scenario");
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn typed_text_goes_nowhere(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Terminal");
+        let before = click(window, "open-shell");
+        assert!(before.contains("ShellOpen") && before.contains("What you type goes nowhere."));
+        let item = gpui_kit::ClipboardItem::new_string("marked-sample".into());
+        window.update(|_, cx| cx.write_to_clipboard(item));
+        window.simulate_input("marked-sample");
+        window.simulate_keystrokes("enter cmd-v ctrl-c up");
+        let after = labels(window);
+        assert!(!after.contains("marked-sample"), "{after}");
+        let nodes = |tree: &str| tree[tree.find("\"nodes\"").unwrap()..].to_owned();
+        assert_eq!(nodes(&before), nodes(&after));
+        // A new shell starts empty, also after a whole-screen program.
+        let next = click(window, "Next scenario");
+        assert!(next.contains("sample-monitor") && !next.contains("goes nowhere"));
+    }
+
+    #[gpui_kit::test]
+    fn the_bell_marks_the_state_and_is_said_once(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Terminal");
+        for _ in 0..4 {
+            click(window, "Next scenario");
+        }
+        let marked = |window: &mut VisualTestContext| {
+            let color = window.update(|_, cx| super::palette(cx).selection);
+            let state = window.debug_bounds("shell-state").unwrap();
+            window.update(|w, _| {
+                let color = gpui_kit::Background::from(gpui_kit::rgb(color));
+                let scale = w.scale_factor();
+                w.painted_quads().iter().any(|quad| {
+                    let top = quad.bounds.origin.y.as_f32() / scale;
+                    quad.background == color && (top - f32::from(state.top())).abs() < 1.
+                })
+            })
+        };
+        let tree = labels(window);
+        assert!(
+            tree.contains("ShellBell") && tree.contains(r#""Bell""#),
+            "{tree}"
+        );
+        assert!(marked(window));
+        window
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        // The words stay, so nothing is said twice.
+        assert!(labels(window).contains(r#""Bell""#));
+        assert!(!marked(window));
+    }
+
+    /// The terminal has its own copy, because it does not know the shared theme.
+    #[gpui_kit::test]
+    fn the_terminal_has_the_colors_of_the_page(cx: &mut TestAppContext) {
+        use terminal::colors::{DARK, LIGHT};
+        let window = open_review(cx);
+        for (mode, colors) in [(ThemeMode::Light, LIGHT), (ThemeMode::Dark, DARK)] {
+            appearance(window, mode);
+            let p = window.update(|_, cx| super::palette(cx));
+            let ours = (colors.background, colors.foreground, colors.selection);
+            assert_eq!(ours, (p.canvas, p.text, p.selection));
         }
     }
 
