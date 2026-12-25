@@ -11,9 +11,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-pub(super) type Cx<'a> = &'a mut VisualTestContext;
+type Cx<'a> = &'a mut VisualTestContext;
 /// What the page asked the product to open or close.
-pub(super) type Asked = Rc<RefCell<Vec<Option<InstanceKey>>>>;
+type Asked = Rc<RefCell<Vec<Option<InstanceKey>>>>;
 
 pub(super) fn live() -> Observation {
     observe(Event::Authenticated(Snapshot {
@@ -59,13 +59,13 @@ pub(super) fn reading(processes: Vec<Process>) -> Reading {
 /// The product, without a connection.
 pub(super) struct Product {
     pub(super) roster: Roster,
-    pub(super) visit: Option<Visit>,
+    visit: Option<Visit>,
 }
 
-pub(super) const NOW: SystemTime = SystemTime::UNIX_EPOCH;
+const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
 impl Product {
-    pub(super) fn new(instances: &[(&str, &str)]) -> Self {
+    fn new(instances: &[(&str, &str)]) -> Self {
         let mut roster = Roster::default();
         roster.complete(instances.iter().map(|(p, n)| instance(p, n)).collect());
         Self {
@@ -106,7 +106,7 @@ pub(super) struct Fixture<'a> {
 }
 
 impl<'a> Fixture<'a> {
-    pub(super) fn new(cx: &'a mut TestAppContext, instances: &[(&str, &str)]) -> Self {
+    fn new(cx: &'a mut TestAppContext, instances: &[(&str, &str)]) -> Self {
         cx.update(crate::initialize);
         let asked = Asked::default();
         let record = asked.clone();
@@ -150,7 +150,7 @@ impl<'a> Fixture<'a> {
     }
 
     /// Select a row of the list by keyboard and press Enter.
-    pub(super) fn open(&mut self, row: usize) -> String {
+    fn open(&mut self, row: usize) -> String {
         self.focus_list();
         for _ in 0..=row {
             self.keys("down");
@@ -163,7 +163,7 @@ impl<'a> Fixture<'a> {
         tree(self.w)
     }
 
-    pub(super) fn focus_list(&mut self) {
+    fn focus_list(&mut self) {
         let view = &self.view;
         self.w.update(|w, cx| {
             let handle = view.read(cx).instances.focus_handles(cx)[0].clone();
@@ -210,7 +210,7 @@ impl<'a> Fixture<'a> {
         })
     }
 
-    pub(super) fn on_sidebar(&mut self) -> bool {
+    fn on_sidebar(&mut self) -> bool {
         let view = &self.view;
         self.w
             .update(|w, cx| view.read(cx).focus(Page::Instances).is_focused(w))
@@ -232,7 +232,7 @@ impl<'a> Fixture<'a> {
     }
 }
 
-pub(super) fn key(project: &str, name: &str) -> InstanceKey {
+fn key(project: &str, name: &str) -> InstanceKey {
     (project.into(), name.into())
 }
 
@@ -291,7 +291,7 @@ const TREE: [(u64, u64, &str); 5] = [
     (30, 1, "cron"),
 ];
 
-pub(super) fn sample() -> Vec<Process> {
+fn sample() -> Vec<Process> {
     TREE.map(|(pid, parent, name)| process(pid, parent, name, &[name, "--example-flag"]))
         .into()
 }

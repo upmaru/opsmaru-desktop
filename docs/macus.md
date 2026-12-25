@@ -141,6 +141,37 @@ cargo run --locked --release -p workspace-ui --example processes
 
 Not covered: the packaged app, a native window, a real Macus, real instances and VoiceOver.
 
+#### Verification of coding agents
+
+These are fixture and client checks. They do not show that a real agent is recognized.
+
+With `49b1833`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon. 351 workspace tests passed, with the 2 opt-in disk image tests and the ten-minute measurement ignored. [Its CI run](https://github.com/upmaru/opsmaru-desktop/actions/runs/51803384563) passed the same checks from a clean checkout on Ubuntu 24.04 on x86-64, with a release candidate built and verified. OpenSpec validation passed in a separate job.
+
+- **Recognition** ran every case in [the plan](../openspec/changes/add-macus-instance-agents/tasks.md#recognition-cases), every listed name, command lines cut at 4 KiB, random ones, and command lines in messages of the topic. A marked script path, prompt and folder were in no update text, output or file. Undoing each of 25 parts of the rules, one at a time, made a test fail.
+- **View** ran in GPUI's headless window with invented readings: every column and state at 960 × 640 and 800 × 540 in both themes, selection by pointer and keyboard from both tables, Enter, double-click, Escape and Tab, ages at each unit and each minute, and agents that start, end or become another program around the selected one. Undoing each of 39 safeguards, one at a time, made a test fail in 38 cases. The other one cuts a long folder with an ellipsis, which only the pictures show.
+- **Appearance**: the design review rendered 92 frames of an instance, 24 of them with agents. Each was looked at.
+- **Isolation** found the invented folders in design review only. The change adds no topic, dependency, permission or stored file.
+
+**Size and time.** The measurements above were repeated with `49b1833` on the same Mac and macOS version, with an agent selected in both tables. Both halves ran at the same time as separate programs. A short lint build ran on the Mac during the first pair.
+
+| Half | Agents among 4,096 processes | Median | Longest | Limit | Memory |
+| --- | --- | --- | --- | --- | --- |
+| Client, on its own thread | 20 | 17 ms | 33 ms | 500 ms | 153 MiB after 1 minute, 154 MiB after 10 |
+| Client, on its own thread | 4,096 | 18 ms | 46 ms | 500 ms | 194 MiB after 1 minute, 196 MiB from the second to the tenth |
+| UI thread | 20 | 2.1 ms | 11.8 ms | 16 ms | 78 MiB throughout |
+| UI thread | 4,096 | 2.3 ms | 10.1 ms | 16 ms | 83 MiB after 1 minute, 87 MiB from the sixth to the tenth |
+
+Compare them with the limits, not with the table above, which was measured on another day. To repeat them, run
+
+```sh
+OPSMARU_AGENTS=20 cargo test --locked --release -p macus-observer -- --ignored --nocapture the_largest_readings
+cargo run --locked --release -p workspace-ui --example processes -- 20
+```
+
+**How the test data was written.** All of it is by hand from the rules in the plan. No folder, name or command line comes from a running process, a real agent or an instance.
+
+Not covered: the packaged app, a native window, VoiceOver, a real Macus and every real agent.
+
 ### Connect to workloads
 
 **Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.

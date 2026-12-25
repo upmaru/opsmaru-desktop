@@ -120,7 +120,7 @@ There is one selected process and one set of details. Both tables show it.
 - Tab goes from **Back to Instances** to Agents, the processes and then the details. Without agents it is as today. Opening the page still focuses **Back to Instances**.
 - Selection follows PID and start time. If a process runs another program and stops being an agent, it leaves the list and stays selected in the tree. Hidden values are hidden again, as they already are when a command line changes.
 - If the last agent ends while Agents has focus, focus moves to the process tree.
-- When rows come or go, the list grows or shrinks and the tree takes the difference. The first visible process stays the first. If the page itself is scrolled past the list, its position is corrected by the same height.
+- When rows come or go, the list grows or shrinks and the tree takes the difference. The first visible process stays the first. If the page is scrolled and focus is not in Agents, or it is scrolled past the start of the list, its position is corrected by the same height.
 - Agents that start or end are not announced. Readings never are.
 
 ### 6. States
