@@ -173,7 +173,7 @@ The buttons are at the right of **Back to Instances**. Each opens a question tha
 | Stopped | **Start** |
 | Frozen, Error, a status that is changing or an unknown one | No button, with the reason |
 | An instance that Docker manages | No button. Use the `docker` command. |
-| The list is not current, or another action is under way | The buttons are disabled, with the reason |
+| The list is not current, or another action is under way | The buttons are disabled, with the reason, and so is force |
 
 - **Stop and restart are clean.** The instance has 60 seconds to shut down. If it does not, the page offers **Force stop** or **Force restart**, with a question of its own. Force ends the instance as if the power was cut. The app never forces by itself.
 - **A temporary instance can only be started.** Incus deletes it when it stops, so the app does not stop or restart it.

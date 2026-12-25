@@ -29,7 +29,7 @@ Implementation starts after the owner approves this plan and after `allow-app-in
 
 ## 4. Client checks, fixtures only
 
-- [ ] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Verify that the Linux app is unchanged for its user. Record revisions and results in `docs/macus.md` as fixture evidence.
+- [x] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Verify that the Linux app is unchanged for its user. Record revisions and results in `docs/macus.md` as fixture evidence.
 
 ## 5. Packaged app and native window, without a real Macus
 
