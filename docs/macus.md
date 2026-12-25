@@ -174,6 +174,22 @@ cargo run --locked --release -p workspace-ui --example processes -- 20
 
 Not covered: the packaged app, a native window, VoiceOver, a real Macus and every real agent.
 
+### Shell connection
+
+[`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. No page calls it yet, so the app opens none.
+
+The requests, answers and ends follow the source of `opsmaru_incus` 0.2.11, which Macus `cf202b2` uses, and of Incus 7: `cmd/incusd/instance_exec.go`, `cmd/incusd/operations.go` and `shared/ws`. The answers in the tests are written by hand from them.
+
+| Task | Checked by tests against a local TLS server |
+| --- | --- |
+| 3.1 Request and two connections | The exact request, names that need encoding, the certificate, no owner credential, answers with a length and in chunks, 25 answers that open nothing, a wrong certificate, a silent server, and one connection that is refused or never opens. One click sends one request. The script runs with invented programs in place of `su` and `sh`. |
+| 3.2 Input, size and output | All 256 byte values both ways, sizes as text and at most every 50 ms, a program that waits while nobody reads, Control-C meanwhile, a full queue that refuses a paste as a whole, and a message of 1 MiB and of one byte more |
+| 3.3 The end | Every row of decision 6, exit with 125, 126, 127 and 129 early and after something happened, output that arrives with the end, `control` closing first, a missing or malformed status, both close texts of the gateway |
+| 3.4 The instance | Stopping, a restart with and without Stopped in the list, the 5 seconds after the end, pausing, resuming, removal, the same name again, a hidden window, leaving the page in four ways, letting go at each moment of the opening, quitting, removed access, a restarted server, another installation and a lost live connection |
+| 3.5 Privacy | A process of its own runs refused answers and each kind of end with marked text and secrets. Its output, its errors and the app's files hold none of it. |
+
+**Not covered.** Nothing here has met a real Macus, Incus or shell. The time limit, a quiet shell for minutes and what goes on running after the end need the [checks of section 8](../openspec/changes/add-macus-instance-terminal/tasks.md).
+
 ### Connect to workloads
 
 **Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.

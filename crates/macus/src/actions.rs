@@ -68,7 +68,7 @@ const OPERATION_LIMIT: usize = 256 << 10;
 // Requests
 
 /// The path of one instance, `None` for a name that Incus cannot have.
-fn path((project, name): &InstanceKey, rest: &str) -> Option<String> {
+pub(crate) fn path((project, name): &InstanceKey, rest: &str) -> Option<String> {
     let accepted = |name: &str| !matches!(name, "" | "." | "..") && !name.contains('/');
     (accepted(project) && accepted(name)).then(|| {
         let (project, name) = (encoded(project), encoded(name));
@@ -112,7 +112,7 @@ fn change(endpoint: &Endpoint, run: &Run) -> Option<String> {
 }
 
 /// Ask for something. This changes nothing, so it can be asked again.
-async fn get(
+pub(crate) async fn get(
     endpoint: &Endpoint,
     identity: &Identity,
     path: &str,
@@ -137,12 +137,12 @@ struct Envelope<T> {
     metadata: T,
 }
 
-fn metadata<'a, T: Deserialize<'a>>(kind: &str, body: &'a [u8]) -> Option<T> {
+pub(crate) fn metadata<'a, T: Deserialize<'a>>(kind: &str, body: &'a [u8]) -> Option<T> {
     let envelope: Envelope<T> = serde_json::from_slice(body).ok()?;
     (envelope.r#type == kind).then_some(envelope.metadata)
 }
 
-fn is_uuid(text: &str) -> bool {
+pub(crate) fn is_uuid(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(i, byte)| match i {
             8 | 13 | 18 | 23 => byte == b'-',
@@ -432,12 +432,12 @@ impl Wish {
 }
 
 /// Work under way. Dropping it stops it. What was sent stays sent.
-struct Job {
-    steps: mpsc::UnboundedReceiver<Step>,
+pub(crate) struct Job<S> {
+    pub steps: mpsc::UnboundedReceiver<S>,
     task: AbortHandle,
 }
 
-impl Drop for Job {
+impl<S> Drop for Job<S> {
     fn drop(&mut self) {
         self.task.abort();
     }
@@ -456,7 +456,7 @@ pub struct Desk {
     state: Actions,
     wish: Wish,
     reach: Option<Reach>,
-    job: Option<Job>,
+    job: Option<Job<Step>>,
     /// Whether the request was sent, and then whether it was accepted.
     sent: Option<bool>,
 }
@@ -613,10 +613,10 @@ impl Desk {
 /// What [`Desk::next`] waited for.
 pub struct Next(Option<Step>);
 
-fn spawn<W: Future<Output = ()> + Send + 'static>(
+pub(crate) fn spawn<S, W: Future<Output = ()> + Send + 'static>(
     tasks: &mut JoinSet<()>,
-    work: impl FnOnce(mpsc::UnboundedSender<Step>) -> W,
-) -> Job {
+    work: impl FnOnce(mpsc::UnboundedSender<S>) -> W,
+) -> Job<S> {
     while tasks.try_join_next().is_some() {}
     let (send, steps) = mpsc::unbounded_channel();
     let task = tasks.spawn(work(send));
@@ -625,4 +625,4 @@ fn spawn<W: Future<Output = ()> + Send + 'static>(
 
 #[cfg(test)]
 #[path = "actions_tests.rs"]
-mod tests;
+pub(crate) mod tests;
