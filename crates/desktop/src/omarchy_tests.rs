@@ -139,6 +139,9 @@ fn values_are_read_as_omarchy_accepts_them() {
         "mode=dark\r\nbackground=#101418\r\nforeground=#E8ECF0\r\naccent=#90b8f0",
         "# a comment\n  mode = 'dark' # dark\n\"background\" = '#101418'\n\
          foreground\t=\t\"#e8ecf0\" # text\naccent = #90b8f0 # links",
+        // An apostrophe in a comment after quotes does not matter.
+        "mode = \"dark\"\nbackground = \"#101418\" # a user's\nforeground = \"#e8ecf0\"\n\
+         accent = \"#90b8f0\"",
         // The last one counts, and tables do not matter.
         "background = \"#ffffff\"\naccent = nonsense\n[colors]\nmode = \"light\"\n\
          mode = \"dark\"\nbackground = \"#101418\"\nforeground = \"#e8ecf0\"\naccent = \"#90b8f0\"",
@@ -161,6 +164,8 @@ fn a_damaged_value_makes_the_theme_unusable() {
         ("\"#101418\"", "\"\""),
         ("\"#101418\"", "\"rgb(16, 20, 24)\""),
         ("\"#101418\"", "\"#101418\"\nbackground = \"dark\""),
+        // Omarchy reads `s own` here too.
+        ("\"#101418\"", "#101418 # the user's own"),
         ("background", "bg"),
         ("background", "color0"),
         ("foreground", "fg"),
@@ -341,13 +346,18 @@ fn a_replaced_or_removed_state_directory_is_noticed() {
     let home = Home::with(SLATE);
     let followed = home.follow().unwrap();
     let current = home.current();
-    fs::rename(&current, current.with_extension("old")).unwrap();
-    fs::create_dir(&current).unwrap();
-    home.set(PAPER);
-    assert_eq!(followed.within(PATIENCE + SECOND), Some(paper()));
-    // The new directory is the one watched now.
-    home.set(SLATE);
-    assert_eq!(followed.within(SECOND), Some(slate()));
+    // The new directory is there at once, before the next look, or later.
+    for (i, wait) in [0, 50, 500].into_iter().enumerate() {
+        fs::rename(&current, current.with_extension(i.to_string())).unwrap();
+        std::thread::sleep(Duration::from_millis(wait));
+        fs::create_dir(&current).unwrap();
+        home.set(PAPER);
+        let next = followed.within(PATIENCE + SECOND);
+        assert_eq!(next, Some(paper()), "{wait}");
+        // From now on it is the one watched.
+        home.set(SLATE);
+        assert_eq!(followed.within(SECOND), Some(slate()), "{wait}");
+    }
 
     fs::remove_dir_all(&current).unwrap();
     let gone = followed.within(PATIENCE + SECOND);

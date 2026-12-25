@@ -22,13 +22,13 @@ The design left these points open.
 - [x] 2.1 Read the theme file in the Linux part of `crates/desktop`. Test quoted, bare and commented values, wrong, repeated and missing keys, older names, binary and oversized files. Verify that logs contain no path or content.
 - [x] 2.2 Watch for changes in a temporary directory. Test the delete, rename and write order of a theme change, several quick changes, a file missing for less and more than two seconds, a removed theme and no Omarchy. Verify that nothing is read on a timer while the theme stays the same.
 - [x] 2.3 Connect it to System. Test Light and Dark overrides, return to System, a late portal update and a hidden window. Verify that focus, scroll position, page and connection survive, and that nothing is announced.
-- [ ] 2.4 Extend the isolation check so that macOS, `workspace-ui` and design review contain no reader.
+- [x] 2.4 Extend the isolation check so that macOS, `workspace-ui` and design review contain no reader.
 
 Evidence for 2.1 and 2.2: [`omarchy_tests.rs`](../../../crates/desktop/src/omarchy_tests.rs), with real files and file events on Linux. For 2.3: `a_desktop_theme_keeps_page_focus_scroll_and_connection` and `only_system_follows_the_desktop_theme` in [`appearance.rs`](../../../crates/workspace-ui/src/appearance.rs).
 
 The Linux app also ran on a headless native Wayland compositor on 25 December 2026, in a private namespace with a temporary home, invented themes and a stand-in for the Omacus service. A replaced theme was on screen about 0.16 seconds later, and no captured frame mixed two themes. The open page, the focus ring and the one connection to the service stayed. A missing or wrong color, faint text, a binary file, a file over 64 KiB and a removed theme each gave the built-in theme. The next valid theme was adopted without a restart. This is no evidence for a real desktop, which section 4 covers. The light or dark setting of a real portal was not part of it.
 
-For 2.4, the check passes on Linux. It stays open until it has passed on macOS.
+For 2.4, `scripts/check-isolation.py` passes on Linux and [on macOS in CI](https://github.com/upmaru/opsmaru-desktop/actions/runs/51803460588/job/160151806284), at `d1df8d68`.
 
 ## 3. Review build
 

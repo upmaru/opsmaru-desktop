@@ -48,6 +48,7 @@ fn follow(
     let mut follower = Follower {
         current,
         watch: None,
+        unwatched: false,
         themes,
         log,
         shown: (DesktopTheme::default(), None),
@@ -55,7 +56,8 @@ fn follow(
     };
     // Watch before reading, so that no change is missed in between.
     if !follower.watch() {
-        follower.show(DesktopTheme::default(), Some("it cannot be watched"));
+        let why = Unusable::Unwatched.reason();
+        follower.show(DesktopTheme::default(), Some(why));
         return None;
     }
     follower.look();
@@ -69,11 +71,14 @@ fn follow(
 struct Follower<L> {
     current: PathBuf,
     watch: Option<Watch>,
+    /// The watch may belong to a directory that is gone, and the present one
+    /// has none yet.
+    unwatched: bool,
     themes: Sender<DesktopTheme>,
     log: L,
     /// The last theme, and why it cannot be used.
     shown: (DesktopTheme, Option<&'static str>),
-    /// The file is missing. When to give up on it.
+    /// The file or its directory is missing. When to give up on it.
     missing: Option<Instant>,
 }
 
@@ -96,9 +101,7 @@ impl<L: FnMut(&str)> Follower<L> {
                 Ok(Change::Theme) => quiet = Some(Instant::now() + QUIET),
                 Ok(Change::Directory) => {
                     quiet = Some(Instant::now() + QUIET);
-                    // The watch may belong to a directory that is gone. If
-                    // there is no new one yet, look again before giving up.
-                    self.watch();
+                    self.unwatched = true;
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     quiet = None;
@@ -124,17 +127,22 @@ impl<L: FnMut(&str)> Follower<L> {
     }
 
     fn look(&mut self) {
-        let mut reading = read(&self.current.join(THEME).join(COLORS));
-        if matches!(reading, Err(Unusable::Missing)) {
+        // Watch before reading here too.
+        if self.unwatched {
+            self.unwatched = !self.watch();
+        }
+        let reading = if self.unwatched {
+            Err(Unusable::Unwatched)
+        } else {
+            read(&self.current.join(THEME).join(COLORS))
+        };
+        if matches!(reading, Err(Unusable::Missing | Unusable::Unwatched)) {
             let now = Instant::now();
             // A theme change removes the file for a moment.
             if now < *self.missing.get_or_insert(now + PATIENCE) {
                 return;
             }
-            // Perhaps the watched directory was replaced as a whole.
-            if self.watch() {
-                reading = read(&self.current.join(THEME).join(COLORS));
-            } else {
+            if self.unwatched {
                 self.watch = None;
             }
         }
@@ -199,6 +207,7 @@ impl Watch {
 #[derive(Debug, PartialEq)]
 enum Unusable {
     Missing,
+    Unwatched,
     Unreadable,
     TooLarge,
 }
@@ -208,6 +217,7 @@ impl Unusable {
     fn reason(&self) -> &'static str {
         match self {
             Self::Missing => "its file is missing",
+            Self::Unwatched => "its directory is missing or cannot be watched",
             Self::Unreadable => "its file cannot be read",
             Self::TooLarge => "its file is too large",
         }
@@ -235,7 +245,8 @@ fn read(path: &Path) -> Result<DesktopTheme, Unusable> {
 }
 
 /// Four keys, as Omarchy reads them: one on a line, values with or without
-/// quotes, and the last one counts. Everything else is ignored.
+/// quotes, and the last one counts. Everything else is ignored. Omarchy takes
+/// the first quote on a line as the start of the value, even in a comment.
 fn parse(content: &str) -> DesktopTheme {
     let mut theme = DesktopTheme::default();
     for line in content.lines() {
