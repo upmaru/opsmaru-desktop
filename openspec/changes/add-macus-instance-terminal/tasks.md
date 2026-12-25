@@ -34,7 +34,7 @@ Implementation starts after the owner approves this plan and answers the [four c
 
 ## 4. Terminal tab
 
-- [ ] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. If the changes for agents or for start, stop and restart have merged, match the requirement's name and exceptions as in decision 1, and test the top row with all controls at 800 × 540.
+- [ ] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. Test the top row at 800 × 540 with the controls of every change for agents or for start, stop and restart whose code has merged.
 - [ ] 4.2 Add the user field, **Open shell**, the state line and every state in decisions 6 and 8. Test valid and invalid names, text, focus, accessible names and one announcement for each state, and that a double-click on the button opens one shell.
 - [ ] 4.3 Add leaving, hiding and quitting as in decision 7. Test every row with and without typed input, both answers, Escape, the menu text, and that a shell the server has already ended needs no question.
 - [ ] 4.4 Connect the parts in the macOS app. Update the README, workspace guide and `docs/macus.md` with how a shell opens and ends, what it can change, what Macus records, the time limit and the keys. Name the licenses a product must ship in `docs/candidates.md`.

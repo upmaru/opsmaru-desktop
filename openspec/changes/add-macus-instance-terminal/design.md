@@ -28,7 +28,7 @@ The page says today "Nothing here changes the instance." That stops being true, 
 
 **Room for the other two plans.** The plan for start, stop and restart puts its buttons at the right end of the top row, and a result line under it only when there is something to say. Both tabs show them. Its dialog already says that stopping ends open terminals, so this change does not ask a second time. Focus goes from **Back to Instances** to the tabs, then to those buttons, then to the content. Agents belong in the Processes tab.
 
-That plan also changes the requirement "Read-only instance view" and gives it the name "Limits of the instance view". Whichever change merges second must start from the other's text and keep both exceptions: the three actions and the terminal. The wording here allows both, so only the name has to be matched.
+[`add-macus-instance-actions`](../add-macus-instance-actions/design.md) renamed the requirement "Read-only instance view" to "Limits of the instance view". This change starts from that text and name. It names both exceptions, the three actions and the terminal, and keeps the scenarios of both changes. So `add-macus-instance-actions` is archived first.
 
 Terminal text is 13 px JetBrains Mono, which the app already has. At 960 × 640 that gives about 90 columns, and at 800 × 540 about 69. Programs are told the real size. The page does not scroll in this tab. The terminal does.
 
@@ -267,4 +267,4 @@ Useful but not needed: the open issue [opsmaru-incus#112](https://github.com/upm
 2. Merge `crates/terminal` with design review, then the connection, then the tab. The tab appears in the app only with the last part.
 3. Change Macus before it pins that desktop build. The bundle must then also carry the Apache 2.0 text for the engine.
 
-Going back to the previous pin leaves nothing behind. Archive `add-macus-instance-detail` before this change, because this one modifies its requirement.
+Going back to the previous pin leaves nothing behind. Archive `add-macus-instance-detail` first, then `add-macus-instance-actions`, then this change. The first adds the requirement that the second renames and this one modifies.

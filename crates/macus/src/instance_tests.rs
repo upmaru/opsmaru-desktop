@@ -7,8 +7,8 @@ use crate::{
     transport,
 };
 use observation::{
-    Connection, InstanceKey, InstanceState, Missing, Opened, Outdated, Page, ReadingState, Report,
-    Update,
+    Agent, Connection, InstanceKey, InstanceState, Missing, Opened, Outdated, Page, ReadingState,
+    Report, Update,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -153,6 +153,45 @@ fn pushes_replace_the_reading_or_say_why_there_is_none() {
     }
     // The topic has no other messages.
     assert_eq!(push(&mut channels, "upsert", &json!({"v": 1})), None);
+}
+
+#[test]
+fn a_snapshot_gives_its_coding_agents() {
+    let mut channels = joined();
+    let sent = &fixture()["push"]["agents"];
+    let Some(Event::Instance(Report::Reading(reading))) =
+        push(&mut channels, sent[0].as_str().unwrap(), &sent[1])
+    else {
+        panic!("not a reading")
+    };
+    let found = reading.agents().iter().map(|agent| {
+        let process = &reading.rows()[agent.row].process;
+        let folder = agent.folder.as_ref().map(|folder| folder.text());
+        (
+            agent.agent,
+            process.pid,
+            folder,
+            process.started_at,
+            agent.below,
+        )
+    });
+    // Not the launcher, an editor, a server or a process that has ended.
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [
+            (Agent::Codex, 301, Some("/srv/one"), Some(1_700_009_101), 1),
+            (
+                Agent::Pi,
+                310,
+                Some("/srv/token=••••••"),
+                Some(1_700_009_200),
+                0
+            ),
+            (Agent::ClaudeCode, 320, None, None, 0),
+        ]
+    );
+    // All of them stay in the tree.
+    assert_eq!(reading.rows().len(), 9);
 }
 
 #[test]
@@ -980,8 +1019,17 @@ fn marked() -> Value {
             "pid": 1, "ppid": 0, "name": MARKER, "state": MARKER,
             "args": [MARKER, format!("--password={MARKER}")], "cwd": format!("/{MARKER}"),
             "started_at": 1, "cpu_s": 0.0, "rss": 0
+        }, {
+            // A coding agent, with the marker in its script, prompt and folder.
+            "pid": 2, "ppid": 1, "name": MARKER, "state": "S",
+            "args": [
+                "node", "--require", format!("/{MARKER}.js"),
+                format!("/{MARKER}/node_modules/@openai/codex/bin/codex.js"),
+                MARKER, format!("explain {MARKER}")
+            ],
+            "cwd": format!("/srv/{MARKER}"), "started_at": 2, "cpu_s": 0.0, "rss": 0
         }],
-        "process_count": 1,
+        "process_count": 2,
         "addresses": [],
         "resources": {
             "cpus": null, "cpu_percent": null, "memory_total": null, "memory_available": null
@@ -998,7 +1046,12 @@ fn check(update: &Update) {
         opened,
         ..
     } = update;
-    let said = format!("{observation:?} {detail} {instances:?} {opened:?}");
+    let mut said = format!("{observation:?} {detail} {instances:?} {opened:?}");
+    if let Some(reading) = opened.as_ref().and_then(|opened| opened.reading.as_ref()) {
+        let agents = reading.agents();
+        assert_eq!((agents.len(), agents[0].agent), (1, Agent::Codex));
+        said += &format!(" {agents:?} {:?}", reading.rows());
+    }
     assert!(!said.contains(MARKER), "an update names process data");
 }
 
@@ -1043,9 +1096,16 @@ async fn marked_session() {
         .await;
     checked(&s.updates, INTERRUPTED).await;
     let mut bad = vec![json!({"v": 2, "snapshot": marked()})];
-    for field in ["pid", "args", "cwd", "name"] {
+    for (process, field) in [
+        (0, "pid"),
+        (0, "args"),
+        (0, "cwd"),
+        (0, "name"),
+        (1, "args"),
+        (1, "cwd"),
+    ] {
         let mut payload = good.clone();
-        payload["snapshot"]["processes"][0][field] = json!([{ MARKER: MARKER }]);
+        payload["snapshot"]["processes"][process][field] = json!([{ MARKER: MARKER }]);
         bad.push(payload);
     }
     for payload in bad {
