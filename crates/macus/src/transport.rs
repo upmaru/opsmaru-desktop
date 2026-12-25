@@ -18,7 +18,10 @@ use tokio_rustls::{
 use tokio_tungstenite::{
     WebSocketStream, client_async_with_config,
     tungstenite::{
-        Error, client::IntoClientRequest, http::header::SEC_WEBSOCKET_PROTOCOL,
+        Error,
+        client::IntoClientRequest,
+        handshake::client::{Request, Response},
+        http::header::SEC_WEBSOCKET_PROTOCOL,
         protocol::WebSocketConfig,
     },
 };
@@ -136,6 +139,39 @@ pub async fn connect_tls(
         })
 }
 
+/// A WebSocket of the native API. Only this app's certificate admits it. The
+/// error is the status, if the server gave one.
+pub async fn connect_native(
+    endpoint: &Endpoint,
+    identity: &Identity,
+    path: &str,
+    limit: usize,
+) -> Result<Socket, Option<u16>> {
+    let tls = connect_tls(endpoint, Some(identity))
+        .await
+        .map_err(|_| None)?;
+    let uri = format!("wss://{}{path}", endpoint.authority());
+    let request = uri.into_client_request().map_err(|_| None)?;
+    Ok(handshake(request, tls, limit).await?.0)
+}
+
+/// Never follows redirects, and never passes on a raw HTTP error.
+async fn handshake(
+    request: Request,
+    tls: TlsStream<TcpStream>,
+    limit: usize,
+) -> Result<(Socket, Response), Option<u16>> {
+    let config = WebSocketConfig::default()
+        .max_frame_size(Some(limit))
+        .max_message_size(Some(limit));
+    client_async_with_config(request, tls, Some(config))
+        .await
+        .map_err(|error| match error {
+            Error::Http(response) => Some(response.status().as_u16()),
+            _ => None,
+        })
+}
+
 async fn upgrade(endpoint: &Endpoint, identity: Option<&Identity>) -> Result<Socket, Failure> {
     let tls = connect_tls(endpoint, identity).await?;
     let uri = format!("wss://{}/live/websocket?vsn=2.0.0", endpoint.authority());
@@ -147,16 +183,12 @@ async fn upgrade(endpoint: &Endpoint, identity: Option<&Identity>) -> Result<Soc
     .map_err(|_| Failure::Protocol)?;
     header.set_sensitive(true);
     request.headers_mut().insert(SEC_WEBSOCKET_PROTOCOL, header);
-    // client_async never follows redirects. Never propagate raw HTTP errors.
-    let config = WebSocketConfig::default()
-        .max_frame_size(Some(MESSAGE_LIMIT))
-        .max_message_size(Some(MESSAGE_LIMIT));
-    let (socket, response) = client_async_with_config(request, tls, Some(config))
+    let (socket, response) = handshake(request, tls, MESSAGE_LIMIT)
         .await
-        .map_err(|e| match e {
-            Error::Http(resp) if matches!(resp.status().as_u16(), 401 | 403) => Failure::Refused,
-            Error::Http(resp) if resp.status() == 404 => Failure::Outdated,
-            Error::Http(resp) if resp.status().is_redirection() => Failure::Protocol,
+        .map_err(|status| match status {
+            Some(401 | 403) => Failure::Refused,
+            Some(404) => Failure::Outdated,
+            Some(300..=399) => Failure::Protocol,
             _ => Failure::Transient,
         })?;
     if response

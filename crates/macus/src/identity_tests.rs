@@ -1,5 +1,5 @@
 use super::*;
-use std::{fs, os::unix::fs::symlink};
+use std::{fs, os::unix::fs::symlink, sync::OnceLock};
 use tempfile::TempDir;
 
 /// A synthetic home. The owner's own identity is never read.
@@ -14,6 +14,29 @@ impl Account {
         let home = temp.path().canonicalize().unwrap();
         let store = Store::new(home);
         Self { _temp: temp, store }
+    }
+
+    /// One with an identity. All tests get the same, because creating one
+    /// waits for the disk.
+    pub fn ready() -> Self {
+        static FILES: OnceLock<[(&str, Vec<u8>); 2]> = OnceLock::new();
+        let files = FILES.get_or_init(|| {
+            let first = Self::new();
+            assert!(first.store.load_or_create().is_ok());
+            [CERTIFICATE, KEY].map(|name| (name, fs::read(first.folder().join(name)).unwrap()))
+        });
+        let account = Self::new();
+        let folder = account.folder();
+        fs::create_dir_all(&folder).unwrap();
+        for path in folder.ancestors().take(4) {
+            set(path, 0o700);
+        }
+        for (name, bytes) in files {
+            fs::write(folder.join(name), bytes).unwrap();
+            set(&folder.join(name), 0o600);
+        }
+        assert!(account.store.load().is_ok());
+        account
     }
 
     pub fn folder(&self) -> PathBuf {

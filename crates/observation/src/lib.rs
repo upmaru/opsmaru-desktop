@@ -11,11 +11,13 @@ mod agents;
 mod instances;
 mod reading;
 mod redaction;
+mod shell;
 pub use actions::*;
 pub use agents::{Agent, AgentRow};
 pub use instances::*;
 pub use reading::*;
 pub use redaction::Masked;
+pub use shell::*;
 
 /// Internal observation schema version, independent of product wire protocols.
 pub const PROTOCOL: u16 = 1;
