@@ -7,6 +7,8 @@ publish.workspace = true
 [dependencies]
 observation.workspace = true
 gpui-kit.workspace = true
+# Local time. GPUI Kit already links this version.
+jiff = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWorkspace", "NSAccessibility"] }

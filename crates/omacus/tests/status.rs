@@ -2,9 +2,9 @@
 mod fixture;
 
 use fixture::{Answer, Fixture, OWNER, Statuses, VERSION};
-use observation::{Connection, Freshness, Health, Product, Update};
+use observation::{Connection, Freshness, Health, Product, Reason, Stale, Update};
 use omacus_observer::{Client, Failure, Status, Trust, observe};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::{
     task::JoinHandle,
     time::{Instant, sleep, timeout},
@@ -74,6 +74,18 @@ fn ready(statuses: &Statuses) {
     statuses.send(status("bench", Health::Ready)).unwrap();
 }
 
+fn why(update: &Update) -> (Option<Reason>, Option<Stale>) {
+    (update.observation.reason(), update.observation.stale())
+}
+
+/// When the connection was lost, if it was.
+fn lost(update: &Update) -> SystemTime {
+    match update.observation.stale() {
+        Some(Stale::Lost(at)) => at,
+        other => panic!("{other:?}"),
+    }
+}
+
 fn reading(update: &Update) -> (&str, Health, Freshness) {
     let snapshot = update.observation.snapshot().unwrap();
     assert!(!snapshot.access_history);
@@ -102,6 +114,7 @@ async fn shows_the_verified_target_and_each_later_health() {
         let live = session.until(Connection::Live).await;
         assert_eq!(reading(&live), ("bench", health, Freshness::Current));
         assert!(live.detail.is_empty());
+        assert_eq!(why(&live), (None, None));
         let next = match health {
             Health::Ready => Health::Failed,
             _ => Health::Stopped,
@@ -138,6 +151,7 @@ async fn an_unreachable_service_is_retried_with_bounded_delays() {
     let session = Session::open(&fixture);
     let offline = session.until(Connection::Offline).await;
     assert_eq!(offline.detail, "Waiting for the Omacus service");
+    assert_eq!(why(&offline), (Some(Reason::NoResponse), None));
     session.until(Connection::Live).await;
     assert_eq!(
         started.elapsed().as_secs(),
@@ -184,6 +198,7 @@ async fn an_unexpected_peer_is_never_read() {
             denied.detail,
             "Another program may be answering in place of the Omacus service"
         );
+        assert_eq!(why(&denied), (Some(Reason::NotVerified), None));
         assert!(denied.observation.snapshot().is_none());
         assert_eq!(fixture.calls(), ["connect", "close"]);
         session.stays_quiet(&fixture).await;
@@ -207,6 +222,7 @@ async fn an_unsupported_protocol_is_rejected_before_its_status() {
             refused.detail,
             "The service uses another protocol version. Update Omacus."
         );
+        assert_eq!(why(&refused), (Some(Reason::Version), None));
         assert!(refused.observation.snapshot().is_none());
         assert_eq!(fixture.calls(), ["connect", "protocol", "close"]);
         session.stays_quiet(&fixture).await;
@@ -215,14 +231,27 @@ async fn an_unsupported_protocol_is_rejected_before_its_status() {
 
 #[tokio::test(start_paused = true)]
 async fn refusals_and_unreadable_replies_clear_the_status() {
-    for (reply, connection) in [
-        (Err(Failure::Refused), Connection::Denied),
-        (Err(Failure::Malformed), Connection::Incompatible),
-        (status(" ", Health::Ready), Connection::Incompatible),
-        (status("a\nb", Health::Ready), Connection::Incompatible),
+    for (reply, connection, reason) in [
+        (Err(Failure::Refused), Connection::Denied, Reason::NotOwner),
+        (
+            Err(Failure::Malformed),
+            Connection::Incompatible,
+            Reason::Reply,
+        ),
+        (
+            status(" ", Health::Ready),
+            Connection::Incompatible,
+            Reason::Reply,
+        ),
+        (
+            status("a\nb", Health::Ready),
+            Connection::Incompatible,
+            Reason::Reply,
+        ),
         (
             status(&"x".repeat(257), Health::Ready),
             Connection::Incompatible,
+            Reason::Reply,
         ),
     ] {
         let fixture = Fixture::default();
@@ -234,6 +263,7 @@ async fn refusals_and_unreadable_replies_clear_the_status() {
         let ended = session.until(connection).await;
         assert!(ended.observation.snapshot().is_none());
         assert!(!ended.detail.is_empty());
+        assert_eq!(why(&ended), (Some(reason), None));
         session.stays_quiet(&fixture).await;
         assert!(statuses.is_closed());
     }
@@ -252,6 +282,8 @@ async fn a_lost_status_stays_stale_until_a_verified_reply() {
     let second = fixture.trusted();
     let stale = session.until(Connection::Stale).await;
     assert_eq!(reading(&stale), ("bench", Health::Ready, Freshness::Stale));
+    assert_eq!(stale.observation.reason(), Some(Reason::NoResponse));
+    lost(&stale);
     sleep(Duration::from_secs(2)).await;
     assert!(second.send(status("bench", Health::Starting)).is_ok());
     // The first connection is gone, so a late status cannot arrive from it.
@@ -368,6 +400,59 @@ async fn only_a_visible_window_holds_a_connection() {
     drop(session.client);
     session.task.await.unwrap();
     assert!(second.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_is_lost_only_when_an_attempt_fails() {
+    let fixture = Fixture::default();
+    let first = fixture.trusted();
+    ready(&first);
+    let session = Session::open(&fixture);
+    session.until(Connection::Live).await;
+
+    // This client closes the connection itself, twice: for a hidden window
+    // and for another endpoint. Nothing is lost while the next look lasts.
+    session.client.window(false);
+    let hidden = session.until(Connection::Stale).await;
+    assert_eq!(why(&hidden), (None, Some(Stale::Rechecking)));
+    let second = fixture.trusted();
+    session.client.window(true);
+    session.settles().await;
+    ready(&second);
+    session.until(Connection::Live).await;
+    fixture.answer(Answer::Silent);
+    fixture.replace();
+    let replaced = session.until(Connection::Stale).await;
+    assert_eq!(why(&replaced), (None, Some(Stale::Rechecking)));
+    let failed = session.until(Connection::Stale).await;
+    assert_eq!(failed.observation.reason(), Some(Reason::NoResponse));
+    let at = lost(&failed);
+
+    // Failed retries for another reason keep the time.
+    fixture.answer(Answer::Fail(Failure::Stopped));
+    fixture.replace();
+    let retried = session.until(Connection::Stale).await;
+    assert_eq!(lost(&retried), at);
+    assert_eq!(retried.observation.reason(), Some(Reason::NotRunning));
+    fixture.answer(Answer::Fail(Failure::Closed));
+    fixture.replace();
+    let retried = session.until(Connection::Stale).await;
+    assert_eq!(retried.observation.reason(), Some(Reason::NoResponse));
+    assert_eq!(lost(&retried), at);
+
+    // So does hiding the window, because the connection was lost before.
+    fixture.answer(Answer::Silent);
+    fixture.replace();
+    session.settles().await;
+    session.client.window(false);
+    let hidden = session.until(Connection::Stale).await;
+    assert_eq!(lost(&hidden), at);
+
+    let last = fixture.trusted();
+    ready(&last);
+    session.client.window(true);
+    let live = session.until(Connection::Live).await;
+    assert_eq!(why(&live), (None, None));
 }
 
 #[tokio::test(start_paused = true)]

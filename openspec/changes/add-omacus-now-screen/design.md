@@ -6,7 +6,7 @@ At `a949e3b`, both products share Overview and Connection. Macus also has Instan
 
 The owner contract supplies a `target`, which is an ExOS host ID, and a `health` of `starting`, `ready` or `failed`. `ready` means that the service recently reached ExOS. It says nothing about agents, permissions or waiting requests. See the [proposal](proposal.md) and [requirements](specs/now-screen/spec.md).
 
-The [service](https://github.com/upmaru/omacus/blob/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/docs/status.md) and its `omacus status` command are merged and can be built from source. Setup, the systemd unit and packages do not exist yet.
+The [service](https://github.com/upmaru/omacus/blob/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/docs/status.md) and its `omacus status` command are merged and can be built from source. Setup and the systemd unit have [merged](https://github.com/upmaru/omacus/pull/9) since. There are no packages yet.
 
 ## Goals / Non-Goals
 
@@ -65,9 +65,9 @@ The adapter sends its reason as a line of text today, such as "The service refus
 
 Add typed reasons to the shared observation for offline, denied, incompatible and stale. The adapter picks the reason and the view owns the words. Showing a general heading with the adapter's text below it would avoid the new type, but "Access denied" is wrong when the program that answered is not Omacus.
 
-The stale reason separates two cases. The app closes its own connection when the window is hidden, and starts again when the service replaces its socket. The next look is then stale for a moment, although nothing was lost. Say **Checking Omacus again** until the first attempt ends. If it fails, say that Omacus isn't answering.
+The stale reason separates two cases. The app closes its own connection when the window is hidden, and starts again when the service replaces its socket. The next look is then stale for a moment, although nothing was lost. Say **Checking Omacus again** until the first attempt ends. If it fails, say that Omacus isn't answering. A connection that was lost before the window was hidden stays lost, with its time, until the service answers.
 
-Record the time when a connection is lost, by this computer's clock. Keep it through failed retries and drop it with the status. Show the date too if it was on another day.
+Record the time when a connection is lost, by this computer's clock. Keep it through failed retries and drop it with the status. Show the date too if it was on another day. The client's own time zone comes from `jiff`, which GPUI Kit already links, so nothing new is downloaded or shipped.
 
 ### Offer no button
 

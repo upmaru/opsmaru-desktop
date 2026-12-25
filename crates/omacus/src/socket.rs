@@ -3,7 +3,7 @@
 //! account are fixed: no argument, setting or variable selects another service.
 use crate::{Client, Connection, Failure, Service, Status, Trust, observe, protocol};
 use notify::{Config, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
-use observation::{Event, Observation, Product, Update};
+use observation::{Observation, Product, Update};
 use std::{
     fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt},
@@ -36,18 +36,14 @@ pub fn start() -> (Client, Observation, async_channel::Receiver<Update>) {
         protocols: protocol::VERSION..=protocol::VERSION,
     };
     let (client, updates, run) = observe(INSTALLATION.into(), Socket::installed(), trust);
+    // If the worker cannot start, say that nothing has been checked.
     let mut initial = Observation::new(Product::Omacus, INSTALLATION);
-    let generation = initial.begin();
-    match tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-    {
-        Ok(runtime) => {
-            std::thread::spawn(move || runtime.block_on(run));
-        }
-        Err(_) => {
-            initial.apply(&generation, Event::Offline);
-        }
+        .build();
+    if let Ok(runtime) = runtime {
+        initial.begin();
+        std::thread::spawn(move || runtime.block_on(run));
     }
     (client, initial, updates)
 }
