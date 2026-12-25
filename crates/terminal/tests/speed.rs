@@ -227,7 +227,14 @@ fn main() {
     let mut app = HeadlessAppContext::with_platform(
         text,
         Arc::new(()),
-        gpui_kit::platform::current_headless_renderer,
+        // CI on Linux has no graphics device. Layout and text still run there.
+        || {
+            if cfg!(target_os = "macos") {
+                gpui_kit::platform::current_headless_renderer()
+            } else {
+                Ok(None)
+            }
+        },
     );
     app.update(common::initialize);
     let pixels = cfg!(target_os = "macos");
