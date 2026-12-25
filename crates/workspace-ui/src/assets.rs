@@ -34,6 +34,8 @@ extra!(
     Monitor,
     // Stale connection
     ClockAlert,
+    // Now
+    Activity,
 );
 
 /// The Upmaru mark, by its path in `assets`. Drawn by `mark.rs`.

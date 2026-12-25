@@ -15,6 +15,7 @@ use workspace_ui::{
 
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
+mod omacus;
 mod sample;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
@@ -36,6 +37,7 @@ const ROWS: usize = 50_000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Status,
+    Omacus,
     Graph,
     Logs,
     Gallery,
@@ -43,6 +45,10 @@ enum Page {
 
 struct Review {
     workspace: Entity<Workspace>,
+    /// Omacus has its own workspace, so that neither product shows the other's
+    /// pages, and its own scenarios.
+    omacus: Entity<Workspace>,
+    situation: usize,
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
@@ -89,6 +95,14 @@ impl Review {
         // The adapter would start or stop reading an instance here.
         let chosen = std::rc::Rc::new(std::cell::RefCell::new(None));
         let choose = chosen.clone();
+        // Before Macus, which takes the focus.
+        let omacus = cx.new(|cx| {
+            let first = omacus::sample(omacus::SCENARIOS[0].1);
+            let mut view = Workspace::new(first.observation, window, cx);
+            view.embed();
+            view.bind(window, cx, |_, _| {});
+            view
+        });
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
@@ -128,6 +142,8 @@ impl Review {
         .detach();
         Self {
             workspace,
+            omacus,
+            situation: 0,
             history: None,
             page: Page::Status,
             scenario: 0,
@@ -376,6 +392,7 @@ impl Render for Review {
         let p = palette(cx);
         let mut bar = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .px_4()
@@ -395,6 +412,7 @@ impl Render for Review {
             );
         for (title, page) in [
             ("Status", Page::Status),
+            ("Omacus", Page::Omacus),
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
@@ -410,8 +428,10 @@ impl Render for Review {
             ));
         }
         let content = match self.page {
-            Page::Status => {
+            Page::Status | Page::Omacus => {
+                let macus = self.page == Page::Status;
                 let name = match self.instance {
+                    _ if !macus => omacus::SCENARIOS[self.situation].0,
                     Some(_) => SCENES[self.scene].0,
                     None => SCENARIOS[self.scenario].0,
                 };
@@ -429,6 +449,13 @@ impl Render for Review {
                         None,
                         p,
                         cx.listener(|this, _, _, cx| {
+                            if this.page == Page::Omacus {
+                                this.situation = (this.situation + 1) % omacus::SCENARIOS.len();
+                                let update = omacus::sample(omacus::SCENARIOS[this.situation].1);
+                                this.omacus.update(cx, |view, cx| view.receive(update, cx));
+                                cx.notify();
+                                return;
+                            }
                             if this.instance.is_some() {
                                 this.scene = (this.scene + 1) % SCENES.len();
                             } else {
@@ -438,7 +465,8 @@ impl Render for Review {
                             cx.notify();
                         }),
                     ));
-                self.workspace.clone().into_any_element()
+                let shown = if macus { &self.workspace } else { &self.omacus };
+                shown.clone().into_any_element()
             }
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
@@ -448,7 +476,9 @@ impl Render for Review {
             .size_full()
             .flex()
             .flex_col()
-            .when(self.page != Page::Status, |s| s.bg(rgb(p.canvas)))
+            .when(!matches!(self.page, Page::Status | Page::Omacus), |s| {
+                s.bg(rgb(p.canvas))
+            })
             .text_color(rgb(p.text))
             .child(bar)
             .child(div().flex().flex_1().min_h_0().child(content))
@@ -533,11 +563,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and four page tabs.
+    /// focus, so traverse the three appearance choices and five page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 4 + 1) {
+            for _ in 0..(3 + 5 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -889,13 +919,14 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Four pages in the toolbar, and what each page adds.
+            // Five pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 4 + 1),
-                (Page::Graph, false, 4 + 3),
-                (Page::Logs, false, 4 + 1),
-                (Page::Gallery, false, 4 + 1),
-                (Page::Gallery, true, 4 + 1),
+                (Page::Status, false, 5 + 1),
+                (Page::Omacus, false, 5 + 1),
+                (Page::Graph, false, 5 + 3),
+                (Page::Logs, false, 5 + 1),
+                (Page::Gallery, false, 5 + 1),
+                (Page::Gallery, true, 5 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -908,7 +939,7 @@ mod interactions {
                 .unwrap();
                 let mut found = BTreeSet::new();
                 // More presses than any page has controls.
-                for _ in 0..16 {
+                for _ in 0..18 {
                     app.run_until_parked();
                     app.update_window(window, |_, w, cx| {
                         w.draw(cx).clear(cx);
@@ -939,6 +970,71 @@ mod interactions {
                 let inspect = if page == Page::Status { 2 } else { 0 };
                 assert_eq!(found.len(), buttons + inspect, "{choice:?}: {found:?}");
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_omacus_situation_can_be_reached(cx: &mut TestAppContext) {
+        use super::omacus::{SCENARIOS, Scenario::*};
+        use gpui_kit::{px, size};
+        let window = open_review(cx);
+        for (width, height) in [(960., 640.), (800., 540.), (480., 320.)] {
+            window.simulate_resize(size(px(width), px(height)));
+            labels(window);
+            let mut tree = click(window, "Omacus");
+            for (name, scenario) in SCENARIOS {
+                let (heading, state) = match scenario {
+                    Ready | LongHost => ("Omacus is ready", "Ready"),
+                    Starting => ("Omacus is starting", "Starting"),
+                    Failed => ("Omacus can't reach ExOS", "Failed"),
+                    Connecting => ("Connecting to Omacus", "Connecting"),
+                    Checking => ("Checking Omacus again", "Connecting"),
+                    Lost | LostEarlier => ("Omacus isn't answering", "Not answering"),
+                    NotRunning => ("Omacus isn't running", "Offline"),
+                    NoResponse => ("Omacus isn't responding", "Offline"),
+                    NotSetUp => ("Omacus isn't set up", "Not set up"),
+                    NotOwner => ("No access to Omacus", "No access"),
+                    NotVerified => ("Omacus can't be verified", "Not verified"),
+                    Version => ("Omacus and this app don't match", "Incompatible"),
+                    Unreadable => ("Omacus sent an unreadable reply", "Incompatible"),
+                    Unchecked => ("This build can't connect to Omacus", "Not checked"),
+                };
+                let at = format!("{name} at {width}");
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    // It also checks the label.
+                    tree = appearance(window, mode);
+                    let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
+                    let device = format!("This computer, {state}");
+                    assert!(
+                        label(name) && label(heading) && label(&device),
+                        "{at}: {tree}"
+                    );
+                    let verified = matches!(
+                        scenario,
+                        Ready | LongHost | Starting | Failed | Checking | Lost | LostEarlier
+                    );
+                    assert_eq!(tree.contains("exos-sample-"), verified, "{at}");
+                    let day = tree.contains("on 23 November 2026");
+                    assert_eq!(day, scenario == LostEarlier, "{at}");
+                    for macus in ["Overview", "Instances", "Access history", "Cedar Lab"] {
+                        assert!(!tree.contains(macus), "{at}: {macus}");
+                    }
+                }
+                let banner = window.debug_bounds("sample-banner").unwrap();
+                let shown = window.debug_bounds("workspace-sidebar").unwrap();
+                assert!(
+                    banner.bottom() <= shown.top() && banner.right() <= px(width),
+                    "{at}"
+                );
+                assert!(shown.size.height > px(100.), "{at}: {shown:?}");
+                let next = window.debug_bounds("Next scenario").unwrap();
+                assert!(next.right() <= px(width), "{at}");
+                tree = click(window, "Next scenario");
+            }
+            // Macus keeps its own scenario.
+            assert!(tree.contains("Omacus is ready"));
+            let macus = click(window, "Status");
+            assert!(macus.contains("Healthy") && !macus.contains("exos-sample-"));
         }
     }
 

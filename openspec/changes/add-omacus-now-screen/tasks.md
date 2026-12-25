@@ -10,19 +10,19 @@ Implementation starts after the owner approves this plan.
 
 ## 2. Now and the sidebar
 
-- [ ] 2.1 Show Now in place of Overview and Connection on Omacus. Test the heading, sentence and facts of each situation in both themes, that the host is absent without a verified response, and that a changed host clears the old one first.
-- [ ] 2.2 Add the rule for sidebar entries and test it with a synthetic entry: absent without support, present when supported, kept while stale, removed on denial with focus moved to Now. Verify that Omacus shows only Now.
-- [ ] 2.3 Show this computer with one state word, icon and color. Test the accessible name, and that a failed Omacus service is never green while the Macus badge keeps its color.
-- [ ] 2.4 Fold the sidebar below 640 px. Test 480 × 320, 639, 640, 800 × 540 and 960 × 640 with a 128 character host. Check wrapping, tooltips, accessible names, the outline of the open page beside the focus ring, one announcement of the product name, scrolling, and focus and appearance while the width changes.
-- [ ] 2.5 Test focus at start, Tab order, arrows with one entry, scroll keys and the focus ring. Test one announcement per change, none for repeats, retries, appearance or a quick recheck, and one level 1 heading.
-- [ ] 2.6 Compare rendered Macus pages before and after in both themes and sizes. Verify that they are identical and that the Macus tests pass unchanged.
+- [x] 2.1 Show Now in place of Overview and Connection on Omacus. Test the heading, sentence and facts of each situation in both themes, that the host is absent without a verified response, and that a changed host clears the old one first.
+- [x] 2.2 Add the rule for sidebar entries and test it with a synthetic entry: absent without support, present when supported, kept while stale, removed on denial with focus moved to Now. Verify that Omacus shows only Now.
+- [x] 2.3 Show this computer with one state word, icon and color. Test the accessible name, and that a failed Omacus service is never green while the Macus badge keeps its color.
+- [x] 2.4 Fold the sidebar below 640 px. Test 480 × 320, 639, 640, 800 × 540 and 960 × 640 with a 128 character host. Check wrapping, tooltips, accessible names, the outline of the open page beside the focus ring, one announcement of the product name, scrolling, and focus and appearance while the width changes.
+- [x] 2.5 Test focus at start, Tab order, arrows with one entry, scroll keys and the focus ring. Test one announcement per change, none for repeats, retries, appearance or a quick recheck, and one level 1 heading.
+- [x] 2.6 Compare rendered Macus pages before and after in both themes and sizes. Verify that they are identical and that the Macus tests pass unchanged.
 
 ## 3. Review build
 
-- [ ] 3.1 Add a labeled Omacus scenario for each situation to the design review, with invented hosts and no Macus pages. Render each in Light and Dark at 960 × 640, 800 × 540 and 480 × 320. Verify with the isolation check that production contains none of it.
-- [ ] 3.2 Update the workspace guide, `docs/omacus.md` and the README with what Now shows and what it does not know.
+- [x] 3.1 Add a labeled Omacus scenario for each situation to the design review, with invented hosts and no Macus pages. Render each in Light and Dark at 960 × 640, 800 × 540 and 480 × 320. Verify with the isolation check that production contains none of it.
+- [x] 3.2 Update the workspace guide, `docs/omacus.md` and the README with what Now shows and what it does not know.
 - [ ] 3.3 Run every check in `README.md` on Apple Silicon and x86-64 Linux. Record the revision as fixture evidence.
-- [ ] 3.4 On x86-64 Linux with native Wayland, go through the review scenarios by keyboard and with Orca, tiled and floating. Record how small the window manager makes the window. Record this as review-build evidence, separate from 3.3.
+- [x] 3.4 On x86-64 Linux with native Wayland, go through the review scenarios by keyboard and with Orca, tiled and floating. Record how small the window manager makes the window. Record this as review-build evidence, separate from 3.3.
 - [ ] 3.5 Let the owner look at the review build before section 4.
 
 ## 4. Service built from source

@@ -130,6 +130,9 @@ for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Compone
                b"sample-worker", b"sample-backup"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
+# The invented hosts of the Omacus scenarios.
+if b"exos-sample-" not in review or b"exos-sample-" in production:
+    raise SystemExit("Omacus sample misplaced")
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):
     if marker in review:
         raise SystemExit(f"Product path in review: {marker!r}")
