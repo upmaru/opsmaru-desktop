@@ -100,6 +100,20 @@ for marker in (b"snapshot_too_large", b"agent_unavailable"):
 marker = b"/run/omacus"
 if marker in review or (marker in production) == mac:
     raise SystemExit("Owner socket in wrong binary")
+# Only the Linux desktop reads the Omarchy theme, and only its own crate has the
+# reader. The shared views get colors, whoever supplies them.
+marker = b".local/state/omarchy"
+if marker in review or (marker in production) == mac:
+    raise SystemExit("Omarchy theme reader in wrong binary")
+reader = Path(workspace["workspace_root"]) / "crates/desktop/src"
+for source in Path(workspace["workspace_root"]).glob("crates/*/**/*.rs"):
+    if reader not in source.parents and any(
+            path in source.read_text() for path in ("state/omarchy", "colors.toml")):
+        raise SystemExit(f"Omarchy theme file named in {source}")
+desktop = next(p for p in workspace["packages"] if p["name"] == "opsmaru-desktop")
+watchers = [d for d in desktop["dependencies"] if d["name"] == "notify"]
+if len(watchers) != 1 or watchers[0]["target"] != 'cfg(target_os = "linux")':
+    raise SystemExit("The file watcher of the desktop must be a Linux-only dependency")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
