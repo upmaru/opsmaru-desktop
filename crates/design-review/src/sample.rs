@@ -307,15 +307,25 @@ pub fn clock() -> SystemTime {
 
 /// The instance as the adapter would describe it, by the same rules.
 pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
+    opened_as(scene, key, None)
+}
+
+/// `status` replaces that of the sample. What the page shows follows from it,
+/// as in the product.
+pub fn opened_as(scene: Scene, key: &InstanceKey, status: Option<&str>) -> Opened {
     let now = clock();
     let mut rows = instance_rows();
     let vm = rows.iter().any(|row| {
         let same = row.key() == *key;
         same && row.kind == "virtual-machine"
     });
-    if scene == Scene::NotRunning {
+    let status = match scene {
+        Scene::NotRunning => Some("Stopped"),
+        _ => status,
+    };
+    if let Some(status) = status {
         for row in rows.iter_mut().filter(|row| row.key() == *key) {
-            row.status = "Stopped".into();
+            row.status = status.into();
         }
     }
     let mut roster = Roster::default();

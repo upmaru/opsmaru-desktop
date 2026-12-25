@@ -200,11 +200,16 @@ impl Review {
         let mut update = sample(scenario);
         if let Some(instance) = &self.instance {
             let scene = SCENES.get(self.scene).map_or(sample::Scene::Live, |s| s.1);
-            update.opened = Some(sample::opened(scene, instance));
+            let status = match self.scene.checked_sub(SCENES.len()) {
+                Some(scene) => Some(actions::STATUSES[scene].1),
+                None => self.actions.borrow().status(instance),
+            };
+            update.opened = Some(match status {
+                Some(status) => sample::opened_as(scene, instance, Some(status)),
+                None => sample::opened(scene, instance),
+            });
         }
-        let status = self.scene.checked_sub(SCENES.len());
-        let status = status.map(|i| actions::STATUSES[i].1);
-        self.actions.borrow_mut().follow(&mut update, status);
+        self.actions.borrow_mut().follow(&mut update);
         if let Some(history) = &self.history {
             update.access = Some(observation::Access {
                 source: sample::source(scenario),
@@ -888,6 +893,11 @@ mod interactions {
             }
             tree = click(window, "Next scenario");
         }
+        // Only a running instance has processes.
+        for _ in super::actions::STATUSES {
+            assert!(tree.contains("The instance is not running"), "{tree}");
+            tree = click(window, "Next scenario");
+        }
         // The scenes repeat, and the list keeps its own scenario.
         assert!(tree.contains("Live processes"));
         let list = click(window, "back-to-instances");
@@ -915,6 +925,27 @@ mod interactions {
         }
         assert!(tree.contains("Live processes"));
         assert!(window.debug_bounds("action-stop").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_stopped_sample_shows_no_processes(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        assert!(click(window, "open-instance").contains("Live processes"));
+        window.update(|_, cx| cx.set_reduce_motion(true));
+        // It runs again after the second action.
+        for (action, title, runs) in [
+            ("action-stop", "sample-web was stopped", false),
+            ("action-start", "sample-web was started", true),
+        ] {
+            click(window, action);
+            click(window, "action-confirm");
+            let ended = click(window, "Next scenario");
+            assert!(ended.contains(title), "{ended}");
+            assert_eq!(ended.contains("Live processes"), runs, "{ended}");
+            assert_eq!(ended.contains("The instance is not running"), !runs);
+        }
     }
 
     #[gpui_kit::test]
