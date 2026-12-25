@@ -6,7 +6,7 @@ The Linux app shows the target and the health that the Omacus service reports on
 
 ## The contract
 
-The adapter follows version 1 of the [owner contract](https://github.com/upmaru/omacus/blob/8679aa160c699b8720a400f47fe502e0da7922278b373dd3f5b36babccba14bb/openspec/changes/publish-owner-contract/specs/owner-contract/spec.md) at Omacus revision `8679aa1`. Its sample messages are copied unchanged into [`crates/omacus/tests/owner-v1`](../crates/omacus/tests/owner-v1). [`source.json`](../crates/omacus/tests/owner-v1/source.json) there records the full revision, the path and the SHA-256 of each file, and a test compares them.
+The adapter follows version 1 of the [owner contract](https://github.com/upmaru/omacus/blob/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/openspec/changes/publish-owner-contract/specs/owner-contract/spec.md) at Omacus revision `596cb97`. Its [published samples](https://github.com/upmaru/omacus/tree/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/contracts/owner/v1) are copied unchanged into [`crates/omacus/tests/owner-v1`](../crates/omacus/tests/owner-v1). [`source.json`](../crates/omacus/tests/owner-v1/source.json) there records the full revision, the path and the SHA-256 of each file, and a test compares them.
 
 To move to another revision, replace the samples and `source.json` together. A new or changed sample fails the tests until the adapter reads it as recorded.
 
@@ -50,9 +50,9 @@ A line below the explanation tells conditions with the same heading apart, such 
 
 The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
 
-## Check with a development build of Omacus
+## Check with a local build of Omacus
 
-On 25 December 2026 the adapter also ran against a development build of the Omacus service that was not merged yet. Both ran on x86-64 Linux in a private user and mount namespace, with separate accounts for the service, its owner, the router and others, and the real path `/run/omacus/owner.sock` inside that namespace. The host was not changed.
+On 25 December 2026 the adapter and the app also ran against the Omacus service built from revision `596cb97`. Both ran on x86-64 Linux in a private user and mount namespace, with separate accounts for the service, its owner, the router and others, and the real path `/run/omacus/owner.sock` inside that namespace. The host was not changed.
 
 - The owner saw the target with `failed` while the router was missing and `ready` once it answered. A client that was already open found the service when it started.
 - Another account and root were refused. The service's own account did not accept itself.

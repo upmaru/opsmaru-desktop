@@ -1,7 +1,7 @@
 {
   "repository": "upmaru/omacus",
-  "revision": "8679aa160c699b8720a400f47fe502e0da7922278b373dd3f5b36babccba14bb",
-  "path": "openspec/changes/publish-owner-contract/samples",
+  "revision": "596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f",
+  "path": "contracts/owner/v1",
   "files": {
     "accepted.jsonl": "372e51c9624a3466a14016eeadd923d3c93868ff66bf5da425a152ad081ef1ef",
     "bad-request.jsonl": "98634220df22f5fa8fec546412ff3337e0a0337b14884c5c04d9849578d3dd48",

@@ -369,7 +369,6 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
 }
 
-#[cfg(debug_assertions)]
 /// An adapter learns only whether its own product is on screen.
 #[gpui_kit::test]
 fn an_omacus_adapter_follows_the_window(cx: &mut TestAppContext) {
@@ -398,6 +397,7 @@ fn an_omacus_adapter_follows_the_window(cx: &mut TestAppContext) {
     assert_eq!(calls.borrow().last(), Some(&false));
 }
 
+#[cfg(debug_assertions)]
 #[gpui_kit::test]
 fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
     use gpui_kit::{prelude::*, px, size};
