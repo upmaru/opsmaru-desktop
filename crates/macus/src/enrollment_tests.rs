@@ -7,6 +7,7 @@ use crate::{
     tests::{Peer, Stream, presented, publish, until},
 };
 use observation::{Connection, InstanceState, Page, Update};
+use serde_json::json;
 use std::{os::unix::fs::OpenOptionsExt, sync::Mutex};
 
 const ID: &str = "0123456789abcdef";
@@ -595,13 +596,21 @@ async fn a_failure_stays_explained_after_a_reconnect() {
         live(&updates, docker).await;
         // Lost without a close, as when the server restarts.
         drop(ws);
+        until(&updates, Connection::Stale).await;
         let mut ws = admit(&peer).await;
+        until(&updates, Connection::Live).await;
         answer(&mut ws, "unauthorized").await;
+        // The reason does not change, so only a later frame shows that the
+        // client has read the refusal.
+        let reason = json!({"v": 1, "reason": "runtime_unavailable"});
+        ws.push(json!(["1", null, "runtime", "unavailable", reason]))
+            .await;
+        until(&updates, Connection::Stale).await;
         while updates.try_recv().is_ok() {}
         client.window(true, Page::Overview);
         client.window(true, Page::Instances);
         ws.silent().await;
-        live(&updates, docker).await;
+        shown(&updates, state(docker)).await;
         // The owner removed the Docker entry. The reason is gone with it.
         ws.close().await;
         let mut ws = admit(&peer).await;
