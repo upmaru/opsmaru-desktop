@@ -1,0 +1,81 @@
+use super::*;
+
+fn sent(text: &str, one_block: bool) -> String {
+    let content = Paste::new(text).unwrap().content(one_block);
+    String::from_utf8(content.into_bytes()).unwrap()
+}
+
+#[test]
+fn control_characters_are_removed() {
+    let all: String = (0..=0x9f).filter_map(char::from_u32).collect();
+    let printable: String = (' '..='~').collect();
+    // Tab, then the line feed and the carriage return as line breaks.
+    assert_eq!(sent(&all, false), format!("\t\r\r{printable}"));
+    assert_eq!(sent("a\x1b[31mb\x07\x03\u{9b}c", false), "a[31mbc");
+    assert_eq!(sent("é 世界 👍 e\u{301}", false), "é 世界 👍 e\u{301}");
+}
+
+#[test]
+fn nothing_ends_a_bracketed_paste_early() {
+    for text in [
+        "one\x1b[201~two",
+        "one\u{9b}201~two",
+        "one\x1b[201~\x1b[201~two",
+    ] {
+        assert_eq!(sent(text, true), "\x1b[200~onetwo\x1b[201~", "{text:?}");
+    }
+    // Taking one out must not make another.
+    for text in [
+        "one\x1b\x1b[201~[201~two",
+        "one\x1b[20\x1b[201~1~two",
+        "one\x1b[2\x0001~two",
+    ] {
+        let sent = sent(text, true);
+        let inside = sent
+            .strip_prefix("\x1b[200~")
+            .and_then(|s| s.strip_suffix("\x1b[201~"))
+            .unwrap();
+        assert!(!inside.contains(['\x1b', '\u{9b}']), "{inside:?}");
+    }
+}
+
+#[test]
+fn every_line_break_is_the_return_key() {
+    for text in ["a\nb\nc", "a\r\nb\r\nc", "a\rb\rc", "a\r\nb\rc"] {
+        let paste = Paste::new(text).unwrap();
+        assert!(paste.has_break());
+        assert_eq!(paste.lines(), 3, "{text:?}");
+        assert_eq!(sent(text, false), "a\rb\rc", "{text:?}");
+        assert_eq!(sent(text, true), "\x1b[200~a\rb\rc\x1b[201~", "{text:?}");
+    }
+    // One line that would run at once.
+    let one = Paste::new("a\n").unwrap();
+    assert!(one.has_break() && one.lines() == 1);
+    assert!(!Paste::new("a\tb").unwrap().has_break());
+    assert!(Paste::new("\x1b\x07").unwrap().is_empty());
+}
+
+#[test]
+fn the_question_shows_the_first_lines() {
+    let text = format!("a\tb\n{}\n3\n4\n5\n6\n7\n", "x".repeat(200));
+    let (shown, more) = Paste::new(&text).unwrap().first();
+    let long = "x".repeat(80) + "…";
+    assert_eq!(shown, ["a b", &long, "3", "4", "5"]);
+    assert_eq!(more, 2);
+    let (shown, more) = Paste::new("one\ntwo").unwrap().first();
+    assert_eq!((shown.len(), more), (2, 0));
+}
+
+#[test]
+fn too_much_is_refused_as_a_whole() {
+    let most = "x".repeat(LIMIT);
+    assert_eq!(sent(&most, false).len(), LIMIT);
+    assert_eq!(Paste::new(&(most + "y")).unwrap_err(), TooLong);
+}
+
+#[test]
+fn debug_output_hides_the_text() {
+    let paste = Paste::new("marked text").unwrap();
+    assert_eq!(format!("{paste:?}"), "Paste(..)");
+    assert_eq!(format!("{:?}", paste.content(true)), "Content(..)");
+}
