@@ -114,9 +114,10 @@ impl Review {
         // The adapter would start or stop reading an instance here.
         let chosen = Rc::new(RefCell::new(None));
         let choose = chosen.clone();
-        let actions = Rc::new(RefCell::new(actions::Rehearsal::default()));
-        let [visits, ask, confirm, dismiss, news] = std::array::from_fn(|_| actions.clone());
-        // Before Macus, which takes the focus.
+        let actions = actions::Shared::default();
+        let (visits, own, news) = (actions.clone(), actions.clone(), actions.clone());
+        // Both before Macus, which takes the focus.
+        let shell = cx.new(|cx| shell::Shell::new(true, window, cx));
         let omacus = cx.new(|cx| {
             let first = omacus::sample(omacus::SCENARIOS[0].1);
             let mut view = Workspace::new(first.observation, window, cx);
@@ -139,12 +140,8 @@ impl Review {
                 },
                 cx,
             );
-            view.offer_actions(
-                move |instance, action| ask.borrow_mut().ask(instance, action),
-                move |id| confirm.borrow_mut().confirm(id),
-                move || dismiss.borrow_mut().dismiss(),
-                cx,
-            );
+            actions::offer(&own, &mut view, cx);
+            shell::offer(&shell::Stage::default(), &mut view, cx);
             view
         });
         cx.observe(&workspace, move |this, _, cx| {
@@ -172,10 +169,7 @@ impl Review {
         })
         .detach();
         cx.observe_in(&workspace, window, move |_, view, window, cx| {
-            let changed = news.borrow_mut().take();
-            if let Some(actions) = changed {
-                view.update(cx, |view, cx| view.receive_actions(actions, window, cx));
-            }
+            actions::pass(&news, &view, window, cx);
         })
         .detach();
         Self {
@@ -188,7 +182,7 @@ impl Review {
             scenario: 0,
             instance: None,
             scene: 0,
-            shell: cx.new(|cx| shell::Shell::new(window, cx)),
+            shell,
             node: 0,
             errors: false,
             pinned: false,
@@ -523,9 +517,10 @@ impl Render for Review {
             .size_full()
             .flex()
             .flex_col()
-            .when(!matches!(self.page, Page::Status | Page::Omacus), |s| {
-                s.bg(rgb(p.canvas))
-            })
+            .when(
+                !matches!(self.page, Page::Status | Page::Omacus | Page::Terminal),
+                |s| s.bg(rgb(p.canvas)),
+            )
             .text_color(rgb(p.text))
             .child(bar)
             .child(div().flex().flex_1().min_h_0().child(content))
@@ -873,7 +868,9 @@ mod interactions {
             };
             let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
             assert!(label(name) && label(title), "{name}: {tree}");
-            assert_eq!(label("Processes"), rows, "{name}");
+            // A tab has this name as well.
+            let named = tree.matches(r#""label": "Processes""#).count();
+            assert_eq!(named, 1 + usize::from(rows), "{name}");
             for heading in ["No known agents", "Last known agents"] {
                 assert_eq!(label(heading), agents == Some(heading), "{name}");
             }
@@ -1051,8 +1048,9 @@ mod interactions {
                 (Page::Logs, false, 6 + 1),
                 (Page::Gallery, false, 6 + 1),
                 (Page::Gallery, true, 6 + 1),
-                // Next scenario, the user and Open shell.
-                (Page::Terminal, false, 6 + 3),
+                // Next scenario, Back to Instances, two actions, the user and
+                // Open shell.
+                (Page::Terminal, false, 6 + 6),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1065,7 +1063,7 @@ mod interactions {
                 .unwrap();
                 let mut found = BTreeSet::new();
                 // More presses than any page has controls.
-                for _ in 0..18 {
+                for _ in 0..24 {
                     app.run_until_parked();
                     app.update_window(window, |_, w, cx| {
                         w.draw(cx).clear(cx);
@@ -1108,27 +1106,35 @@ mod interactions {
             labels(window);
             click(window, "Terminal");
             for (name, scene) in SCENES {
+                let title = match scene {
+                    Ready | BadUser => "No shell open",
+                    Opening => "Opening a shell as root",
+                    Open | WholeScreen | Bell | Behind => "Shell open as root",
+                    Paused => "The instance is paused",
+                    NotRunning | NotCurrent => "No shell can open now",
+                    NoShell | NoSu | AgentSilent | Busy | NotOpened => "The shell did not open",
+                    Ended | Status | Stopped | Gone | TimeLimit | Closed | Lost => "Shell ended",
+                };
+                let shown = match title {
+                    "Shell open as root" => Some("shell open as root"),
+                    "The instance is paused" => Some("paused"),
+                    "Shell ended" => Some("shell ended"),
+                    _ => None,
+                };
                 for mode in [ThemeMode::Dark, ThemeMode::Light] {
                     let tree = appearance(window, mode);
-                    let (title, body) = scene.words();
-                    for text in [name, title, body] {
-                        assert!(tree.contains(text), "{name}: {text}");
+                    for text in [name, title] {
+                        assert!(
+                            tree.contains(&format!(r#""label": "{text}""#)),
+                            "{name}: {text}"
+                        );
                     }
-                    let shown = match scene {
-                        Ready | Opening | NotRunning | NotCurrent => None,
-                        NoShell | NoSu | AgentSilent => None,
-                        Open | WholeScreen | Bell => Some("shell open as root"),
-                        Paused => Some("paused"),
-                        Ended | Status | Stopped | Gone | TimeLimit | Closed | Lost => {
-                            Some("shell ended")
-                        }
-                    };
-                    let terminal = shown.map(|s| format!("Terminal, sample-web, {s}"));
-                    match terminal {
+                    match shown.map(|s| format!("Terminal, sample-web, {s}")) {
                         Some(label) => assert!(tree.contains(&label), "{name}: {label}"),
                         None => assert!(!tree.contains("Terminal, sample-web"), "{name}"),
                     }
-                    let open = matches!(scene, Opening | Open | WholeScreen | Bell | Paused);
+                    let open = matches!(title.split(' ').next(), Some("Opening"))
+                        || matches!(shown, Some("shell open as root" | "paused"));
                     // An element that is gone keeps no bounds.
                     let button = window.debug_bounds("open-shell");
                     assert_eq!(button.is_none(), open, "{name}");
@@ -1136,12 +1142,30 @@ mod interactions {
                     assert!(right <= gpui_kit::px(width), "{name}");
                 }
                 // A button that cannot open anything changes nothing.
-                if matches!(scene, NotRunning | NotCurrent | Stopped | Gone) {
+                if matches!(scene, NotRunning | NotCurrent | Stopped | Gone | BadUser) {
                     assert!(click(window, "open-shell").contains(name), "{name}");
                 }
                 click(window, "Next scenario");
             }
         }
+    }
+
+    /// The tab in an instance that the reviewer opens from the list.
+    #[gpui_kit::test]
+    fn an_open_instance_has_the_terminal(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        click(window, "open-instance");
+        click(window, "tab-Terminal");
+        let tree = click(window, "open-shell");
+        assert!(tree.contains("Terminal, sample-web, shell open as root"));
+        window.simulate_input("x");
+        labels(window);
+        let tree = click(window, "back-to-instances");
+        assert!(tree.contains("End the shell in sample-web?"));
+        click(window, "shell-end");
+        assert!(labels(window).contains("Live list"));
     }
 
     #[gpui_kit::test]

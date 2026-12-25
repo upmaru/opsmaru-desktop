@@ -1,26 +1,18 @@
-//! An invented shell in the real terminal. Nothing runs behind it, so what is
-//! typed goes nowhere. The Terminal tab gets these words in its own change.
+//! An invented shell in the real Terminal tab. Nothing runs behind it, so what
+//! is typed goes nowhere.
+use crate::{actions, sample};
 use gpui_kit::{
-    Context, Entity, Focusable, FontWeight, IntoElement, Render, Role, Subscription, Task, Window,
-    assets::IconName,
-    component::{
-        Disableable, Icon, Sizable,
-        button::Button,
-        input::{Input, InputState},
-        live_region::LiveRegion,
-    },
-    div,
-    prelude::*,
-    px, rgb,
+    AnyView, App, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Subscription,
+    Window, prelude::*,
 };
-use std::time::Duration;
+use observation::{InstanceKey, ShellEnd, ShellState};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 use terminal::{Engine, Event, Session, Size, State, Terminal};
-use workspace_ui::theme::{self, palette};
-
-const INSTANCE: &str = "sample-web";
-const NOTE: &str = "What you do in this shell can change the instance. Macus records that a shell was opened, not what you type.";
-/// How long the bell marks the state line.
-const MARK: Duration = Duration::from_millis(600);
+use workspace_ui::{Console, ShellNews, Workspace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
@@ -42,9 +34,13 @@ pub enum Scene {
     TimeLimit,
     Closed,
     Lost,
+    Behind,
+    Busy,
+    NotOpened,
+    BadUser,
 }
 
-pub const SCENES: [(&str, Scene); 18] = [
+pub const SCENES: [(&str, Scene); 22] = [
     ("ShellReady", Scene::Ready),
     ("ShellOpening", Scene::Opening),
     ("ShellOpen", Scene::Open),
@@ -63,114 +59,46 @@ pub const SCENES: [(&str, Scene); 18] = [
     ("ShellTimeLimit", Scene::TimeLimit),
     ("ShellClosed", Scene::Closed),
     ("ShellLost", Scene::Lost),
+    ("ShellBehind", Scene::Behind),
+    ("ShellBusy", Scene::Busy),
+    ("ShellNotOpened", Scene::NotOpened),
+    ("ShellBadUser", Scene::BadUser),
 ];
 
-/// Where **Open shell** stands in a state.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Offer {
-    /// A shell is open or opens.
-    None,
-    Disabled,
-    Enabled,
-}
-
 impl Scene {
-    pub fn user(self) -> &'static str {
+    fn user(self) -> &'static str {
         match self {
             Self::NoSu => "sample-user",
+            Self::BadUser => "sample user",
             _ => "root",
         }
     }
 
-    /// What the terminal shows, or none if nothing was printed.
-    fn terminal(self) -> Option<State> {
+    /// Whether the owner has chosen **Open shell**, and what came of it.
+    fn news(self) -> Option<Vec<ShellNews>> {
         use Scene::*;
+        let ended = |why| Some(vec![ShellNews::State(ShellState::Ended(why))]);
+        let open = |more: &[ShellNews]| Some([&[OPENED], more].concat());
         match self {
-            Open | WholeScreen | Bell => Some(State::Open),
-            Paused => Some(State::Paused),
-            Ended | Status | Stopped | Gone | TimeLimit | Closed | Lost => Some(State::Ended),
-            Ready | Opening | NotRunning | NotCurrent | NoShell | NoSu | AgentSilent => None,
+            Ready | NotRunning | NotCurrent | BadUser => None,
+            Opening => Some(Vec::new()),
+            // The terminal rings by itself when it has printed.
+            Open | WholeScreen | Bell => open(&[]),
+            Paused => open(&[ShellNews::State(ShellState::Open { paused: true })]),
+            Behind => open(&[ShellNews::Refused]),
+            Ended => ended(ShellEnd::Exited(Some(0))),
+            Status => ended(ShellEnd::Exited(Some(1))),
+            NoShell => ended(ShellEnd::NoSh),
+            NoSu => ended(ShellEnd::NoSu),
+            AgentSilent => ended(ShellEnd::AgentSilent),
+            Stopped => ended(ShellEnd::Stopped),
+            Gone => ended(ShellEnd::Gone),
+            TimeLimit => ended(ShellEnd::TimeLimit),
+            Closed => ended(ShellEnd::Closed),
+            Lost => ended(ShellEnd::Lost),
+            Busy => ended(ShellEnd::Busy),
+            NotOpened => ended(ShellEnd::NotOpened),
         }
-    }
-
-    fn offer(self) -> Offer {
-        use Scene::*;
-        match self {
-            Opening | Open | WholeScreen | Bell | Paused => Offer::None,
-            NotRunning | NotCurrent | Stopped | Gone => Offer::Disabled,
-            _ => Offer::Enabled,
-        }
-    }
-
-    /// The title of the state and what explains it.
-    pub fn words(self) -> (&'static str, &'static str) {
-        use Scene::*;
-        match self {
-            Ready => ("No shell open", NOTE),
-            Opening => ("Opening a shell", ""),
-            Open | WholeScreen | Bell => ("Shell open", ""),
-            Paused => (
-                "The instance is paused",
-                "Typing is off until it resumes. What you type now is not kept.",
-            ),
-            NotRunning => (
-                "No shell can open now",
-                "The instance is not running. Its status is Stopped.",
-            ),
-            NotCurrent => (
-                "No shell can open now",
-                "The list of instances is not current.",
-            ),
-            Ended => ("Shell ended", ""),
-            Status => ("Shell ended", "Its exit status was 1."),
-            NoShell => (
-                "The shell did not open",
-                "This image has no sh, which a shell needs.",
-            ),
-            NoSu => (
-                "The shell did not open",
-                "This image has no su, so only root can open a shell.",
-            ),
-            AgentSilent => (
-                "The shell did not open",
-                "The virtual machine's agent does not answer. It may still be starting, or it has no Incus agent.",
-            ),
-            Stopped => ("Shell ended", "The instance stopped."),
-            Gone => ("Shell ended", "The instance no longer exists."),
-            TimeLimit => (
-                "Shell ended",
-                "Macus reached its time limit for a connection. Programs in the shell have probably ended too.",
-            ),
-            Closed => (
-                "Shell ended",
-                "Macus ended the connection. Programs in the shell have probably ended too.",
-            ),
-            Lost => (
-                "Shell ended",
-                "The connection was lost. Programs in the shell have probably ended too.",
-            ),
-        }
-    }
-
-    fn look(self, p: theme::Palette) -> (u32, IconName) {
-        use Scene::*;
-        match self {
-            Open | WholeScreen | Bell => (p.current.text, IconName::CircleCheck),
-            Opening => (p.live.text, IconName::Info),
-            Paused | NotCurrent | TimeLimit | Closed | Lost => (p.stale.text, IconName::ClockAlert),
-            NoShell | NoSu | AgentSilent | Gone => (p.denied.text, IconName::CircleX),
-            Ready | NotRunning | Ended | Status | Stopped => (p.secondary, IconName::Info),
-        }
-    }
-
-    /// The terminal's name for assistive technology.
-    fn terminal_name(self, user: &str) -> String {
-        let state = match self.terminal() {
-            Some(State::Paused) => "paused".into(),
-            Some(State::Ended) => "shell ended".into(),
-            _ => format!("shell open as {user}"),
-        };
-        format!("Terminal, {INSTANCE}, {state}")
     }
 
     /// Written by hand, for this size of the terminal.
@@ -184,6 +112,8 @@ impl Scene {
         }
     }
 }
+
+const OPENED: ShellNews = ShellNews::State(ShellState::Open { paused: false });
 
 const PROMPT: &str = "\x1b[1;32msample-web\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
 
@@ -255,228 +185,219 @@ fn whole_screen(size: Size) -> String {
     out
 }
 
+/// Where the review stands, for the page and for the shells it opens.
+#[derive(Clone, Default)]
+pub struct Stage(Rc<Set>);
+
+#[derive(Default)]
+struct Set {
+    /// The scene under way, unless the owner opens a shell themself.
+    scene: Cell<Option<Scene>>,
+    /// The owner opened a shell.
+    opened: Cell<bool>,
+    terminal: RefCell<Option<Entity<Terminal>>>,
+}
+
+/// A terminal with an invented session.
+struct Invented {
+    terminal: Entity<Terminal>,
+    _events: Subscription,
+}
+
+impl Console for Invented {
+    fn view(&self) -> AnyView {
+        self.terminal.clone().into()
+    }
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.terminal.focus_handle(cx)
+    }
+    fn used(&self, cx: &App) -> bool {
+        self.terminal.read(cx).used()
+    }
+    fn set_state(&self, state: ShellState, name: String, window: &mut Window, cx: &mut App) {
+        let state = match state {
+            ShellState::Opening => return,
+            ShellState::Open { paused: false } => State::Open,
+            ShellState::Open { paused: true } => State::Paused,
+            ShellState::Ended(_) => State::Ended,
+        };
+        self.terminal
+            .update(cx, |view, cx| view.set_state(state, name, window, cx));
+    }
+}
+
+/// Give the page a Terminal tab.
+pub fn offer(stage: &Stage, view: &mut Workspace, cx: &mut Context<Workspace>) {
+    let set = stage.0.clone();
+    view.offer_shell(
+        move |_, window, cx| {
+            let given = set.scene.get();
+            let scene = given.unwrap_or(Scene::Open);
+            if given.is_none() {
+                set.opened.set(true);
+                cx.defer_in(window, |view, window, cx| {
+                    view.receive_shell(OPENED, window, cx)
+                });
+            }
+            let session = Session::written(Engine::new(Size {
+                columns: 80,
+                rows: 24,
+            }));
+            let terminal = cx.new(|cx| Terminal::new(session, "Terminal", window, cx));
+            let mut printed = false;
+            let events = cx.subscribe_in(&terminal, window, move |view, terminal, event, w, cx| {
+                match event {
+                    // There is no program to take it.
+                    Event::Input(_) => {}
+                    Event::Resized(size) => {
+                        if !printed || scene == Scene::WholeScreen {
+                            let output = scene.output(*size);
+                            terminal.update(cx, |view, cx| view.show(output.as_bytes(), cx));
+                        }
+                        printed = true;
+                    }
+                    Event::Bell => view.receive_shell(ShellNews::Bell, w, cx),
+                }
+            });
+            set.terminal.replace(Some(terminal.clone()));
+            Some(Box::new(Invented {
+                terminal,
+                _events: events,
+            }))
+        },
+        cx,
+    );
+}
+
+/// The Terminal page: the real workspace with one instance open.
 pub struct Shell {
+    pub workspace: Entity<Workspace>,
+    stage: Stage,
+    actions: actions::Shared,
     scene: usize,
-    /// Whose shell it is.
-    owner: String,
-    user: Entity<InputState>,
-    terminal: Option<(Entity<Terminal>, Subscription)>,
-    marked: bool,
-    /// The bell is announced once in each state.
-    rang: bool,
-    _mark: Task<()>,
+    open: Rc<RefCell<Option<InstanceKey>>>,
 }
 
 impl Shell {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let user = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(Scene::Ready.user())
-                .validate(|name, _| {
-                    let valid = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-                    name.len() <= 32 && name.chars().all(valid)
-                })
+    pub fn new(embedded: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (stage, actions) = (Stage::default(), actions::Shared::default());
+        let open = Rc::new(RefCell::new(None));
+        let (visits, choose) = (actions.clone(), open.clone());
+        let moved = Rc::new(Cell::new(false));
+        let moves = moved.clone();
+        let workspace = cx.new(|cx| {
+            let first = sample::sample(sample::Scenario::Healthy);
+            let mut view = Workspace::new(first.observation, window, cx);
+            if embedded {
+                view.embed();
+            }
+            view.use_clock(sample::clock);
+            view.bind(window, cx, |_, _| {});
+            view.offer_instances(
+                || {},
+                move |instance| {
+                    visits.borrow_mut().leave();
+                    choose.replace(instance);
+                    moves.set(true);
+                },
+                cx,
+            );
+            actions::offer(&actions, &mut view, cx);
+            offer(&stage, &mut view, cx);
+            view
         });
-        Self {
+        cx.observe_in(&workspace, window, move |this, view, window, cx| {
+            if moved.take() {
+                this.publish(None, cx);
+            }
+            if this.stage.0.opened.take() {
+                let open = SCENES.iter().position(|(_, scene)| *scene == Scene::Open);
+                this.scene = open.unwrap();
+                cx.notify();
+            }
+            actions::pass(&this.actions, &view, window, cx);
+        })
+        .detach();
+        let mut this = Self {
+            workspace,
+            stage,
+            actions,
             scene: 0,
-            owner: Scene::Ready.user().into(),
-            user,
-            terminal: None,
-            marked: false,
-            rang: false,
-            _mark: Task::ready(()),
-        }
+            open,
+        };
+        this.show(0, window, cx);
+        this
     }
 
+    #[allow(dead_code)] // The renderer names its pictures itself.
     pub fn scene(&self) -> &'static str {
         SCENES[self.scene].0
     }
 
     pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = (self.scene + 1) % SCENES.len();
-        let user = SCENES[next].1.user();
-        self.user
-            .update(cx, |input, cx| input.set_value(user, window, cx));
-        self.show(next, user.into(), window, cx);
-    }
-
-    fn show(&mut self, to: usize, owner: String, window: &mut Window, cx: &mut Context<Self>) {
-        (self.scene, self.marked, self.rang) = (to, false, false);
-        self._mark = Task::ready(());
-        let scene = SCENES[to].1;
-        let name = scene.terminal_name(&owner);
-        self.owner = owner;
-        self.terminal = scene.terminal().map(|state| {
-            let session = Session::written(Engine::new(Size {
-                columns: 80,
-                rows: 24,
-            }));
-            let terminal = cx.new(|cx| {
-                let mut view = Terminal::new(session, name.clone(), window, cx);
-                view.set_state(state, name, window, cx);
-                view
-            });
-            let mut printed = false;
-            let events = cx.subscribe(&terminal, move |this, terminal, event, cx| match event {
-                // There is no program to take it.
-                Event::Input(_) => {}
-                Event::Resized(size) => {
-                    if !printed || scene == Scene::WholeScreen {
-                        let output = scene.output(*size);
-                        terminal.update(cx, |view, cx| view.show(output.as_bytes(), cx));
-                    }
-                    printed = true;
-                }
-                Event::Bell => this.ring(cx),
-            });
-            (terminal, events)
-        });
-        cx.notify();
-    }
-
-    fn ring(&mut self, cx: &mut Context<Self>) {
-        (self.marked, self.rang) = (true, true);
-        self._mark = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MARK).await;
-            let _ = this.update(cx, |this, cx| {
-                this.marked = false;
-                cx.notify();
-            });
-        });
-        cx.notify();
-    }
-
-    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let user = self.user.read(cx).value().to_string();
-        if user.is_empty() {
-            return;
+        // An action under way ends first.
+        if self.actions.borrow_mut().advance() {
+            self.publish(None, cx);
+            return cx.notify();
         }
-        let open = SCENES.iter().position(|(_, scene)| *scene == Scene::Open);
-        self.show(open.unwrap(), user, window, cx);
-        self.focus_terminal(window, cx);
+        self.show((self.scene + 1) % SCENES.len(), window, cx);
     }
 
+    fn show(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.scene = to;
+        let scene = SCENES[to].1;
+        let web = sample::instance_rows()
+            .into_iter()
+            .find(|row| row.project == "default" && row.name == "sample-web")
+            .map(Arc::new)
+            .expect("a sample instance");
+        self.workspace.update(cx, |view, cx| {
+            view.rehearse_shell(web.clone(), scene.user(), false, window, cx)
+        });
+        // A shell opens only in an instance that runs.
+        self.publish(None, cx);
+        if let Some(news) = scene.news() {
+            self.stage.0.scene.set(Some(scene));
+            self.workspace.update(cx, |view, cx| {
+                view.rehearse_shell(web, scene.user(), true, window, cx);
+                for news in news {
+                    view.receive_shell(news, window, cx);
+                }
+            });
+            self.stage.0.scene.set(None);
+        }
+        self.publish(Some(scene), cx);
+        cx.notify();
+    }
+
+    /// Send the page its list and the open instance, as this scene has them.
+    fn publish(&self, scene: Option<Scene>, cx: &mut Context<Self>) {
+        use sample::Scenario::{Closed, Healthy};
+        let (list, instance, status) = match scene {
+            Some(Scene::Gone) => (Healthy, sample::Scene::Gone, None),
+            Some(Scene::NotRunning | Scene::Stopped) => (Healthy, sample::Scene::NotRunning, None),
+            Some(Scene::Paused) => (Healthy, sample::Scene::Live, Some("Frozen")),
+            Some(Scene::NotCurrent) => (Closed, sample::Scene::Closed, None),
+            _ => (Healthy, sample::Scene::Live, None),
+        };
+        let mut update = sample::sample(list);
+        let open = self.open.borrow();
+        update.opened = open.as_ref().map(|key| sample::opened(instance, key));
+        self.actions.borrow_mut().follow(&mut update, status);
+        self.workspace
+            .update(cx, |view, cx| view.receive(update, cx));
+    }
+
+    #[allow(dead_code)] // Only the renderer types without a person.
     pub fn focus_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((terminal, _)) = &self.terminal {
+        if let Some(terminal) = &*self.stage.0.terminal.borrow() {
             window.focus(&terminal.focus_handle(cx), cx);
         }
-    }
-
-    /// The user and the button that opens a shell.
-    fn form(&self, offer: Offer, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .child("User")
-            .child(
-                div().w(px(140.)).child(
-                    Input::new(&self.user)
-                        .aria_label("User")
-                        .small()
-                        .disabled(offer == Offer::Disabled),
-                ),
-            )
-            .child(
-                div().debug_selector(|| "open-shell".into()).child(
-                    Button::new("open-shell")
-                        .label("Open shell")
-                        .small()
-                        .outline()
-                        .disabled(offer == Offer::Disabled)
-                        .on_click(cx.listener(|this, _, window, cx| this.open(window, cx))),
-                ),
-            )
     }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, scene) = (palette(cx), SCENES[self.scene].1);
-        let (title, body) = scene.words();
-        let (color, icon) = scene.look(p);
-        let named = scene.offer() == Offer::None && scene != Scene::Paused;
-        let user = named.then(|| format!("as {}", self.owner));
-        let state = match &user {
-            Some(user) => format!("{title} {user}"),
-            None => title.to_owned(),
-        };
-        let said = match (self.rang, body) {
-            (true, _) => "Bell".to_owned(),
-            (_, "") => format!("{state}."),
-            _ => format!("{state}. {body}"),
-        };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .p(px(theme::GUTTER))
-            .gap(px(theme::GAP))
-            .text_size(px(theme::CONTROL))
-            .child(
-                LiveRegion::new("shell-announcement", said)
-                    .absolute()
-                    .size_0()
-                    .overflow_hidden(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .min_h(px(theme::ROW))
-                            .child(
-                                div()
-                                    .id("shell-state")
-                                    .debug_selector(|| "shell-state".into())
-                                    .role(Role::Heading)
-                                    .aria_level(2)
-                                    .aria_label(state)
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded(px(theme::CONTROL_RADIUS))
-                                    .when(self.marked, |s| s.bg(rgb(p.selection)))
-                                    .child(Icon::new(icon).small().text_color(rgb(color)))
-                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                                    .children(
-                                        user.map(|u| div().text_color(rgb(p.secondary)).child(u)),
-                                    ),
-                            )
-                            .when(scene.offer() != Offer::None, |s| {
-                                s.child(self.form(scene.offer(), cx))
-                            }),
-                    )
-                    .when(!body.is_empty(), |s| {
-                        s.child(
-                            div()
-                                .id("shell-reason")
-                                .role(Role::Label)
-                                .aria_label(body)
-                                .px_2()
-                                .text_color(rgb(p.secondary))
-                                .child(body),
-                        )
-                    }),
-            )
-            .children(self.terminal.as_ref().map(|(terminal, _)| {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .rounded(px(theme::CONTROL_RADIUS))
-                    .border_1()
-                    .border_color(rgb(p.divider))
-                    .overflow_hidden()
-                    .child(terminal.clone())
-            }))
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.workspace.clone()
     }
 }

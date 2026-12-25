@@ -368,6 +368,8 @@ pub(super) struct Open {
     /// the instance itself.
     answered: bool,
     agents: agents::Section,
+    /// The Terminal tab.
+    pub(super) shell: shell::Shell,
     table: Option<(Entity<TableState<Processes>>, [Subscription; 2])>,
     /// Where the table is among the parts of the page, as last drawn.
     table_item: usize,
@@ -412,6 +414,7 @@ impl Open {
             data: None,
             answered: false,
             agents: Default::default(),
+            shell: shell::Shell::new(window, cx),
             table: None,
             table_item: 0,
             hold: false,
@@ -563,7 +566,11 @@ impl Open {
     }
 
     pub(super) fn focus_handles(&self, cx: &App) -> Vec<FocusHandle> {
-        let mut handles = vec![self.back.clone()];
+        let mut handles = vec![self.back.clone(), self.shell.tabs().clone()];
+        if self.shell.shown() {
+            handles.extend(self.shell.focus_handles(cx));
+            return handles;
+        }
         handles.extend(self.agents.focus_handle(cx));
         if let Some((table, _)) = &self.table {
             handles.push(table.focus_handle(cx));
@@ -580,6 +587,7 @@ impl Open {
     /// Where focus goes when the control that had it is gone.
     pub(super) fn fallback(&self, cx: &App) -> FocusHandle {
         match &self.table {
+            _ if self.shell.shown() => self.shell.fallback(cx),
             Some((table, _)) => table.focus_handle(cx),
             None => self.back.clone(),
         }
@@ -820,8 +828,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(instance), Some(open)) = (self.instances.row(row, cx), self.instances.open())
-        else {
+        if let Some(instance) = self.instances.row(row, cx) {
+            self.open_listed(instance, window, cx);
+        }
+    }
+
+    pub(super) fn open_listed(
+        &mut self,
+        instance: Arc<Instance>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.instances.open() else {
             return;
         };
         self.scroll.set_offset(Default::default());
@@ -834,6 +852,9 @@ impl Workspace {
     /// Go back to the list. The page selects the same instance again and
     /// takes focus back, if it has rows.
     pub(super) fn close_instance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asks_to_leave(shell::Leave::Back, window, cx) {
+            return;
+        }
         let Some(opened) = self.instances.close() else {
             return;
         };
@@ -859,6 +880,7 @@ impl Workspace {
             .and_then(|data| known(connection, data))
             .is_some_and(|data| data.state == InstanceState::Current);
         let (buttons, action) = self.action_bar(cx);
+        let tabs = self.instance_tabs(window, cx);
         let open = self.instances.opened.as_mut()?;
         let back = Button::new("back-to-instances")
             .icon(IconName::ArrowLeft)
@@ -869,6 +891,7 @@ impl Workspace {
             .on_click(cx.listener(|this, _, window, cx| this.close_instance(window, cx)));
         let top = div()
             .flex()
+            .flex_wrap()
             .flex_shrink_0()
             .items_center()
             .gap(px(theme::GAP))
@@ -878,6 +901,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .child(back),
             )
+            .children(tabs)
             .children(buttons);
         // One part of the page, so that the others keep their places.
         let top = div()
@@ -887,6 +911,9 @@ impl Workspace {
             .gap(px(theme::GAP))
             .child(top)
             .children(action);
+        if open.shell.shown() {
+            return self.terminal_view(top, window, cx);
+        }
         let mut announcement = String::new();
         let mut body = None;
         let mut runs = false;
@@ -1003,7 +1030,7 @@ impl Workspace {
                 self.scroll.scroll_to_bottom();
             }
         }
-        Some((page.into_any_element(), announcement))
+        Some((page.into_any_element(), open.shell.beside(announcement, p)))
     }
 }
 
