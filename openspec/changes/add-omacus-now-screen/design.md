@@ -35,7 +35,7 @@ Now combines the connection and the health into one situation. Each has a headin
 | Incompatible reply | Omacus sent an unreadable reply | Nothing from it is shown. Check for updates. | Incompatible |
 | No adapter in this build | This build can't connect to Omacus | Nothing on this computer has been checked. | Not checked |
 
-Colors and icons keep their [current meaning](../adopt-upmaru-design/design.md#give-each-state-one-color): green for ready, cyan for starting and connecting, amber for not answering, gray for not set up and not checked, and red for the rest. A connected but failed service is red. Overview shows a green **Connected** badge for it today.
+Colors and icons keep their [current meaning](../adopt-upmaru-design/design.md#give-each-state-one-color): green for ready, cyan for starting and connecting, amber for not answering, gray for not set up and not checked, and red for the rest. A connected but failed service is red. Overview shows a green **Connected** badge for it today. Macus keeps that badge, because its health is a separate reading.
 
 The shared model also has a stopped health and an outdated version. The Omacus contract can produce neither, so Now treats both as an unreadable reply.
 
@@ -106,7 +106,7 @@ Show the `monitor` icon, **This computer** and the word from the table with its 
 
 ### Work in a narrow tile
 
-The app asks for at least 800 × 540, but a tiling window manager can give it less. Below 640 px, fold the sidebar to a 56 px column of icons. The mark, the open page and this computer keep their icons, accessible names and states, and the heading still says the state in words. A tooltip shows each name.
+The app asks for at least 800 × 540, but a tiling window manager can give it less. Below 640 px, fold the sidebar to a 56 px column of icons. The mark, the open page and this computer keep their icons, accessible names and states, and the heading still says the state in words. A tooltip shows each name. The open page normally stands out by its bold label. Without labels, give it an outline in the `control` color as well as its fill.
 
 At 480 px this leaves 424 px, enough for the selector and its margins. Support windows down to 480 × 320 and scroll the content when it is taller. Text wraps, including a 128 character host ID without spaces. Folding does not move focus. Letting the content shrink beside a full sidebar was the alternative, but at 480 px the selector would not fit.
 

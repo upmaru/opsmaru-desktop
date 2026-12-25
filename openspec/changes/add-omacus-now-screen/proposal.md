@@ -23,7 +23,7 @@ Macus keeps its pages, sidebar and wording. The [design](design.md#macus-keeps-i
 
 ### Modified Capabilities
 
-- `upmaru-design` lets Now show its heading with the content instead of in the header.
+- `upmaru-design` lets Now show its heading with the content instead of in the header, gives Omacus one status color for connection and health together, and says how the folded sidebar shows the product and the open page.
 - `desktop-design-system` requires Overview and Connection on Macus only.
 - `workspace-overview` requires the page and target in the header on Macus only.
 
