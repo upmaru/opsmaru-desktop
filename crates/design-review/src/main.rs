@@ -106,6 +106,7 @@ impl Review {
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
+            view.use_clock(sample::clock);
             view.bind(window, cx, move |visible, page| {
                 interest.set(visible.then_some(page))
             });
@@ -800,19 +801,36 @@ mod interactions {
         let mut tree = click(window, "open-instance");
         for (name, scene) in SCENES {
             let (title, rows) = match scene {
-                Live | Many => ("Live processes", true),
+                Live | Many | Agents | ManyAgents => ("Live processes", true),
                 Waiting => ("Waiting for the first reading", false),
                 NotRunning => ("The instance is not running", false),
                 Gone => ("This instance no longer exists", false),
                 NoShell => ("Macus cannot read the processes", false),
                 BadName => ("This instance cannot be watched", false),
-                AgentSilent | Closed | TooLarge | Busy | Interrupted | Incompatible => {
-                    ("Last known processes", true)
-                }
+                LastAgents | AgentSilent | Closed | TooLarge | Busy | Interrupted
+                | Incompatible => ("Last known processes", true),
+            };
+            let agents = match scene {
+                Live | Many => Some("No known agents"),
+                Agents | ManyAgents => Some("Agents"),
+                LastAgents => Some("Last known agents"),
+                _ => None,
             };
             let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
             assert!(label(name) && label(title), "{name}: {tree}");
             assert_eq!(label("Processes"), rows, "{name}");
+            for heading in ["No known agents", "Last known agents"] {
+                assert_eq!(label(heading), agents == Some(heading), "{name}");
+            }
+            // The table has this name in both states.
+            let table = agents.is_some_and(|agents| agents != "No known agents");
+            assert_eq!(label("Agents"), table, "{name}");
+            if matches!(scene, Agents | LastAgents) {
+                // The age does not depend on the day of the review.
+                assert!(label("6 agents") && label("1 d 0 h"), "{name}: {tree}");
+                assert!(tree.contains("OpenCode in /srv/token=hidden value"));
+                assert!(!tree.contains("example-six"));
+            }
             tree = click(window, "Next scenario");
         }
         // The scenes repeat, and the list keeps its own scenario.

@@ -120,7 +120,7 @@ There is one selected process and one set of details. Both tables show it.
 - Tab goes from **Back to Instances** to Agents, the processes and then the details. Without agents it is as today. Opening the page still focuses **Back to Instances**.
 - Selection follows PID and start time. If a process runs another program and stops being an agent, it leaves the list and stays selected in the tree. Hidden values are hidden again, as they already are when a command line changes.
 - If the last agent ends while Agents has focus, focus moves to the process tree.
-- When rows come or go, the list grows or shrinks and the tree takes the difference. The first visible process stays the first. If the page itself is scrolled past the list, its position is corrected by the same height.
+- When rows come or go, the list grows or shrinks and the tree takes the difference. The first visible process stays the first. If the page is scrolled and focus is not in Agents, or it is scrolled past the start of the list, its position is corrected by the same height.
 - Agents that start or end are not announced. Readings never are.
 
 ### 6. States
@@ -130,7 +130,7 @@ There is one selected process and one set of details. Both tables show it.
 | Current, with agents | "Agents" and their number |
 | Current, without | "No known agents", then "The app looks for Claude Code, Codex, pi, Gemini CLI, OpenCode, Aider, Amp and Goose. Others are only in the process list." |
 | Current, not all processes listed | The same, with "Only the 4,096 listed processes were checked." |
-| Last known, with agents | "Last known agents", with ages up to the time in the notice above. It never says that they still run. |
+| Last known, with agents | "Last known agents", with ages up to the time in the notice above. The sentence below the heading is in the past: "A listed agent's process existed at the last reading. The app cannot tell whether it was working or waiting." It never says that they still run. |
 | Last known, without | Nothing. An old reading cannot say that there are none now. |
 | Not running, no shell, no longer exists, waiting and all others without a reading | Nothing. The notice above gives the reason. |
 

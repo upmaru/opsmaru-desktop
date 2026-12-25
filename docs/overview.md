@@ -114,8 +114,9 @@ Select an instance and choose **Open**, press Enter in the table or double-click
 | Part | What it shows |
 | --- | --- |
 | Summary | Project, type, status and image from the list. Start time, CPU use, memory and addresses from inside the instance. The first reading after a start has no CPU use. At most eight addresses are listed, with the number of the others. |
+| Agents | The coding agents among the processes. See [below](#coding-agents). |
 | Processes | Name, PID, CPU time, memory and start time. Each process is below its parent, in PID order, and always visible. There is no filter, sorting or collapsing. Indents stop after eight levels. Macus lists at most 4,096 processes, and the view says how many there are. |
-| Selected process | State, parent, working directory and command line. No other process shows its command line or directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
+| Selected process | State, parent, working directory and command line. No other process shows its command line, and only a coding agent also shows its directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
 
 Times are in UTC. A dash marks a missing value.
 
@@ -136,7 +137,31 @@ If the list is not current, the status is marked as last known. A reading does n
 
 **A replaced instance can go unnoticed.** Macus identifies an instance only by project and name. If another client deletes it and creates one with the same name while the connection is down or the window is hidden, the view continues with the new one. The same can happen while connected if Macus does not report the removal. The next reading then replaces everything shown.
 
-Opening moves focus to **Back to Instances** and announces the name, project and state. Later only changes of state are announced, not readings. Tab moves to the processes, then to **Show hidden values** and the command line, which scrolls with the arrow and page keys. If you lose access to workloads or select another installation, the view closes and the list page explains why.
+Opening moves focus to **Back to Instances** and announces the name, project and state. Later only changes of state are announced, not readings or agents that start or end. Tab moves to the agents if there are any, then to the processes, then to **Show hidden values** and the command line, which scrolls with the arrow and page keys. If you lose access to workloads or select another installation, the view closes and the list page explains why.
+
+#### Coding agents
+
+The view looks for Claude Code, Codex, pi, Gemini CLI, OpenCode, Aider, Amp and Goose, and lists them above the processes. **It finds them by program name. A listed agent's process exists. The app cannot tell whether it is working or waiting.** Finding them asks Macus for nothing more, and the Instances list shows nothing about agents.
+
+| Column | What it shows |
+| --- | --- |
+| Folder | The working directory, usually where the agent was started. It is a path in the instance, not on the Mac. A long one loses its start. Values that look like secrets are always hidden here, also while the details show them. |
+| Age | Time since the process started, by the clock of the Mac. It stops when the reading is no longer current. A dash means that the start is not known or is more than a minute in the future. |
+| CPU time, Memory | Of the agent's own process, without those it started. |
+| Processes below | All listed processes that it started, directly or not. |
+
+Four agents are in view, and the table scrolls to the others. Both tables share one selection. Selecting an agent selects its process and scrolls the process tree to it, with the processes it started below. Double-click or press Enter to go there. Every process stays in the tree, also when it is an agent.
+
+**No known agents** means that none of these eight was found in a current reading. It does not mean that nothing works in the instance. After the connection is lost, the agents stay as **Last known agents**, and without any the section goes away. If Macus does not list all processes, the section says that only those listed were checked.
+
+What it misses or gets wrong:
+
+- An agent that is not one of the eight, has another name, or runs inside an editor or another program.
+- Work in a shared background server, such as `codex app-server` or `opencode serve`. The server is only in the process tree, because its folder can be the wrong one.
+- Another program with the same name, such as the text editor `amp`. It is listed as the agent.
+- A short command such as `claude update` is listed while it runs.
+
+The rules follow packages, source code and documentation, and were not checked on real processes. See [the versions and rules](macus.md#coding-agents).
 
 ## Compare synthetic screens
 
@@ -146,7 +171,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 228 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 68 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 252 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

@@ -127,7 +127,7 @@ for name, executable in (("desktop", production), ("review", review)):
     if (record.parent / "mark.svg").read_bytes() not in executable:
         raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
-               b"sample-worker", b"sample-backup"):
+               b"sample-worker", b"sample-backup", b"/srv/sample-shop", b"/srv/token=example-six"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
 # The invented hosts of the Omacus scenarios.
