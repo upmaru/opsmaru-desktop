@@ -8,7 +8,7 @@ Allow each product to verify and adopt a compatible desktop build on its own rel
 
 ### Requirement: Verifiable desktop inputs
 
-The project SHALL provide distinct Apple Silicon macOS and x86-64 Linux candidate archives with executable and required resources. Each SHALL have a separate manifest identifying version, source revision, target, minimum platform, runtime libraries, supported protocol range, required resources and the archive SHA-256.
+The project SHALL provide distinct candidate archives for Apple Silicon macOS, x86-64 Linux and ARM64 Linux with executable and required resources. Each SHALL have a separate manifest identifying version, source revision, target, minimum platform, runtime libraries, supported protocol range, required resources and the archive SHA-256.
 
 #### Scenario: Product selects a candidate
 
@@ -19,6 +19,11 @@ The project SHALL provide distinct Apple Silicon macOS and x86-64 Linux candidat
 
 - **WHEN** a candidate has the wrong digest, target or version, lacks required resources or has no compatible protocol
 - **THEN** verification rejects it with the failing condition and the previous compatible pair remains selectable
+
+#### Scenario: Archive for the other Linux architecture
+
+- **WHEN** a candidate for one Linux architecture contains an executable for the other
+- **THEN** verification rejects it before extraction, even if the digests, manifest and pin agree
 
 ### Requirement: Product ownership of updates
 

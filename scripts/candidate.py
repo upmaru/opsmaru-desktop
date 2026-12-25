@@ -12,10 +12,14 @@ import tarfile
 APP = "opsmaru-desktop"
 MAC = "aarch64-apple-darwin"
 LINUX = "x86_64-unknown-linux-gnu"
-BASELINES = {MAC: "macOS 26.0", LINUX: "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan"}
+LINUX_ARM = "aarch64-unknown-linux-gnu"
+# All that differs between the Linux targets: the ELF machine and the dynamic loader.
+ELF = {LINUX: (b"\x3e\x00", "/lib64/ld-linux-x86-64.so.2"),
+       LINUX_ARM: (b"\xb7\x00", "/lib/ld-linux-aarch64.so.1")}
+BASELINES = {MAC: "macOS 26.0", **dict.fromkeys(ELF, "Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan")}
 # These are gateway payload versions, independent of the internal observation schema.
 PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}},
-             LINUX: {"omacus-owner": {"min": 1, "max": 1}}}
+             **dict.fromkeys(ELF, {"omacus-owner": {"min": 1, "max": 1}})}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 # Drawn by Kit's own controls: the filter's clear button and a loading button.
@@ -55,9 +59,10 @@ def check_binary(binary, target, resources):
         native = (binary[:8] == bytes.fromhex("cffaedfe 0c000001")
                   and binary[12:16] == bytes.fromhex("02000000"))
     else:
-        # ELF64 little-endian x86-64 executable or PIE.
+        # ELF64 little-endian executable or PIE for this machine.
         native = (binary[:7] == b"\x7fELF\x02\x01\x01"
-                  and binary[16:20] in (b"\x02\x00>\x00", b"\x03\x00>\x00"))
+                  and binary[16:18] in (b"\x02\x00", b"\x03\x00")
+                  and binary[18:20] == ELF[target][0])
     require(native, "wrong executable architecture or format")
     for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA",
                    b"Component gallery", b"com.upmaru.opsmaru.design-review"):
@@ -91,7 +96,7 @@ def verify(package, manifest, pin):
             "missing runtime libraries")
     require(json.dumps(data["protocols"], sort_keys=True) == json.dumps(PROTOCOLS[target], sort_keys=True),
             "unexpected protocol range")
-    if target == LINUX:
+    if target in ELF:
         require(LINUX_LOADERS.issubset(libs), "missing runtime loaders")
         require(pin["protocol"] == "omacus-owner-v1", "incompatible Omacus protocol")
     else:
@@ -123,8 +128,10 @@ def libraries(path, target):
         versions = re.findall(r"GLIBC_(\d+)\.(\d+)", command("readelf", "-V", path))
         require(versions and max((int(a), int(b)) for a, b in versions) <= (2, 39),
                 "unsupported glibc requirement")
+        require(f"program interpreter: {ELF[target][1]}]" in command("readelf", "-l", path),
+                "unexpected dynamic loader")
     require(names, "cannot determine linked libraries")
-    return sorted(set(names) | LINUX_LOADERS if target == LINUX else set(names))
+    return sorted(set(names) | LINUX_LOADERS if target in ELF else set(names))
 
 
 def clean_revision():

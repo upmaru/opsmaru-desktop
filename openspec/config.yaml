@@ -2,7 +2,8 @@ schema: spec-driven
 
 context: |
   Opsmaru Desktop is the shared Rust and GPUI Kit application for Macus
-  on Apple Silicon and Omacus on x86-64 Linux, initially Omarchy.
+  on Apple Silicon and Omacus on x86-64 and ARM64 Linux, initially
+  Omarchy.
   This project owns client state, presentation, adapters and desktop archives.
   Products own their runtime, owner endpoints, installation and updates.
   Both products work locally without an Opsmaru account. Treat managed
