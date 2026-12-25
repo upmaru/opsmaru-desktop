@@ -6,7 +6,7 @@ use crate::{
     protocol::{MAX_LINE, VERSION, WATCH},
     socket::{Open, ServiceAccount, Socket},
 };
-use observation::{Connection, Health, Update};
+use observation::{Connection, Health, Reason, Stale, Update};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -272,18 +272,69 @@ async fn every_single_line_sample_is_read_as_recorded() {
     assert_eq!(count, 35);
 }
 
-/// The word that the samples use for what the client reports.
+/// The same samples through the whole adapter, up to what a window receives.
+#[tokio::test]
+async fn every_single_line_sample_ends_with_its_reason() {
+    let samples = samples();
+    let mut count = 0;
+    for (file, accepted) in [("accepted.jsonl", true), ("rejected.jsonl", false)] {
+        for case in lines(&samples[file]) {
+            let (line, why) = (case["line"].as_str().unwrap(), &case["why"]);
+            let greeting = case["expects"] == "hello";
+            local!({
+                let place = Place::new();
+                let listener = place.publish();
+                let session = Session::open(place.socket());
+                let mut peer = Peer::accept(&listener).await;
+                peer.send(if greeting { line } else { HELLO }).await;
+                if accepted || !greeting {
+                    assert_eq!(peer.receive().await.as_bytes(), WATCH, "{why}");
+                    let good = status("exos-example-1", "ready");
+                    peer.send(if greeting { &good } else { line }).await;
+                }
+                let (connection, detail, reason) = if accepted {
+                    (Connection::Live, "", None)
+                } else {
+                    let detail = "Unreadable reply from the Omacus service";
+                    (Connection::Incompatible, detail, Some(Reason::Reply))
+                };
+                let update = session.until(connection, detail).await;
+                assert_eq!(update.observation.reason(), reason, "{why}");
+                assert_eq!(update.observation.stale(), None, "{why}");
+            });
+            count += 1;
+        }
+    }
+    assert_eq!(count, 35);
+}
+
+/// The word that the samples use for what the client reports. The reason has
+/// to agree with the text.
 fn reported(update: &Update) -> &'static str {
     let obs = &update.observation;
-    let word = match (obs.connection(), update.detail.as_str()) {
-        (Connection::Live, "") => return "current",
-        (Connection::Stale, "Waiting for the Omacus service") => return "stale",
-        (Connection::Connecting, "The service changed its target") => "cleared",
-        (Connection::Denied, "This account is not the owner of the Omacus service") => "refused",
-        (Connection::Incompatible, "The service uses another protocol version. Update Omacus.") => {
-            "unsupported"
+    let stale = obs.stale();
+    let word = match (obs.connection(), obs.reason(), update.detail.as_str()) {
+        (Connection::Live, None, "") => return "current",
+        (Connection::Stale, Some(Reason::NoResponse), "Waiting for the Omacus service") => {
+            assert!(matches!(stale, Some(Stale::Lost(_))));
+            return "stale";
         }
-        (Connection::Incompatible, "Unreadable reply from the Omacus service") => "unreadable",
+        (Connection::Connecting, None, "The service changed its target") => "cleared",
+        (
+            Connection::Denied,
+            Some(Reason::NotOwner),
+            "This account is not the owner of the Omacus service",
+        ) => "refused",
+        (
+            Connection::Incompatible,
+            Some(Reason::Version),
+            "The service uses another protocol version. Update Omacus.",
+        ) => "unsupported",
+        (
+            Connection::Incompatible,
+            Some(Reason::Reply),
+            "Unreadable reply from the Omacus service",
+        ) => "unreadable",
         other => panic!("{other:?}"),
     };
     assert!(obs.snapshot().is_none(), "{word} still shows a status");
@@ -516,6 +567,7 @@ async fn an_impostor_is_reported_without_a_word() {
         impostor.send(HELLO).await;
         let denied = session.until(Connection::Denied, UNVERIFIED).await;
         assert!(denied.observation.snapshot().is_none());
+        assert_eq!(denied.observation.reason(), Some(Reason::NotVerified));
         impostor.ended().await;
     });
 }
@@ -532,7 +584,8 @@ async fn not_set_up_and_not_running_are_told_apart() {
         // No retry follows, so only the socket itself can bring this about.
         place.account(uid());
         directory(&place.root.join("run"));
-        session.until(Connection::Offline, NOT_RUNNING).await;
+        let offline = session.until(Connection::Offline, NOT_RUNNING).await;
+        assert_eq!(offline.observation.reason(), Some(Reason::NotRunning));
         directory(&place.directory());
         let listener = place.publish();
         let mut peer = Peer::greet(&listener).await;
@@ -644,7 +697,8 @@ async fn a_restarted_service_is_verified_again() {
         // Replaced while the old service still answers.
         let next = place.publish();
         first.ended().await;
-        session.until(Connection::Stale, "").await;
+        let replaced = session.until(Connection::Stale, "").await;
+        assert_eq!(replaced.observation.stale(), Some(Stale::Rechecking));
         let mut second = Peer::greet(&next).await;
         second.send(&status("exos-example-1", "starting")).await;
         assert_eq!(session.live().await.1, Health::Starting);
@@ -654,6 +708,8 @@ async fn a_restarted_service_is_verified_again() {
         drop((second, next));
         let stopped = session.until(Connection::Stale, NOT_RUNNING).await;
         assert_eq!(reading(&stopped).1, Health::Starting);
+        assert_eq!(stopped.observation.reason(), Some(Reason::NotRunning));
+        assert!(matches!(stopped.observation.stale(), Some(Stale::Lost(_))));
         let last = place.publish();
         let mut third = Peer::greet(&last).await;
         third.send(&status("exos-example-1", "ready")).await;

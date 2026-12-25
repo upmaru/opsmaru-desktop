@@ -10,6 +10,9 @@ mod instances;
 mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
+// The Now screen follows in its own change and removes this.
+#[cfg_attr(not(test), expect(dead_code))]
+mod now;
 mod panel;
 pub mod theme;
 use gpui_kit::{

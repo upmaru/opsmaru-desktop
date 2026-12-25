@@ -10,7 +10,7 @@ workspace = json.loads(subprocess.check_output([
 # Live adapters must be separate crates on the production side only.
 allowed = {
     "observation": set(),
-    "workspace-ui": {"gpui-kit", "observation"},
+    "workspace-ui": {"gpui-kit", "jiff", "observation"},
     "design-review": {"gpui-kit", "observation", "workspace-ui"},
 }
 for package in workspace["packages"]:

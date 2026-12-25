@@ -31,7 +31,7 @@ Macus keeps its pages, sidebar and wording. The [design](design.md#macus-keeps-i
 
 The first usable result is Now in the offline design review, in every state. The production app shows it with live data once the Linux adapter for the [owner contract](https://github.com/upmaru/omacus/tree/8679aa160c699b8720a400f47fe502e0da7922278b373dd3f5b36babccba14bb/openspec/changes/publish-owner-contract) is merged. That adapter is separate work. Omacus has [merged the service](https://github.com/upmaru/omacus/blob/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/docs/status.md) that follows the contract. It can be built and tested from source, but there is no installable release yet, so a check of an installed Omacus has to wait.
 
-The change touches `crates/workspace-ui` and `crates/design-review`, and adds a typed reason to `crates/observation` that `crates/omacus` fills in. No protocol, permission, stored setting or dependency changes.
+The change touches `crates/workspace-ui` and `crates/design-review`, and adds a typed reason to `crates/observation` that `crates/omacus` fills in. No protocol, permission or stored setting changes. `crates/workspace-ui` names `jiff` as a direct dependency to show local time. GPUI Kit already links it.
 
 Following the colors of the Omarchy theme is a [separate change](../follow-omarchy-theme/proposal.md). It is large enough to review alone, and either one can land first.
 

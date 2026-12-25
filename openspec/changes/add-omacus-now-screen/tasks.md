@@ -4,9 +4,9 @@ Implementation starts after the owner approves this plan.
 
 ## 1. Reasons and words
 
-- [ ] 1.1 After the Linux adapter for the owner contract is merged, add typed reasons for offline, denied, incompatible and stale to `crates/observation`, and the time a connection was lost. Test that the time survives failed retries and is cleared with the status, and that late replies cannot set either.
-- [ ] 1.2 Let `crates/omacus` choose the reason. Replay every sample in [`contracts/owner/v1`](https://github.com/upmaru/omacus/tree/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/contracts/owner/v1), a hidden and shown window and a replaced socket, and check the reason of each. Verify that Macus observations and texts are unchanged.
-- [ ] 1.3 Map every connection, health and reason to one situation. Test each row of the [table](design.md#say-one-thing), that the match has no default case, and that no text claims anything about agents, requests or work.
+- [x] 1.1 After the Linux adapter for the owner contract is merged, add typed reasons for offline, denied, incompatible and stale to `crates/observation`, and the time a connection was lost. Test that the time survives failed retries and is cleared with the status, and that late replies cannot set either.
+- [x] 1.2 Let `crates/omacus` choose the reason. Replay every sample in [`contracts/owner/v1`](https://github.com/upmaru/omacus/tree/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/contracts/owner/v1), a hidden and shown window and a replaced socket, and check the reason of each. Verify that Macus observations and texts are unchanged.
+- [x] 1.3 Map every connection, health and reason to one situation. Test each row of the [table](design.md#say-one-thing), that the match has no default case, and that no text claims anything about agents, requests or work.
 
 ## 2. Now and the sidebar
 
