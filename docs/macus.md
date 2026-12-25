@@ -191,6 +191,19 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and ever
 
 Messages from Incus can name paths or devices. The page shows them shortened and without control characters. They are not announced, logged or saved.
 
+#### Verification of start, stop and restart
+
+These are fixture and client checks. No request was sent to a real or installed Macus. All facts about Incus come from reading the source of 7.0.2.
+
+With `f6d9644`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon. 442 workspace tests passed, with the 2 opt-in disk image tests and the ten-minute measurement ignored.
+
+- **Requests** ran against a local TLS 1.3 server with synthetic replies. The tests cover the exact path, names, project and body of the five requests, a connection that ends at each point, eight 4xx statuses, 500, 502, 503 and 504, a replaced or changed instance, every end of an operation, lost waits, a hidden window, lost access, another installation, a restarted server and quitting. The server counted the requests. Undoing each of 47 safeguards, one at a time, made a test fail in 45 cases. Of the other two, one repeats a check made elsewhere and one only makes a retry sooner.
+- **Page** ran in GPUI's headless window with invented instances and the product's own rules: every status and reason, the text of each question, focus, Tab, Enter, Escape, double presses, each way in which a question can stop being valid, each result and its announcement, the line on the Instances page and each end of the offer to force. Undoing each of 28 safeguards, one at a time, made a test fail in 22 cases. Four of the other six repeat a check made elsewhere, and one only keeps the words of a question while it fades out. The last one closes the question when the window is hidden. The tests call that step directly, because they cannot hide a window.
+- **Appearance**: the design review rendered 108 frames of the questions, progress, results and reasons, at 960 × 640 and 800 × 540 in both themes. Each was looked at. The 54 at 800 × 540 were also looked at with the colors of Increase Contrast, which a temporary change turned on.
+- **Boundaries**: the isolation check found the state request in the macOS desktop only, and no Incus path in the shared crates. The code that sends on the live connection is unchanged. One function sends the state request, and only the confirm button of a question leads to it. The change adds no permission. `httparse` is the only new direct dependency and was already in the lock file.
+
+Not covered: the packaged app, a native window, VoiceOver, a real Macus and real instances.
+
 ### Connect to workloads
 
 **Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.
