@@ -32,9 +32,11 @@ The production entry point opens Macus on macOS and Omacus on Linux. On macOS th
 
 Both executables start in **System**. The appearance choice at the top right follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice.
 
+On Omarchy, **System** uses the background, text and accent of the current desktop theme and follows it when you switch. **Light** and **Dark** always show the built-in colors. A theme that is incomplete or too faint to read is replaced by the built-in colors as a whole. See [colors on Omarchy](docs/overview.md#colors-on-omarchy).
+
 On macOS the frosted sidebar continues behind the native window buttons in both Light and Dark. Only the sidebar shows the blurred backdrop. Launch with Reduce Transparency or Increase Contrast enabled for a solid sidebar. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux uses a solid sidebar and keeps its platform window decorations.
 
-The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
+Everywhere else the workspace uses its built-in palettes. Palettes and icons are bundled and work offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
 
 Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview. With focus in the Instances table, arrows select a row, Enter opens it and Escape clears the selection. In an open instance, Escape or Command-[ goes back to the list. In its process table, the first Escape clears the selection. See [an open instance](docs/overview.md#one-instance).
 
@@ -55,6 +57,8 @@ Compare the same workspace in both appearances without a running service.
 5. Return to **Healthy**, select a row in **Instances** and choose **Open**. **Next scenario** now goes through the states of the open instance, starting with **Live** and **ManyProcesses**. In **Live**, select `sample-backup` and try **Show hidden values**. The processes and their secrets are invented. **Back to Instances** returns to the list and its own scenario. See [an open instance](docs/overview.md#one-instance).
 
 Open **Omacus** in the toolbar for [Now](docs/overview.md#now-on-omacus), the only page of Omacus. **Next scenario** goes through every situation, from **Ready** to **NotChecked**, and ends with a long host ID. The hosts are invented and nothing on this computer is read. Make the window narrower than 640 px to fold the sidebar, if your window manager allows it. **Status** returns to Macus and its own scenario.
+
+Keep **System** chosen and select **Next theme** to see any page in the colors of an invented desktop theme: **DarkDesktop**, **LightDesktop**, **LowContrast**, **GrayOnly** and **Rejected**, whose text is too faint, so the built-in dark colors appear. **BuiltIn** has none. The review never reads the theme of your desktop. See [colors on Omarchy](docs/overview.md#colors-on-omarchy).
 
 From **Status** in **Healthy**, open **Access history** for 50,000 synthetic requests in the shared table. Select a row, scroll down and type `sample` in the filter. Switch appearances and check that the selection, filter and visible rows stay in place. Try `POST` for 5,000 matches. **Next scenario** advances through catch-up, saved and live history. **Missing** simulates an unsafe history source and clears the table. See the [source labels and keyboard controls](docs/macus.md).
 

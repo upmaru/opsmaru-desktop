@@ -16,7 +16,9 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod omacus;
+mod palettes;
 mod sample;
+use palettes::THEMES;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
@@ -49,6 +51,8 @@ struct Review {
     /// pages, and its own scenarios.
     omacus: Entity<Workspace>,
     situation: usize,
+    /// The invented desktop theme that **System** shows.
+    theme: usize,
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
@@ -144,6 +148,7 @@ impl Review {
             workspace,
             omacus,
             situation: 0,
+            theme: 0,
             history: None,
             page: Page::Status,
             scenario: 0,
@@ -427,6 +432,26 @@ impl Render for Review {
                 }),
             ));
         }
+        let desktop = THEMES[self.theme].0;
+        bar = bar
+            .child(
+                div()
+                    .id("desktop-theme")
+                    .role(Role::Status)
+                    .aria_label(format!("Desktop theme {desktop}"))
+                    .ml_3()
+                    .child(desktop),
+            )
+            .child(button(
+                "Next theme",
+                None,
+                p,
+                cx.listener(|this, _, _, cx| {
+                    this.theme = (this.theme + 1) % THEMES.len();
+                    theme::supply(cx, THEMES[this.theme].1);
+                    cx.notify();
+                }),
+            ));
         let content = match self.page {
             Page::Status | Page::Omacus => {
                 let macus = self.page == Page::Status;
@@ -563,11 +588,12 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and five page tabs.
+    /// focus, so traverse the three appearance choices, the five page tabs and
+    /// **Next theme**.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 5 + 1) {
+            for _ in 0..(3 + 6 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -919,14 +945,14 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Five pages in the toolbar, and what each page adds.
+            // Five pages and the theme in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 5 + 1),
-                (Page::Omacus, false, 5 + 1),
-                (Page::Graph, false, 5 + 3),
-                (Page::Logs, false, 5 + 1),
-                (Page::Gallery, false, 5 + 1),
-                (Page::Gallery, true, 5 + 1),
+                (Page::Status, false, 6 + 1),
+                (Page::Omacus, false, 6 + 1),
+                (Page::Graph, false, 6 + 3),
+                (Page::Logs, false, 6 + 1),
+                (Page::Gallery, false, 6 + 1),
+                (Page::Gallery, true, 6 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1036,6 +1062,64 @@ mod interactions {
             let macus = click(window, "Status");
             assert!(macus.contains("Healthy") && !macus.contains("exos-sample-"));
         }
+    }
+
+    #[gpui_kit::test]
+    fn every_situation_and_state_shows_in_every_desktop_theme(cx: &mut TestAppContext) {
+        use super::{SCENARIOS, THEMES, omacus, palette};
+        let window = open_review(cx);
+        let built_in = window.update(|_, cx| palette(cx));
+        for (page, scenarios) in [
+            ("Omacus", omacus::SCENARIOS.len()),
+            ("Status", SCENARIOS.len()),
+        ] {
+            let mut shown = click(window, page);
+            for step in 0..scenarios {
+                // Without the number and time of the frame.
+                let page_of = |tree: &str| tree.split_once(r#""nodes""#).unwrap().1.to_string();
+                for (name, theme) in THEMES.iter().cycle().skip(1).take(THEMES.len()) {
+                    let tree = click(window, "Next theme");
+                    let at = format!("{page} {step} {name}");
+                    assert!(tree.contains(&format!("Desktop theme {name}")), "{at}");
+                    let (p, mode) = window.update(|_, cx| (palette(cx), Theme::global(cx).mode));
+                    let expected = match theme.palette() {
+                        Ok(palette) => palette,
+                        // As a whole, and by the theme's own mode if it has one.
+                        Err(_) if theme.mode.is_some() => {
+                            appearance(window, ThemeMode::Dark);
+                            let dark = window.update(|_, cx| palette(cx));
+                            click_system(window);
+                            dark
+                        }
+                        Err(_) => built_in,
+                    };
+                    assert_eq!(p, expected, "{at}");
+                    assert_eq!(mode, theme.mode.unwrap_or(ThemeMode::Light), "{at}");
+                    // Only the name of the theme changes.
+                    let label = format!("Desktop theme {name}");
+                    let rest = page_of(&tree).replace(&label, "Desktop theme BuiltIn");
+                    assert!(rest == page_of(&shown), "{at}");
+                }
+                shown = click(window, "Next scenario");
+            }
+        }
+        // Light and Dark keep the built-in themes, whatever the desktop shows.
+        click(window, "Next theme");
+        appearance(window, ThemeMode::Light);
+        assert_eq!(window.update(|_, cx| palette(cx)), built_in);
+        click(window, "Next theme");
+        assert_eq!(window.update(|_, cx| palette(cx)), built_in);
+        click_system(window);
+        let light = THEMES[2].1.palette().unwrap();
+        assert_eq!(window.update(|_, cx| palette(cx)), light);
+    }
+
+    fn click_system(window: &mut VisualTestContext) {
+        let group = window.debug_bounds("appearance-buttons").unwrap();
+        let mut center = group.center();
+        center.x -= group.size.width / 3.;
+        window.simulate_click(center, Default::default());
+        labels(window);
     }
 
     #[gpui_kit::test]

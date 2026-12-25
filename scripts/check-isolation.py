@@ -130,6 +130,10 @@ for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Compone
                b"sample-worker", b"sample-backup"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
+# The invented desktop themes. Production takes one from the desktop or none.
+for marker in (b"DarkDesktop", b"LightDesktop", b"LowContrast", b"GrayOnly"):
+    if marker not in review or marker in production:
+        raise SystemExit(f"Invented desktop theme misplaced: {marker!r}")
 # The invented hosts of the Omacus scenarios.
 if b"exos-sample-" not in review or b"exos-sample-" in production:
     raise SystemExit("Omacus sample misplaced")

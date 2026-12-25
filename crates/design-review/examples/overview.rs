@@ -1,8 +1,12 @@
 //! Opt-in, offline rendering through GPUI's platform renderer. No screen capture.
 #[path = "../src/omacus.rs"]
 mod omacus;
+#[path = "../src/palettes.rs"]
+mod palettes;
 #[path = "../src/sample.rs"]
 mod sample;
+#[path = "overview/themes.rs"]
+mod themes;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
@@ -196,22 +200,26 @@ impl Stage {
     /// Both appearances of what the window shows now.
     fn save(&mut self, out: &Path, name: &str) {
         for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
-            let desktop = &self.desktop;
-            self.app
-                .update_window(self.window, |_, w, cx| {
-                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
-                })
-                .unwrap();
-            self.app.run_until_parked();
-            self.app
-                .update_window(self.window, |_, w, cx| w.draw(cx).clear(cx))
-                .unwrap();
-            self.app
-                .capture_screenshot(self.window)
-                .expect("GPUI renderer")
-                .save(out.join(format!("{name}-{label}.png")))
-                .expect("Write synthetic frame");
+            self.save_as(choice, out.join(format!("{name}-{label}.png")));
         }
+    }
+
+    fn save_as(&mut self, choice: Choice, file: PathBuf) {
+        let desktop = &self.desktop;
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+            })
+            .unwrap();
+        self.app.run_until_parked();
+        self.app
+            .update_window(self.window, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        self.app
+            .capture_screenshot(self.window)
+            .expect("GPUI renderer")
+            .save(file)
+            .expect("Write synthetic frame");
     }
 }
 
@@ -299,7 +307,8 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance` or a scenario of Macus. Everything without a name.
+    // `Omacus`, `Instance`, `Themes` or a scenario of Macus. Everything without
+    // a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
@@ -308,6 +317,9 @@ fn main() {
     }
     if wanted("Instance") {
         instances(&out, &text);
+    }
+    if wanted("Themes") {
+        themes::render(&out, &text);
     }
     use sample::Scenario::*;
     let states = sample::SCENARIOS

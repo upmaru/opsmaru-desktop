@@ -32,9 +32,30 @@ For 2.4, `scripts/check-isolation.py` passes on Linux and [on macOS in CI](https
 
 ## 3. Review build
 
-- [ ] 3.1 Add invented desktop palettes to the design review: dark, light, low contrast, gray only and rejected. Render the workspace states with each and compare contrast and hierarchy. Verify that production contains none of them.
+- [x] 3.1 Add invented desktop palettes to the design review: dark, light, low contrast, gray only and rejected. Render the workspace states with each and compare contrast and hierarchy. Verify that production contains none of them.
 - [ ] 3.2 Run every check in `README.md` on both native targets and record the revision as fixture evidence. Verify that macOS frames are unchanged.
-- [ ] 3.3 Update the workspace guide with what System means on Omarchy and when the built-in theme appears.
+- [x] 3.3 Update the workspace guide with what System means on Omarchy and when the built-in theme appears.
+
+Evidence for 3.1: [`palettes.rs`](../../../crates/design-review/src/palettes.rs) has the invented themes and [`themes.rs`](../../../crates/design-review/examples/overview/themes.rs) their scenes. The test `every_situation_and_state_shows_in_every_desktop_theme` goes through all 16 situations of Now and all 18 scenarios of Macus in each theme. It checks the colors, and that only the theme's name changes for assistive technology. `scripts/check-isolation.py` finds the names of the themes in the review and not in production.
+
+On x86-64 Linux the renderer wrote 190 frames. A sample of each accepted theme was viewed, with every color and icon that a status has. Contrast calculated from the palettes, each as the lowest ratio on the surfaces it is checked on:
+
+| | Built-in light | Built-in dark | Dark | Light | Low contrast | Gray only | Needs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Text on the page | 17.8 | 17.1 | 14.2 | 14.0 | 7.1 | 12.2 | 7 |
+| Secondary text | 5.9 | 5.9 | 5.1 | 4.7 | 4.5 | 4.7 | 4.5 |
+| Links | 6.0 | 8.7 | 6.5 | 5.7 | 4.5 | 5.7 | 4.5 |
+| Status text | 5.7 | 8.0 | 7.7 | 4.9 | 4.8 | 8.0 | 4.5 |
+| Focus outline | 5.4 | 6.6 | 5.3 | 4.8 | 3.0 | 4.7 | 3 |
+| Borders of controls | 3.0 | 3.0 | 3.3 | 3.0 | 3.2 | 3.2 | 3 |
+| Text against secondary text | 2.5 | 1.9 | 1.9 | 2.2 | 1.3 | 1.9 | |
+
+- **Hierarchy.** Headings, text, labels and cards keep their order in every theme. With low contrast, secondary text is close to normal text, and only size and weight tell them apart. The design expects this, and 4.2 asks the owner about it.
+- **Status.** Green, cyan, amber and red stay distinct in all of them, also in the gray theme, where nothing else has a color.
+- **Selection.** In the gray theme a selected row differs from the others only by a lighter gray. The line above the table repeats what is selected.
+- **Rejected.** All its frames that also exist in the built-in dark theme match, except for the chosen option in the selector and content that differs between the scenes.
+
+3.2 needs both native targets, so it stays open.
 
 ## 4. Live desktop
 
