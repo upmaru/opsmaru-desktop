@@ -159,22 +159,22 @@ async fn act(peer: &Peer, act: Act, held: &mut Vec<Stream>) -> String {
     text
 }
 
-/// Answer the next wait. The live connection may try again before it.
-async fn wait(peer: &Peer, answer: Act) {
-    loop {
-        let mut stream = peer.stream().await;
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(stream.read_u8().await.unwrap());
-        }
-        if String::from_utf8(head).unwrap().contains(ID) {
-            let Act::Say(text) = answer else {
-                unreachable!()
-            };
-            stream.write_all(text.as_bytes()).await.unwrap();
-            return;
-        }
+/// Answer the next connection if it is a wait. Otherwise it is the live
+/// connection, which ends here and tries again.
+async fn waits(peer: &Peer, answer: &Act) -> bool {
+    let mut stream = peer.stream().await;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
     }
+    let wait = String::from_utf8(head).unwrap().contains(ID);
+    if wait {
+        let Act::Say(text) = answer else {
+            unreachable!()
+        };
+        stream.write_all(text.as_bytes()).await.unwrap();
+    }
+    wait
 }
 
 /// A server that does these acts in order and repeats the last one.
@@ -820,7 +820,12 @@ async fn a_lost_wait_is_asked_again_and_the_request_is_not() {
 async fn an_operation_that_is_forgotten_or_never_ends_is_unknown() {
     for wait in [reply(404, &json!({})), waited(103, ""), Act::Hold] {
         let forgotten = matches!(&wait, Act::Say(text) if text.contains("404"));
-        let mut host = Host::new(accepted_then([wait], "Running")).await;
+        let mut script = accepted_then([wait], "Running");
+        if matches!(script.last(), Some(Act::Hold)) {
+            // Only the wait is not answered. The last read is.
+            script.push(unchanged());
+        }
+        let mut host = Host::new(script).await;
         if !forgotten {
             let pause = SHORT / 5;
             host = host.paced(|pace| (pace.follow, pace.retry) = (SHORT, (pause, pause)));
@@ -1005,7 +1010,7 @@ async fn following_goes_on_out_of_sight_and_without_the_live_connection() {
         // Both the wait and the live connection are lost, in any order.
         app.act(Act::Cut(5)).await;
         drop(app.ws.take());
-        wait(&app.peer, waited(200, "")).await;
+        while !waits(&app.peer, &waited(200, "")).await {}
         assert_eq!(app.ended().await, Outcome::Done);
         until(&app.updates, Connection::Stale).await;
     })
@@ -1070,13 +1075,7 @@ async fn lost_access_and_another_installation_end_an_action() {
                     }
                 ));
             } else {
-                // The new token can be read before the new address. Until then
-                // only the list is out of date.
-                app.asked(|state| {
-                    let either = [Blocked::OtherInstallation, Blocked::NotCurrent];
-                    either.iter().any(|why| *state == AskState::Blocked(*why))
-                })
-                .await;
+                app.blocked(Blocked::OtherInstallation).await;
             }
             // It learns nothing about the action.
             let ws = admit(&other).await;
@@ -1130,10 +1129,14 @@ async fn the_same_server_is_followed_to_its_new_address() {
         publish(&app.home.state, &endpoint);
         let tls = app.peer.tls.clone();
         let moved = Peer { listener, tls };
-        // The app has the new address once it connects there.
-        let _ws = admit(&moved).await;
+        // The app has the new address once anything connects there. Only then
+        // is the wait at the old one lost, so that it is not repeated there.
+        let done = waited(200, "");
+        let mut answered = waits(&moved, &done).await;
         app.held.clear();
-        wait(&moved, waited(200, "")).await;
+        while !answered {
+            answered = waits(&moved, &done).await;
+        }
         assert_eq!(app.ended().await, Outcome::Done);
     })
     .await;

@@ -51,17 +51,14 @@ impl Pace {
 
 #[cfg(not(test))]
 const PACE: Pace = Pace::REAL;
-/// Long enough for a slow machine. A test that waits for a limit sets that
-/// one lower.
+/// The real limits, so that a slow machine reaches none that a test is not
+/// about. A test that waits for a limit sets that one lower. Only the pauses
+/// and the time of a clean shutdown, which tests always wait for, are short.
 #[cfg(test)]
 const PACE: Pace = Pace {
-    read: Duration::from_secs(5),
-    connect: Duration::from_secs(5),
-    answer: Duration::from_secs(5),
-    held: Duration::from_secs(5),
     clean: Duration::from_millis(300),
     retry: (Duration::from_millis(20), Duration::from_millis(80)),
-    follow: Duration::from_secs(9),
+    ..Pace::REAL
 };
 
 /// The most a reply may hold. An instance comes with its configuration.
