@@ -50,6 +50,8 @@ After the window was hidden or the socket was replaced, Now says **Checking Omac
 
 The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
 
+The [checks for a clean native build](../README.md#verify-a-clean-native-build) also cover Now, with synthetic observations. On 25 December 2026 they passed at `69cfcfb` on [Apple Silicon](https://github.com/upmaru/opsmaru-desktop/actions/runs/51808932367/job/160169168261) and [x86-64 Linux](https://github.com/upmaru/opsmaru-desktop/actions/runs/51808932367/job/160169168747).
+
 ## Review build on native Wayland
 
 On 25 December 2026 the [design review](../README.md#offline-design-review) at `01dce54` ran on x86-64 Linux in a private namespace, with invented data, headless Sway 1.12, no XWayland and Orca 51.2 with a silent speech output. No service was involved.

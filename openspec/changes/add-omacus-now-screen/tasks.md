@@ -21,7 +21,7 @@ Implementation starts after the owner approves this plan.
 
 - [x] 3.1 Add a labeled Omacus scenario for each situation to the design review, with invented hosts and no Macus pages. Render each in Light and Dark at 960 × 640, 800 × 540 and 480 × 320. Verify with the isolation check that production contains none of it.
 - [x] 3.2 Update the workspace guide, `docs/omacus.md` and the README with what Now shows and what it does not know.
-- [ ] 3.3 Run every check in `README.md` on Apple Silicon and x86-64 Linux. Record the revision as fixture evidence.
+- [x] 3.3 Run every check in `README.md` on Apple Silicon and x86-64 Linux. Record the revision as fixture evidence.
 - [x] 3.4 On x86-64 Linux with native Wayland, go through the review scenarios by keyboard and with Orca, tiled and floating. Record how small the window manager makes the window. Record this as review-build evidence, separate from 3.3.
 - [ ] 3.5 Let the owner look at the review build before section 4.
 
