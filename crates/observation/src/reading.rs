@@ -2,6 +2,7 @@
 //! about it. Command lines and working directories can hold passwords, so no
 //! type here prints them.
 
+use crate::agents::{self, AgentRow};
 use crate::instances::{Instance, InstanceKey, InstanceState, Outdated, Roster, visible};
 use crate::redaction::{self, Masked};
 use std::{collections::HashMap, fmt, sync::Arc, time::SystemTime};
@@ -54,7 +55,7 @@ impl fmt::Debug for Process {
 }
 
 /// The command line and working directory of one process. Show them only for
-/// the process the owner selected.
+/// the process the owner selected. An [`AgentRow`] has the folder of an agent.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Details {
     arguments: Vec<String>,
@@ -67,6 +68,10 @@ impl Details {
             arguments,
             directory,
         }
+    }
+
+    pub(crate) fn arguments(&self) -> &[String] {
+        &self.arguments
     }
 
     /// Whether the command line reaches the most the server sends, which
@@ -141,6 +146,7 @@ impl Resources {
 #[derive(Clone, PartialEq)]
 pub struct Reading {
     rows: Vec<ProcessRow>,
+    agents: Vec<AgentRow>,
     total: u64,
     addresses: Vec<Address>,
     more_addresses: usize,
@@ -164,8 +170,10 @@ impl Reading {
         }
         let more_addresses = addresses.len().saturating_sub(ADDRESS_LIMIT);
         addresses.truncate(ADDRESS_LIMIT);
+        let rows = tree(processes);
         Self {
-            rows: tree(processes),
+            agents: agents::find(&rows),
+            rows,
             total,
             addresses,
             more_addresses,
@@ -176,6 +184,11 @@ impl Reading {
     /// Every listed process once, each below its parent and in PID order.
     pub fn rows(&self) -> &[ProcessRow] {
         &self.rows
+    }
+
+    /// The coding agents among the listed processes, in the order of the rows.
+    pub fn agents(&self) -> &[AgentRow] {
+        &self.agents
     }
 
     pub fn find(&self, key: ProcessKey) -> Option<&ProcessRow> {

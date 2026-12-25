@@ -1,12 +1,12 @@
 # Tasks
 
-Implementation starts after the owner approves this plan and answers its [five questions](design.md#decisions-for-the-owner). Section 1 is one pull request, sections 2 and 3 another.
+The owner approved this plan on 2026-12-25 with the recommended answer to each of its [five questions](design.md#decisions-for-the-owner). Section 1 is one pull request, sections 2 and 3 another.
 
 ## 1. Recognition
 
-- [ ] 1.1 Add the rules in decision 2 to `crates/observation` as a pure function from a process to a known agent or none. Test every row of [the cases](#recognition-cases), every listed program, script file, package and excluded word, each interpreter option with and without a value, empty arguments, a command line cut at 4 KiB and random input. Verify that it runs in linear time, never panics and adds no dependency.
-- [ ] 1.2 Find the agents of a reading where it is built, with folder, start time, figures and number of processes below each. Test launchers and their children, a launcher with two such children, an agent started by an agent, missing parents, a parent loop, processes that have ended, and 4,096 processes that are all agents. Verify that every process keeps its place in the tree.
-- [ ] 1.3 Feed command lines through the messages of `crates/macus`, with fixtures written by hand. Extend the marker test of `add-macus-instance-detail` task 1.4 to agents: a marker in a prompt argument, a folder and a script path must appear in no error, debug output, standard output or file.
+- [x] 1.1 Add the rules in decision 2 to `crates/observation` as a pure function from a process to a known agent or none. Test every row of [the cases](#recognition-cases), every listed program, script file, package and excluded word, each interpreter option with and without a value, empty arguments, a command line cut at 4 KiB and random input. Verify that it runs in linear time, never panics and adds no dependency.
+- [x] 1.2 Find the agents of a reading where it is built, with folder, start time, figures and number of processes below each. Test launchers and their children, a launcher with two such children, an agent started by an agent, missing parents, a parent loop, processes that have ended, and 4,096 processes that are all agents. Verify that every process keeps its place in the tree.
+- [x] 1.3 Feed command lines through the messages of `crates/macus`, with fixtures written by hand. Extend the marker test of `add-macus-instance-detail` task 1.4 to agents: a marker in a prompt argument, a folder and a script path must appear in no error, debug output, standard output or file.
 
 ## 2. Agents on the instance page
 
