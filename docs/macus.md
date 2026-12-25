@@ -321,4 +321,31 @@ cargo run --release -p terminal --example try
 5. Type `flood`, press Return and wait a few seconds. The window can still be moved and resized. Control-C stops the output at once.
 6. Press Command-F5 to turn VoiceOver on. It says "Terminal, sample, shell open as root" and how to leave. Read the lines with Control-Option-arrows. Press Command-F5 again.
 
-Report what differs. Task 1.1 can be ticked when all six behave as written. `git worktree remove ../terminal-prototype`, run in the first folder, cleans up.
+Report what differs. Task 1.1 can be ticked when all six behave as written. A fault they show is fixed in the [component](#terminal-component), which is built meanwhile. `git worktree remove ../terminal-prototype`, run in the first folder, cleans up.
+
+### Terminal component
+
+[`crates/terminal`](../crates/terminal/src/lib.rs) is section 2 of the same change. It has the engine, the view, the keyboard, selection and paste. It opens no connection, and neither desktop links it yet. [Design review](../README.md#offline-design-review) shows it with an invented shell.
+
+| Task | Checked by tests |
+| --- | --- |
+| 2.1 Drawing | Colors, wrapping, resizing, the alternate screen, wide and combining characters, 5,000 lines of scrollback, a view that stays in place, both themes at 800 × 540 and 960 × 640. The 16 colors have at least 4.5 to 1 against the background, except the one closest to it. |
+| 2.2 Keyboard and pointer | Each key of the design's table, every key that Kit or a page binds, 48 keys with four combinations of Command, composed, accepted and cancelled text, drag, double-click, triple-click and the wheel |
+| 2.3 Paste | Control characters, the end sequence, four forms of a line break, the question with its three ways out, hidden characters shown in it, 1 MiB, and one byte more, which is refused |
+| 2.4 Untrusted output | Written sequences, and 1.7 MB of random ones with resizing, scrolling and selecting. Nothing panicked, memory stayed below 8 MB, and each answer had one of the fixed forms. |
+| 2.5 Privacy | A process of its own prints, types, pastes and copies marked text, with logging and full error traces requested. Its output, its errors and the files in its home hold none of it. |
+| 2.6 Design review | 18 states in both themes and sizes. Typed and pasted text changes nothing on the page. |
+
+**Speed.** Release build of `a1b9ce0`, measured like [the prototype](#speed-and-memory) on the same Mac, 2026-12-25, six runs while other builds kept it busy. The worst value of all runs:
+
+| 100 MB of | One update: middle, longest | Control-C sent within | Heap after 50 MB, 100 MB |
+| --- | --- | --- | --- |
+| Log lines | 1.1 ms, 13.0 ms | 11.1 ms | 28 MB, 26 MB |
+| A new color for every cell | 1.9 ms, 9.3 ms | 4.7 ms | 44 MB, 34 MB |
+| 21,000 different wide characters, most of them never drawn before | 5.6 ms, 7.8 ms | 12.2 ms | 57 MB, 57 MB |
+
+In the other five runs no update with log lines took longer than 5.2 ms.
+
+**Not covered.** The six [checks that need a person](#checks-that-need-a-person) are open. On Linux, CI runs the tests without a graphics device, so no picture is drawn there. Blocks such as `█` side by side show a faint line between them, because the font draws them slightly narrower than a cell. Nothing here has met a real shell.
+
+The output in the tests and in design review is written by hand or generated from fixed numbers. None comes from an instance.
