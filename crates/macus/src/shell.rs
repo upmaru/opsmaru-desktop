@@ -161,6 +161,10 @@ impl Shell {
             return Err(Untaken::Paused);
         }
         let size = input.0.len();
+        // It would wait without counting.
+        if size == 0 {
+            return Ok(());
+        }
         if size > INPUT_LIMIT - queue.waiting {
             return Err(Untaken::Full);
         }
@@ -169,7 +173,7 @@ impl Shell {
             .map_err(|_| Untaken::NotOpen)
             .inspect(|()| {
                 queue.waiting += size;
-                queue.used |= size > 0;
+                queue.used = true;
             })
     }
     /// Tell the program its size. Only the latest is sent.
@@ -231,6 +235,12 @@ impl Request {
             states,
         };
         (request, shell)
+    }
+    /// Wait until the owner's end is dropped. A size that changes meanwhile
+    /// stays news.
+    fn left(&self) -> impl Future<Output = ()> + use<> {
+        let mut size = self.size.clone();
+        async move { while size.changed().await.is_ok() {} }
     }
 }
 
@@ -432,12 +442,20 @@ struct Work {
 impl Work {
     async fn carry_out(mut self) {
         let mut size = *self.request.size.borrow_and_update();
-        let end = match self.open(size).await {
-            Ok(links) => {
+        let left = self.request.left();
+        let opened = tokio::select! {
+            biased;
+            // Incus starts nothing before both connections are open.
+            () = left => None,
+            opened = self.open(size) => Some(opened),
+        };
+        let end = match opened {
+            Some(Ok(links)) => {
                 let _ = self.steps.send(Step::Open);
                 self.hold(links, &mut size).await
             }
-            Err(end) => Some(end),
+            Some(Err(end)) => Some(end),
+            None => None,
         };
         // What was read before can still be shown.
         self.request.output.close();

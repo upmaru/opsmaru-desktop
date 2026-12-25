@@ -10,7 +10,7 @@ use crate::{
 use observation::{Connection, Instance, InstanceState, Outdated, Page, Update};
 use serde_json::Value;
 use std::sync::Mutex as Shared;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async,
     tungstenite::handshake::server::{ErrorResponse, Request as Asked, Response},
@@ -709,6 +709,12 @@ async fn a_full_queue_refuses_input_as_a_whole() {
             sleep(Duration::from_millis(20)).await;
         }
         assert!(taken.len() < 200 << 20);
+        // Nothing waits for nothing.
+        let waiting = rig.shell().input.len();
+        for _ in 0..1000 {
+            assert_eq!(rig.send([]), Ok(()));
+        }
+        assert!(rig.shell().input.len() <= waiting);
         let read = typed(&mut wires.terminal, taken.len()).await;
         assert!(read == taken, "a part is missing or came twice");
         // There is room again.
@@ -1305,6 +1311,39 @@ async fn letting_go_or_quitting_ends_the_shell() {
         assert!(gone(&mut wires.control).await.is_empty());
         while updates.recv().await.is_ok() {}
         assert_eq!(shell.send(Content::new("x")), Err(Untaken::NotOpen));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn letting_go_of_an_opening_shell_starts_nothing() {
+    bounded(async {
+        // Before the request.
+        let mut rig = Rig::new().await;
+        rig.click();
+        rig.shell = None;
+        silent(&rig.peer).await;
+
+        // Before its answer, which then opens nothing.
+        let mut rig = Rig::new().await;
+        rig.click();
+        let mut stream = rig.peer.stream().await;
+        request(&mut stream).await;
+        rig.shell().resize(ShellSize { rows: 50, ..SIZE });
+        rig.shell = None;
+        assert_eq!(stream.read(&mut [0]).await.unwrap_or(0), 0);
+        silent(&rig.peer).await;
+
+        // Between the two connections. Incus starts nothing with one.
+        let mut rig = Rig::new().await;
+        rig.click();
+        say(&rig.peer, &text(202, &started("", ""))).await;
+        let (first, _) = wire(&rig.peer, None).await;
+        let waiting = rig.peer.listener.accept().await.unwrap();
+        rig.shell = None;
+        assert!(gone(&mut first.unwrap()).await.is_empty());
+        drop(waiting);
+        silent(&rig.peer).await;
     })
     .await;
 }
