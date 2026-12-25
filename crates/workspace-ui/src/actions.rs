@@ -21,6 +21,7 @@ use panel::Tone;
 use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 
 const STARTED: &str = "Started in the summary shows when it last started.";
+const ELSEWHERE: &str = "This was in the installation selected before.";
 
 /// How the page reaches the product.
 #[derive(Clone)]
@@ -64,10 +65,8 @@ pub(super) struct Board {
     /// The owner has dismissed the result.
     read: bool,
     dialog: Option<Dialog>,
-    /// What the owner confirmed, with its number, until the product answers.
-    waiting: Option<(u64, Run)>,
-    /// What the owner confirmed too late. The product has no result for it.
-    unsent: Option<Run>,
+    /// The number of what the owner confirmed, until the product answers.
+    waiting: Option<u64>,
     /// By position: the first and the second button.
     actions: [FocusHandle; 2],
     force: FocusHandle,
@@ -231,6 +230,15 @@ impl Line {
 
 /// `status` is what the current list says about the same instance.
 fn line(run: &Run, with_project: bool, status: Option<&str>, p: Palette) -> Line {
+    let mut line = result(run, with_project, status, p);
+    // This reason says it already.
+    if run.elsewhere && run.outcome != Some(Outcome::NotSent(Blocked::OtherInstallation)) {
+        line.body = sentences([line.body, ELSEWHERE.into()]);
+    }
+    line
+}
+
+fn result(run: &Run, with_project: bool, status: Option<&str>, p: Palette) -> Line {
     let who = who(&run.key, with_project);
     let [doing, act, done] = forms(run.action);
     let failed: Tone = p.denied.into();
@@ -322,6 +330,8 @@ fn line(run: &Run, with_project: bool, status: Option<&str>, p: Palette) -> Line
             };
             // Only a current list says what is so now.
             let fact = match (run.action, status) {
+                // The list and the summary are of another installation.
+                _ if run.elsewhere => String::new(),
                 (Action::Restart | Action::ForceRestart, _) => STARTED.to_owned(),
                 (Action::Start, Some("Running" | "Ready")) => "It is running now.".into(),
                 (Action::Stop | Action::ForceStop, Some("Stopped")) => "It is stopped now.".into(),
@@ -343,7 +353,6 @@ impl Board {
             read: false,
             dialog: None,
             waiting: None,
-            unsent: None,
             actions: [handle(), handle()],
             force: handle(),
             dismiss: handle(),
@@ -392,10 +401,11 @@ impl Board {
         }
     }
 
-    /// The list shows every action, an instance only its own.
+    /// The list shows every action, an instance only its own. The same name
+    /// in another installation is another instance.
     fn run_on(&self, opened: Option<&InstanceKey>) -> Option<&Run> {
         self.run()
-            .filter(|run| opened.is_none_or(|key| run.key == *key))
+            .filter(|run| opened.is_none_or(|key| run.key == *key && !run.elsewhere))
     }
 
     /// Each step of an action once, between what the page says.
@@ -517,20 +527,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let board = &mut self.board;
-        let ask = actions.ask.as_ref();
-        if let Some((_, run)) = board
-            .waiting
-            .take_if(|(id, _)| !ask.is_some_and(|ask| ask.id == *id && matches!(ask.state, AskState::Ready(_))))
-            // Something changed just before the product saw the confirmation.
-            && let Some(AskState::Blocked(why)) = ask.map(|ask| &ask.state)
-        {
-            board.unsent = Some(Run {
-                outcome: Some(Outcome::NotSent(*why)),
-                ..run
-            });
-        }
-        if board.unsent.is_some() {
-            actions.run = board.unsent.clone();
+        // The product keeps the question until it has seen the confirmation.
+        // Its last result is over until then.
+        let ask = actions.ask.as_ref().map(|ask| ask.id);
+        board.waiting = board.waiting.filter(|id| ask == Some(*id));
+        if board.waiting.is_some() {
+            actions.run = None;
         }
         if let Some(dialog) = &mut board.dialog
             && !matches!(dialog.state, AskState::Blocked(_))
@@ -568,7 +570,8 @@ impl Workspace {
         }
         let id = (control.ask)(key.clone(), action);
         let unsure = self.board.state.run.as_ref().is_some_and(|run| {
-            run.key == key && matches!(run.outcome, Some(Outcome::Unknown { .. }))
+            let unknown = matches!(run.outcome, Some(Outcome::Unknown { .. }));
+            run.key == key && unknown && !run.elsewhere
         });
         let [cancel, accept] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
         let view = cx.entity().downgrade();
@@ -661,22 +664,13 @@ impl Workspace {
         let ready = |dialog: &Dialog| matches!(dialog.state, AskState::Ready(_));
         if self.board.dialog.as_ref().is_some_and(ready)
             && let Some(dialog) = self.close_dialog(window, cx)
-            && let AskState::Ready(subject) = dialog.state
             && let Some(control) = &self.board.control
         {
             (control.confirm)(dialog.id);
-            let run = Run {
-                key: dialog.key,
-                action: dialog.action,
-                subject,
-                left: false,
-                outcome: None,
-            };
             // The last result is over, also if the next one is the same.
             self.board.state.run = None;
             self.board.read = false;
-            self.board.unsent = None;
-            self.board.waiting = Some((dialog.id, run));
+            self.board.waiting = Some(dialog.id);
         }
     }
 

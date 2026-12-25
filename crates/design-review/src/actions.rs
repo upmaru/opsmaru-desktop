@@ -140,7 +140,8 @@ impl Rehearsal {
     }
 
     pub fn confirm(&mut self, id: u64) {
-        self.changed |= self.actions.confirm(id).is_some();
+        self.actions.confirm(id);
+        self.changed = true;
     }
 
     pub fn dismiss(&mut self) {
