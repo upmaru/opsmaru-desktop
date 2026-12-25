@@ -189,6 +189,8 @@ The buttons are at the right of **Back to Instances**. Each opens a question tha
 | Incus could not do it | Incus tried and failed. The page shows its message. |
 | Unknown | The answer was lost. The app does not send the request again. Look at the status, or at **Started** after a restart. |
 
+After you select another installation, the last result shows on the Instances page only and says that it was in the installation selected before.
+
 See [how it works and what the access history shows](macus.md#start-stop-and-restart). This was checked with synthetic data only.
 
 ## Compare synthetic screens
@@ -203,7 +205,7 @@ The example uses GPUI's headless renderer and the bundled icons and fonts. It wr
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
-It writes 108 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
+It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
 
 It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action`, `Shell` or the name of a Macus scenario after the directory to render only that part.
 
