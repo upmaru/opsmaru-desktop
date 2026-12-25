@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 observation.workspace = true
+terminal.workspace = true
 workspace-ui.workspace = true
 gpui-kit.workspace = true
 
