@@ -27,7 +27,9 @@
 - [x] 4.1 Build each target's candidate independently. Check the executable and resource inventory excludes fixtures, installers, runtime services and an independent updater. Document target baselines and required libraries.
 - [x] 4.2 Generate a manifest and external archive digest. Verify an independently pinned candidate and reject changed bytes, wrong revision or architecture, missing assets and incompatible contracts in consumer tests.
 - [ ] 4.3 Test each available candidate with the corresponding product assembly workflow. Record the exact pair and demonstrate that an invalid candidate leaves the prior pair intact. Keep public release approval separate.
-- [ ] 4.4 Build, test and verify an ARM64 Linux candidate in its own native CI job. Check the ELF machine, dynamic loader, glibc limit, libraries and owner protocol, and reject an archive for the other Linux architecture in both directions. Verify that existing pins for the other two targets still pass.
+- [x] 4.4 Build, test and verify an ARM64 Linux candidate in its own native CI job. Check the ELF machine, dynamic loader, glibc limit, libraries and owner protocol, and reject an archive for the other Linux architecture in both directions. Verify that existing pins for the other two targets still pass.
+
+Evidence for 4.4: the ARM64 job of [CI run 51835851155](https://github.com/upmaru/opsmaru-desktop/actions/runs/51835851155/job/160255023132) at `bcce9bb` built, tested and verified the candidate. `scripts/test_candidate.py` covers the rejections and the pins with fixtures. Its version from before this change also passes, unmodified, against the new verifier. [What CI does not show](../../../docs/candidates.md#build-on-the-target) stays with 5.4.
 
 ## 5. Opt-in platform qualification
 
