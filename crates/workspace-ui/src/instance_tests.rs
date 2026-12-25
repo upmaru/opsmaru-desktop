@@ -15,7 +15,7 @@ type Cx<'a> = &'a mut VisualTestContext;
 /// What the page asked the product to open or close.
 type Asked = Rc<RefCell<Vec<Option<InstanceKey>>>>;
 
-fn live() -> Observation {
+pub(super) fn live() -> Observation {
     observe(Event::Authenticated(Snapshot {
         principal: "owner".into(),
         target: "Host A".into(),
@@ -25,7 +25,7 @@ fn live() -> Observation {
     }))
 }
 
-fn instance(project: &str, name: &str) -> Instance {
+pub(super) fn instance(project: &str, name: &str) -> Instance {
     Instance {
         project: project.into(),
         name: name.into(),
@@ -35,7 +35,7 @@ fn instance(project: &str, name: &str) -> Instance {
     }
 }
 
-fn process(pid: u64, parent: u64, name: &str, args: &[&str]) -> Process {
+pub(super) fn process(pid: u64, parent: u64, name: &str, args: &[&str]) -> Process {
     Process {
         pid,
         parent,
@@ -51,14 +51,14 @@ fn process(pid: u64, parent: u64, name: &str, args: &[&str]) -> Process {
     }
 }
 
-fn reading(processes: Vec<Process>) -> Reading {
+pub(super) fn reading(processes: Vec<Process>) -> Reading {
     let total = processes.len() as u64;
     Reading::new(processes, total, vec![], Resources::default())
 }
 
 /// The product, without a connection.
-struct Product {
-    roster: Roster,
+pub(super) struct Product {
+    pub(super) roster: Roster,
     visit: Option<Visit>,
 }
 
@@ -74,17 +74,17 @@ impl Product {
         }
     }
 
-    fn open(&mut self, project: &str, name: &str) {
+    pub(super) fn open(&mut self, project: &str, name: &str) {
         self.visit = Some(Visit::new((project.into(), name.into())));
     }
 
-    fn report(&mut self, report: Report) {
+    pub(super) fn report(&mut self, report: Report) {
         let visit = self.visit.as_mut().expect("open instance");
         visit.follow(&self.roster, NOW);
         visit.report(report, NOW + Duration::from_secs(86_400));
     }
 
-    fn update(&mut self) -> Update {
+    pub(super) fn update(&mut self) -> Update {
         if let Some(visit) = &mut self.visit {
             visit.follow(&self.roster, NOW);
         }
@@ -98,11 +98,11 @@ impl Product {
     }
 }
 
-struct Fixture<'a> {
-    view: Entity<Workspace>,
+pub(super) struct Fixture<'a> {
+    pub(super) view: Entity<Workspace>,
     asked: Asked,
-    product: Product,
-    w: Cx<'a>,
+    pub(super) product: Product,
+    pub(super) w: Cx<'a>,
 }
 
 impl<'a> Fixture<'a> {
@@ -130,7 +130,7 @@ impl<'a> Fixture<'a> {
     }
 
     /// With `default/web` open and these processes.
-    fn reading(cx: &'a mut TestAppContext, processes: Vec<Process>) -> Self {
+    pub(super) fn reading(cx: &'a mut TestAppContext, processes: Vec<Process>) -> Self {
         let mut page = Self::new(cx, &[("default", "web")]);
         page.open(0);
         page.product.open("default", "web");
@@ -138,13 +138,13 @@ impl<'a> Fixture<'a> {
         page
     }
 
-    fn show(&mut self) -> String {
+    pub(super) fn show(&mut self) -> String {
         let update = self.product.update();
         self.view.update(self.w, |v, cx| v.receive(update, cx));
         tree(self.w)
     }
 
-    fn report(&mut self, report: Report) -> String {
+    pub(super) fn report(&mut self, report: Report) -> String {
         self.product.report(report);
         self.show()
     }
@@ -158,7 +158,7 @@ impl<'a> Fixture<'a> {
         self.keys("enter")
     }
 
-    fn keys(&mut self, keys: &str) -> String {
+    pub(super) fn keys(&mut self, keys: &str) -> String {
         self.w.simulate_keystrokes(keys);
         tree(self.w)
     }
@@ -172,7 +172,7 @@ impl<'a> Fixture<'a> {
         tree(self.w);
     }
 
-    fn opened<T>(&mut self, f: impl FnOnce(&Open, &Window, &App) -> T) -> Option<T> {
+    pub(super) fn opened<T>(&mut self, f: impl FnOnce(&Open, &Window, &App) -> T) -> Option<T> {
         let view = &self.view;
         self.w.update(|w, cx| {
             let open = view.read(cx).instances.opened.as_ref()?;
@@ -180,21 +180,21 @@ impl<'a> Fixture<'a> {
         })
     }
 
-    fn focus(&mut self, pick: impl FnOnce(&Open, &App) -> FocusHandle) {
+    pub(super) fn focus(&mut self, pick: impl FnOnce(&Open, &App) -> FocusHandle) {
         let handle = self.opened(|open, _, cx| pick(open, cx)).unwrap();
         self.w.update(|w, cx| w.focus(&handle, cx));
         tree(self.w);
     }
 
-    fn focus_processes(&mut self) {
+    pub(super) fn focus_processes(&mut self) {
         self.focus(|open, cx| open.table.as_ref().unwrap().0.focus_handle(cx));
     }
 
-    fn on_back(&mut self) -> bool {
+    pub(super) fn on_back(&mut self) -> bool {
         self.opened(|open, w, _| open.back.is_focused(w)).unwrap()
     }
 
-    fn on_processes(&mut self) -> bool {
+    pub(super) fn on_processes(&mut self) -> bool {
         self.opened(|open, w, cx| {
             let table = open.table.as_ref();
             table.is_some_and(|(table, _)| table.focus_handle(cx).is_focused(w))
@@ -202,7 +202,7 @@ impl<'a> Fixture<'a> {
         .unwrap()
     }
 
-    fn on_list(&mut self) -> bool {
+    pub(super) fn on_list(&mut self) -> bool {
         let view = &self.view;
         self.w.update(|w, cx| {
             let list = &view.read(cx).instances;
@@ -217,7 +217,7 @@ impl<'a> Fixture<'a> {
     }
 
     /// The PID of the selected process.
-    fn selected(&mut self) -> Option<u64> {
+    pub(super) fn selected(&mut self) -> Option<u64> {
         self.opened(|open, _, cx| {
             let table = open.table.as_ref()?.0.read(cx);
             let row = table.delegate().0.rows().get(table.selected_row()?)?;
@@ -227,7 +227,7 @@ impl<'a> Fixture<'a> {
         .flatten()
     }
 
-    fn asked(&self) -> Vec<Option<InstanceKey>> {
+    pub(super) fn asked(&self) -> Vec<Option<InstanceKey>> {
         self.asked.take()
     }
 }
@@ -236,20 +236,20 @@ fn key(project: &str, name: &str) -> InstanceKey {
     (project.into(), name.into())
 }
 
-fn nodes(tree: &str) -> Vec<serde_json::Value> {
+pub(super) fn nodes(tree: &str) -> Vec<serde_json::Value> {
     let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
     let nodes = dump["nodes"].as_object().unwrap();
     nodes.values().map(|node| node["aria"].clone()).collect()
 }
 
-fn labels(tree: &str, role: &str) -> Vec<String> {
+pub(super) fn labels(tree: &str, role: &str) -> Vec<String> {
     let nodes = nodes(tree).into_iter().filter(|node| node["role"] == role);
     nodes
         .map(|node| node["label"].as_str().unwrap_or_default().to_owned())
         .collect()
 }
 
-fn announced(tree: &str) -> String {
+pub(super) fn announced(tree: &str) -> String {
     let live = labels(tree, "Status");
     assert_eq!(live.len(), 1, "{live:?}");
     live[0].clone()
@@ -257,7 +257,7 @@ fn announced(tree: &str) -> String {
 
 /// The buttons other than the pages. Each one takes a press from assistive
 /// technology, which GPUI turns into a click on its center.
-fn buttons(tree: &str) -> Vec<String> {
+pub(super) fn buttons(tree: &str) -> Vec<String> {
     let nodes = nodes(tree).into_iter().filter(|n| n["role"] == "Button");
     assert!(nodes.clone().all(|node| !node["on_action"].is_null()));
     let mut buttons = labels(tree, "Button");
@@ -267,7 +267,7 @@ fn buttons(tree: &str) -> Vec<String> {
     buttons
 }
 
-fn command(tree: &str) -> String {
+pub(super) fn command(tree: &str) -> String {
     let found = labels(tree, "Group");
     let mut found = found
         .iter()

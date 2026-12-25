@@ -39,17 +39,19 @@ fn hex(color: Hsla) -> u32 {
 }
 
 /// Each palette role and the token it takes.
-fn roles(p: Palette) -> [(&'static str, u32); 20] {
+fn roles(p: Palette) -> [(&'static str, u32); 22] {
     [
         ("page", p.canvas),
         ("panel", p.sidebar),
         ("raised", p.surface),
+        ("hover", p.hover),
         ("ink", p.text),
         ("muted", p.secondary),
         ("line", p.divider),
         ("control", p.control),
         ("link", p.link),
         ("action", p.action),
+        ("action-hover", p.action_hover),
         ("selected", p.selection),
         ("focus", p.focus),
         ("on-action", p.on_action),
@@ -195,7 +197,9 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             for (slot, value) in kit_slots(&mut colors, &p) {
                 assert_eq!(hex(*slot), value, "{name} applied: {slot:?}");
             }
-            assert_eq!(hex_translucent(colors.sidebar_accent), p.open_page);
+            for (slot, value) in kit_tints(&mut colors, &p) {
+                assert_eq!(hex_translucent(*slot), value, "{name} applied: {slot:?}");
+            }
 
             // `refine` writes the palette over Kit's colors, so check the
             // theme file on its own too: reload it without refining.
@@ -221,11 +225,13 @@ fn kit_loads_the_theme_file_and_views_match_it(cx: &mut TestAppContext) {
             for (slot, value) in kit_slots(&mut colors, &p) {
                 assert_eq!(hex(*slot), value, "{name} in upmaru.json: {slot:?}");
             }
-            assert_eq!(
-                hex_translucent(colors.sidebar_accent),
-                p.open_page,
-                "{name} in upmaru.json"
-            );
+            for (slot, value) in kit_tints(&mut colors, &p) {
+                assert_eq!(
+                    hex_translucent(*slot),
+                    value,
+                    "{name} in upmaru.json: {slot:?}"
+                );
+            }
             refine(cx);
         });
     }
@@ -257,6 +263,7 @@ fn sizes_and_increased_contrast_survive_registration(cx: &mut TestAppContext) {
             assert_eq!(hex(theme.table_row_border), p.control);
             assert_eq!(hex(theme.muted_foreground), p.text);
             assert_eq!(hex(theme.table_head_foreground), p.text);
+            assert_eq!(hex(theme.scrollbar_thumb_hover), p.secondary);
         });
     }
 }
@@ -549,4 +556,312 @@ fn refinements_survive_kit_reloading_the_registry(cx: &mut TestAppContext) {
         assert_eq!(hex(theme.border), DARK.control);
         assert_eq!(hex(theme.muted_foreground), DARK.text);
     });
+}
+
+// Invented desktop themes. None is copied from a real one.
+const SLATE: DesktopTheme = DesktopTheme {
+    mode: Some(ThemeMode::Dark),
+    background: Some(0x101418),
+    text: Some(0xe8ecf0),
+    accent: Some(0x90b8f0),
+};
+const PAPER: DesktopTheme = DesktopTheme {
+    mode: Some(ThemeMode::Light),
+    background: Some(0xfdfcfa),
+    text: Some(0x0c0a08),
+    accent: Some(0x1c4c9c),
+};
+
+#[test]
+fn a_desktop_theme_gives_every_surface_and_no_status() {
+    let slate = Palette {
+        canvas: 0x101418,
+        sidebar: 0x191d21,
+        surface: 0x1f2327,
+        hover: 0x262a2e,
+        text: 0xe8ecf0,
+        secondary: 0xa7abaf,
+        divider: 0x2e3236,
+        control: 0x717579,
+        link: 0x90b8f0,
+        action: 0xe8ecf0,
+        action_hover: 0xd2d6da,
+        selection: 0x2a3543,
+        open_page: 0xe8ecf01c,
+        focus: 0x90b8f0,
+        on_action: 0x101418,
+        current: DARK.current,
+        live: DARK.live,
+        stale: DARK.stale,
+        denied: DARK.denied,
+    };
+    let paper = Palette {
+        canvas: 0xfdfcfa,
+        sidebar: 0xf3f2f0,
+        surface: 0xecebe9,
+        hover: 0xe5e4e2,
+        text: 0x0c0a08,
+        secondary: 0x545351,
+        divider: 0xdbdad8,
+        // 45% gives 918f8d, too faint on `hover`. Two steps make it 3:1.
+        control: 0x848280,
+        link: 0x1c4c9c,
+        action: 0x0c0a08,
+        action_hover: 0x242220,
+        selection: 0xd0d9e7,
+        open_page: 0x0c0a0814,
+        focus: 0x1c4c9c,
+        on_action: 0xfdfcfa,
+        current: LIGHT.current,
+        live: LIGHT.live,
+        stale: LIGHT.stale,
+        denied: LIGHT.denied,
+    };
+    for (theme, expected) in [(SLATE, slate), (PAPER, paper)] {
+        assert_eq!(theme.palette(), Ok(expected));
+        assert_eq!(expected.failures(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_missing_mode_comes_from_the_background() {
+    for theme in [SLATE, PAPER] {
+        let unnamed = DesktopTheme {
+            mode: None,
+            ..theme
+        };
+        assert_eq!(unnamed.mode(), theme.mode);
+        assert_eq!(unnamed.palette(), theme.palette());
+    }
+    for (background, mode) in [(0x7f7f80, ThemeMode::Dark), (0x808080, ThemeMode::Light)] {
+        let theme = DesktopTheme {
+            background: Some(background),
+            ..Default::default()
+        };
+        assert_eq!(theme.mode(), Some(mode));
+    }
+    assert_eq!(DesktopTheme::default().mode(), None);
+}
+
+/// The colors that may move, by name, and whether each is a status.
+fn movable(p: Palette) -> [(&'static str, u32, bool); 8] {
+    [
+        ("muted", p.secondary, false),
+        ("control", p.control, false),
+        ("link", p.link, false),
+        ("focus", p.focus, false),
+        ("ok", p.current.text, true),
+        ("live", p.live.text, true),
+        ("warn", p.stale.text, true),
+        ("danger", p.denied.text, true),
+    ]
+}
+
+#[test]
+fn only_faint_colors_move_and_only_toward_the_text() {
+    let theme = |mode, background, text, accent| DesktopTheme {
+        mode: Some(mode),
+        background: Some(background),
+        text: Some(text),
+        accent: Some(accent),
+    };
+    let (light, dark) = (ThemeMode::Light, ThemeMode::Dark);
+    for (theme, expected) in [
+        (SLATE, vec![]),
+        (PAPER, vec!["control"]),
+        (
+            theme(dark, 0x101418, 0x9ca4ac, 0x90b8f0),
+            vec!["muted", "control"],
+        ),
+        (theme(dark, 0x101418, 0xe8ecf0, 0x6488c0), vec!["link"]),
+        (
+            theme(dark, 0x101418, 0xe8ecf0, 0x344868),
+            vec!["link", "focus"],
+        ),
+        (
+            theme(light, 0xc8c8c8, 0x000000, 0x000060),
+            vec!["muted", "control", "ok", "live", "warn", "danger"],
+        ),
+        (
+            theme(dark, 0x484848, 0xffffff, 0xf0f0ff),
+            vec!["muted", "control", "ok", "live", "warn", "danger"],
+        ),
+    ] {
+        let (background, text) = (theme.background.unwrap(), theme.text.unwrap());
+        let accent = theme.accent.unwrap();
+        let before = Palette {
+            secondary: mix(background, text, 0.7),
+            control: mix(background, text, 0.45),
+            link: accent,
+            focus: accent,
+            ..upmaru(theme.mode.unwrap())
+        };
+        let p = theme.palette().unwrap();
+        println!("{theme:x?}");
+        let mut moved = vec![];
+        for ((what, own, status), (_, value, _)) in movable(before).into_iter().zip(movable(p)) {
+            if own == value {
+                continue;
+            }
+            moved.push(what);
+            assert!(contrast(value, background) > contrast(own, background));
+            let step = (0..=STEPS).find(|i| mix(own, text, *i as f32 / STEPS as f32) == value);
+            let step = step.unwrap_or_else(|| panic!("{what} left the line to the text"));
+            println!("  {what} {own:06x} -> {value:06x}, step {step}");
+            if status {
+                assert!(step <= STEPS / 2 && same_hue(own, value), "{what}");
+            }
+        }
+        assert_eq!(moved, expected, "{theme:x?}");
+        assert_eq!(p.failures(), Vec::<String>::new());
+        // Nothing else may move.
+        assert_eq!((p.canvas, p.text), (background, text));
+        assert_eq!((p.action, p.on_action), (text, background));
+    }
+}
+
+const FAINT: &str = "its text is too faint";
+const DERIVED: &str = "a color made from it is too faint";
+const MISSING: &str = "a color is missing or is not a color";
+
+#[test]
+fn a_theme_that_cannot_be_read_well_is_refused() {
+    // Black on white has 21:1. These two are on either side of 7:1.
+    let gray = |text, accent| DesktopTheme {
+        mode: None,
+        background: Some(0xffffff),
+        text: Some(text),
+        accent: Some(accent),
+    };
+    assert!(contrast(0x595959, 0xffffff) > 7. && contrast(0x5a5a5a, 0xffffff) < 7.);
+    assert!(gray(0x595959, 0xe0e0ff).palette().is_ok());
+    for (theme, why) in [
+        (gray(0x5a5a5a, 0xe0e0ff), FAINT),
+        // A black accent makes selected rows too dark for this text, and the
+        // text itself never moves.
+        (gray(0x595959, 0x000000), DERIVED),
+        // The status tints of the other mode do not fit.
+        (
+            DesktopTheme {
+                mode: Some(ThemeMode::Dark),
+                ..PAPER
+            },
+            DERIVED,
+        ),
+        // The way to this text leads through other hues.
+        (
+            DesktopTheme {
+                mode: Some(ThemeMode::Light),
+                background: Some(0xb8b8c8),
+                text: Some(0x100060),
+                accent: Some(0x100060),
+            },
+            DERIVED,
+        ),
+        (DesktopTheme::default(), MISSING),
+        (
+            DesktopTheme {
+                background: None,
+                ..SLATE
+            },
+            MISSING,
+        ),
+        (
+            DesktopTheme {
+                text: None,
+                ..SLATE
+            },
+            MISSING,
+        ),
+        (
+            DesktopTheme {
+                accent: None,
+                ..SLATE
+            },
+            MISSING,
+        ),
+    ] {
+        assert_eq!(theme.palette(), Err(why), "{theme:x?}");
+    }
+}
+
+/// Every Kit color by its name, whether or not a view draws it.
+fn kit_colors(cx: &App) -> std::collections::BTreeMap<String, serde_json::Value> {
+    let colors = serde_json::to_value(Theme::global(cx).colors).unwrap();
+    colors.as_object().unwrap().clone().into_iter().collect()
+}
+
+/// The Kit colors that a desktop theme leaves alone. The first two rows are
+/// status colors, which stay Upmaru's. The workspace draws none of the others:
+/// colored buttons, the approval color and the shade behind a dialog.
+const KEPT: &str = "
+    danger danger_active danger_foreground danger_hover red red_light chart_bearish
+    info info_active info_foreground info_hover cyan cyan_light chart_1 progress_bar slider_bar
+    success success_active success_foreground success_hover green green_light chart_3 chart_bullish
+    warning warning_active warning_foreground warning_hover yellow yellow_light chart_4
+    button_danger button_danger_active button_danger_foreground button_danger_hover
+    button_info button_info_active button_info_foreground button_info_hover
+    button_success button_success_active button_success_foreground button_success_hover
+    button_warning button_warning_active button_warning_foreground button_warning_hover
+    chart_2 magenta magenta_light
+    overlay";
+
+#[gpui_kit::test]
+fn every_kit_color_changes_with_the_desktop_theme_and_back(cx: &mut TestAppContext) {
+    cx.update(crate::initialize);
+    cx.run_until_parked();
+    let kept: std::collections::BTreeSet<_> = KEPT.split_whitespace().collect();
+    for (theme, (mode, name, p)) in [(PAPER, MODES[0]), (SLATE, MODES[1])] {
+        cx.update(|cx| {
+            apply(cx, mode, None);
+            let built_in = (Theme::global(cx).colors, Theme::global(cx).tokens);
+            let before = kit_colors(cx);
+
+            apply(cx, mode, theme.palette().ok());
+            assert_eq!(palette(cx), theme.palette().unwrap());
+            let after = kit_colors(cx);
+            let same: std::collections::BTreeSet<_> = before
+                .iter()
+                .filter(|(slot, color)| after[*slot] == **color)
+                .map(|(slot, _)| slot.as_str())
+                .collect();
+            assert_eq!(same, kept, "{name}");
+            // Kit draws some colors from a second copy.
+            let shown = Theme::global(cx);
+            assert_eq!(shown.tokens.button_hover.color, shown.button_hover);
+            assert_eq!(shown.tokens.table_active.color, shown.table_active);
+
+            // A refused theme leaves nothing behind, in views or controls.
+            let refused = DesktopTheme {
+                text: theme.background,
+                ..theme
+            };
+            apply(cx, mode, refused.palette().ok());
+            assert_eq!(palette(cx), p);
+            let shown = (Theme::global(cx).colors, Theme::global(cx).tokens);
+            assert!(shown == built_in, "{name}");
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn the_text_field_is_checked_with_the_fill_kit_draws(cx: &mut TestAppContext) {
+    cx.update(crate::initialize);
+    for (mode, candidate) in [
+        (ThemeMode::Light, None),
+        (ThemeMode::Dark, None),
+        (ThemeMode::Light, PAPER.palette().ok()),
+        (ThemeMode::Dark, SLATE.palette().ok()),
+    ] {
+        cx.update(|cx| {
+            apply(cx, mode, candidate);
+            let p = palette(cx);
+            let kit = over(Theme::global(cx).input_background().into(), p.canvas);
+            for shift in [16, 8, 0] {
+                let channel = |rgb: u32| (rgb >> shift & 255) as i32;
+                let off = (channel(kit) - channel(p.field())).abs();
+                assert!(off <= 1, "{kit:06x} {:06x}", p.field());
+            }
+        });
+    }
 }

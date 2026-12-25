@@ -10,21 +10,21 @@ The owner approved this plan on 2026-12-25 with the recommended answer to each o
 
 ## 2. Agents on the instance page
 
-- [ ] 2.1 Add the Agents table as in decision 4, with ages as in the same decision. Test every column, missing values, a folder that is cut at the start, a folder with a hidden value in its visible and accessible text, and that hidden values stay hidden in the table while the details show them. Test ages at each unit, for clocks that differ, and that they stop with the reading. Verify that the minute update runs only while the page is visible, current and has agents, and sends nothing.
-- [ ] 2.2 Share one selection between both tables as in decision 5. Test pointer, keyboard and accessible press in each direction, Enter, double-click, Escape and the order of Tab with and without agents. Test at 800 × 540 that selecting an agent does not scroll it out of view.
-- [ ] 2.3 Test live updates: agents that start and end before, after and at the selected one, the last agent ending with focus in Agents, a PID used again, a process that becomes another program, and a launcher whose child appears later. Verify that focus, selection, the first visible row of the tree and the position of a scrolled page hold, and that nothing is announced.
-- [ ] 2.4 Show every state in decision 6. Verify that no text says that there are no agents without a current reading, that the note about working and waiting always shows with agents, and that no text, icon or color claims activity. Include a connection that is lost before the instance reports it, more processes than the limit, and an instance that stops and starts.
-- [ ] 2.5 Add review scenes with invented folders: several agents, two in one folder, a folder with a hidden value and one without a folder, no known agents, last known agents, and 4,096 processes with agents. Render them at 960 × 640 and 800 × 540 in both themes and look at each. Update the README, workspace guide and `docs/macus.md`, with the agents and versions read and what the rules miss.
+- [x] 2.1 Add the Agents table as in decision 4, with ages as in the same decision. Test every column, missing values, a folder that is cut at the start, a folder with a hidden value in its visible and accessible text, and that hidden values stay hidden in the table while the details show them. Test ages at each unit, for clocks that differ, and that they stop with the reading. Verify that the minute update runs only while the page is visible, current and has agents, and sends nothing.
+- [x] 2.2 Share one selection between both tables as in decision 5. Test pointer, keyboard and accessible press in each direction, Enter, double-click, Escape and the order of Tab with and without agents. Test at 800 × 540 that selecting an agent does not scroll it out of view.
+- [x] 2.3 Test live updates: agents that start and end before, after and at the selected one, the last agent ending with focus in Agents, a PID used again, a process that becomes another program, and a launcher whose child appears later. Verify that focus, selection, the first visible row of the tree and the position of a scrolled page hold, and that nothing is announced.
+- [x] 2.4 Show every state in decision 6. Verify that no text says that there are no agents without a current reading, that the note about working and waiting always shows with agents, and that no text, icon or color claims activity. Include a connection that is lost before the instance reports it, more processes than the limit, and an instance that stops and starts.
+- [x] 2.5 Add review scenes with invented folders: several agents, two in one folder, a folder with a hidden value and one without a folder, no known agents, last known agents, and 4,096 processes with agents. Render them at 960 × 640 and 800 × 540 in both themes and look at each. Update the README, workspace guide and `docs/macus.md`, with the agents and versions read and what the rules miss.
 
 ## 3. Boundaries
 
-- [ ] 3.1 Verify that the app joins no other topic, that the Instances list shows and requests nothing about agents, and that no permission, dependency or stored file was added. Verify that Linux still offers no Instances page and that all its tests pass. Extend the isolation check so that production contains no invented folder.
-- [ ] 3.2 Review every committed fixture, screenshot and record for real folders and command lines before opening each pull request. Record how each was written.
+- [x] 3.1 Verify that the app joins no other topic, that the Instances list shows and requests nothing about agents, and that no permission, dependency or stored file was added. Verify that Linux still offers no Instances page and that all its tests pass. Extend the isolation check so that production contains no invented folder.
+- [x] 3.2 Review every committed fixture, screenshot and record for real folders and command lines before opening each pull request. Record how each was written.
 
 ## 4. Client checks, fixtures only
 
-- [ ] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
-- [ ] 4.2 Repeat both ten-minute measurements of `add-macus-instance-detail` task 4.2 with 4,096 processes, once with 20 agents and once with all of them agents. Verify the same limits: 500 ms off the UI thread, 16 ms on it, and memory that stops growing. Record the machine and measurements.
+- [x] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
+- [x] 4.2 Repeat both ten-minute measurements of `add-macus-instance-detail` task 4.2 with 4,096 processes, once with 20 agents and once with all of them agents. Verify the same limits: 500 ms off the UI thread, 16 ms on it, and memory that stops growing. Record the machine and measurements.
 
 ## 5. Packaged app and native window, without a real Macus
 
