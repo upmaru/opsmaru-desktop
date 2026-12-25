@@ -918,3 +918,27 @@ fn every_process_can_be_an_agent(cx: &mut TestAppContext) {
     assert_eq!(page.selected_agent(), Some(pid));
     assert_eq!(cells(&mut page, 0)[5], "4,095");
 }
+
+#[gpui_kit::test]
+fn a_reading_without_processes_has_no_known_agents(cx: &mut TestAppContext) {
+    let mut page = Fixture::agents(cx, vec![]);
+    let shown = tree(page.w);
+    assert!(shown.contains("0 processes"));
+    assert_eq!(title(&shown).unwrap(), "No known agents");
+    assert!(note(&shown).starts_with("The app looks for Claude Code"));
+
+    // All processes end, and later there are some again.
+    let shown = page.read(several());
+    assert_eq!(title(&shown).unwrap(), "Agents");
+    page.focus_agents();
+    let shown = page.read(vec![]);
+    assert_eq!(title(&shown).unwrap(), "No known agents");
+    assert!(rows(&shown).is_empty());
+    assert!(page.on_back());
+    assert_eq!(rows(&page.read(several())).len(), 3);
+
+    // An old reading cannot say that there are none now.
+    page.read(vec![]);
+    let shown = page.report(Report::Lost);
+    assert_eq!(title(&shown), None);
+}

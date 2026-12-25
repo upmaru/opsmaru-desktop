@@ -952,15 +952,15 @@ impl Workspace {
             );
         }
         let held = open.held(&self.scroll, window, cx);
+        let mark = agents::SECTION + usize::from(agents.is_some());
+        // A reading without processes has no agents either, and says so.
+        page = page.children(agents);
         if let Some(reading) = reading.filter(|r| !r.rows().is_empty()) {
-            let mark = agents::SECTION + usize::from(agents.is_some());
             // The page can scroll to one of its parts, but not to a place in
             // it. This part takes no room and marks the place to hold.
             let place = held.unwrap_or_default();
             let marker = div().h_0().flex_shrink_0().mt(-place);
-            page = page
-                .children(agents)
-                .child(marker.mb(place - px(theme::GAP)));
+            page = page.child(marker.mb(place - px(theme::GAP)));
             if held.is_some() {
                 self.scroll.scroll_to_top_of_item(mark);
             }
