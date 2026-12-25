@@ -382,8 +382,13 @@ impl Shell {
         };
         let mut update = sample::sample(list);
         let open = self.open.borrow();
-        update.opened = open.as_ref().map(|key| sample::opened(instance, key));
-        self.actions.borrow_mut().follow(&mut update, status);
+        let mut actions = self.actions.borrow_mut();
+        update.opened = open.as_ref().map(|key| {
+            let status = status.or_else(|| actions.status(key));
+            sample::opened_as(instance, key, status)
+        });
+        actions.follow(&mut update);
+        drop(actions);
         self.workspace
             .update(cx, |view, cx| view.receive(update, cx));
     }
