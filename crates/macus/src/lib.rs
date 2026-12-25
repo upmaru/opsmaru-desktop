@@ -11,6 +11,7 @@ mod identity;
 mod instance;
 mod instances;
 mod runtime;
+mod shell;
 mod transport;
 mod watch;
 
@@ -25,8 +26,11 @@ use identity::{Identity, Refusal, Store};
 use instances::Change;
 use observation::{
     Access, AccessSource, Action, Actions, Blocked, ConnectFailure, Event, InstanceKey,
-    InstanceState, Instances, Observation, Outdated, Page, Product, Report, Roster, Update, Visit,
+    InstanceState, Instances, Observation, Outdated, Page, Product, Report, Roster, ShellSize,
+    ShellUser, Update, Visit,
 };
+use shell::Shells;
+pub use shell::{Content, INPUT_LIMIT, Shell, Untaken};
 use std::{
     path::PathBuf,
     time::{Duration, SystemTime},
@@ -57,6 +61,9 @@ struct Interest {
     /// one that lasts only a moment.
     hides: u64,
     wish: Wish,
+    /// The shell of the open page, and how many there were.
+    shell: Option<shell::Request>,
+    shells: u64,
 }
 impl Interest {
     fn runtime(&self) -> bool {
@@ -102,6 +109,10 @@ impl Client {
                 v.hides += 1;
                 v.wish.dismiss();
             }
+            // A hidden window keeps the shell. Another page does not.
+            if page != Page::Instances {
+                v.shell = None;
+            }
             old != (visible, page)
         });
     }
@@ -115,6 +126,7 @@ impl Client {
                 v.opened = instance;
                 v.visits += 1;
                 v.wish.dismiss();
+                v.shell = None;
             }
             changes
         });
@@ -140,6 +152,24 @@ impl Client {
     /// Only one receiver gets each state.
     pub fn actions(&self) -> async_channel::Receiver<Actions> {
         self.2.clone()
+    }
+    /// Open a shell in the open instance. Call this only when the owner
+    /// chooses it: it sends one request, and never again. An earlier shell
+    /// ends. The shell also ends when its page is left, but not while the
+    /// window is hidden. `None` if no instance is open.
+    pub fn open_shell(&self, user: ShellUser, size: ShellSize) -> Option<Shell> {
+        let mut shell = None;
+        self.0.send_if_modified(|v| {
+            let Some(key) = v.opened.clone().filter(|_| v.instances()) else {
+                return false;
+            };
+            v.shells += 1;
+            let (request, end) = shell::Request::new(v.shells, key, user, size);
+            v.shell = Some(request);
+            shell = Some(end);
+            true
+        });
+        shell
     }
     /// Ask Macus to trust this app with workloads. Call this only when the
     /// owner chooses it. It does nothing while an attempt is under way.
@@ -215,6 +245,7 @@ fn launch(
             // Cancel an attempt, but let it revoke its token.
             driver.attempt = None;
             driver.desk.quit();
+            driver.shells.quit();
             while driver.tasks.join_next().await.is_some() {}
         });
     });
@@ -243,8 +274,10 @@ struct Driver {
     attempt: Option<Attempt>,
     /// The owner's confirmation and action.
     desk: Desk,
+    /// The shell of the open instance.
+    shells: Shells,
     /// Attempts, including cancelled ones that still clean up, and the work
-    /// of the desk.
+    /// of the desk and the shell.
     tasks: JoinSet<()>,
     /// An attempt ended and the next join decides. If it is refused, this is
     /// what the owner reads.
@@ -298,6 +331,7 @@ impl Driver {
             asked: 0,
             attempt: None,
             desk: Desk::new(acted),
+            shells: Shells::new(),
             tasks: JoinSet::new(),
             verifying: None,
             closes: 0,
@@ -321,6 +355,13 @@ impl Driver {
             self.desk.leave();
             self.visit = self.interest.opened.clone().map(Visit::new);
         }
+        self.shells.follow(
+            self.interest.shell.as_ref(),
+            &self.roster,
+            self.endpoint.as_ref(),
+            &self.store,
+            &mut self.tasks,
+        );
         if !self.interest.instances() {
             self.roster = Roster::default();
             self.oversized = false;
@@ -347,6 +388,7 @@ impl Driver {
     fn lose_access(&mut self) {
         self.visit = None;
         self.desk.end(Blocked::AccessRemoved);
+        self.shells.withdraw();
     }
     /// What to watch now, if anything. It differs after each opening and each
     /// time out of sight, which both start over.
@@ -451,6 +493,7 @@ impl Driver {
             visit.follow(&self.roster, SystemTime::now());
         }
         self.desk.publish(&self.roster);
+        self.shells.publish(&self.roster);
         let shown = self.visit.as_ref().filter(|_| self.interest.instances());
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
@@ -566,6 +609,7 @@ impl Driver {
                     if before.is_some_and(|before| before != endpoint.fingerprint) {
                         self.visit = None;
                         self.desk.end(Blocked::OtherInstallation);
+                        self.shells.withdraw();
                     }
                     self.desk.place(endpoint);
                 }
@@ -649,6 +693,7 @@ impl Driver {
                         }
                         // Shown above, also while the window is hidden.
                         step = self.desk.next() => self.desk.take(step),
+                        step = self.shells.next() => self.shells.take(step),
                     }
                     continue;
                 }
@@ -692,6 +737,10 @@ impl Driver {
                     }
                     step = self.desk.next() => {
                         self.desk.take(step);
+                        self.publish();
+                    }
+                    step = self.shells.next() => {
+                        self.shells.take(step);
                         self.publish();
                     }
                     socket = &mut connect => break match socket {
@@ -1019,6 +1068,10 @@ impl Driver {
                 }
                 step = self.desk.next() => {
                     self.desk.take(step);
+                    self.publish();
+                }
+                step = self.shells.next() => {
+                    self.shells.take(step);
                     self.publish();
                 }
                 _ = sleep_until(runtime_deadline), if channels.joining(Topic::Runtime) => return Err(Failure::Transient),

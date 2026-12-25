@@ -26,11 +26,13 @@ Implementation starts after the owner approves this plan and answers the [four c
 
 ## 3. Connection
 
-- [ ] 3.1 Add the request, its answer and the two connections to `crates/macus`, with fixtures written from the pinned Macus, gateway and Incus sources. Test against a local TLS server: the exact request, names that need encoding, answers with a length and in chunks, oversized and malformed answers, each status from 400 to 503, a wrong certificate, a lost answer and one connection that never opens. Verify that at most one request is sent for each click and that the bearer credential is never sent.
-- [ ] 3.2 Add input, size and output as in decision 5. Test binary input, resizing during a burst, the size sent as text, a reader that stops, a full input queue, an oversized message and Control-C while output is held back.
-- [ ] 3.3 Add the end as in decision 6. Test every row, `exit` with 125, 126, 127 and 129 in a running instance, a stop that the list reports before, within and after the 5 seconds, a pause that is not taken for a stop, output that arrives with the end, `control` closing first, a missing status, and both close texts of the gateway. Verify that nothing connects or sends after the end.
-- [ ] 3.4 Follow the instance as in decision 8. Test stopping, restarting with and without a Stopped state in the list, pausing, resuming, deletion, replacement by the same name, a removed certificate, a server restart, another installation, and a lost `/live` connection that leaves the shell open. Verify that keys typed while paused are never sent.
-- [ ] 3.5 Run every message and failure of 3.1 to 3.4 with marker text and secrets. Verify that no error, debug output, standard output, standard error or file contains them.
+What was checked is [recorded](../../../docs/macus.md#shell-connection).
+
+- [x] 3.1 Add the request, its answer and the two connections to `crates/macus`, with fixtures written from the pinned Macus, gateway and Incus sources. Test against a local TLS server: the exact request, names that need encoding, answers with a length and in chunks, oversized and malformed answers, each status from 400 to 503, a wrong certificate, a lost answer and one connection that never opens. Verify that at most one request is sent for each click and that the bearer credential is never sent.
+- [x] 3.2 Add input, size and output as in decision 5. Test binary input, resizing during a burst, the size sent as text, a reader that stops, a full input queue, an oversized message and Control-C while output is held back.
+- [x] 3.3 Add the end as in decision 6. Test every row, `exit` with 125, 126, 127 and 129 in a running instance, a stop that the list reports before, within and after the 5 seconds, a pause that is not taken for a stop, output that arrives with the end, `control` closing first, a missing status, and both close texts of the gateway. Verify that nothing connects or sends after the end.
+- [x] 3.4 Follow the instance as in decision 8. Test stopping, restarting with and without a Stopped state in the list, pausing, resuming, deletion, replacement by the same name, a removed certificate, a server restart, another installation, and a lost `/live` connection that leaves the shell open. Verify that keys typed while paused are never sent.
+- [x] 3.5 Run every message and failure of 3.1 to 3.4 with marker text and secrets. Verify that no error, debug output, standard output, standard error or file contains them.
 
 ## 4. Terminal tab
 

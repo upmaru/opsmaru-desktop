@@ -111,7 +111,7 @@ enum Act {
 }
 
 /// Read one whole request.
-async fn request(stream: &mut Stream) -> String {
+pub(crate) async fn request(stream: &mut Stream) -> String {
     let mut bytes = Vec::new();
     while !bytes.ends_with(b"\r\n\r\n") {
         bytes.push(stream.read_u8().await.unwrap());
