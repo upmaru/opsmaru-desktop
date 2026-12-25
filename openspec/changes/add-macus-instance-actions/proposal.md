@@ -40,7 +40,7 @@ Each can change without changing the rest of the plan.
 ### Modified Capabilities
 
 - `macus-instances`: the list still offers no changes, but its text points to the instance page.
-- `macus-instance-detail`: the instance page may offer these three actions and no others.
+- `macus-instance-detail`: an action may exist on the instance page only if its own capability defines it, as these three are.
 
 ## Impact
 

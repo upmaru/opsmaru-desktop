@@ -98,8 +98,10 @@ Incus forgets an operation [5 seconds after it ends](https://github.com/lxc/incu
 | Result | The page says |
 | --- | --- |
 | Success | "web was stopped.", "web was started." or "web was restarted." A virtual machine may still be booting after a start, and the text says so. |
-| Failed, and at least 60 seconds passed between its two times | That it did not shut down in 60 seconds, decision 7 |
-| Any other failure | That Incus could not do it, with the message from Incus |
+| A clean stop or restart that ran out of time, as defined below | That it did not shut down in 60 seconds, decision 7 |
+| Any other failure, however late | That Incus could not do it, with the message from Incus |
+
+**What counts as out of time.** All three must hold: the request was a clean stop or restart, the operation failed at least 60 seconds after it was created, and its message starts with `Failed shutting down instance` and ends with `context deadline exceeded`. Incus 7.0.2 writes that message for [containers](https://github.com/lxc/incus/blob/v7.0.2/internal/server/instance/drivers/driver_lxc.go) and [virtual machines](https://github.com/lxc/incus/blob/v7.0.2/internal/server/instance/drivers/driver_qemu.go) when the wait for the shutdown ends. Time alone is not enough: a start can fail late, a restart can fail in its start phase, and a stop can fail while it cleans up. If a later Incus words it differently, the page shows an ordinary failure and does not offer force. That is the safe side, and the `incus` command remains.
 
 A message from Incus may name paths or devices. Show it on screen only, shortened and without control characters. Do not log or announce it.
 
@@ -126,7 +128,7 @@ The message stays until the owner dismisses it or acts again. The next confirmat
 
 A clean stop asks the system inside to shut down. When 60 seconds pass, Incus reports a failure but does not take the request back. **The instance may still stop later.** After a restart that ran out of time it may stop later and not start again. The page says this.
 
-If a new read shows that the same instance is still running, the page offers **Force stop** or **Force restart**, matching what the owner tried. It opens its own confirmation: "Force stop web? It ends at once, as if the power was cut. Unsaved data may be lost." All rules of decisions 2 to 6 apply. The offer ends when the instance stops, the owner leaves the page, or it is replaced.
+If a clean stop or restart ran out of time as decision 4 defines it, and a new read shows that the same instance is still running, the page offers **Force stop** or **Force restart**, matching what the owner tried. It opens its own confirmation: "Force stop web? It ends at once, as if the power was cut. Unsaved data may be lost." All rules of decisions 2 to 6 apply. The offer ends when the instance stops, the owner leaves the page, or it is replaced.
 
 The app never forces by itself, and never offers force first. A forced stop of a virtual machine can still take [some minutes](https://github.com/lxc/incus/blob/v7.0.2/internal/server/instance/drivers/driver_qemu.go) while its disk is written.
 
@@ -148,7 +150,9 @@ Processes
 - Text and icon carry each state, not color alone. Check both themes and Increase Contrast.
 - The Instances page keeps **Open** as its only button for a row.
 
-**Room for the other two plans.** This change adds only the buttons, the result line and the dialog. The terminal can use the space between the summary and the processes for tabs or a button. The agents can use the process section. If a terminal is open, the text of the dialog already covers it. If either lands first, its author and this change agree on the tab order.
+**Room for the other two plans.** This change adds only the buttons, the result line and the dialog. The terminal puts its tabs beside **Back to Instances**, and both tabs show the buttons and the result line. The agents get a section above the process tree. With all three, Tab goes from **Back to Instances** to the tabs, the actions and then the content. The dialog already says that open terminals end, so the terminal does not ask again.
+
+The terminal plan also modifies the requirement "Read-only instance view". Both use the same rule: an action exists only if its own capability defines it. This change gives the requirement a new name, "Limits of the instance view". Whichever merges second starts from the text and name of the first and keeps the scenarios of both.
 
 **Texts that change.**
 
@@ -175,4 +179,4 @@ Processes
 - **The wrong instance is stopped.** Limited by the two reads, the lasting identity and a dialog that never moves. A very short gap remains.
 - **A clean stop ends after the app reported a failure.** The page says that this can happen.
 - **The Docker rule depends on two names.** A test compares them with a fixture from the pinned Macus revision. A new project that Macus runs for itself would need to be added.
-- **Incus changes its behavior.** The status table, the times and the error handling come from 7.0.2. Section 6 of the tasks is repeated when the Macus image moves to another Incus version.
+- **Incus changes its behavior.** The status table, the times, the message for a shutdown that ran out of time and the error handling come from 7.0.2. Section 6 of the tasks is repeated when the Macus image moves to another Incus version.

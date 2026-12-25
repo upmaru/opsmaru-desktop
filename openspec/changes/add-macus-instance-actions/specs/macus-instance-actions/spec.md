@@ -137,12 +137,17 @@ The app SHALL follow an accepted operation until it ends, for at most 10 minutes
 
 ### Requirement: Force only after a clean attempt
 
-The app SHALL offer to force a stop or restart only after the same clean action ran out of time and a new read shows the same instance still running. It SHALL say that unsaved data may be lost, and MUST NOT force by itself. After a clean action ran out of time it SHALL say that the instance may still stop later, and after a restart also that it may not start again.
+The app SHALL offer to force a stop or restart only after the same clean action ran out of time and a new read shows the same instance still running. It SHALL take a clean stop or restart as out of time only when Incus reports that the shutdown did, and MUST NOT conclude it from the elapsed time alone. A failed start MUST NOT lead to force. It SHALL say that unsaved data may be lost, and MUST NOT force by itself. After a clean action ran out of time it SHALL say that the instance may still stop later, and after a restart also that it may not start again.
 
 #### Scenario: Clean stop runs out of time
 
 - **WHEN** the instance has not shut down after 60 seconds
 - **THEN** the page says so and offers **Force stop**, which opens its own confirmation
+
+#### Scenario: Late failure for another reason
+
+- **WHEN** a start, stop or restart fails after more than 60 seconds and Incus does not report that the shutdown ran out of time
+- **THEN** the page shows an ordinary failure with the message from Incus and offers no force
 
 #### Scenario: Stopped after all
 

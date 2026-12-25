@@ -9,7 +9,7 @@
 
 ### Requirement: Limits of the instance view
 
-The view SHALL offer to start, stop and restart the instance only as `macus-instance-actions` allows. It MUST NOT offer to create, change, freeze, resume, snapshot or delete the instance, signal a process, open a terminal or run a command. It SHALL say that Macus runs a small script inside the instance while the view is open.
+The summary and the process list MUST NOT offer to signal a process or run a command. Reading an instance MUST NOT change it. The view MUST NOT change, start, stop or delete an instance or run anything in it by itself. An action in it SHALL exist only if another capability defines it and SHALL happen only when the owner chooses it. `macus-instance-actions` defines start, stop and restart. The view SHALL say that Macus runs a small script inside the instance while the view is open.
 
 #### Scenario: Select a process
 
@@ -19,4 +19,9 @@ The view SHALL offer to start, stop and restart the instance only as `macus-inst
 #### Scenario: Other changes
 
 - **WHEN** the owner views any instance
-- **THEN** the only controls that change it are those to start, stop or restart it
+- **THEN** no control to create, change, freeze, resume, snapshot or delete it is offered
+
+#### Scenario: Open an instance
+
+- **WHEN** the owner opens an instance and does nothing else
+- **THEN** no request to change it is sent
