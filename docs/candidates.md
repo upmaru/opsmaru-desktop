@@ -42,13 +42,14 @@ The icons are the ones the workspace draws. Its views name 14 of them. GPUI Kit'
 
 ### Licenses the product must ship
 
-The archive holds only the executable, so a product adds these texts to its own bundle or package. Take them from `crates/workspace-ui/assets` at the revision of the candidate.
+The archive holds only the executable, so a product adds these texts to its own bundle or package. Take them from this repository at the revision of the candidate.
 
 | Text | Covers |
 | --- | --- |
 | [`fonts/HostGrotesk-OFL.txt`](../crates/workspace-ui/assets/fonts/HostGrotesk-OFL.txt) | Host Grotesk |
 | [`fonts/JetBrainsMono-OFL.txt`](../crates/workspace-ui/assets/fonts/JetBrainsMono-OFL.txt) | JetBrains Mono |
 | [`Lucide-LICENSE.txt`](../crates/workspace-ui/assets/Lucide-LICENSE.txt) | The Lucide icons, ISC and MIT |
+| [`Alacritty-LICENSE.txt`](../crates/terminal/Alacritty-LICENSE.txt), for macOS only | `alacritty_terminal`, the engine of the terminal, Apache 2.0. It is the text from the published package. |
 
 ## Verify before assembly
 

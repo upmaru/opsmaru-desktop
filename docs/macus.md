@@ -212,7 +212,15 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and real
 
 ### Shell connection
 
-[`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. No page calls it yet, so the app opens none.
+[`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. Only **Open shell** in [the Terminal tab](overview.md#terminal) calls it.
+
+1. The app sends one `POST /1.0/instances/NAME/exec?project=PROJECT`. It asks for one fixed script, which runs `su -l USER`, or `sh -l` for root in an image without `su`. The user name is an argument of its own. A lost answer is never followed by a second request.
+2. It opens the two connections that Incus offers for it, one for the text and one for the size of the window.
+3. When the shell ends, it asks once for the exit status. Leaving the page or quitting closes both connections, and Incus then ends the command.
+
+**The time limit** is the longest time that Macus keeps a native connection open: one hour in the version that was read, `a9b17ee`. A [change in Macus](../openspec/changes/add-macus-instance-terminal/tasks.md) is planned to raise it to 24 hours. Macus does not tell the app its limit, so the app cannot warn.
+
+**In the access history** a shell shows as rows with the certificate of this app: the request, which names the instance, and later the two connections with their length and byte counts. A shell that ends by itself adds the question for its status. No row holds the user, the secrets of the connections, or anything typed or shown. Other Incus clients can see that the command runs and for which user.
 
 The requests, answers and ends follow the source of `opsmaru_incus` 0.2.11, which Macus `cf202b2` uses, and of Incus 7: `cmd/incusd/instance_exec.go`, `cmd/incusd/operations.go` and `shared/ws`. The answers in the tests are written by hand from them.
 
@@ -377,16 +385,16 @@ Report what differs. Task 1.1 can be ticked when all six behave as written. A fa
 
 ### Terminal component
 
-[`crates/terminal`](../crates/terminal/src/lib.rs) is section 2 of the same change. It has the engine, the view, the keyboard, selection and paste. It opens no connection, and neither desktop links it yet. [Design review](../README.md#offline-design-review) shows it with an invented shell.
+[`crates/terminal`](../crates/terminal/src/lib.rs) is section 2 of the same change. It has the engine, the view, the keyboard, selection and paste. It opens no connection. The Mac app and [design review](../README.md#offline-design-review) link it, the Linux app does not.
 
 | Task | Checked by tests |
 | --- | --- |
 | 2.1 Drawing | Colors, wrapping, resizing, the alternate screen, wide and combining characters, 5,000 lines of scrollback, a view that stays in place, both themes at 800 × 540 and 960 × 640. The 16 colors have at least 4.5 to 1 against the background, except the one closest to it. |
 | 2.2 Keyboard and pointer | Each key of the design's table, every key that Kit or a page binds, 48 keys with four combinations of Command, composed, accepted and cancelled text, drag, double-click, triple-click and the wheel |
-| 2.3 Paste | Control characters, the end sequence, four forms of a line break, the question with its three ways out, hidden characters shown in it, 1 MiB, and one byte more, which is refused |
+| 2.3 Paste | Control characters, the end sequence, four forms of a line break, the question with its three ways out, every character that Unicode calls ignorable shown in it, 1 MiB, and one byte more, which is refused |
 | 2.4 Untrusted output | Written sequences, and 1.7 MB of random ones with resizing, scrolling and selecting. Nothing panicked, memory stayed below 8 MB, and each answer had one of the fixed forms. |
 | 2.5 Privacy | A process of its own prints, types, pastes and copies marked text, with logging and full error traces requested. Its output, its errors and the files in its home hold none of it. |
-| 2.6 Design review | 18 states in both themes and sizes. Typed and pasted text changes nothing on the page. |
+| 2.6 Design review | 22 states in both themes and sizes. Typed and pasted text changes nothing on the page. |
 
 **Speed.** Release build of `a1b9ce0`, measured like [the prototype](#speed-and-memory) on the same Mac, 2026-12-25, six runs while other builds kept it busy. The worst value of all runs:
 
@@ -399,5 +407,20 @@ Report what differs. Task 1.1 can be ticked when all six behave as written. A fa
 In the other five runs no update with log lines took longer than 5.2 ms.
 
 **Not covered.** The six [checks that need a person](#checks-that-need-a-person) are open. On Linux, CI runs the tests without a graphics device, so no picture is drawn there. Blocks such as `█` side by side show a faint line between them, because the font draws them slightly narrower than a cell. Nothing here has met a real shell.
+
+### Terminal tab
+
+This is section 4 of the same change. The tab is in [`crates/workspace-ui/src/shell.rs`](../crates/workspace-ui/src/shell.rs), which knows no connection. [`crates/desktop/src/shell.rs`](../crates/desktop/src/shell.rs) joins the connection with the terminal, on the Mac only.
+
+| Task | Checked by tests |
+| --- | --- |
+| 4.1 Tabs | Pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the reading continue across tabs, no tabs without a shell from the host, and the top row at 800 × 540 with every button and reason |
+| 4.2 States | Valid and invalid names, one shell for a double-click, each reason why none can open, each end, focus, accessible names and one announcement for each state |
+| 4.3 Leaving | Each row of decision 7 inside the window, with and without typed input, both answers by keyboard and pointer, Escape, a shell that ends while the question is open, and lost access |
+| 4.4 The Mac app | Text in both directions, the answer to a program, the size, a full queue, the menu line, that leaving drops the shell, its text and its threads, and an adapter that stops. The shell is invented. The menu item was tested with real AppKit parts, without opening the menu. |
+
+**Boundaries.** The isolation check found the engine, the script and the two connections in the macOS desktop only. Design review has the tab and the terminal but no connection. The change adds no permission and no embedded file, and no package that was not in the lock file.
+
+**Not covered.** The packaged app, a native window, the question after **Quit Macus** in a hidden window, VoiceOver, a real Macus and a real shell.
 
 The output in the tests and in design review is written by hand or generated from fixed numbers. None comes from an instance.
