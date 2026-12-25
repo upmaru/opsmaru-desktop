@@ -576,7 +576,8 @@ async fn a_request_without_a_clear_answer_is_unknown_and_never_repeated() {
         if silent {
             host = host.paced(|pace| pace.answer = SHORT);
         }
-        let (outcome, steps) = host.carry_out(Action::Stop, confirmed("Running")).await;
+        let work = host.carry_out(Action::Stop, confirmed("Running"));
+        let (outcome, steps) = timeout(20 * SHORT, work).await.expect("a limit");
         let expected = Outcome::Unknown {
             accepted: false,
             status: Some("Stopped".into()),
@@ -1086,6 +1087,33 @@ async fn lost_access_and_another_installation_end_an_action() {
         })
         .await;
     }
+}
+
+#[tokio::test]
+async fn a_confirmed_action_is_not_sent_once_the_installation_is_lost() {
+    bounded(async {
+        let mut app = app().await;
+        let id = app.ready(Action::Stop).await;
+        app.client.confirm(id);
+        // The instance is compared just now, and the answer is on its way.
+        app.act(Act::Hold).await;
+        let (endpoint, listener, tls) = server().await;
+        let other = Peer { listener, tls };
+        publish(&app.home.state, &endpoint);
+        assert!(matches!(app.ended().await, Outcome::NotSent(_)));
+        let mut stream = app.held.pop().unwrap();
+        let Act::Say(same) = unchanged() else {
+            unreachable!()
+        };
+        // The app may have closed the connection already.
+        let _ = stream.write_all(same.as_bytes()).await;
+        let _ = stream.shutdown().await;
+        let _ws = admit(&other).await;
+        app.quiet().await;
+        let extra = timeout(Duration::from_millis(300), other.listener.accept());
+        assert!(extra.await.is_err());
+    })
+    .await;
 }
 
 #[tokio::test]
