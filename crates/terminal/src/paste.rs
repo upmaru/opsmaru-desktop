@@ -17,10 +17,28 @@ pub struct Paste(String);
 pub struct TooLong;
 
 /// Marks that change the order of text or cannot be seen. A line must look like
-/// what would run.
+/// what would run. These are Unicode's `Default_Ignorable_Code_Point`, both
+/// separators and the marks of an annotation.
 fn hidden(c: char) -> bool {
-    matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-        | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+        | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Whether `c` only chooses between the text and the color form of the symbol
+/// before it, which many emoji have. After anything else, also after another
+/// one, it is as hidden as the rest.
+fn chooses_form(before: Option<char>, c: char, after: Option<char>) -> bool {
+    let symbol = |c| {
+        matches!(c, '©' | '®' | '‼' | '⁉' | '™' | 'ℹ' | '〰' | '〽' | '㊗' | '㊙'
+            | '\u{2190}'..='\u{21ff}' | '\u{2300}'..='\u{27bf}' | '\u{2900}'..='\u{297f}'
+            | '\u{2b00}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')
+    };
+    // A digit in a key, such as 1️⃣.
+    let key = |c| matches!(c, '0'..='9' | '#' | '*') && after == Some('\u{20e3}');
+    matches!(c, '\u{fe0e}' | '\u{fe0f}') && before.is_some_and(|c| symbol(c) || key(c))
 }
 
 impl fmt::Debug for Paste {
@@ -62,13 +80,18 @@ impl Paste {
     /// The first lines, shortened, and how many more there are.
     pub fn first(&self) -> (Vec<String>, usize) {
         let short = |line: &str| {
-            let shown = |c| match c {
-                '\t' => ' ',
-                c if hidden(c) => char::REPLACEMENT_CHARACTER,
-                c => c,
+            let chars: Vec<_> = line.chars().take(WIDTH + 1).collect();
+            let shown = |(at, &c): (usize, &char)| {
+                let before = at.checked_sub(1).map(|at| chars[at]);
+                match c {
+                    '\t' => ' ',
+                    c if chooses_form(before, c, chars.get(at + 1).copied()) => c,
+                    c if hidden(c) => char::REPLACEMENT_CHARACTER,
+                    c => c,
+                }
             };
-            let mut out: String = line.chars().take(WIDTH).map(shown).collect();
-            if line.chars().nth(WIDTH).is_some() {
+            let mut out: String = chars.iter().enumerate().take(WIDTH).map(shown).collect();
+            if chars.len() > WIDTH {
                 out.push('…');
             }
             out
