@@ -13,6 +13,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         mpsc,
     },
+    time::Duration,
 };
 use terminal::{
     colors::DARK,
@@ -40,17 +41,26 @@ fn colors() -> String {
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
-    if arguments.next().as_deref() == Some("picture") {
+    let mode = arguments.next();
+    if mode.as_deref() == Some("picture") {
         return picture(&arguments.next().expect("a file"));
     }
-    Application::with_platform(platform::current_platform(false)).run(|cx| {
+    // Runs the same window without showing it, types into it and ends.
+    let hidden = mode.as_deref() == Some("hidden");
+    let platform = platform::current_platform(false);
+    if hidden {
+        platform.set_activation_policy(ActivationPolicy::Accessory);
+    }
+    Application::with_platform(platform).run(move |cx| {
         common::initialize(cx);
         let bounds = Bounds::centered(None, size(px(900.), px(600.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: !hidden,
+            focus: !hidden,
             ..Default::default()
         };
-        let opening = cx.open_window(options, |window, cx| {
+        let opening = cx.open_window(options, move |window, cx| {
             let engine = Engine::new(
                 Size {
                     columns: 80,
@@ -74,14 +84,69 @@ fn main() {
             });
             let focus = terminal.read(cx).focus_handle();
             window.focus(&focus, cx);
+            if hidden {
+                type_into(&terminal, window, cx);
+            }
             let page = cx.new(|_| Page { terminal, backs: 0 });
             let root = cx.new(|cx| Root::new(page, window, cx));
             cx.new(|_| Shell(root))
         });
         opening.detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.activate(true);
+        if !hidden {
+            cx.activate(true);
+        }
     });
+}
+
+fn type_into(terminal: &Entity<Terminal>, window: &mut Window, cx: &mut App) {
+    let terminal = terminal.clone();
+    window
+        .spawn(cx, async move |cx| {
+            for line in ["hello", "colors", "flood", "wide", "keys"] {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                cx.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    for c in line.chars() {
+                        let c = c.to_string();
+                        let key = Keystroke {
+                            modifiers: Modifiers::default(),
+                            key: c.clone(),
+                            key_char: Some(c),
+                        };
+                        window.dispatch_keystroke(key, cx);
+                    }
+                    window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+                })
+                .unwrap();
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                cx.update(|window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse("ctrl-c").unwrap(), cx);
+                })
+                .unwrap();
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                cx.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    let drawn = terminal.read(cx).drawn.borrow();
+                    let rows = &drawn.screen.rows;
+                    let shown: Vec<_> = (0..rows.len())
+                        .map(|y| drawn.screen.text(y))
+                        .filter(|t| !t.is_empty())
+                        .collect();
+                    println!("{line}: {:?}", &shown[shown.len().saturating_sub(3)..]);
+                })
+                .unwrap();
+            }
+            std::process::exit(0);
+        })
+        .detach();
 }
 
 fn shell(typed: &mpsc::Receiver<Vec<u8>>, output: &terminal::engine::Output, stop: &AtomicBool) {
