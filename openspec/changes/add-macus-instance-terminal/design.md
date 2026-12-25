@@ -186,7 +186,7 @@ Any program in the instance, or a file shown with `cat`, can print control seque
 | Read or set the clipboard (OSC 52) | Ignores it. Both directions are off. |
 | Make a link (OSC 8) | Shows the text only. Nothing in the terminal can be clicked, and no address is opened. |
 | Set the title, notify or ring | Ignores titles and notifications. The bell briefly marks the state line, at most once a second, without sound. |
-| Get an answer typed into the shell | Answers only fixed questions: the kind of terminal, cursor position, modes, size and theme colors. No answer contains text the program chose. Only the number of a mode that it asks about comes back. A question about a color gets the theme's color, even after the program changed it. |
+| Get an answer typed into the shell | Answers only fixed questions: the kind of terminal, cursor position, modes, size and theme colors. No answer contains text the program chose. Each has a fixed form in which only numbers vary: the cursor's position, the size, and the number and state of a mode. The number of a mode is the one the program asked about. A question about a color gets the theme's color, even after the program changed it. |
 | Use up memory | Scrollback holds 5,000 lines. The guard in decision 2 limits characters per cell and the length of a sequence, and drops links and titles. |
 | Hide or reorder text | Cells are drawn in place, so text direction marks have no effect |
 

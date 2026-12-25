@@ -214,7 +214,7 @@ Task 1.1 of [`add-macus-instance-terminal`](../openspec/changes/add-macus-instan
 | VoiceOver | Passed as far as it could be checked. macOS gets the name, the hint, every visible line with its place, the cursor and new output. | The questions that VoiceOver asks, in the hidden window. **VoiceOver was not turned on.** |
 | 100 MB of output | Passed. No update took longer than 10 ms, and memory did not grow. | Release build, measured below |
 | Endless zero-width characters | Passed with a limit before the engine. 20 MB of them take 98 MB in the engine alone and 2 MB with the limit. | Counted allocations |
-| Clipboard and answers | Passed. Clipboard, title, link and notification sequences cause nothing. Every answer is fixed, except that the number of a mode is repeated. | Written sequences, and 1.6 MB of random ones without a panic |
+| Clipboard and answers | Passed. Clipboard, title, link and notification sequences cause nothing. Every answer has a fixed form. Only numbers in it vary: the cursor's position, the size, and the number and state of a mode. | Written sequences, and 1.6 MB of random ones without a panic |
 
 The engine showed one more fault. 100 MB inside a title that never ends take 192 MB in the engine alone. With the limit of 4 KiB they take 6 KB.
 
