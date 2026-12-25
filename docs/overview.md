@@ -199,13 +199,13 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 252 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 328 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 76 show each state of an [invented shell](macus.md#terminal-component) and the question before pasting several lines. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
 It writes 108 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
 
-It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action` or the name of a Macus scenario after the directory to render only that part.
+It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action`, `Shell` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

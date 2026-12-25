@@ -1,0 +1,35 @@
+[package]
+name = "terminal"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+async-channel = "2"
+gpui-kit.workspace = true
+memchr = "2"
+unicode-width = "0.2"
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSWindow", "NSTextInputContext", "NSAccessibility", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSThread", "NSArray", "NSRange", "NSGeometry", "NSAttributedString", "NSValue", "NSObject", "objc2-core-foundation"] }
+
+# The platform text system exists only on the main thread on macOS.
+[[test]]
+name = "speed"
+harness = false
+
+[[test]]
+name = "native"
+harness = false
+
+# Looks at what a process of its own writes.
+[[test]]
+name = "private"
+harness = false

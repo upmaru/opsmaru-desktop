@@ -480,16 +480,23 @@ async fn an_instance_is_watched_only_while_it_shows() {
     .await;
 }
 
+/// Leave the view and return before the driver looks. It runs on its own
+/// thread and could see two separate calls one by one.
+fn blink(client: &Client, visible: bool, page: Page) {
+    client.0.send_modify(|interest| {
+        assert!(interest.show(visible, page));
+        assert!(interest.show(true, Page::Instances));
+    });
+}
+
 #[tokio::test]
 async fn a_view_left_for_a_moment_starts_over() {
     bounded(async {
         let mut s = session().await;
         respond(&mut s.ws, "snapshot").await;
         opened(&s.updates, LIVE).await;
-        // The driver sees only the last of these.
         for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
-            s.client.window(visible, page);
-            s.client.window(true, Page::Instances);
+            blink(&s.client, visible, page);
             frame(&mut s.ws, "phx_leave").await;
             let shown = opened(&s.updates, WAITING).await;
             assert!(shown.reading.is_none());
@@ -502,10 +509,41 @@ async fn a_view_left_for_a_moment_starts_over() {
         frame(&mut s.ws, "phx_leave").await;
         opened(&s.updates, ReadingState::Gone).await;
         list(&mut s.ws, "upsert", "Running").await;
-        s.client.window(false, Page::Instances);
-        s.client.window(true, Page::Instances);
+        blink(&s.client, false, Page::Instances);
         s.ws.silent().await;
         opened(&s.updates, ReadingState::Gone).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_connection_that_ends_out_of_sight_interrupts_nothing() {
+    bounded(async {
+        // Without the menu, a hidden window ends the connection. Behind
+        // another page it can be lost.
+        for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
+            let mut s = session().await;
+            respond(&mut s.ws, "snapshot").await;
+            opened(&s.updates, LIVE).await;
+            s.client.window(visible, page);
+            let left = until(&s.updates, |u| u.opened.is_none()).await;
+            drop(s.ws);
+            // A hidden window can say both in one update.
+            if left.observation.connection() != Connection::Stale {
+                crate::tests::until(&s.updates, Connection::Stale).await;
+            }
+            s.client.window(true, Page::Instances);
+            let mut ws = admit(&s.peer).await;
+            // Nothing was read since the owner returned.
+            let update = until(&s.updates, |u| {
+                u.opened.is_some() && u.observation.connection() == Connection::Live
+            })
+            .await;
+            assert_eq!(update.opened.unwrap().state, WAITING, "{page:?}");
+            answer(&mut ws, "list").await;
+            respond(&mut ws, "snapshot").await;
+            opened(&s.updates, LIVE).await;
+        }
     })
     .await;
 }

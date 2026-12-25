@@ -46,7 +46,7 @@ GPUI Kit 1.0.0, which this repository pins, has no terminal. Neither has 1.1.0, 
 | Zed's own terminal | GPL-3.0 | Active | Its license would apply to our app. |
 | A web terminal such as xterm.js | MIT | Active | Adds a browser engine to draw untrusted output. |
 
-So use `alacritty_terminal` as the engine and write the view here. The versions, licenses and dependencies come from crates.io and the projects' own files. Task 1.1 is a prototype that must pass before anything else starts, with `vt100` as the fallback. It has been built with `alacritty_terminal`, and [its results](../../../docs/macus.md#terminal-prototype) keep that choice. `vt100` was not built. A few points still need a person at the Mac.
+So use `alacritty_terminal` as the engine and write the view here. The versions, licenses and dependencies come from crates.io and the projects' own files. Task 1.1 is a prototype with this engine, and [its results](../../../docs/macus.md#terminal-prototype) keep the choice. `vt100`, the fallback, was not built. Six checks still need a person at the Mac. On 25 December 2026 the owner decided not to wait for them, so the component is built at the same time and a fault they find is fixed there.
 
 **A guard stands in front of the engine.** In 0.26.0 the engine keeps some of what a program prints without a limit. No release fixes this yet.
 
@@ -263,7 +263,7 @@ Useful but not needed: the open issue [opsmaru-incus#112](https://github.com/upm
 
 ## Migration Plan
 
-1. The prototype decides the engine. It is not merged.
+1. The prototype decides the engine. It is not merged. Its checks by a person can finish while the next steps go on.
 2. Merge `crates/terminal` with design review, then the connection, then the tab. The tab appears in the app only with the last part.
 3. Change Macus before it pins that desktop build. The bundle must then also carry the Apache 2.0 text for the engine.
 

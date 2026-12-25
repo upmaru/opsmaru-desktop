@@ -68,6 +68,18 @@ impl Interest {
     fn instances(&self) -> bool {
         self.window && self.page == Page::Instances
     }
+    /// The window shows another page, appears or is hidden. False if nothing
+    /// changes.
+    fn show(&mut self, visible: bool, page: Page) -> bool {
+        let old = (self.window, self.page);
+        let shown = self.instances();
+        (self.window, self.page) = (visible, page);
+        if shown && !self.instances() {
+            self.hides += 1;
+            self.wish.dismiss();
+        }
+        old != (visible, page)
+    }
 }
 
 #[derive(Clone)]
@@ -94,16 +106,7 @@ impl Client {
     }
     /// Report the open page. The adapter reads only what that page shows.
     pub fn window(&self, visible: bool, page: Page) {
-        self.0.send_if_modified(|v| {
-            let old = (v.window, v.page);
-            let shown = v.instances();
-            (v.window, v.page) = (visible, page);
-            if shown && !v.instances() {
-                v.hides += 1;
-                v.wish.dismiss();
-            }
-            old != (visible, page)
-        });
+        self.0.send_if_modified(|v| v.show(visible, page));
     }
     /// Open an instance of the list, or go back to the list. The adapter
     /// reads what runs inside it only while the instances page shows. Opening
@@ -706,7 +709,10 @@ impl Driver {
             self.joined = false;
             self.history.disconnected();
             self.roster.disconnected();
-            self.report(Report::Lost);
+            // Out of sight nothing was read that this could interrupt.
+            if self.interest.instances() {
+                self.report(Report::Lost);
+            }
             if self.oversized {
                 self.roster.outdated(Outdated::TooLarge);
             }
