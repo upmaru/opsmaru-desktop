@@ -10,8 +10,10 @@ workspace = json.loads(subprocess.check_output([
 # Live adapters must be separate crates on the production side only.
 allowed = {
     "observation": set(),
+    # The terminal draws and takes keys. It opens no connection.
+    "terminal": {"alacritty_terminal", "async-channel", "gpui-kit", "memchr", "unicode-width"},
     "workspace-ui": {"gpui-kit", "jiff", "observation"},
-    "design-review": {"gpui-kit", "observation", "workspace-ui"},
+    "design-review": {"gpui-kit", "observation", "terminal", "workspace-ui"},
 }
 for package in workspace["packages"]:
     name = package["name"]
@@ -48,11 +50,16 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
+# Nothing opens a shell yet, so neither desktop has a terminal. Later only the
+# Mac's gets one.
+linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
+if linked & {"terminal", "alacritty_terminal"}:
+    raise SystemExit("Production links the terminal")
+
 # Libraries can log what they receive, and process details must reach no log.
 # Without a logger nothing is written, so production must not install one.
 loggers = {"env_logger", "fern", "flexi_logger", "log4rs", "oslog", "pretty_env_logger",
            "simple_logger", "simplelog", "stderrlog", "tracing-log", "tracing-subscriber"}
-linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
 if linked & loggers:
     raise SystemExit(f"Production depends on a logger: {sorted(linked & loggers)}")
 for source in Path(workspace["workspace_root"]).glob("crates/*/src/**/*.rs"):
@@ -127,7 +134,8 @@ for name, executable in (("desktop", production), ("review", review)):
     if (record.parent / "mark.svg").read_bytes() not in executable:
         raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
-               b"sample-worker", b"sample-backup", b"/srv/sample-shop", b"/srv/token=example-six"):
+               b"sample-worker", b"sample-backup", b"/srv/sample-shop", b"/srv/token=example-six",
+               b"sample-monitor", b"This session is invented."):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
 # The invented desktop themes. Production takes one from the desktop or none.
