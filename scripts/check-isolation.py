@@ -113,9 +113,12 @@ for name, executable in (("desktop", production), ("review", review)):
     if (record.parent / "mark.svg").read_bytes() not in executable:
         raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
-               b"sample-worker", b"sample-backup", b"exos-sample-"):
+               b"sample-worker", b"sample-backup"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
+# The invented hosts of the Omacus scenarios.
+if b"exos-sample-" not in review or b"exos-sample-" in production:
+    raise SystemExit("Omacus sample misplaced")
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):
     if marker in review:
         raise SystemExit(f"Product path in review: {marker!r}")

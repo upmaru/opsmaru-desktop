@@ -179,6 +179,7 @@ pub struct Workspace {
     focus: [FocusHandle; 5],
     inspect: [FocusHandle; 2],
     detail: String,
+    now: now::Now,
     history: history::History,
     instances: instances::List,
     /// The adapter, and the one product it observes.
@@ -201,7 +202,6 @@ pub struct Workspace {
     /// target is compared with this rather than with the previous update.
     identity: Option<(String, String)>,
     check_focus: FocusHandle,
-    now: now::Now,
 }
 
 impl Workspace {
@@ -228,6 +228,7 @@ impl Workspace {
             page,
             focus,
             detail: String::new(),
+            now: Default::default(),
             history: history::History::default(),
             instances: instances::List::new(cx),
             observe: None,
@@ -239,7 +240,6 @@ impl Workspace {
             embedded: false,
             check: Default::default(),
             check_focus,
-            now: Default::default(),
         }
     }
 
