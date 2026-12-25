@@ -12,6 +12,9 @@ python3 scripts/candidate.py build aarch64-apple-darwin
 
 # x86-64 Linux with binutils
 python3 scripts/candidate.py build x86_64-unknown-linux-gnu
+
+# ARM64 Linux with binutils
+python3 scripts/candidate.py build aarch64-unknown-linux-gnu
 ```
 
 Each [native CI job](../.github/workflows/desktop.yml) builds its own locked release, checks a round trip against the executable and retains its own artifact for five days. Find the versioned tar and sibling JSON manifest in `dist/<full Git revision>/` or download the artifact for that revision and target. The outer CI download contains the pair. Pin the inner tar and JSON bytes. A rebuild of the same revision may produce different bytes.
@@ -20,8 +23,11 @@ Each [native CI job](../.github/workflows/desktop.yml) builds its own locked rel
 | --- | --- | --- |
 | `aarch64-apple-darwin` | macOS 26.0 or later on Apple Silicon. The builder sets and checks the deployment target. System frameworks including AppKit, Metal and Security, and system dylibs only. | `macus-live-v1` covers the [Macus adapter](macus.md) with endpoint schema 1, Phoenix 2.0.0 framing and runtime and access payloads at v1. |
 | `x86_64-unknown-linux-gnu` | Ubuntu 24.04 build baseline, glibc 2.39, native Wayland, xkbcommon, fontconfig, fonts and a Vulkan driver. No shell plugin required. | `omacus-owner-v1` covers the [Omacus adapter](omacus.md) with version 1 of the owner protocol. An `offline` pin, for earlier candidates without a live adapter, must fail. |
+| `aarch64-unknown-linux-gnu` | The same as for x86-64 Linux, on ARM64. | The same as for x86-64 Linux. |
 
-Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
+Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions and the dynamic loader. The two Linux archives cannot stand in for each other, because the verifier checks the ELF machine. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
+
+For ARM64 Linux, CI runs the same build, tests and candidate checks as for x86-64, on an ARM64 virtual machine with Ubuntu 24.04. It opens no window on a real display and uses no graphics driver. Real ARM64 hardware, Omarchy on ARM64 and its graphics drivers have not been tried. Tasks [5.3 and 5.4](../openspec/changes/add-shared-desktop/tasks.md#5-opt-in-platform-qualification) cover each architecture on its own.
 
 The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. Its icons, fonts, themes and mark are embedded and listed in the manifest. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
 
