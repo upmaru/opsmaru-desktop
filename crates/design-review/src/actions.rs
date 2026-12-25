@@ -118,32 +118,24 @@ pub struct Rehearsal {
 }
 
 impl Rehearsal {
-    /// Put the changes into what the page is about to get, and follow it.
-    pub fn follow(&mut self, update: &mut Update, status: Option<&'static str>) {
-        let opened = update.opened.as_ref().map(|opened| opened.key.clone());
-        let change = |row: &mut Arc<Instance>| {
-            let key = row.key();
-            let shown = status.filter(|_| opened.as_ref() == Some(&key));
-            if let Some(status) = shown.or_else(|| self.statuses.get(&key).copied()) {
-                Arc::make_mut(row).status = status.into();
-            }
-        };
+    /// What a finished action has made of the status.
+    pub fn status(&self, key: &InstanceKey) -> Option<&'static str> {
+        self.statuses.get(key).copied()
+    }
+
+    /// Put the changes into the list that the page is about to get, and
+    /// follow it. The open instance has them already.
+    pub fn follow(&mut self, update: &mut Update) {
         let Some(list) = &mut update.instances else {
             return;
         };
         let mut rows: Vec<_> = list.rows.iter().cloned().collect();
-        let mut own = update
-            .opened
-            .as_mut()
-            .and_then(|open| open.instance.as_mut());
-        // A scene can show the open instance stopped or gone.
-        if let Some(own) = &mut own {
-            change(own);
-        }
+        let own = update.opened.as_ref().and_then(|o| o.instance.as_ref());
         for row in &mut rows {
-            change(row);
-            if let Some(own) = own.as_ref().filter(|own| own.key() == row.key()) {
-                *row = (*own).clone();
+            if let Some(own) = own.filter(|own| own.key() == row.key()) {
+                *row = own.clone();
+            } else if let Some(status) = self.status(&row.key()) {
+                Arc::make_mut(row).status = status.into();
             }
         }
         list.rows = rows.iter().cloned().collect();

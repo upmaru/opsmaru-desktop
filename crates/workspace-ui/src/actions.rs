@@ -770,6 +770,10 @@ impl Workspace {
             _ => None,
         };
         let key = run.key.clone();
+        // Without a current list nothing can be confirmed.
+        let why = self
+            .opened_instance()
+            .and_then(|(instance, list)| self.board.choices(instance, list).1);
         let force = force.map(|action| {
             let label = format!("{} {}", verb(action), who(&key, true));
             div()
@@ -781,7 +785,9 @@ impl Workspace {
                         .accessibility_label(label)
                         .small()
                         .outline()
+                        .disabled(why.is_some())
                         .track_focus(&self.board.force)
+                        .when_some(why, |button, why| button.tooltip(why))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.ask_action(key.clone(), action, window, cx)
                         })),

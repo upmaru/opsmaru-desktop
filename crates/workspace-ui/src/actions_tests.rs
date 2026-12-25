@@ -1381,6 +1381,24 @@ fn the_offer_to_force_ends(cx: &mut TestAppContext) {
     assert!(!offered(&page.show()));
     assert!(!offered(&page.open(&key("web"))));
 
+    // Without a current list it waits, like the other buttons.
+    page.stopping();
+    page.finish(Outcome::OutOfTime { force: true });
+    let label = "Force stop web in project default";
+    let old = page.change(|p| p.roster.outdated(Outdated::Interrupted));
+    let reason = "Not available. The live list was interrupted.";
+    assert_eq!(described(&old, label).as_deref(), Some(reason));
+    page.calls();
+    page.click("action-force");
+    assert_eq!(page.calls(), []);
+    let rows = vec![listed("default", "web", "container", "Running")];
+    let back = page.change(|p| p.roster.complete(rows));
+    assert_eq!(described(&back, label), None);
+    page.click("action-force");
+    let asked = Call::Ask(key("web"), Action::ForceStop);
+    assert_eq!(page.calls(), [asked]);
+    page.click("action-cancel");
+
     // Another failure offers nothing.
     page.stopping();
     assert!(!offered(&page.finish(Outcome::Failed(None))));

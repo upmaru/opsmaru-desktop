@@ -339,12 +339,7 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     };
     // The list and the open instance agree on its status.
     let with = |row: usize, status: &str, current: bool| {
-        let instance = observation::Instance {
-            status: status.into(),
-            ..rows[row].clone()
-        };
-        let mut opened = sample::opened(Scene::Live, &instance.key());
-        opened.instance = Some(Arc::new(instance));
+        let opened = sample::opened_as(Scene::Live, &rows[row].key(), Some(status));
         let mut update = update(Some(opened));
         if !current {
             let list = update.instances.as_mut().unwrap();
