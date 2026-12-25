@@ -1058,7 +1058,8 @@ mod interactions {
                         Ready | LongHost | Starting | Failed | Checking | Lost | LostEarlier
                     );
                     assert_eq!(tree.contains("exos-sample-"), verified, "{at}");
-                    let day = tree.contains("on 23 November 2026");
+                    // The 23rd or the 24th, by the time zone of the computer.
+                    let day = tree.contains(" November 2026 at ");
                     assert_eq!(day, scenario == LostEarlier, "{at}");
                     for macus in ["Overview", "Instances", "Access history", "Cedar Lab"] {
                         assert!(!tree.contains(macus), "{at}: {macus}");

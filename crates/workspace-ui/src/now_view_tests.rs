@@ -4,13 +4,21 @@ use super::{
     Place, Situation,
     tests::{after, instant, local, rows, status},
 };
-use crate::{Choice, Desktop, WindowLayout, Workspace, palette, tests::activate, theme};
+use crate::{
+    Choice, Desktop, WindowLayout, Workspace, palette,
+    tests::activate,
+    theme::{self, DesktopTheme},
+};
 use gpui_kit::{
     AppContext, AssetSource, Bounds, Entity, Hsla, Pixels, TestAppContext, VisualTestContext,
     WindowVisibility, px, rgb, size,
 };
 use observation::{Event, Health, Observation, PROTOCOL, Page, Product, Reason, Snapshot};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 type Window<'a> = &'a mut VisualTestContext;
 type Opened<'a> = (Entity<Desktop<Workspace>>, Entity<Workspace>, Window<'a>);
@@ -87,6 +95,13 @@ fn next(view: &Entity<Workspace>, w: Window, event: Event, minute: i8) {
         v.replace(obs, cx);
     });
     crate::tests::tree(w);
+}
+
+/// Looks only at the nodes. The dump starts with the time it was made, which
+/// can look like the time of a loss.
+fn shown(w: Window, text: &str) -> bool {
+    let tree = crate::tests::tree(w);
+    tree[tree.find("\"nodes\"").unwrap()..].contains(text)
 }
 
 fn said(view: &Entity<Workspace>, w: Window) -> String {
@@ -208,7 +223,6 @@ fn a_failed_service_shows_no_healthy_color(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_host_stays_only_as_long_as_it_is_verified(cx: &mut TestAppContext) {
     let (_, view, w) = open(after(vec![status(Health::Ready)]), cx);
-    let shown = |w: Window, text: &str| crate::tests::tree(w).contains(text);
     assert!(shown(w, "exos-example-1"));
     for end in [
         || Event::Ended(Reason::NotOwner),
@@ -351,7 +365,6 @@ fn a_time_of_loss_gains_its_date_in_silence(cx: &mut TestAppContext) {
         v.now.clock = Rc::new(move || clock.borrow().clone())
     });
     next(&view, w, Event::Ended(Reason::NoResponse), 2);
-    let shown = |w: Window, text: &str| crate::tests::tree(w).contains(text);
     let announced = said(&view, w);
     assert!(shown(w, "lost at 14:02."));
     *now.borrow_mut() = local(24, 23, 59);
@@ -616,6 +629,52 @@ fn a_narrow_window_folds_the_sidebar(cx: &mut TestAppContext) {
         assert!(bounds(w, "Status").bottom() <= px(height), "{at}");
         w.simulate_keystrokes("home");
     }
+}
+
+/// Omacus is the product that follows a desktop theme. A new one changes the
+/// colors of Now and nothing else.
+#[gpui_kit::test]
+fn a_desktop_theme_changes_only_the_colors_of_now(cx: &mut TestAppContext) {
+    use gpui_kit::component::ThemeMode;
+    let (_, view, w) = open(after(vec![status_of(LONG)]), cx);
+    next(&view, w, Event::Ended(Reason::NoResponse), 2);
+    let told = Rc::new(Cell::new(0));
+    let count = told.clone();
+    view.update_in(w, |v, w, cx| {
+        v.bind(w, cx, move |_, _| count.set(count.get() + 1))
+    });
+    w.simulate_resize(size(px(480.), px(320.)));
+    crate::tests::tree(w);
+    w.simulate_keystrokes("end");
+    let text = said(&view, w);
+    assert!(text.starts_with("Omacus isn't answering"), "{text}");
+    let offset = view.read_with(w, |v, _| v.scroll.offset());
+    assert!(offset.y < px(0.), "Now must scroll");
+    let asked = told.get();
+    for (mode, background, text_color, accent) in [
+        (ThemeMode::Dark, 0x101418, 0xe8ecf0, 0x90b8f0),
+        (ThemeMode::Light, 0xfdfcfa, 0x0c0a08, 0x1c4c9c),
+    ] {
+        w.update(|_, cx| {
+            let theme = DesktopTheme {
+                mode: Some(mode),
+                background: Some(background),
+                text: Some(text_color),
+                accent: Some(accent),
+            };
+            theme::supply(cx, theme)
+        });
+        assert_eq!(said(&view, w), text, "{mode:?}");
+        w.update(|w, cx| {
+            let shown = palette(cx);
+            assert_eq!((shown.canvas, shown.text), (background, text_color));
+            let view = view.read(cx);
+            assert!(view.focus(Page::Now).is_focused(w), "{mode:?}");
+            assert_eq!(view.scroll.offset(), offset, "{mode:?}");
+        });
+    }
+    // The adapter was not told anything, so its connection stays.
+    assert_eq!(told.get(), asked);
 }
 
 /// Without labels, each icon says its name when pointed at. It appears at once
