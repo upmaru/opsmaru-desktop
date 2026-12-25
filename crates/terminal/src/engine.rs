@@ -18,7 +18,10 @@ use std::{
     fmt,
     sync::{
         Arc, Mutex, Weak,
-        atomic::{AtomicBool, Ordering::AcqRel},
+        atomic::{
+            AtomicBool,
+            Ordering::{AcqRel, Acquire, Release},
+        },
         mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel},
     },
     time::Instant,
@@ -393,7 +396,21 @@ struct Shared {
     /// Something changed since the last drawing.
     dirty: AtomicBool,
     rang: AtomicBool,
+    /// Wakes the reader when nothing shows the text any more.
+    reader: Option<SyncSender<Message>>,
 }
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        if let Some(reader) = &self.reader {
+            // A full queue wakes it as well.
+            let _ = reader.try_send(None);
+        }
+    }
+}
+
+/// Output, or a reason to look whether to go on.
+type Message = Option<Content>;
 
 /// An engine that reads on its own thread. The text is gone when this and the
 /// view that shows it are dropped, also while the connection is still open.
@@ -423,7 +440,20 @@ impl std::error::Error for Closed {}
 
 /// Takes output for a [`Session`].
 #[derive(Clone)]
-pub struct Output(SyncSender<Content>);
+pub struct Output(Arc<Sender>);
+
+struct Sender {
+    queue: SyncSender<Message>,
+    /// No more can come.
+    ended: Arc<AtomicBool>,
+}
+
+impl Drop for Sender {
+    fn drop(&mut self) {
+        self.ended.store(true, Release);
+        let _ = self.queue.try_send(None);
+    }
+}
 
 impl fmt::Debug for Output {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -435,7 +465,7 @@ impl Output {
     /// Waits while the engine is behind, so that a connection stops reading and
     /// the program waits. Nothing is dropped. Never call it on the UI thread.
     pub fn send(&self, output: Content) -> Result<(), Closed> {
-        self.0.send(output).map_err(|_| Closed)
+        self.0.queue.send(Some(output)).map_err(|_| Closed)
     }
 }
 
@@ -443,19 +473,25 @@ impl Session {
     /// `answer` gets what the terminal itself has to send to the program. It is
     /// called on the reading thread.
     pub fn start(engine: Engine, answer: impl Fn(Content) + Send + 'static) -> (Self, Output) {
-        let (output, input) = sync_channel(4);
+        let (queue, input) = sync_channel(4);
         let (notify, changed) = async_channel::bounded(1);
         let shared = Arc::new(Shared {
             engine: FairMutex::new(engine),
             dirty: AtomicBool::default(),
             rang: AtomicBool::default(),
+            reader: Some(queue.clone()),
         });
+        let ended = Arc::<AtomicBool>::default();
+        let output = Sender {
+            queue,
+            ended: ended.clone(),
+        };
         let weak = Arc::downgrade(&shared);
         std::thread::Builder::new()
             .name("terminal".into())
-            .spawn(move || read(&weak, &input, &notify, answer))
+            .spawn(move || read(&weak, &input, &ended, &notify, answer))
             .expect("a thread");
-        (Self { shared, changed }, Output(output))
+        (Self { shared, changed }, Output(Arc::new(output)))
     }
 
     /// A session without a program and without a thread, for design review.
@@ -465,6 +501,7 @@ impl Session {
             engine: FairMutex::new(engine),
             dirty: AtomicBool::default(),
             rang: AtomicBool::default(),
+            reader: None,
         });
         // Nothing else can change it, so there is nothing to wait for.
         let (_, changed) = async_channel::bounded(1);
@@ -491,10 +528,14 @@ impl Session {
         self.shared.rang.swap(false, AcqRel)
     }
 
-    /// Reads output on this thread. It has no program to answer.
+    /// Reads output on this thread. It has no program to answer, and none that
+    /// could end what it holds back.
     pub(crate) fn show(&self, output: &[u8]) {
         let mut engine = self.shared.engine.lock();
         engine.advance(output);
+        if engine.deadline().is_some() {
+            engine.release();
+        }
         engine.take_answers();
         self.shared.rang.fetch_or(engine.take_bell(), AcqRel);
     }
@@ -502,7 +543,8 @@ impl Session {
 
 fn read(
     shared: &Weak<Shared>,
-    input: &Receiver<Content>,
+    input: &Receiver<Message>,
+    ended: &AtomicBool,
     notify: &async_channel::Sender<()>,
     answer: impl Fn(Content),
 ) {
@@ -516,22 +558,31 @@ fn read(
     while let Some(session) = shared.upgrade() {
         let deadline = session.engine.lock().deadline();
         drop(session);
+        // Looked at before the queue, or the last output could be missed.
+        let last = ended.load(Acquire);
         let next = match deadline.map(|at| at.saturating_duration_since(Instant::now())) {
             // Without waiting, or a program that never pauses is never shown.
             Some(left) if left.is_zero() => Err(RecvTimeoutError::Timeout),
+            _ if last => input.try_recv().map_err(|_| RecvTimeoutError::Disconnected),
             Some(left) => input.recv_timeout(left),
             None => input.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         let bytes = match next {
-            Ok(bytes) => bytes,
-            Err(RecvTimeoutError::Timeout) => {
-                if let Some(session) = shared.upgrade() {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => continue,
+            Err(why) => {
+                // The rest is shown also when the connection ends first.
+                if deadline.is_some()
+                    && let Some(session) = shared.upgrade()
+                {
                     session.engine.lock().release();
                     mark(&session.dirty);
                 }
+                if why == RecvTimeoutError::Disconnected {
+                    return;
+                }
                 continue;
             }
-            Err(RecvTimeoutError::Disconnected) => return,
         };
         for part in bytes.bytes().chunks(SLICE) {
             let Some(session) = shared.upgrade() else {

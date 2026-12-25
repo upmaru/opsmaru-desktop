@@ -201,6 +201,9 @@ fn every_key_reaches_the_program(cx: &mut TestAppContext) {
         ("shift-f1", "\x1b[1;2P"),
         ("f5", "\x1b[15~"),
         ("f12", "\x1b[24~"),
+        ("ctrl-f1", "\x1b[1;5P"),
+        ("ctrl-f5", "\x1b[15;5~"),
+        ("ctrl-shift-f12", "\x1b[24;6~"),
         ("ctrl-space", "\0"),
         ("ctrl-[", "\x1b"),
         ("ctrl-\\", "\x1c"),
@@ -237,11 +240,19 @@ fn no_shortcut_comes_first(cx: &mut TestAppContext) {
             .collect();
         cx.bind_keys(keys);
     });
+    let mut silent = vec![];
     for key in keys::taken() {
         rig.press(&key);
         assert_eq!(rig.backs(), 0, "{key}");
-        rig.sent();
+        if rig.sent().is_empty() {
+            silent.push(key);
+        }
     }
+    // What is taken from the page reaches the program, but for scrolling and
+    // Option with Space, whose text comes from the layout.
+    silent.sort();
+    let known = "alt-shift-space alt-space shift-end shift-home shift-pagedown shift-pageup";
+    assert_eq!(silent.join(" "), known);
 }
 
 #[gpui_kit::test]

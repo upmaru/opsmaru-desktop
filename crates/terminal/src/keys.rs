@@ -60,6 +60,7 @@ pub fn read(k: &Keystroke, application_cursor: bool) -> Key {
             send(&format!("\x1b[{n}~"))
         }
     };
+    let function = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok());
     match key {
         "enter" => send("\r"),
         "tab" if m.shift => send("\x1b[Z"),
@@ -77,17 +78,14 @@ pub fn read(k: &Keystroke, application_cursor: bool) -> Key {
         "pageup" => number(5),
         "pagedown" => number(6),
         "space" if m.control => send("\0"),
-        _ if m.control => match key.as_bytes() {
-            [c @ b'a'..=b'z'] => Key::Send(Content::new([c & 0x1f])),
-            [c @ b'['..=b'_'] => Key::Send(Content::new([c & 0x1f])),
-            b"@" | b"2" => send("\0"),
-            b"/" => send("\x1f"),
-            _ => Key::Other,
-        },
-        _ => match key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()) {
-            Some(n @ 1..=4) if modifiers == 1 => send(&format!("\x1bO{}", (b'O' + n) as char)),
-            Some(n @ 1..=4) => letter((b'O' + n) as char),
-            Some(n @ 5..=12) => number([15, 17, 18, 19, 20, 21, 23, 24][n as usize - 5]),
+        _ => match (function, key.as_bytes()) {
+            (Some(n @ 1..=4), _) if modifiers == 1 => send(&format!("\x1bO{}", (b'O' + n) as char)),
+            (Some(n @ 1..=4), _) => letter((b'O' + n) as char),
+            (Some(n @ 5..=12), _) => number([15, 17, 18, 19, 20, 21, 23, 24][n as usize - 5]),
+            _ if !m.control => Key::Other,
+            (_, [c @ b'a'..=b'z' | c @ b'['..=b'_']) => Key::Send(Content::new([c & 0x1f])),
+            (_, b"@" | b"2") => send("\0"),
+            (_, b"/") => send("\x1f"),
             _ => Key::Other,
         },
     }

@@ -623,3 +623,51 @@ fn the_reader_answers_and_ends_with_the_view() {
     while output.send(Content::new("sample")).is_ok() {}
     assert_eq!(output.send(Content::new("sample")), Err(Closed));
 }
+
+/// The connection can end before a program shows what it held back.
+#[test]
+fn the_last_output_is_shown_when_the_connection_ends() {
+    let shown = |session: &Session| session.with(|engine| engine.screen().text(0));
+    for round in 0..200 {
+        let (session, output) = Session::start(engine(), |_| {});
+        let copy = output.clone();
+        for text in ["\x1b[?2026h", "sam", "ple"] {
+            output.send(Content::new(text)).unwrap();
+        }
+        drop(output);
+        copy.send(Content::new("!")).unwrap();
+        drop(copy);
+        // The last message of the channel, then its end.
+        while session.changed.recv_blocking().is_ok() {
+            session.seen();
+        }
+        assert_eq!(shown(&session), "sample!", "round {round}");
+    }
+    let session = Session::written(engine());
+    session.show(b"\x1b[?2026hsample");
+    assert_eq!(shown(&session), "sample");
+}
+
+/// A quiet connection must not keep the thread, or what `answer` holds.
+#[test]
+fn a_closed_terminal_ends_its_reader() {
+    for round in 0..200 {
+        let held = Arc::new(());
+        let kept = held.clone();
+        let (session, output) = Session::start(engine(), move |_| {
+            let _ = &kept;
+        });
+        if round % 2 == 0 {
+            output.send(Content::new("sample")).unwrap();
+        }
+        drop(session);
+        let begin = Instant::now();
+        while Arc::strong_count(&held) > 1 {
+            assert!(begin.elapsed() < Duration::from_secs(10), "still reads");
+            std::thread::yield_now();
+        }
+        while output.send(Content::new("sample")).is_ok() {
+            assert!(begin.elapsed() < Duration::from_secs(10), "still open");
+        }
+    }
+}
