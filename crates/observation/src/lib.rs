@@ -89,6 +89,8 @@ pub enum Page {
     Instances,
     Connection,
     History,
+    /// The first page of Omacus.
+    Now,
 }
 
 /// A complete observation. The principal and target must be verified identifiers.

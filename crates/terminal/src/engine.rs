@@ -554,6 +554,21 @@ fn read(
             let _ = notify.try_send(());
         }
     };
+    // Held output can ask and ring as well, once it is read.
+    let work = |session: &Shared, change: &dyn Fn(&mut Engine)| {
+        let (answers, rang) = {
+            let mut engine = session.engine.lock();
+            change(&mut engine);
+            (engine.take_answers(), engine.take_bell())
+        };
+        mark(&session.dirty);
+        if rang {
+            mark(&session.rang);
+        }
+        if !answers.is_empty() {
+            answer(Content::new(answers));
+        }
+    };
     // Between two messages only the view keeps the text.
     while let Some(session) = shared.upgrade() {
         let deadline = session.engine.lock().deadline();
@@ -575,8 +590,7 @@ fn read(
                 if deadline.is_some()
                     && let Some(session) = shared.upgrade()
                 {
-                    session.engine.lock().release();
-                    mark(&session.dirty);
+                    work(&session, &Engine::release);
                 }
                 if why == RecvTimeoutError::Disconnected {
                     return;
@@ -588,18 +602,7 @@ fn read(
             let Some(session) = shared.upgrade() else {
                 return;
             };
-            let (answers, rang) = {
-                let mut engine = session.engine.lock();
-                engine.advance(part);
-                (engine.take_answers(), engine.take_bell())
-            };
-            mark(&session.dirty);
-            if rang {
-                mark(&session.rang);
-            }
-            if !answers.is_empty() {
-                answer(Content::new(answers));
-            }
+            work(&session, &|engine| engine.advance(part));
         }
     }
 }

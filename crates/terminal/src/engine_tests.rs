@@ -624,6 +624,17 @@ fn the_reader_answers_and_ends_with_the_view() {
     assert_eq!(output.send(Content::new("sample")), Err(Closed));
 }
 
+/// A program that waits for an answer sends nothing more by itself.
+#[test]
+fn a_question_in_held_output_is_answered() {
+    let (tell, answers) = channel();
+    let (session, output) = Session::start(engine(), move |answer| tell.send(answer).unwrap());
+    output.send(Content::new("\x1b[?2026h\x07\x1b[6n")).unwrap();
+    let answer = answers.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(answer.bytes(), b"\x1b[1;1R");
+    assert!(session.take_bell());
+}
+
 /// The connection can end before a program shows what it held back.
 #[test]
 fn the_last_output_is_shown_when_the_connection_ends() {

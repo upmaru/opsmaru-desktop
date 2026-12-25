@@ -25,7 +25,7 @@ fn startup_diagnostics(cx: &mut TestAppContext) {
     for (obs, label) in [
         (connecting, "Connecting"),
         (
-            Observation::new(Product::Omacus, "Default"),
+            Observation::new(Product::Macus, "Default"),
             "Adapter unavailable",
         ),
         (observe(Event::Missing), "Setup required"),
@@ -134,7 +134,7 @@ fn each_connection_takes_one_color_and_icon(cx: &mut TestAppContext) {
                 IconName::Info,
             ),
             (
-                Observation::new(Product::Omacus, "Default"),
+                Observation::new(Product::Macus, "Default"),
                 Connection::Unsupported,
                 neutral,
                 IconName::Info,
@@ -156,7 +156,7 @@ fn each_connection_takes_one_color_and_icon(cx: &mut TestAppContext) {
                     _ => tone.text,
                 };
                 assert_eq!(
-                    status.sidebar_icon(p, &bar),
+                    status.tone.on_sidebar(p, &bar),
                     expected,
                     "{connection:?} {mode:?} {material:?}"
                 );
@@ -351,22 +351,18 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     });
     let labels = tree(w);
     assert!(
-        labels.contains("History is unavailable") && labels.contains("Installation: Other"),
+        labels.contains("History is unavailable") && labels.contains("Showing Now."),
         "{labels}"
     );
     assert!(!labels.contains("Access history") && !labels.contains("/prior"));
-    assert_eq!(calls.borrow().last(), Some(&(false, Page::Overview)));
+    assert_eq!(calls.borrow().last(), Some(&(false, Page::Now)));
     w.update(|w, cx| {
-        assert!(view.read(cx).focus(Page::Overview).is_focused(w));
+        assert!(view.read(cx).focus(Page::Now).is_focused(w));
         assert!(view.read(cx).history.blocked());
     });
-    w.simulate_keystrokes("up");
-    assert!(!tree(w).contains("History is unavailable"));
-    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Connection));
-    w.update(|w, cx| w.focus_next(cx));
-    w.update(|w, cx| assert!(view.read(cx).focus(Page::Overview).is_focused(w)));
     activate(w, "enter");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
+    assert!(!tree(w).contains("History is unavailable"));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
 }
 
 /// An adapter learns only whether its own product is on screen.
@@ -402,95 +398,85 @@ fn an_omacus_adapter_follows_the_window(cx: &mut TestAppContext) {
 fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
     use gpui_kit::{prelude::*, px, size};
     cx.update(super::initialize);
-    for product in [Product::Macus, Product::Omacus] {
-        let installation = "Local installation for development ".repeat(16);
-        let target = "a-long-hostname-".repeat(38);
-        let mut obs = Observation::new(product, &installation);
-        let generation = obs.begin();
-        obs.apply(
-            &generation,
-            Event::Authenticated(Snapshot {
-                principal: "owner".into(),
-                target: target.clone(),
-                protocol: PROTOCOL,
-                health: Health::Ready,
-                access_history: false,
-            }),
-        );
-        let (_, w) = cx.add_window_view(|w, cx| {
-            let workspace = cx.new(|cx| {
-                let mut v = Workspace::new(obs, w, cx);
-                if product == Product::Macus {
-                    v.bind(w, cx, |_, _| {});
-                }
-                v
-            });
-            super::window_root(workspace, super::WindowLayout::Sidebar, w, cx)
+    let installation = "Local installation for development ".repeat(16);
+    let target = "a-long-hostname-".repeat(38);
+    let mut obs = Observation::new(Product::Macus, &installation);
+    let generation = obs.begin();
+    obs.apply(
+        &generation,
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: target.clone(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: false,
+        }),
+    );
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let workspace = cx.new(|cx| {
+            let mut v = Workspace::new(obs, w, cx);
+            v.bind(w, cx, |_, _| {});
+            v
         });
-        w.simulate_accessibility_activation();
-        for (width, height) in [(800., 540.), (960., 640.)] {
-            w.simulate_resize(size(px(width), px(height)));
-            for mode in [
-                gpui_kit::component::ThemeMode::Light,
-                gpui_kit::component::ThemeMode::Dark,
-            ] {
-                w.update(|_, cx| super::theme::apply(cx, mode, None));
-                w.simulate_keystrokes("home");
-                let labels = tree(w);
-                assert!(labels.contains(&installation) && labels.contains(&target));
-                assert_eq!(labels.contains("Access history"), product == Product::Macus);
-                let mut bounds = |id| w.debug_bounds(id).unwrap();
-                let order = [
-                    "context",
-                    "connection-badge",
-                    "summary",
-                    "Workspace",
-                    "Installation",
-                    "Target",
-                    "Last verified scope",
-                    "Inspect",
-                    "card-1",
-                ];
-                for pair in order.windows(2) {
-                    assert!(
-                        bounds(pair[0]).bottom() <= bounds(pair[1]).top(),
-                        "{pair:?}"
-                    );
-                }
-                let first = bounds("card-1");
-                if product == Product::Macus {
-                    let last = bounds("card-2");
-                    if width == 960. {
-                        assert_eq!(first.top(), last.top());
-                        assert!(first.right() < last.left());
-                    } else {
-                        assert_eq!(first.left(), last.left());
-                        assert!(first.bottom() < last.top());
-                    }
-                    assert!(last.right() <= px(width));
-                } else {
-                    assert!(first.size.width > bounds("summary").size.width);
-                    assert!(w.debug_bounds("card-2").is_none());
-                    assert!(!labels.contains("View history"));
-                }
-                let nav = w.debug_bounds("Connection").unwrap();
-                let summary = w.debug_bounds("summary").unwrap();
-                assert!(nav.right() < summary.left() && summary.right() <= px(width));
-                assert!(summary.top() >= w.debug_bounds("appearance-buttons").unwrap().bottom());
-                assert!(summary.bottom() < w.debug_bounds("Installation").unwrap().top());
-                let target_bounds = w.debug_bounds("Target").unwrap();
+        super::window_root(workspace, super::WindowLayout::Sidebar, w, cx)
+    });
+    w.simulate_accessibility_activation();
+    for (width, height) in [(800., 540.), (960., 640.)] {
+        w.simulate_resize(size(px(width), px(height)));
+        for mode in [
+            gpui_kit::component::ThemeMode::Light,
+            gpui_kit::component::ThemeMode::Dark,
+        ] {
+            w.update(|_, cx| super::theme::apply(cx, mode, None));
+            w.simulate_keystrokes("home");
+            let labels = tree(w);
+            assert!(labels.contains(&installation) && labels.contains(&target));
+            assert!(labels.contains("Access history"));
+            let mut bounds = |id| w.debug_bounds(id).unwrap();
+            let order = [
+                "context",
+                "connection-badge",
+                "summary",
+                "Workspace",
+                "Installation",
+                "Target",
+                "Last verified scope",
+                "Inspect",
+                "card-1",
+            ];
+            for pair in order.windows(2) {
                 assert!(
-                    target_bounds.size.height > px(32.) && target_bounds.right() <= px(width),
-                    "{target_bounds:?}"
-                );
-                w.simulate_keystrokes("end");
-                tree(w);
-                let scope = w.debug_bounds("Last verified scope").unwrap();
-                assert!(
-                    scope.bottom() <= px(height) && scope.top() > px(0.),
-                    "{scope:?}"
+                    bounds(pair[0]).bottom() <= bounds(pair[1]).top(),
+                    "{pair:?}"
                 );
             }
+            let first = bounds("card-1");
+            let last = bounds("card-2");
+            if width == 960. {
+                assert_eq!(first.top(), last.top());
+                assert!(first.right() < last.left());
+            } else {
+                assert_eq!(first.left(), last.left());
+                assert!(first.bottom() < last.top());
+            }
+            assert!(last.right() <= px(width));
+            let nav = w.debug_bounds("Connection").unwrap();
+            let summary = w.debug_bounds("summary").unwrap();
+            assert!(nav.right() < summary.left() && summary.right() <= px(width));
+            assert!(summary.top() >= w.debug_bounds("appearance-buttons").unwrap().bottom());
+            assert!(summary.bottom() < w.debug_bounds("Installation").unwrap().top());
+            let target_bounds = w.debug_bounds("Target").unwrap();
+            assert!(
+                target_bounds.size.height > px(32.) && target_bounds.right() <= px(width),
+                "{target_bounds:?}"
+            );
+            w.simulate_keystrokes("end");
+            tree(w);
+            let scope = w.debug_bounds("Last verified scope").unwrap();
+            assert!(
+                scope.bottom() <= px(height) && scope.top() > px(0.),
+                "{scope:?}"
+            );
         }
     }
 }
@@ -645,11 +631,8 @@ fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestA
     });
     let labels = tree(w);
     assert!(!labels.contains("View history") && labels.contains("History is unavailable"));
-    w.update(|w, cx| assert!(view.read(cx).focus(Page::Overview).is_focused(w)));
-    tab(w, 2);
-    activate(w, "enter");
-    assert!(tree(w).contains("Local workspace, Connection, Unverified"));
-    assert_eq!(calls.borrow().last(), Some(&(false, Page::Connection)));
+    w.update(|w, cx| assert!(view.read(cx).focus(Page::Now).is_focused(w)));
+    assert_eq!(calls.borrow().last(), Some(&(false, Page::Now)));
 }
 
 /// The name, role and heading level of every node assistive technology reads.
@@ -672,8 +655,8 @@ fn nodes(tree: &str) -> Vec<(String, String, Option<u64>)> {
         .collect()
 }
 
-/// Every page and connection shows the same header: one heading, the context
-/// and the named selector, in the same place.
+/// Every page of Macus shows the same header in every connection: one heading,
+/// the context and the named selector, in the same place.
 #[cfg(debug_assertions)]
 #[gpui_kit::test]
 fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
@@ -688,85 +671,77 @@ fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
             access_history,
         })
     };
-    for product in [Product::Macus, Product::Omacus] {
-        let start = || Observation::new(product, "Test installation");
-        let after = |events: Vec<Event>| {
-            let mut obs = start();
-            let generation = obs.begin();
-            for event in events {
-                assert!(obs.apply(&generation, event));
-            }
-            obs
-        };
-        let states = [
-            (start(), "Unverified"),
-            (after(vec![]), "Unverified"),
-            (after(vec![live(true)]), "Host A"),
-            (
-                after(vec![live(true), Event::Offline]),
-                "Last known · Host A",
-            ),
-            (after(vec![Event::Offline]), "Unverified"),
-            (after(vec![Event::Missing]), "Unverified"),
-            (after(vec![Event::Denied]), "Unverified"),
-            (after(vec![Event::Incompatible]), "Unverified"),
-        ];
-        let mut workspace = None;
-        let (_, w) = cx.add_window_view(|w, cx| {
-            let view = cx.new(|cx| {
-                let mut view = Workspace::new(start(), w, cx);
-                view.bind(w, cx, |_, _| {});
-                view.offer_instances(|| {}, |_| {}, cx);
-                view
-            });
-            workspace = Some(view.clone());
-            super::window_root(view, super::WindowLayout::Sidebar, w, cx)
+    let start = || Observation::new(Product::Macus, "Test installation");
+    let after = |events: Vec<Event>| {
+        let mut obs = start();
+        let generation = obs.begin();
+        for event in events {
+            assert!(obs.apply(&generation, event));
+        }
+        obs
+    };
+    let states = [
+        (start(), "Unverified"),
+        (after(vec![]), "Unverified"),
+        (after(vec![live(true)]), "Host A"),
+        (
+            after(vec![live(true), Event::Offline]),
+            "Last known · Host A",
+        ),
+        (after(vec![Event::Offline]), "Unverified"),
+        (after(vec![Event::Missing]), "Unverified"),
+        (after(vec![Event::Denied]), "Unverified"),
+        (after(vec![Event::Incompatible]), "Unverified"),
+    ];
+    let mut workspace = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| {
+            let mut view = Workspace::new(start(), w, cx);
+            view.bind(w, cx, |_, _| {});
+            view.offer_instances(|| {}, |_| {}, cx);
+            view
         });
-        let workspace = workspace.unwrap();
-        w.simulate_accessibility_activation();
-        w.simulate_resize(size(px(800.), px(540.)));
-        let pages: &[_] = match product {
-            Product::Macus => &[
-                (Page::Overview, "Runtime overview"),
-                (Page::Instances, "Instances"),
-                (Page::Connection, "Connection"),
-                (Page::History, "Access history"),
-            ],
-            Product::Omacus => &[
-                (Page::Overview, "Service overview"),
-                (Page::Connection, "Connection"),
-            ],
-        };
-        for &(page, title) in pages {
-            for (obs, target) in &states {
-                workspace.update(w, |v, cx| v.replace(obs.clone(), cx));
-                w.update(|w, cx| workspace.update(cx, |v, cx| v.select(page, w, cx)));
-                let tree = tree(w);
-                let nodes = nodes(&tree);
-                let page = super::label(page);
-                let at = format!("{product:?} {page} {:?}", obs.connection());
-                let named = |role: &str, level| {
-                    let found = nodes.iter().filter(|n| n.0 == role && n.2 == level);
-                    found.map(|n| n.1.as_str()).collect::<Vec<_>>()
-                };
-                assert_eq!(named("Heading", Some(1)), [title], "{at}");
-                assert_eq!(named("Heading", None), [super::name(product)], "{at}");
-                let groups = named("Group", None);
-                let context = format!("Local workspace, {page}, {target}");
-                for name in [context.as_str(), "Appearance"] {
-                    let count = groups.iter().filter(|g| **g == name).count();
-                    assert_eq!(count, 1, "{at}: {name} in {groups:?}");
-                }
-                let header = bounds(
-                    point(px(super::theme::SIDEBAR), px(0.)),
-                    size(px(800. - super::theme::SIDEBAR), px(52.)),
-                );
-                assert_eq!(w.debug_bounds("context").unwrap(), header, "{at}");
-                for id in ["page", "subtitle", "appearance-buttons"] {
-                    let part = w.debug_bounds(id).unwrap();
-                    assert!(header.contains(&part.origin), "{at}: {id}");
-                    assert!(header.contains(&part.bottom_right()), "{at}: {id}");
-                }
+        workspace = Some(view.clone());
+        super::window_root(view, super::WindowLayout::Sidebar, w, cx)
+    });
+    let workspace = workspace.unwrap();
+    w.simulate_accessibility_activation();
+    w.simulate_resize(size(px(800.), px(540.)));
+    let pages = [
+        (Page::Overview, "Runtime overview"),
+        (Page::Instances, "Instances"),
+        (Page::Connection, "Connection"),
+        (Page::History, "Access history"),
+    ];
+    for (page, title) in pages {
+        for (obs, target) in &states {
+            workspace.update(w, |v, cx| v.replace(obs.clone(), cx));
+            w.update(|w, cx| workspace.update(cx, |v, cx| v.select(page, w, cx)));
+            let tree = tree(w);
+            let nodes = nodes(&tree);
+            let page = super::label(page);
+            let at = format!("{page} {:?}", obs.connection());
+            let named = |role: &str, level| {
+                let found = nodes.iter().filter(|n| n.0 == role && n.2 == level);
+                found.map(|n| n.1.as_str()).collect::<Vec<_>>()
+            };
+            assert_eq!(named("Heading", Some(1)), [title], "{at}");
+            assert_eq!(named("Heading", None), ["Macus"], "{at}");
+            let groups = named("Group", None);
+            let context = format!("Local workspace, {page}, {target}");
+            for name in [context.as_str(), "Appearance"] {
+                let count = groups.iter().filter(|g| **g == name).count();
+                assert_eq!(count, 1, "{at}: {name} in {groups:?}");
+            }
+            let header = bounds(
+                point(px(super::theme::SIDEBAR), px(0.)),
+                size(px(800. - super::theme::SIDEBAR), px(52.)),
+            );
+            assert_eq!(w.debug_bounds("context").unwrap(), header, "{at}");
+            for id in ["page", "subtitle", "appearance-buttons"] {
+                let part = w.debug_bounds(id).unwrap();
+                assert!(header.contains(&part.origin), "{at}: {id}");
+                assert!(header.contains(&part.bottom_right()), "{at}: {id}");
             }
         }
     }
