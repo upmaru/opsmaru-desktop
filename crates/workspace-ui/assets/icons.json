@@ -2,6 +2,12 @@
   "checksum": "7bf6f23ad9a0092be888e41ae8d9b7f4eba4d269353c0e26490ed9e4aba0a874",
   "crate": "gpui-kit-assets",
   "icons": {
+    "icons/activity.svg": {
+      "license": "ISC",
+      "sha256": "050fbcda05e13c2051cf857683645e19c6b180861ef4d0cc28a6f09ba1ea1666",
+      "source": "assets/icons/activity.svg",
+      "use": "Now"
+    },
     "icons/boxes.svg": {
       "license": "ISC",
       "sha256": "7e301f6c38337389f5a96675d14cb9d8ef8a613329e99c3dfcf7c635bdd1faae",

@@ -15,7 +15,9 @@ use workspace_ui::{
 
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
+mod omacus;
 mod sample;
+mod shell;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
@@ -36,13 +38,19 @@ const ROWS: usize = 50_000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Status,
+    Omacus,
     Graph,
     Logs,
     Gallery,
+    Terminal,
 }
 
 struct Review {
     workspace: Entity<Workspace>,
+    /// Omacus has its own workspace, so that neither product shows the other's
+    /// pages, and its own scenarios.
+    omacus: Entity<Workspace>,
+    situation: usize,
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
@@ -50,6 +58,7 @@ struct Review {
     /// the scene while there is one.
     instance: Option<observation::InstanceKey>,
     scene: usize,
+    shell: Entity<shell::Shell>,
     node: usize,
     errors: bool,
     pinned: bool,
@@ -89,9 +98,18 @@ impl Review {
         // The adapter would start or stop reading an instance here.
         let chosen = std::rc::Rc::new(std::cell::RefCell::new(None));
         let choose = chosen.clone();
+        // Before Macus, which takes the focus.
+        let omacus = cx.new(|cx| {
+            let first = omacus::sample(omacus::SCENARIOS[0].1);
+            let mut view = Workspace::new(first.observation, window, cx);
+            view.embed();
+            view.bind(window, cx, |_, _| {});
+            view
+        });
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
+            view.use_clock(sample::clock);
             view.bind(window, cx, move |visible, page| {
                 interest.set(visible.then_some(page))
             });
@@ -128,11 +146,14 @@ impl Review {
         .detach();
         Self {
             workspace,
+            omacus,
+            situation: 0,
             history: None,
             page: Page::Status,
             scenario: 0,
             instance: None,
             scene: 0,
+            shell: cx.new(|cx| shell::Shell::new(window, cx)),
             node: 0,
             errors: false,
             pinned: false,
@@ -153,6 +174,24 @@ impl Review {
         }
         self.workspace
             .update(cx, |view, cx| view.receive(update, cx));
+    }
+
+    fn next(&mut self, _: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Terminal {
+            self.shell.update(cx, |shell, cx| shell.next(window, cx));
+        } else if self.page == Page::Omacus {
+            self.situation = (self.situation + 1) % omacus::SCENARIOS.len();
+            let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
+            self.omacus.update(cx, |view, cx| view.receive(update, cx));
+        } else {
+            if self.instance.is_some() {
+                self.scene = (self.scene + 1) % SCENES.len();
+            } else {
+                self.scenario = (self.scenario + 1) % SCENARIOS.len();
+            }
+            self.publish(cx);
+        }
+        cx.notify();
     }
 
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -376,6 +415,7 @@ impl Render for Review {
         let p = palette(cx);
         let mut bar = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .px_4()
@@ -395,9 +435,11 @@ impl Render for Review {
             );
         for (title, page) in [
             ("Status", Page::Status),
+            ("Omacus", Page::Omacus),
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
+            ("Terminal", Page::Terminal),
         ] {
             bar = bar.child(button(
                 title,
@@ -409,37 +451,29 @@ impl Render for Review {
                 }),
             ));
         }
+        let name = match self.page {
+            Page::Status if self.instance.is_some() => Some(SCENES[self.scene].0),
+            Page::Status => Some(SCENARIOS[self.scenario].0),
+            Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
+            Page::Terminal => Some(self.shell.read(cx).scene()),
+            _ => None,
+        };
+        if let Some(name) = name {
+            bar = bar
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("scenario")
+                        .role(Role::Status)
+                        .aria_label(name)
+                        .child(name),
+                )
+                .child(button("Next scenario", None, p, cx.listener(Self::next)));
+        }
         let content = match self.page {
-            Page::Status => {
-                let name = match self.instance {
-                    Some(_) => SCENES[self.scene].0,
-                    None => SCENARIOS[self.scenario].0,
-                };
-                bar = bar
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("scenario")
-                            .role(Role::Status)
-                            .aria_label(name)
-                            .child(name),
-                    )
-                    .child(button(
-                        "Next scenario",
-                        None,
-                        p,
-                        cx.listener(|this, _, _, cx| {
-                            if this.instance.is_some() {
-                                this.scene = (this.scene + 1) % SCENES.len();
-                            } else {
-                                this.scenario = (this.scenario + 1) % SCENARIOS.len();
-                            }
-                            this.publish(cx);
-                            cx.notify();
-                        }),
-                    ));
-                self.workspace.clone().into_any_element()
-            }
+            Page::Status => self.workspace.clone().into_any_element(),
+            Page::Omacus => self.omacus.clone().into_any_element(),
+            Page::Terminal => self.shell.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
             Page::Gallery => self.gallery(cx).into_any_element(),
@@ -448,7 +482,9 @@ impl Render for Review {
             .size_full()
             .flex()
             .flex_col()
-            .when(self.page != Page::Status, |s| s.bg(rgb(p.canvas)))
+            .when(!matches!(self.page, Page::Status | Page::Omacus), |s| {
+                s.bg(rgb(p.canvas))
+            })
             .text_color(rgb(p.text))
             .child(bar)
             .child(div().flex().flex_1().min_h_0().child(content))
@@ -460,7 +496,10 @@ fn main() {
         "com.upmaru.opsmaru.design-review",
         TITLE,
         workspace_ui::WindowLayout::Toolbar,
-        |w, cx| cx.new(|cx| Review::new(w, cx)),
+        |w, cx| {
+            terminal::init(cx);
+            cx.new(|cx| Review::new(w, cx))
+        },
     );
 }
 
@@ -487,7 +526,10 @@ mod interactions {
     }
 
     fn open_review(cx: &mut TestAppContext) -> &mut VisualTestContext {
-        cx.update(workspace_ui::initialize);
+        cx.update(|cx| {
+            workspace_ui::initialize(cx);
+            terminal::init(cx);
+        });
         let (_, window) = cx.add_window_view(|w, cx| {
             let review = cx.new(|cx| Review::new(w, cx));
             workspace_ui::Desktop::new(review, workspace_ui::WindowLayout::Toolbar, w, cx)
@@ -533,11 +575,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and four page tabs.
+    /// focus, so traverse the three appearance choices and six page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 4 + 1) {
+            for _ in 0..(3 + 6 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -770,19 +812,36 @@ mod interactions {
         let mut tree = click(window, "open-instance");
         for (name, scene) in SCENES {
             let (title, rows) = match scene {
-                Live | Many => ("Live processes", true),
+                Live | Many | Agents | ManyAgents => ("Live processes", true),
                 Waiting => ("Waiting for the first reading", false),
                 NotRunning => ("The instance is not running", false),
                 Gone => ("This instance no longer exists", false),
                 NoShell => ("Macus cannot read the processes", false),
                 BadName => ("This instance cannot be watched", false),
-                AgentSilent | Closed | TooLarge | Busy | Interrupted | Incompatible => {
-                    ("Last known processes", true)
-                }
+                LastAgents | AgentSilent | Closed | TooLarge | Busy | Interrupted
+                | Incompatible => ("Last known processes", true),
+            };
+            let agents = match scene {
+                Live | Many => Some("No known agents"),
+                Agents | ManyAgents => Some("Agents"),
+                LastAgents => Some("Last known agents"),
+                _ => None,
             };
             let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
             assert!(label(name) && label(title), "{name}: {tree}");
             assert_eq!(label("Processes"), rows, "{name}");
+            for heading in ["No known agents", "Last known agents"] {
+                assert_eq!(label(heading), agents == Some(heading), "{name}");
+            }
+            // The table has this name in both states.
+            let table = agents.is_some_and(|agents| agents != "No known agents");
+            assert_eq!(label("Agents"), table, "{name}");
+            if matches!(scene, Agents | LastAgents) {
+                // The age does not depend on the day of the review.
+                assert!(label("6 agents") && label("1 d 0 h"), "{name}: {tree}");
+                assert!(tree.contains("OpenCode in /srv/token=hidden value"));
+                assert!(!tree.contains("example-six"));
+            }
             tree = click(window, "Next scenario");
         }
         // The scenes repeat, and the list keeps its own scenario.
@@ -889,13 +948,16 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Four pages in the toolbar, and what each page adds.
+            // Six pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 4 + 1),
-                (Page::Graph, false, 4 + 3),
-                (Page::Logs, false, 4 + 1),
-                (Page::Gallery, false, 4 + 1),
-                (Page::Gallery, true, 4 + 1),
+                (Page::Status, false, 6 + 1),
+                (Page::Omacus, false, 6 + 1),
+                (Page::Graph, false, 6 + 3),
+                (Page::Logs, false, 6 + 1),
+                (Page::Gallery, false, 6 + 1),
+                (Page::Gallery, true, 6 + 1),
+                // Next scenario, the user and Open shell.
+                (Page::Terminal, false, 6 + 3),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -908,7 +970,7 @@ mod interactions {
                 .unwrap();
                 let mut found = BTreeSet::new();
                 // More presses than any page has controls.
-                for _ in 0..16 {
+                for _ in 0..18 {
                     app.run_until_parked();
                     app.update_window(window, |_, w, cx| {
                         w.draw(cx).clear(cx);
@@ -939,6 +1001,182 @@ mod interactions {
                 let inspect = if page == Page::Status { 2 } else { 0 };
                 assert_eq!(found.len(), buttons + inspect, "{choice:?}: {found:?}");
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_a_shell(cx: &mut TestAppContext) {
+        use super::shell::{SCENES, Scene::*};
+        let window = open_review(cx);
+        for (width, height) in [(960., 640.), (800., 540.)] {
+            window.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+            labels(window);
+            click(window, "Terminal");
+            for (name, scene) in SCENES {
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    let (title, body) = scene.words();
+                    for text in [name, title, body] {
+                        assert!(tree.contains(text), "{name}: {text}");
+                    }
+                    let shown = match scene {
+                        Ready | Opening | NotRunning | NotCurrent => None,
+                        NoShell | NoSu | AgentSilent => None,
+                        Open | WholeScreen | Bell => Some("shell open as root"),
+                        Paused => Some("paused"),
+                        Ended | Status | Stopped | Gone | TimeLimit | Closed | Lost => {
+                            Some("shell ended")
+                        }
+                    };
+                    let terminal = shown.map(|s| format!("Terminal, sample-web, {s}"));
+                    match terminal {
+                        Some(label) => assert!(tree.contains(&label), "{name}: {label}"),
+                        None => assert!(!tree.contains("Terminal, sample-web"), "{name}"),
+                    }
+                    let open = matches!(scene, Opening | Open | WholeScreen | Bell | Paused);
+                    // An element that is gone keeps no bounds.
+                    let button = window.debug_bounds("open-shell");
+                    assert_eq!(button.is_none(), open, "{name}");
+                    let right = button.map_or(gpui_kit::px(0.), |b| b.right());
+                    assert!(right <= gpui_kit::px(width), "{name}");
+                }
+                // A button that cannot open anything changes nothing.
+                if matches!(scene, NotRunning | NotCurrent | Stopped | Gone) {
+                    assert!(click(window, "open-shell").contains(name), "{name}");
+                }
+                click(window, "Next scenario");
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn typed_text_goes_nowhere(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Terminal");
+        let before = click(window, "open-shell");
+        assert!(before.contains("ShellOpen") && before.contains("What you type goes nowhere."));
+        let item = gpui_kit::ClipboardItem::new_string("marked-sample".into());
+        window.update(|_, cx| cx.write_to_clipboard(item));
+        window.simulate_input("marked-sample");
+        window.simulate_keystrokes("enter cmd-v ctrl-c up");
+        let after = labels(window);
+        assert!(!after.contains("marked-sample"), "{after}");
+        let nodes = |tree: &str| tree[tree.find("\"nodes\"").unwrap()..].to_owned();
+        assert_eq!(nodes(&before), nodes(&after));
+        // A new shell starts empty, also after a whole-screen program.
+        let next = click(window, "Next scenario");
+        assert!(next.contains("sample-monitor") && !next.contains("goes nowhere"));
+    }
+
+    #[gpui_kit::test]
+    fn the_bell_marks_the_state_and_is_said_once(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Terminal");
+        for _ in 0..4 {
+            click(window, "Next scenario");
+        }
+        let marked = |window: &mut VisualTestContext| {
+            let color = window.update(|_, cx| super::palette(cx).selection);
+            let state = window.debug_bounds("shell-state").unwrap();
+            window.update(|w, _| {
+                let color = gpui_kit::Background::from(gpui_kit::rgb(color));
+                let scale = w.scale_factor();
+                w.painted_quads().iter().any(|quad| {
+                    let top = quad.bounds.origin.y.as_f32() / scale;
+                    quad.background == color && (top - f32::from(state.top())).abs() < 1.
+                })
+            })
+        };
+        let tree = labels(window);
+        assert!(
+            tree.contains("ShellBell") && tree.contains(r#""Bell""#),
+            "{tree}"
+        );
+        assert!(marked(window));
+        window
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        // The words stay, so nothing is said twice.
+        assert!(labels(window).contains(r#""Bell""#));
+        assert!(!marked(window));
+    }
+
+    /// The terminal has its own copy, because it does not know the shared theme.
+    #[gpui_kit::test]
+    fn the_terminal_has_the_colors_of_the_page(cx: &mut TestAppContext) {
+        use terminal::colors::{DARK, LIGHT};
+        let window = open_review(cx);
+        for (mode, colors) in [(ThemeMode::Light, LIGHT), (ThemeMode::Dark, DARK)] {
+            appearance(window, mode);
+            let p = window.update(|_, cx| super::palette(cx));
+            let ours = (colors.background, colors.foreground, colors.selection);
+            assert_eq!(ours, (p.canvas, p.text, p.selection));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_omacus_situation_can_be_reached(cx: &mut TestAppContext) {
+        use super::omacus::{SCENARIOS, Scenario::*};
+        use gpui_kit::{px, size};
+        let window = open_review(cx);
+        for (width, height) in [(960., 640.), (800., 540.), (480., 320.)] {
+            window.simulate_resize(size(px(width), px(height)));
+            labels(window);
+            let mut tree = click(window, "Omacus");
+            for (name, scenario) in SCENARIOS {
+                let (heading, state) = match scenario {
+                    Ready | LongHost => ("Omacus is ready", "Ready"),
+                    Starting => ("Omacus is starting", "Starting"),
+                    Failed => ("Omacus can't reach ExOS", "Failed"),
+                    Connecting => ("Connecting to Omacus", "Connecting"),
+                    Checking => ("Checking Omacus again", "Connecting"),
+                    Lost | LostEarlier => ("Omacus isn't answering", "Not answering"),
+                    NotRunning => ("Omacus isn't running", "Offline"),
+                    NoResponse => ("Omacus isn't responding", "Offline"),
+                    NotSetUp => ("Omacus isn't set up", "Not set up"),
+                    NotOwner => ("No access to Omacus", "No access"),
+                    NotVerified => ("Omacus can't be verified", "Not verified"),
+                    Version => ("Omacus and this app don't match", "Incompatible"),
+                    Unreadable => ("Omacus sent an unreadable reply", "Incompatible"),
+                    Unchecked => ("This build can't connect to Omacus", "Not checked"),
+                };
+                let at = format!("{name} at {width}");
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    // It also checks the label.
+                    tree = appearance(window, mode);
+                    let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
+                    let device = format!("This computer, {state}");
+                    assert!(
+                        label(name) && label(heading) && label(&device),
+                        "{at}: {tree}"
+                    );
+                    let verified = matches!(
+                        scenario,
+                        Ready | LongHost | Starting | Failed | Checking | Lost | LostEarlier
+                    );
+                    assert_eq!(tree.contains("exos-sample-"), verified, "{at}");
+                    // The 23rd or the 24th, by the time zone of the computer.
+                    let day = tree.contains(" November 2026 at ");
+                    assert_eq!(day, scenario == LostEarlier, "{at}");
+                    for macus in ["Overview", "Instances", "Access history", "Cedar Lab"] {
+                        assert!(!tree.contains(macus), "{at}: {macus}");
+                    }
+                }
+                let banner = window.debug_bounds("sample-banner").unwrap();
+                let shown = window.debug_bounds("workspace-sidebar").unwrap();
+                assert!(
+                    banner.bottom() <= shown.top() && banner.right() <= px(width),
+                    "{at}"
+                );
+                assert!(shown.size.height > px(100.), "{at}: {shown:?}");
+                let next = window.debug_bounds("Next scenario").unwrap();
+                assert!(next.right() <= px(width), "{at}");
+                tree = click(window, "Next scenario");
+            }
+            // Macus keeps its own scenario.
+            assert!(tree.contains("Omacus is ready"));
+            let macus = click(window, "Status");
+            assert!(macus.contains("Healthy") && !macus.contains("exos-sample-"));
         }
     }
 

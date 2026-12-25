@@ -242,3 +242,71 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
         }
     }
 }
+
+/// Omacus folds only on Linux in practice, where the sidebar is solid. The
+/// outline marks the open page, and the ring comes on top without touching it.
+#[test]
+fn the_outline_of_a_folded_page_stands_beside_the_ring() {
+    if !ring::available() {
+        return;
+    }
+    let mut app = HeadlessAppContext::with_platform(
+        Arc::new(NoopTextSystem),
+        Arc::new(crate::assets::Source),
+        gpui_kit::platform::current_headless_renderer,
+    );
+    app.update(crate::initialize);
+    let mut desktop = None;
+    let window = app
+        .open_window(size(px(480.), px(320.)), |w, cx| {
+            let obs = Observation::new(Product::Omacus, "Default");
+            let view = cx.new(|cx| Workspace::new(obs, w, cx));
+            let view = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, w, cx));
+            desktop = Some(view.clone());
+            view
+        })
+        .expect("headless window")
+        .into();
+    app.simulate_window_scale_factor_change(window, SCALE);
+    let desktop = desktop.unwrap();
+    for choice in [Choice::Light, Choice::Dark] {
+        app.update_window(window, |_, w, cx| {
+            desktop.update(cx, |d, cx| d.choose(choice, w, cx));
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+        for focused in [false, true] {
+            app.update_window(window, |_, w, cx| {
+                // The arrows move nothing here, but reveal the focus.
+                let handle = desktop.read(cx).focus[0].clone();
+                if focused {
+                    w.focus_prev(cx);
+                } else {
+                    w.focus(&handle, cx);
+                }
+                w.dispatch_keystroke(Keystroke::parse("down").unwrap(), cx);
+            })
+            .unwrap();
+            let frame = Frame::capture(&mut app, window);
+            let (p, bar) = app.update(|cx| (palette(cx), theme::sidebar(cx)));
+            let open = app
+                .update_window(window, |_, w, _| {
+                    w.painted_quads()
+                        .into_iter()
+                        .filter(|q| q.background.as_solid() == Some(bar.open.into()))
+                        .map(|q| q.bounds.map(|v| px(v.as_f32() / SCALE)))
+                        .reduce(|a, b| a.union(&b))
+                        .expect("the open page's fill")
+                })
+                .unwrap();
+            assert_eq!(open.size, size(px(theme::ROW), px(theme::ROW)));
+            let outline = Ring { width: 1., ..PAGE };
+            let marked = frame.measure(open, outline, bar.label);
+            let marked = marked.unwrap_or_else(|wrong| panic!("{choice:?} outline: {wrong}"));
+            let around = open.dilate(px(RING));
+            let seen = frame.measure(around, PAGE, p.focus);
+            assert_eq!(seen.is_ok(), focused, "{choice:?} ring: {seen:?}");
+            println!("{choice:?}, focused {focused}: outline {marked:.2}, ring {seen:?}");
+        }
+    }
+}

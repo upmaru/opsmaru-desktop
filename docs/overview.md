@@ -1,10 +1,43 @@
 # Read your local workspace
 
-The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+Macus opens on [Overview](#overview) and Omacus on [Now](#now-on-omacus).
+
+The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its state at the bottom. One header above the page has the System, Light and Dark choice. On Macus it also gives the page's title, the local workspace and target. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+
+## Now on Omacus
+
+**Now** says whether Omacus works on this computer. It replaces Overview and Connection there. The heading gives the situation, and the sentence below says what it means or what you can do.
+
+| Heading | This computer | Color | Meaning |
+| --- | --- | --- | --- |
+| Omacus is ready | Ready | Green | The service recently reached ExOS. |
+| Omacus is starting | Starting | Cyan | The service runs and has not finished checking ExOS. |
+| Omacus can't reach ExOS | Failed | Red | The service runs and answers, but cannot serve requests. |
+| Connecting to Omacus | Connecting | Cyan | Nothing has been verified yet. |
+| Checking Omacus again | Connecting | Cyan | The app closed the connection itself, for example while the window was hidden. |
+| Omacus isn't answering | Not answering | Amber | A verified connection was lost at the time shown. |
+| Omacus isn't running | Offline | Red | Nothing is listening. |
+| Omacus isn't responding | Offline | Red | Something is listening but did not answer in time. |
+| Omacus isn't set up | Not set up | Gray | This computer has no Omacus service. |
+| No access to Omacus | No access | Red | The service belongs to another account. |
+| Omacus can't be verified | Not verified | Red | Another program may be answering in its place. |
+| Omacus and this app don't match | Incompatible | Red | They use different versions of the connection. |
+| Omacus sent an unreadable reply | Incompatible | Red | Nothing from the reply is shown. |
+| This build can't connect to Omacus | Not checked | Gray | Nothing on this computer has been checked. |
+
+**ExOS host** shows the full ID that a verified service reported. When the connection is lost, the host and the last status stay under **Last known** until the service answers again. In every other case neither is shown. The time of loss uses your time zone and has a date if it was on another day.
+
+Now shows nothing else, because the service reports nothing else. **Ready does not mean that agents can work.** Now does not know about agents, instances, waiting requests or permissions, or why the service cannot reach ExOS. A service that is set up without a host looks the same as one that is not running.
+
+There is no button. The app looks again by itself after 1 to 30 seconds, and when the service starts. It cannot start the service or set it up.
+
+Below 640 px the sidebar folds to icons. Point at one to read its name. An outline marks the open page there. The app asks for at least 800 × 540, but a tiling window manager can make it smaller. Now remains usable down to 480 × 320.
+
+Focus starts on Now. Tab moves to the appearance choice. Page Up, Page Down, Home and End scroll. A change of situation is announced once.
 
 ## Overview
 
-**Runtime overview** on Macus and **Service overview** on Omacus show three readings from the same observation.
+**Runtime overview** on Macus shows three readings from the same observation.
 
 | Reading | How to interpret it |
 | --- | --- |
@@ -28,7 +61,7 @@ The Freshness reading repeats the state's color. In the sidebar only the icon ta
 
 ## Inspect
 
-**View connection** opens the same page as Connection in the sidebar. **View history** appears for a bound Macus workspace, even offline. Both cards fit side by side at 960 × 640 and stack at 800 × 540. A workspace that supports only status has one full-width card.
+**View connection** opens the same page as Connection in the sidebar. **View history** appears for a bound Macus workspace, even offline. Both cards fit side by side at 960 × 640 and stack at 800 × 540. Without access history there is one full-width card.
 
 Click a button or Tab to it and press Enter or Space. Focus brings the buttons into view. A solid outline marks the control that has keyboard focus. In the sidebar that can be a page other than the open one. Clicking a page shows no outline until you press a key. Up and Down switch pages from Overview and Connection. If history disappears while you use it, focus returns to Overview with an explanation.
 
@@ -81,8 +114,9 @@ Select an instance and choose **Open**, press Enter in the table or double-click
 | Part | What it shows |
 | --- | --- |
 | Summary | Project, type, status and image from the list. Start time, CPU use, memory and addresses from inside the instance. The first reading after a start has no CPU use. At most eight addresses are listed, with the number of the others. |
+| Agents | The coding agents among the processes. See [below](#coding-agents). |
 | Processes | Name, PID, CPU time, memory and start time. Each process is below its parent, in PID order, and always visible. There is no filter, sorting or collapsing. Indents stop after eight levels. Macus lists at most 4,096 processes, and the view says how many there are. |
-| Selected process | State, parent, working directory and command line. No other process shows its command line or directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
+| Selected process | State, parent, working directory and command line. No other process shows its command line, and only a coding agent also shows its directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
 
 Times are in UTC. A dash marks a missing value.
 
@@ -103,7 +137,31 @@ If the list is not current, the status is marked as last known. A reading does n
 
 **A replaced instance can go unnoticed.** Macus identifies an instance only by project and name. If another client deletes it and creates one with the same name while the connection is down or the window is hidden, the view continues with the new one. The same can happen while connected if Macus does not report the removal. The next reading then replaces everything shown.
 
-Opening moves focus to **Back to Instances** and announces the name, project and state. Later only changes of state are announced, not readings. Tab moves to the processes, then to **Show hidden values** and the command line, which scrolls with the arrow and page keys. If you lose access to workloads or select another installation, the view closes and the list page explains why.
+Opening moves focus to **Back to Instances** and announces the name, project and state. Later only changes of state are announced, not readings or agents that start or end. Tab moves to the agents if there are any, then to the processes, then to **Show hidden values** and the command line, which scrolls with the arrow and page keys. If you lose access to workloads or select another installation, the view closes and the list page explains why.
+
+#### Coding agents
+
+The view looks for Claude Code, Codex, pi, Gemini CLI, OpenCode, Aider, Amp and Goose, and lists them above the processes. **It finds them by program name. A listed agent's process exists. The app cannot tell whether it is working or waiting.** Finding them asks Macus for nothing more, and the Instances list shows nothing about agents.
+
+| Column | What it shows |
+| --- | --- |
+| Folder | The working directory, usually where the agent was started. It is a path in the instance, not on the Mac. A long one loses its start. Values that look like secrets are always hidden here, also while the details show them. |
+| Age | Time since the process started, by the clock of the Mac. It stops when the reading is no longer current. A dash means that the start is not known or is more than a minute in the future. |
+| CPU time, Memory | Of the agent's own process, without those it started. |
+| Processes below | All listed processes that it started, directly or not. |
+
+Four agents are in view, and the table scrolls to the others. Both tables share one selection. Selecting an agent selects its process and scrolls the process tree to it, with the processes it started below. Double-click or press Enter to go there. Every process stays in the tree, also when it is an agent.
+
+**No known agents** means that none of these eight was found in a current reading. It does not mean that nothing works in the instance. After the connection is lost, the agents stay as **Last known agents**, and without any the section goes away. If Macus does not list all processes, the section says that only those listed were checked.
+
+What it misses or gets wrong:
+
+- An agent that is not one of the eight, has another name, or runs inside an editor or another program.
+- Work in a shared background server, such as `codex app-server` or `opencode serve`. The server is only in the process tree, because its folder can be the wrong one.
+- Another program with the same name, such as the text editor `amp`. It is listed as the agent.
+- A short command such as `claude update` is listed while it runs.
+
+The rules follow packages, source code and documentation, and were not checked on real processes. See [the versions and rules](macus.md#coding-agents).
 
 ## Compare synthetic screens
 
@@ -113,9 +171,11 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 228 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 68 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 328 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 76 show each state of an [invented shell](macus.md#terminal-component) and the question before pasting several lines. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
+
+It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Shell` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

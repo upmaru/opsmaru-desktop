@@ -1,6 +1,10 @@
 //! Opt-in, offline rendering through GPUI's platform renderer. No screen capture.
+#[path = "../src/omacus.rs"]
+mod omacus;
 #[path = "../src/sample.rs"]
 mod sample;
+#[path = "../src/shell.rs"]
+mod shell;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
@@ -19,18 +23,22 @@ use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
 };
 
-struct Preview(Entity<Desktop<Workspace>>);
+struct Preview(Entity<Desktop<Workspace>>, Product);
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
+        let label = div().absolute();
+        let label = match self.1 {
+            // Between the pages and the local device, where the sidebar is
+            // empty on both platforms.
+            Product::Macus => label.left(px(20.)).bottom(px(92.)),
+            // Before the selector, where the header of Now is empty at every
+            // width.
+            Product::Omacus => label.right(px(296.)).top(px(18.)),
+        };
         div().size_full().relative().child(self.0.clone()).child(
-            div()
-                .absolute()
-                .left(px(20.))
-                // Between the pages and the local device, where the sidebar is
-                // empty on both platforms.
-                .bottom(px(92.))
+            label
                 .text_size(px(12.))
                 .text_color(rgb(p.text))
                 .child("SAMPLE DATA"),
@@ -130,6 +138,7 @@ impl Stage {
         );
         app.update(workspace_ui::initialize);
         let mut views = None;
+        let product = first.observation.product();
         let window = app
             .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
                 let workspace = cx.new(|cx| {
@@ -137,6 +146,7 @@ impl Stage {
                     view.receive(first, cx);
                     view.bind(window, cx, |_, _| {});
                     view.offer_instances(|| {}, |_| {}, cx);
+                    view.use_clock(sample::clock);
                     if let Some(installation) = installation {
                         view.present(installation, cx);
                     }
@@ -145,7 +155,7 @@ impl Stage {
                 let desktop =
                     cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
                 views = Some((workspace, desktop.clone()));
-                let preview = cx.new(|_| Preview(desktop));
+                let preview = cx.new(|_| Preview(desktop, product));
                 cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
             })
             .expect("Headless window")
@@ -178,6 +188,13 @@ impl Stage {
                 .unwrap();
             self.app.run_until_parked();
         }
+    }
+
+    fn activate(&mut self) {
+        self.app
+            .update_window(self.window, |_, w, _| w.activate_window())
+            .unwrap();
+        self.app.run_until_parked();
     }
 
     fn receive(&mut self, update: Update) {
@@ -255,6 +272,20 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         stage.press("tab enter");
         stage.save(out, &format!("Instance-values-{width}"));
 
+        // The last agent by keyboard, then its process in the tree.
+        let mut stage = open(web);
+        stage.press("enter");
+        stage.receive(update(Some(sample::opened(Scene::Agents, &key))));
+        // GPUI reports a change of focus, which scrolls the page, only in an
+        // active window.
+        stage.activate();
+        stage.press("tab down down");
+        stage.save(out, &format!("Instance-agent-selected-{width}"));
+        stage.press("end");
+        stage.save(out, &format!("Instance-agent-last-{width}"));
+        stage.press("up up up enter");
+        stage.save(out, &format!("Instance-agent-process-{width}"));
+
         let mut stage = open(vm);
         stage.press("enter");
         for (name, scene) in [
@@ -268,6 +299,121 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// The Terminal page in the space that the review gives it.
+struct ShellPreview(Entity<shell::Shell>);
+
+impl Render for ShellPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette(cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(p.canvas))
+            .text_color(rgb(p.text))
+            .child(
+                div()
+                    .px_4()
+                    .py_3()
+                    .bg(rgb(p.sidebar))
+                    .text_size(px(12.))
+                    .child(format!("SAMPLE DATA · {}", self.0.read(cx).scene())),
+            )
+            .child(div().flex_1().min_h_0().child(self.0.clone()))
+    }
+}
+
+/// Every state of a shell, then the question before pasting lines.
+fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    for (width, height) in SIZES {
+        let mut app = HeadlessAppContext::with_platform(
+            text.clone(),
+            Arc::new(workspace_ui::assets::Source),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        app.update(|cx| {
+            workspace_ui::initialize(cx);
+            terminal::init(cx);
+        });
+        let mut views = None;
+        let window: AnyWindowHandle = app
+            .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
+                let shell = cx.new(|cx| shell::Shell::new(window, cx));
+                let preview = cx.new(|_| ShellPreview(shell.clone()));
+                let layout = WindowLayout::Toolbar;
+                let desktop = cx.new(|cx| Desktop::new(preview, layout, window, cx));
+                views = Some((shell, desktop.clone()));
+                cx.new(|cx| gpui_kit::base::Root::new(desktop, window, cx))
+            })
+            .expect("Headless window")
+            .into();
+        let (shell, desktop) = views.unwrap();
+        // New characters are drawn over a few updates.
+        let draw = |app: &mut HeadlessAppContext| {
+            for _ in 0..12 {
+                app.run_until_parked();
+                app.update_window(window, |_, w, cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                })
+                .unwrap();
+            }
+        };
+        let save = |app: &mut HeadlessAppContext, name: &str| {
+            for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
+                app.update_window(window, |_, w, cx| {
+                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+                })
+                .unwrap();
+                draw(app);
+                app.capture_screenshot(window)
+                    .expect("GPUI renderer")
+                    .save(out.join(format!("{name}-{width}-{label}.png")))
+                    .expect("Write synthetic frame");
+            }
+        };
+        let next = |app: &mut HeadlessAppContext| {
+            app.update_window(window, |_, w, cx| {
+                shell.update(cx, |shell, cx| shell.next(w, cx));
+            })
+            .unwrap();
+            draw(app);
+        };
+        for (name, _) in shell::SCENES {
+            save(&mut app, name);
+            next(&mut app);
+        }
+        next(&mut app);
+        next(&mut app);
+        app.update_window(window, |_, w, cx| {
+            let lines = "sample-one --first\nsample-two --second\nsample-three\n";
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(lines.into()));
+            shell.update(cx, |shell, cx| shell.focus_terminal(w, cx));
+            w.draw(cx).clear(cx);
+            w.dispatch_keystroke(Keystroke::parse("cmd-v").unwrap(), cx);
+        })
+        .unwrap();
+        save(&mut app, "ShellPaste");
+    }
+}
+
+/// Now in every situation, also in a narrow tile. The last keys show what does
+/// not fit there at first.
+fn now(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    for (width, height) in [SIZES[0], SIZES[1], (480, 320)] {
+        for (name, scenario) in omacus::SCENARIOS {
+            let first = omacus::sample(scenario);
+            let mut stage = Stage::open(text.clone(), (width, height), first, None);
+            stage.press("");
+            stage.save(out, &format!("Omacus-{name}-{width}"));
+            if width == 480 && matches!(name, "Lost" | "LostEarlier" | "LongHost") {
+                stage.press("end");
+                stage.save(out, &format!("Omacus-{name}-end-{width}"));
+            }
+        }
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -275,13 +421,25 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
+    // `Omacus`, `Instance`, `Shell` or a scenario of Macus. Everything without a name.
+    let only = std::env::args().nth(2);
+    let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
-    instances(&out, &text);
+    if wanted("Omacus") {
+        now(&out, &text);
+    }
+    if wanted("Instance") {
+        instances(&out, &text);
+    }
+    if wanted("Shell") {
+        shells(&out, &text);
+    }
     use sample::Scenario::*;
     let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
         .into_iter()
-        .chain([("Connecting", None), ("LongNames", None)]);
+        .chain([("Connecting", None), ("LongNames", None)])
+        .filter(|(name, _)| wanted(name));
     for (name, scenario) in states {
         let long = name == "LongNames";
         let update = || match scenario {

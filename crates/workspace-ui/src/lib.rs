@@ -10,8 +10,6 @@ mod instances;
 mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
-// The Now screen follows in its own change and removes this.
-#[cfg_attr(not(test), expect(dead_code))]
 mod now;
 mod panel;
 pub mod theme;
@@ -155,7 +153,20 @@ fn label(page: Page) -> &'static str {
         Page::Instances => "Instances",
         Page::Connection => "Connection",
         Page::History => "Access history",
+        Page::Now => "Now",
     }
+}
+
+fn home(product: Product) -> Page {
+    match product {
+        Product::Macus => Page::Overview,
+        Product::Omacus => Page::Now,
+    }
+}
+
+/// Every product has one, so its coming and going needs no explanation.
+fn first(page: Page) -> bool {
+    [Product::Macus, Product::Omacus].map(home).contains(&page)
 }
 
 /// Tells an adapter whether the window is visible, and the open page.
@@ -165,9 +176,10 @@ pub struct Workspace {
     observation: Observation,
     page: Page,
     /// One for each `Page`, in its order.
-    focus: [FocusHandle; 4],
+    focus: [FocusHandle; 5],
     inspect: [FocusHandle; 2],
     detail: String,
+    now: now::Now,
     history: history::History,
     instances: instances::List,
     /// The adapter, and the one product it observes.
@@ -190,6 +202,8 @@ pub struct Workspace {
     /// target is compared with this rather than with the previous update.
     identity: Option<(String, String)>,
     check_focus: FocusHandle,
+    /// Tells how long ago an agent started.
+    clock: fn() -> std::time::SystemTime,
 }
 
 impl Workspace {
@@ -206,15 +220,17 @@ impl Workspace {
             })
             .detach();
         }
-        window.focus(&focus[Page::Overview as usize], cx);
+        let page = home(observation.product());
+        window.focus(&focus[page as usize], cx);
         let identity = identity(&observation);
         Self {
             inspect,
             identity,
             observation,
-            page: Page::Overview,
+            page,
             focus,
             detail: String::new(),
+            now: Default::default(),
             history: history::History::default(),
             instances: instances::List::new(cx),
             observe: None,
@@ -226,7 +242,13 @@ impl Workspace {
             embedded: false,
             check: Default::default(),
             check_focus,
+            clock: std::time::SystemTime::now,
         }
+    }
+
+    /// Count ages to another time than now, for data that has its own.
+    pub fn use_clock(&mut self, clock: fn() -> std::time::SystemTime) {
+        self.clock = clock;
     }
 
     /// Place the workspace below another toolbar, as the design review does.
@@ -279,14 +301,16 @@ impl Workspace {
 
     // The Mac adapter can present saved history even without a live join.
     // Snapshot.access_history only describes the last verified scope.
-    fn pages(&self) -> &'static [Page] {
+    fn pages(&self) -> Vec<Page> {
         use Page::*;
-        if self.observation.product() != Product::Macus || self.observe.is_none() {
-            &[Overview, Connection]
+        if self.observation.product() == Product::Omacus {
+            self.now.pages(&self.observation, self.observe.is_some())
+        } else if self.observe.is_none() {
+            vec![Overview, Connection]
         } else if self.instances.actions.is_some() {
-            &[Overview, Instances, Connection, History]
+            vec![Overview, Instances, Connection, History]
         } else {
-            &[Overview, Connection, History]
+            vec![Overview, Connection, History]
         }
     }
 
@@ -295,9 +319,8 @@ impl Workspace {
     }
 
     fn title(&self) -> String {
-        match (self.page, self.observation.product()) {
-            (Page::Overview, Product::Macus) => "Runtime overview".into(),
-            (Page::Overview, Product::Omacus) => "Service overview".into(),
+        match self.page {
+            Page::Overview => "Runtime overview".into(),
             _ => match &self.instances.opened {
                 Some(instance) => instance.title(),
                 None => label(self.page).into(),
@@ -368,13 +391,18 @@ impl Workspace {
         {
             self.history = history::History::default();
             self.instances.clear();
-            self.removed = (!self.pages().contains(&self.page)).then_some(self.page);
-            if self.removed.is_some() {
-                self.page = Page::Overview;
-            }
-            if product_changed {
-                self.interest();
-            }
+            self.removed = None;
+        }
+        let pages = self.pages();
+        self.removed = self.removed.filter(|page| !pages.contains(page));
+        let gone = !pages.contains(&self.page);
+        if gone {
+            self.removed = Some(self.page).filter(|page| !first(*page));
+            self.page = home(self.observation.product());
+            self.scroll.set_offset(Default::default());
+        }
+        if gone || product_changed {
+            self.interest();
         }
         cx.notify();
     }
@@ -412,6 +440,9 @@ impl Workspace {
     /// Open the page `step` places further in the sidebar, around its ends.
     fn step(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let pages = self.pages();
+        if pages.len() < 2 {
+            return;
+        }
         let open = pages.iter().position(|p| *p == self.page).unwrap_or(0);
         let next = (open as isize + step).rem_euclid(pages.len() as isize);
         self.select(pages[next as usize], window, cx);
@@ -432,13 +463,17 @@ impl Workspace {
         let focused = |handles: &[FocusHandle]| handles.iter().any(|h| h.is_focused(window));
         let content_gone = focused(&self.page_focus) && !focused(&self.page_handles(window, cx));
         let pages = self.pages();
-        let page_gone = [Page::Instances, Page::History].into_iter().find(|page| {
+        use Page::*;
+        let every = [Overview, Now, Instances, Connection, History];
+        let page_gone = every.into_iter().find(|page| {
             !pages.contains(page)
                 && (self.focus(*page).is_focused(window)
                     || *page == Page::History && self.inspect[1].is_focused(window))
         });
-        if page_gone.is_some() {
-            self.removed = page_gone;
+        if let Some(page) = page_gone {
+            if !first(page) {
+                self.removed = page_gone;
+            }
             self.scroll.set_offset(Default::default());
         }
         if content_gone || page_gone.is_some() {
@@ -459,6 +494,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_focus(window, cx);
+        self.follow_now(cx);
         let p = palette(cx);
         let status = panel::Status::new(&self.observation, p);
         let connection = self.observation.connection();
@@ -466,6 +502,9 @@ impl Render for Workspace {
         let (content, announcement) = if self.page == Page::Instances {
             let (panel, announcement) = self.instances_panel(&status, window, cx);
             (Some(panel), announcement)
+        } else if self.page == Page::Now {
+            let panel = self.now_panel(p).into_any_element();
+            (Some(panel), self.now.said())
         } else if self.page != Page::History {
             let panel = self.panel(&status, p, cx).into_any_element();
             (Some(panel), self.announcement(&status))
@@ -526,6 +565,13 @@ impl Render for Workspace {
                     "[" => command,
                     _ => false,
                 };
+                if key.key == "escape"
+                    && let Some(open) = &mut this.instances.opened
+                    && open.clear_from_agents(window, cx)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
                 if opened && back {
                     this.close_instance(window, cx);
                     cx.stop_propagation();
@@ -536,6 +582,14 @@ impl Render for Workspace {
                     && let Some(row) = this.instances.focused_row(window, cx)
                 {
                     this.open_instance(row, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key.key == "enter"
+                    && let Some(open) = &this.instances.opened
+                    && open.agents_focused(window, cx)
+                {
+                    open.go_to_process(window, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -570,7 +624,7 @@ impl Render for Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .child(self.navigation(&status, cx))
+            .child(self.navigation(&status, window, cx))
             .child(
                 div()
                     .flex()

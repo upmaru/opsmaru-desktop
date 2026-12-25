@@ -10,8 +10,10 @@ workspace = json.loads(subprocess.check_output([
 # Live adapters must be separate crates on the production side only.
 allowed = {
     "observation": set(),
+    # The terminal draws and takes keys. It opens no connection.
+    "terminal": {"alacritty_terminal", "async-channel", "gpui-kit", "memchr", "unicode-width"},
     "workspace-ui": {"gpui-kit", "jiff", "observation"},
-    "design-review": {"gpui-kit", "observation", "workspace-ui"},
+    "design-review": {"gpui-kit", "observation", "terminal", "workspace-ui"},
 }
 for package in workspace["packages"]:
     name = package["name"]
@@ -48,11 +50,16 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
+# Nothing opens a shell yet, so neither desktop has a terminal. Later only the
+# Mac's gets one.
+linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
+if linked & {"terminal", "alacritty_terminal"}:
+    raise SystemExit("Production links the terminal")
+
 # Libraries can log what they receive, and process details must reach no log.
 # Without a logger nothing is written, so production must not install one.
 loggers = {"env_logger", "fern", "flexi_logger", "log4rs", "oslog", "pretty_env_logger",
            "simple_logger", "simplelog", "stderrlog", "tracing-log", "tracing-subscriber"}
-linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
 if linked & loggers:
     raise SystemExit(f"Production depends on a logger: {sorted(linked & loggers)}")
 for source in Path(workspace["workspace_root"]).glob("crates/*/src/**/*.rs"):
@@ -100,6 +107,20 @@ for marker in (b"snapshot_too_large", b"agent_unavailable"):
 marker = b"/run/omacus"
 if marker in review or (marker in production) == mac:
     raise SystemExit("Owner socket in wrong binary")
+# Only the Linux desktop reads the Omarchy theme, and only its own crate has the
+# reader. The shared views get colors, whoever supplies them.
+marker = b".local/state/omarchy"
+if marker in review or (marker in production) == mac:
+    raise SystemExit("Omarchy theme reader in wrong binary")
+reader = Path(workspace["workspace_root"]) / "crates/desktop/src"
+for source in Path(workspace["workspace_root"]).glob("crates/*/**/*.rs"):
+    if reader not in source.parents and any(
+            path in source.read_text() for path in ("state/omarchy", "colors.toml")):
+        raise SystemExit(f"Omarchy theme file named in {source}")
+desktop = next(p for p in workspace["packages"] if p["name"] == "opsmaru-desktop")
+watchers = [d for d in desktop["dependencies"] if d["name"] == "notify"]
+if len(watchers) != 1 or watchers[0]["target"] != 'cfg(target_os = "linux")':
+    raise SystemExit("The file watcher of the desktop must be a Linux-only dependency")
 for name, executable in (("desktop", production), ("review", review)):
     for marker in (b"Appearance", b"icons/check.svg"):
         if marker not in executable:
@@ -113,9 +134,13 @@ for name, executable in (("desktop", production), ("review", review)):
     if (record.parent / "mark.svg").read_bytes() not in executable:
         raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
-               b"sample-worker", b"sample-backup"):
+               b"sample-worker", b"sample-backup", b"/srv/sample-shop", b"/srv/token=example-six",
+               b"sample-monitor", b"This session is invented."):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
+# The invented hosts of the Omacus scenarios.
+if b"exos-sample-" not in review or b"exos-sample-" in production:
+    raise SystemExit("Omacus sample misplaced")
 for marker in (b"local-cli.token", b"endpoint.json", b"runtime.sock", b"incus.sock"):
     if marker in review:
         raise SystemExit(f"Product path in review: {marker!r}")

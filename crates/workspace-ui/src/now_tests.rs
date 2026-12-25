@@ -6,7 +6,7 @@ use observation::{
 use std::time::SystemTime;
 
 /// Two hours ahead of UTC, so a time in the wrong zone is noticed.
-fn local(day: i8, hour: i8, minute: i8) -> ZonedDateTime {
+pub(super) fn local(day: i8, hour: i8, minute: i8) -> ZonedDateTime {
     let zone = TimeZone::posix("<+02>-2").unwrap();
     date(2026, 12, day)
         .at(hour, minute, 0, 0)
@@ -14,11 +14,11 @@ fn local(day: i8, hour: i8, minute: i8) -> ZonedDateTime {
         .unwrap()
 }
 
-fn instant(at: &ZonedDateTime) -> SystemTime {
+pub(super) fn instant(at: &ZonedDateTime) -> SystemTime {
     at.timestamp().try_into().unwrap()
 }
 
-fn status(health: Health) -> Event {
+pub(super) fn status(health: Health) -> Event {
     Event::Authenticated(Snapshot {
         principal: "omacus-owner".into(),
         target: "exos-example-1".into(),
@@ -29,7 +29,7 @@ fn status(health: Health) -> Event {
 }
 
 /// Each event ends one attempt, all at 14:02 local time.
-fn after(events: Vec<Event>) -> Observation {
+pub(super) fn after(events: Vec<Event>) -> Observation {
     let mut obs = Observation::new(Product::Omacus, "Default");
     for event in events {
         let generation = obs.begin();
@@ -39,7 +39,7 @@ fn after(events: Vec<Event>) -> Observation {
 }
 
 /// Every situation as the plan words it.
-fn rows() -> Vec<(Observation, &'static str, &'static str, &'static str)> {
+pub(super) fn rows() -> Vec<(Observation, &'static str, &'static str, &'static str)> {
     let mut connecting = Observation::new(Product::Omacus, "Default");
     connecting.begin();
     vec![
@@ -198,6 +198,11 @@ fn what_the_contract_cannot_report_still_has_words() {
         ),
         (vec![Event::Outdated], Connection::Outdated, Unreadable),
         (vec![status(Health::Stopped)], Connection::Live, Unreadable),
+        (
+            vec![status(Health::Stopped), Event::Offline],
+            Connection::Stale,
+            Unreadable,
+        ),
     ] {
         let obs = after(events);
         assert_eq!(obs.connection(), connection);
@@ -205,12 +210,7 @@ fn what_the_contract_cannot_report_still_has_words() {
     }
     // Every health reads the same once the connection is lost, or while the
     // client looks again.
-    for health in [
-        Health::Ready,
-        Health::Starting,
-        Health::Failed,
-        Health::Stopped,
-    ] {
+    for health in [Health::Ready, Health::Starting, Health::Failed] {
         for (end, stale) in [
             (Event::Rechecking, Checking),
             (Event::Offline, Lost(instant(&local(24, 14, 2)))),

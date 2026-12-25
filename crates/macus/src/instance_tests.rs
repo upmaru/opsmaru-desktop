@@ -480,16 +480,23 @@ async fn an_instance_is_watched_only_while_it_shows() {
     .await;
 }
 
+/// Leave the view and return before the driver looks. It runs on its own
+/// thread and could see two separate calls one by one.
+fn blink(client: &Client, visible: bool, page: Page) {
+    client.0.send_modify(|interest| {
+        assert!(interest.show(visible, page));
+        assert!(interest.show(true, Page::Instances));
+    });
+}
+
 #[tokio::test]
 async fn a_view_left_for_a_moment_starts_over() {
     bounded(async {
         let mut s = session().await;
         respond(&mut s.ws, "snapshot").await;
         opened(&s.updates, LIVE).await;
-        // The driver sees only the last of these.
         for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
-            s.client.window(visible, page);
-            s.client.window(true, Page::Instances);
+            blink(&s.client, visible, page);
             frame(&mut s.ws, "phx_leave").await;
             let shown = opened(&s.updates, WAITING).await;
             assert!(shown.reading.is_none());
@@ -502,10 +509,41 @@ async fn a_view_left_for_a_moment_starts_over() {
         frame(&mut s.ws, "phx_leave").await;
         opened(&s.updates, ReadingState::Gone).await;
         list(&mut s.ws, "upsert", "Running").await;
-        s.client.window(false, Page::Instances);
-        s.client.window(true, Page::Instances);
+        blink(&s.client, false, Page::Instances);
         s.ws.silent().await;
         opened(&s.updates, ReadingState::Gone).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_connection_that_ends_out_of_sight_interrupts_nothing() {
+    bounded(async {
+        // Without the menu, a hidden window ends the connection. Behind
+        // another page it can be lost.
+        for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
+            let mut s = session().await;
+            respond(&mut s.ws, "snapshot").await;
+            opened(&s.updates, LIVE).await;
+            s.client.window(visible, page);
+            let left = until(&s.updates, |u| u.opened.is_none()).await;
+            drop(s.ws);
+            // A hidden window can say both in one update.
+            if left.observation.connection() != Connection::Stale {
+                crate::tests::until(&s.updates, Connection::Stale).await;
+            }
+            s.client.window(true, Page::Instances);
+            let mut ws = admit(&s.peer).await;
+            // Nothing was read since the owner returned.
+            let update = until(&s.updates, |u| {
+                u.opened.is_some() && u.observation.connection() == Connection::Live
+            })
+            .await;
+            assert_eq!(update.opened.unwrap().state, WAITING, "{page:?}");
+            answer(&mut ws, "list").await;
+            respond(&mut ws, "snapshot").await;
+            opened(&s.updates, LIVE).await;
+        }
     })
     .await;
 }
@@ -1197,13 +1235,18 @@ fn process_details_appear_in_no_message_output_or_file() {
 }
 
 /// The largest message with as many processes as Macus lists, as a frame.
-fn largest(join: &Value, cpu: f64) -> String {
+fn largest(join: &Value, cpu: f64, agents: usize) -> String {
+    let every = 4_096_usize.checked_div(agents).unwrap_or(usize::MAX);
+    let program = |pid: usize| match pid.is_multiple_of(every) && pid / every <= agents {
+        true => "claude",
+        false => "sample-task",
+    };
     let frame = |padding: usize| {
         let processes: Vec<_> = (1..=4_096)
             .map(|pid| {
                 json!({
                     "pid": pid, "ppid": pid / 2, "name": "sample-task", "state": "S",
-                    "args": ["sample-task", "--token", "example-one", "x".repeat(padding)],
+                    "args": [program(pid), "--token", "example-one", "x".repeat(padding)],
                     "cwd": "/srv/sample", "started_at": 1_700_000_000 + pid,
                     "cpu_s": cpu, "rss": 1_048_576
                 })
@@ -1223,13 +1266,15 @@ fn largest(join: &Value, cpu: f64) -> String {
 }
 
 /// Half of task 4.2, with the example `processes` of `workspace-ui`. Run it in
-/// a release build. The client reads on its own thread.
+/// a release build. The client reads on its own thread. `OPSMARU_AGENTS` is how
+/// many of the processes are coding agents.
 #[tokio::test]
 #[ignore = "takes ten minutes"]
 async fn the_largest_readings_for_ten_minutes() {
     let mut s = session().await;
     let join = respond(&mut s.ws, "pending").await;
-    let frames = [largest(&join, 1.), largest(&join, 2.)];
+    let agents = std::env::var("OPSMARU_AGENTS").map_or(0, |n| n.parse().unwrap());
+    let frames = [1., 2.].map(|cpu| largest(&join, cpu, agents));
     let start = Instant::now();
     let mut times = vec![];
     for i in 0..300 {
@@ -1250,7 +1295,9 @@ async fn the_largest_readings_for_ten_minutes() {
         });
         let (_, update) = tokio::join!(s.ws.offer(frame), receive);
         times.push(sent.elapsed());
-        assert_eq!(update.opened.unwrap().reading.unwrap().rows().len(), 4_096);
+        let reading = update.opened.unwrap().reading.unwrap();
+        assert_eq!(reading.rows().len(), 4_096);
+        assert_eq!(reading.agents().len(), agents);
         if i % 30 == 29 {
             println!("{} s: {} MiB", start.elapsed().as_secs(), resident());
         }
