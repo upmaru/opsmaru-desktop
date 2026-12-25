@@ -1,7 +1,10 @@
 //! Pure state for a single selected installation. Adapters authenticate their own
 //! transport and translate product responses into this internal contract.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    sync::{Arc, OnceLock},
+    time::SystemTime,
+};
 
 mod agents;
 mod instances;
@@ -43,6 +46,34 @@ pub enum Connection {
     Stale,
 }
 
+/// Why there is no connection, from an adapter that can tell. Each reason
+/// belongs to one connection state. The view owns the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Offline. The service is set up, but nothing listens.
+    NotRunning,
+    /// Offline. The service did not answer in time, or the connection ended.
+    NoResponse,
+    /// Denied. The service refused this account.
+    NotOwner,
+    /// Denied. The other end may not be the service.
+    NotVerified,
+    /// Incompatible. The service speaks another version.
+    Version,
+    /// Incompatible. A reply does not follow the contract.
+    Reply,
+}
+
+/// Why the retained snapshot is stale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stale {
+    /// The client ended the connection itself, and its next attempt has not
+    /// ended yet.
+    Rechecking,
+    /// The connection was lost at this time, by this computer's clock.
+    Lost(SystemTime),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Freshness {
     Unavailable,
@@ -78,6 +109,11 @@ pub enum Event {
     Denied,
     Incompatible,
     Outdated,
+    /// The connection or the attempt ended for this reason. The events above
+    /// say the same without one.
+    Ended(Reason),
+    /// The client ended the connection itself and will look again.
+    Rechecking,
     Authenticated(Snapshot),
 }
 
@@ -93,7 +129,10 @@ pub struct Observation {
     installation: String,
     active: Option<Generation>,
     connection: Connection,
+    reason: Option<Reason>,
     snapshot: Option<Snapshot>,
+    /// Only set while the snapshot is retained without a connection.
+    lost: Option<SystemTime>,
 }
 
 impl Observation {
@@ -103,7 +142,9 @@ impl Observation {
             installation: installation.into(),
             active: None,
             connection: Connection::Unsupported,
+            reason: None,
             snapshot: None,
+            lost: None,
         }
     }
 
@@ -117,6 +158,18 @@ impl Observation {
 
     pub fn connection(&self) -> Connection {
         self.connection
+    }
+
+    /// Why the last connection or attempt ended. None while connected, and
+    /// from an adapter that gives no reason.
+    pub fn reason(&self) -> Option<Reason> {
+        self.reason
+    }
+
+    /// None unless the connection is stale.
+    pub fn stale(&self) -> Option<Stale> {
+        (self.connection == Connection::Stale)
+            .then(|| self.lost.map_or(Stale::Rechecking, Stale::Lost))
     }
 
     pub fn snapshot(&self) -> Option<&Snapshot> {
@@ -138,27 +191,47 @@ impl Observation {
     }
 
     /// Start a connection or retry for the same selection. Reconnecting alone
-    /// never makes the retained snapshot current.
+    /// never makes the retained snapshot current, and keeps the time at which
+    /// the connection was lost.
     pub fn begin(&mut self) -> Generation {
         let generation = Generation(Arc::new(()));
         self.active = Some(generation.clone());
+        self.pending();
+        generation
+    }
+
+    fn pending(&mut self) {
         self.connection = if self.snapshot.is_some() {
             Connection::Stale
         } else {
+            self.reason = None;
             Connection::Connecting
         };
-        generation
     }
 
     /// Call before tearing down the transport or cancelling outstanding reads.
     pub fn cancel(&mut self) {
-        self.clear(Connection::Offline);
+        self.clear(Connection::Offline, None);
     }
 
-    fn clear(&mut self, connection: Connection) {
+    fn clear(&mut self, connection: Connection, reason: Option<Reason>) {
         self.active = None;
         self.snapshot = None;
+        self.lost = None;
         self.connection = connection;
+        self.reason = reason;
+    }
+
+    /// Keep the snapshot, marked stale. A failed retry is not another loss.
+    fn interrupt(&mut self, reason: Option<Reason>, now: SystemTime) {
+        self.active = None;
+        self.reason = reason;
+        self.connection = if self.snapshot.is_some() {
+            self.lost.get_or_insert(now);
+            Connection::Stale
+        } else {
+            Connection::Offline
+        };
     }
 
     pub fn is_current(&self, generation: &Generation) -> bool {
@@ -170,34 +243,48 @@ impl Observation {
     /// Returns false for obsolete work. Ended connections cannot present new
     /// results, even if an already queued callback runs after disconnection.
     pub fn apply(&mut self, generation: &Generation, event: Event) -> bool {
+        self.apply_at(generation, event, SystemTime::now())
+    }
+
+    /// The same for an event at a given time.
+    pub fn apply_at(&mut self, generation: &Generation, event: Event, now: SystemTime) -> bool {
         if !self.is_current(generation) {
             return false;
         }
         match event {
-            Event::Missing => self.clear(Connection::Missing),
-            Event::Denied => self.clear(Connection::Denied),
-            Event::Incompatible => self.clear(Connection::Incompatible),
-            Event::Outdated => self.clear(Connection::Outdated),
-            Event::Offline => {
+            Event::Missing => self.clear(Connection::Missing, None),
+            Event::Denied => self.clear(Connection::Denied, None),
+            Event::Incompatible => self.clear(Connection::Incompatible, None),
+            Event::Outdated => self.clear(Connection::Outdated, None),
+            Event::Offline => self.interrupt(None, now),
+            Event::Ended(reason) => match reason {
+                Reason::NotRunning | Reason::NoResponse => self.interrupt(Some(reason), now),
+                Reason::NotOwner | Reason::NotVerified => {
+                    self.clear(Connection::Denied, Some(reason));
+                }
+                Reason::Version | Reason::Reply => {
+                    self.clear(Connection::Incompatible, Some(reason));
+                }
+            },
+            // A connection that was lost before this stays lost.
+            Event::Rechecking => {
                 self.active = None;
-                self.connection = if self.snapshot.is_some() {
-                    Connection::Stale
-                } else {
-                    Connection::Offline
-                };
+                self.pending();
             }
             Event::Authenticated(next) => {
                 if next.protocol != PROTOCOL {
-                    self.clear(Connection::Incompatible);
+                    self.clear(Connection::Incompatible, None);
                 } else if next.principal.trim().is_empty()
                     || next.target.trim().is_empty()
                     || self.snapshot.as_ref().is_some_and(|old| {
                         old.principal != next.principal || old.target != next.target
                     })
                 {
-                    self.clear(Connection::Denied);
+                    self.clear(Connection::Denied, None);
                 } else {
                     self.snapshot = Some(next);
+                    self.lost = None;
+                    self.reason = None;
                     self.connection = Connection::Live;
                 }
             }
@@ -434,5 +521,125 @@ mod tests {
         assert_eq!(obs.connection(), Connection::Incompatible);
         assert!(obs.snapshot().is_none());
         assert!(!obs.is_current(&generation));
+    }
+
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn each_reason_belongs_to_one_connection() {
+        use Reason::*;
+        for (reason, connection) in [
+            (NotRunning, Connection::Offline),
+            (NoResponse, Connection::Offline),
+            (NotOwner, Connection::Denied),
+            (NotVerified, Connection::Denied),
+            (Version, Connection::Incompatible),
+            (Reply, Connection::Incompatible),
+        ] {
+            let mut obs = Observation::new(Product::Omacus, "A");
+            let first = obs.begin();
+            assert!(obs.apply(&first, Event::Ended(reason)));
+            assert_eq!((obs.connection(), obs.reason()), (connection, Some(reason)));
+            assert_eq!(obs.stale(), None);
+            // The next attempt starts without it.
+            obs.begin();
+            assert_eq!(obs.connection(), Connection::Connecting);
+            assert_eq!(obs.reason(), None);
+
+            // Only an unreachable service leaves the snapshot in place.
+            let (mut obs, generation) = live();
+            assert_eq!((obs.reason(), obs.stale()), (None, None));
+            assert!(obs.apply_at(&generation, Event::Ended(reason), at(1)));
+            assert_eq!(obs.reason(), Some(reason));
+            let kept = connection == Connection::Offline;
+            assert_eq!(obs.snapshot().is_some(), kept);
+            assert_eq!(obs.stale(), kept.then_some(Stale::Lost(at(1))));
+            assert!(kept || obs.connection() == connection);
+        }
+        // Without a reason from the adapter there is none to show.
+        for event in [Event::Offline, Event::Denied, Event::Incompatible] {
+            let (mut obs, generation) = live();
+            obs.apply(&generation, event);
+            assert_eq!(obs.reason(), None);
+        }
+    }
+
+    #[test]
+    fn the_time_of_loss_survives_retries_and_goes_with_the_status() {
+        let lost = || {
+            let (mut obs, generation) = live();
+            obs.apply_at(&generation, Event::Ended(Reason::NoResponse), at(1));
+            // A late reply sets neither the reason nor the time.
+            for event in [
+                Event::Ended(Reason::NotRunning),
+                Event::Ended(Reason::NotOwner),
+                Event::Rechecking,
+                Event::Authenticated(snapshot(Health::Ready)),
+            ] {
+                assert!(!obs.apply_at(&generation, event, at(2)));
+            }
+            assert_eq!(obs.reason(), Some(Reason::NoResponse));
+            assert_eq!(obs.stale(), Some(Stale::Lost(at(1))));
+            for (second, reason) in [(3, Reason::NotRunning), (4, Reason::NoResponse)] {
+                let retry = obs.begin();
+                assert_eq!(obs.stale(), Some(Stale::Lost(at(1))));
+                assert!(obs.apply_at(&retry, Event::Ended(reason), at(second)));
+                assert_eq!(obs.stale(), Some(Stale::Lost(at(1))));
+                assert_eq!(obs.reason(), Some(reason));
+            }
+            obs
+        };
+        for event in [
+            Event::Missing,
+            Event::Outdated,
+            Event::Ended(Reason::NotOwner),
+            Event::Ended(Reason::Reply),
+            Event::Authenticated(snapshot(Health::Ready)),
+            // Another target.
+            Event::Authenticated(Snapshot {
+                target: "other".into(),
+                ..snapshot(Health::Ready)
+            }),
+        ] {
+            let mut obs = lost();
+            let next = obs.begin();
+            assert!(obs.apply_at(&next, event, at(5)));
+            assert_eq!(obs.stale(), None);
+            // Nor does it come back with the next status that is lost.
+            let next = obs.begin();
+            obs.apply(&next, Event::Authenticated(snapshot(Health::Ready)));
+            obs.apply_at(&next, Event::Offline, at(6));
+            assert_eq!(obs.stale(), Some(Stale::Lost(at(6))));
+        }
+        let mut obs = lost();
+        obs.cancel();
+        assert_eq!((obs.stale(), obs.reason()), (None, None));
+    }
+
+    #[test]
+    fn a_connection_the_client_ended_is_not_lost_until_an_attempt_fails() {
+        let (mut obs, generation) = live();
+        assert!(obs.apply_at(&generation, Event::Rechecking, at(1)));
+        assert_eq!(obs.connection(), Connection::Stale);
+        assert_eq!(obs.stale(), Some(Stale::Rechecking));
+        assert!(!obs.is_current(&generation));
+        let next = obs.begin();
+        assert_eq!(obs.stale(), Some(Stale::Rechecking));
+        obs.apply_at(&next, Event::Ended(Reason::NoResponse), at(2));
+        assert_eq!(obs.stale(), Some(Stale::Lost(at(2))));
+
+        // Looking again does not make a lost connection less lost.
+        let next = obs.begin();
+        obs.apply_at(&next, Event::Rechecking, at(3));
+        assert_eq!(obs.stale(), Some(Stale::Lost(at(2))));
+
+        // Without a snapshot nothing is stale.
+        let mut obs = Observation::new(Product::Omacus, "A");
+        let first = obs.begin();
+        assert!(obs.apply(&first, Event::Rechecking));
+        assert_eq!(obs.connection(), Connection::Connecting);
+        assert_eq!(obs.stale(), None);
     }
 }

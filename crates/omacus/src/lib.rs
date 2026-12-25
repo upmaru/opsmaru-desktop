@@ -12,7 +12,8 @@ mod socket_tests;
 pub use socket::start;
 
 use observation::{
-    Connection as State, Event, Health, Observation, PROTOCOL, Product, Snapshot, Update,
+    Connection as State, Event, Health, Observation, PROTOCOL, Product, Reason, Snapshot, Stale,
+    Update,
 };
 use std::{future::Future, ops::RangeInclusive, time::Duration};
 use tokio::{
@@ -151,7 +152,13 @@ struct Driver<S: Service> {
     retry: u64,
 }
 
-type Shown = (State, Option<Snapshot>, String);
+type Shown = (
+    State,
+    Option<Reason>,
+    Option<Stale>,
+    Option<Snapshot>,
+    String,
+);
 
 impl<S: Service> Driver<S> {
     async fn run(mut self) {
@@ -165,14 +172,20 @@ impl<S: Service> Driver<S> {
                 End::Released => return,
                 End::Hidden | End::Changed => {
                     if self.obs.snapshot().is_some() {
-                        self.interrupt("");
+                        self.apply(Event::Rechecking);
+                        self.publish("");
                     }
                 }
                 End::Failed(failure @ (Failure::Closed | Failure::Stopped)) => {
-                    self.interrupt(match failure {
-                        Failure::Stopped => "The Omacus service is not running",
-                        _ => "Waiting for the Omacus service",
-                    });
+                    let (reason, why) = match failure {
+                        Failure::Stopped => {
+                            (Reason::NotRunning, "The Omacus service is not running")
+                        }
+                        _ => (Reason::NoResponse, "Waiting for the Omacus service"),
+                    };
+                    // Keep the last status, marked stale.
+                    self.apply(Event::Ended(reason));
+                    self.publish(why);
                     if !self.pause().await {
                         return;
                     }
@@ -196,25 +209,25 @@ impl<S: Service> Driver<S> {
                 }
                 End::Failed(Failure::Refused) => {
                     let why = "This account is not the owner of the Omacus service";
-                    if !self.stop(Event::Denied, why).await {
+                    if !self.stop(Event::Ended(Reason::NotOwner), why).await {
                         return;
                     }
                 }
                 End::WrongPeer | End::Failed(Failure::Untrusted) => {
                     let why = "Another program may be answering in place of the Omacus service";
-                    if !self.stop(Event::Denied, why).await {
+                    if !self.stop(Event::Ended(Reason::NotVerified), why).await {
                         return;
                     }
                 }
                 End::Unsupported => {
                     let why = "The service uses another protocol version. Update Omacus.";
-                    if !self.stop(Event::Incompatible, why).await {
+                    if !self.stop(Event::Ended(Reason::Version), why).await {
                         return;
                     }
                 }
                 End::Failed(Failure::Malformed) => {
                     let why = "Unreadable reply from the Omacus service";
-                    if !self.stop(Event::Incompatible, why).await {
+                    if !self.stop(Event::Ended(Reason::Reply), why).await {
                         return;
                     }
                 }
@@ -294,12 +307,6 @@ impl<S: Service> Driver<S> {
         self.obs.apply(&generation, event);
     }
 
-    /// Keep the last status, marked stale.
-    fn interrupt(&mut self, why: &str) {
-        self.apply(Event::Offline);
-        self.publish(why);
-    }
-
     /// Clear the status and wait for another endpoint. False once released.
     async fn stop(&mut self, event: Event, why: &str) -> bool {
         self.apply(event);
@@ -328,6 +335,8 @@ impl<S: Service> Driver<S> {
     fn publish(&mut self, detail: &str) {
         let next = (
             self.obs.connection(),
+            self.obs.reason(),
+            self.obs.stale(),
             self.obs.snapshot().cloned(),
             detail.to_owned(),
         );
