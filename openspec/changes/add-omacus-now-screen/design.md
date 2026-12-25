@@ -6,6 +6,8 @@ At `a949e3b`, both products share Overview and Connection. Macus also has Instan
 
 The owner contract supplies a `target`, which is an ExOS host ID, and a `health` of `starting`, `ready` or `failed`. `ready` means that the service recently reached ExOS. It says nothing about agents, permissions or waiting requests. See the [proposal](proposal.md) and [requirements](specs/now-screen/spec.md).
 
+The [service](https://github.com/upmaru/omacus/blob/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/docs/status.md) and its `omacus status` command are merged and can be built from source. Setup, the systemd unit and packages do not exist yet.
+
 ## Goals / Non-Goals
 
 Answer one question at a glance: does Omacus work on this computer, and if not, what happened? Build the screen and sidebar that later data can join. Do not hint at features that are missing, change Macus or add an action.
@@ -24,7 +26,7 @@ Now combines the connection and the health into one situation. Each has a headin
 | Connecting | Connecting to Omacus | Nothing has been verified yet. | Connecting |
 | Stale, checking again | Checking Omacus again | This is the last known status. | Connecting |
 | Stale, connection lost | Omacus isn't answering | The connection was lost at 14:02. This is the last known status, and the app keeps trying. | Not answering |
-| Offline, not running | Omacus isn't running | This app connects when the service starts. | Offline |
+| Offline, not running | Omacus isn't running | Nothing is listening on this computer. This app keeps checking. | Offline |
 | Offline, no response | Omacus isn't responding | The service didn't answer in time. This app keeps trying. | Offline |
 | Setup required | Omacus isn't set up | This computer has no Omacus service. Set it up first, then this app connects. | Not set up |
 | Denied, another owner | No access to Omacus | This account isn't its owner. | No access |
@@ -131,6 +133,7 @@ The cost is that the two products differ for a while. The state words and the si
 - **The screen looks unfinished.** It is the honest state of the product. The offline review lets the owner judge it before it ships.
 - **`Ready` can be read as "agents can work".** The sentence limits it to reaching ExOS.
 - **A wrong reason gives wrong advice.** Test each contract sample to its heading.
+- **A service without a selected host publishes no socket.** The contract reports it as not running, and the app cannot tell the difference. The sentence therefore says only that nothing is listening.
 - **The adapter is changing at the same time.** Add the typed reasons after it merges.
 
 ## Migration Plan

@@ -5,7 +5,7 @@ Implementation starts after the owner approves this plan.
 ## 1. Reasons and words
 
 - [ ] 1.1 After the Linux adapter for the owner contract is merged, add typed reasons for offline, denied, incompatible and stale to `crates/observation`, and the time a connection was lost. Test that the time survives failed retries and is cleared with the status, and that late replies cannot set either.
-- [ ] 1.2 Let `crates/omacus` choose the reason. Replay every published contract sample, a hidden and shown window and a replaced socket, and check the reason of each. Verify that Macus observations and texts are unchanged.
+- [ ] 1.2 Let `crates/omacus` choose the reason. Replay every sample in [`contracts/owner/v1`](https://github.com/upmaru/omacus/tree/596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f/contracts/owner/v1), a hidden and shown window and a replaced socket, and check the reason of each. Verify that Macus observations and texts are unchanged.
 - [ ] 1.3 Map every connection, health and reason to one situation. Test each row of the [table](design.md#say-one-thing), that the match has no default case, and that no text claims anything about agents, requests or work.
 
 ## 2. Now and the sidebar
@@ -25,10 +25,16 @@ Implementation starts after the owner approves this plan.
 - [ ] 3.4 On x86-64 Linux with native Wayland, go through the review scenarios by keyboard and with Orca, tiled and floating. Record how small the window manager makes the window. Record this as review-build evidence, separate from 3.3.
 - [ ] 3.5 Let the owner look at the review build before section 4.
 
-## 4. Live service
+## 4. Service built from source
 
-These need a built Omacus service that follows the contract, on an isolated computer. Ask the owner first.
+These use a build of the merged Omacus service with a fixture router and separate test accounts, isolated from the host. Ask the owner first. They are product integration evidence, not evidence for an installed Omacus.
 
-- [ ] 4.1 Run the production build against the service. Check starting, ready and failed, a stopped and restarted service, a frozen service, a hidden window and another account. Compare each heading with what the service log says.
-- [ ] 4.2 Repeat ready, failed and lost with Orca. Verify that quitting the app leaves the service running.
-- [ ] 4.3 Record both revisions, the OS and redacted results in `docs/omacus.md` as live evidence. Leave packaging and release evidence to Omacus.
+- [ ] 4.1 Run the production build against the service. Check starting, ready and failed, a stopped and restarted service, a frozen service, a service without a host, a hidden window, another account and an impostor. Compare each heading with `omacus status` and the service log.
+- [ ] 4.2 Verify that quitting the app leaves the service running. Record both revisions, the OS and redacted results in `docs/omacus.md`.
+
+## 5. Installed Omacus
+
+These wait for an installable Omacus release and an isolated Omarchy computer. Ask the owner first.
+
+- [ ] 5.1 Repeat 4.1 and 4.2 with the installed service. Repeat ready, failed and lost with Orca on native Wayland.
+- [ ] 5.2 Record both revisions, the OS and redacted results in `docs/omacus.md` as live evidence, separate from section 4. Leave packaging and release evidence to Omacus.
