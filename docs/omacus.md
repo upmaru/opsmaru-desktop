@@ -50,6 +50,19 @@ After the window was hidden or the socket was replaced, Now says **Checking Omac
 
 The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
 
+## Review build on native Wayland
+
+On 25 December 2026 the [design review](../README.md#offline-design-review) at `01dce54` ran on x86-64 Linux in a private namespace, with invented data, headless Sway 1.12, no XWayland and Orca 51.2 with a silent speech output. No service was involved.
+
+- By keyboard alone we opened **Omacus** and went through all 16 scenarios three times: tiled at 960 × 640, tiled at 480 × 320 beside two other windows, and floating at 640 × 480. Orca was given the planned heading and sentence of each once. **LongHost** follows **NotChecked**, so it was announced as ready again.
+- Sway tiled the window at 480 × 640 and then 480 × 320, although the app asks for at least 800 × 540. It also resized the floating window to 480 × 320 when told to. The sidebar folded at 480 and not at 640.
+- Tab reached Now and the appearance choice with a visible ring. Down left Now open and End scrolled to the end of the 128 character host. The choice of Dark was kept.
+- The accessibility tree had one heading for the product, one for the situation, **This computer, Ready** and the full host.
+
+This does not show Hyprland under Omarchy, audible speech, reading the page with Orca's own navigation keys, or a real display.
+
+The Macus pages were rendered before and after this change at both sizes in Light and Dark. Of 228 frames 227 were identical. The other shows a process with its hidden values, where a fading scroll bar also makes runs of the old build differ. In four runs of each build, every form of that frame from the new build also came from the old one.
+
 ## Check with a local build of Omacus
 
 On 25 December 2026 the adapter and the app also ran against the Omacus service built from revision `596cb97`. Both ran on x86-64 Linux in a private user and mount namespace, with separate accounts for the service, its owner, the router and others, and the real path `/run/omacus/owner.sock` inside that namespace. The host was not changed.
