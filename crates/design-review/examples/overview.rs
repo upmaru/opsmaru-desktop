@@ -1,4 +1,6 @@
 //! Opt-in, offline rendering through GPUI's platform renderer. No screen capture.
+#[path = "../src/omacus.rs"]
+mod omacus;
 #[path = "../src/sample.rs"]
 mod sample;
 
@@ -19,18 +21,22 @@ use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
 };
 
-struct Preview(Entity<Desktop<Workspace>>);
+struct Preview(Entity<Desktop<Workspace>>, Product);
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
+        let label = div().absolute();
+        let label = match self.1 {
+            // Between the pages and the local device, where the sidebar is
+            // empty on both platforms.
+            Product::Macus => label.left(px(20.)).bottom(px(92.)),
+            // Before the selector, where the header of Now is empty at every
+            // width.
+            Product::Omacus => label.right(px(296.)).top(px(18.)),
+        };
         div().size_full().relative().child(self.0.clone()).child(
-            div()
-                .absolute()
-                .left(px(20.))
-                // Between the pages and the local device, where the sidebar is
-                // empty on both platforms.
-                .bottom(px(92.))
+            label
                 .text_size(px(12.))
                 .text_color(rgb(p.text))
                 .child("SAMPLE DATA"),
@@ -130,6 +136,7 @@ impl Stage {
         );
         app.update(workspace_ui::initialize);
         let mut views = None;
+        let product = first.observation.product();
         let window = app
             .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
                 let workspace = cx.new(|cx| {
@@ -145,7 +152,7 @@ impl Stage {
                 let desktop =
                     cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
                 views = Some((workspace, desktop.clone()));
-                let preview = cx.new(|_| Preview(desktop));
+                let preview = cx.new(|_| Preview(desktop, product));
                 cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
             })
             .expect("Headless window")
@@ -268,6 +275,23 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// Now in every situation, also in a narrow tile. The last keys show what does
+/// not fit there at first.
+fn now(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    for (width, height) in [SIZES[0], SIZES[1], (480, 320)] {
+        for (name, scenario) in omacus::SCENARIOS {
+            let first = omacus::sample(scenario);
+            let mut stage = Stage::open(text.clone(), (width, height), first, None);
+            stage.press("");
+            stage.save(out, &format!("Omacus-{name}-{width}"));
+            if width == 480 && matches!(name, "Lost" | "LostEarlier" | "LongHost") {
+                stage.press("end");
+                stage.save(out, &format!("Omacus-{name}-end-{width}"));
+            }
+        }
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -275,13 +299,22 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
+    // `Omacus`, `Instance` or a scenario of Macus. Everything without a name.
+    let only = std::env::args().nth(2);
+    let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
-    instances(&out, &text);
+    if wanted("Omacus") {
+        now(&out, &text);
+    }
+    if wanted("Instance") {
+        instances(&out, &text);
+    }
     use sample::Scenario::*;
     let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
         .into_iter()
-        .chain([("Connecting", None), ("LongNames", None)]);
+        .chain([("Connecting", None), ("LongNames", None)])
+        .filter(|(name, _)| wanted(name));
     for (name, scenario) in states {
         let long = name == "LongNames";
         let update = || match scenario {

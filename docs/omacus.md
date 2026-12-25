@@ -2,7 +2,7 @@
 
 The Linux app shows the target and the health that the Omacus service reports on its owner socket, `/run/omacus/owner.sock`. It reads nothing else and cannot change anything.
 
-**Omacus has no installable release yet.** Until it is set up, the app shows **Setup required**. No result below comes from an installed service.
+**Omacus has no installable release yet.** Until it is set up, the app says **Omacus isn't set up**. No result below comes from an installed service.
 
 ## The contract
 
@@ -26,18 +26,18 @@ The adapter watches `/run` and `/run/omacus`. If the socket appears, disappears 
 
 No argument, setting or environment variable selects another path or account. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
 
-| Condition | Workspace | Last status | Next attempt |
+| Condition | Heading on [Now](overview.md#now-on-omacus) | Last status | Next attempt |
 | --- | --- | --- | --- |
-| No `omacus` account | Setup required | Cleared | When the socket changes |
-| The account exists, but nothing listens | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
-| No answer, the connection ended, or 30 seconds of silence | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
-| The path is unsafe, or another account listens | Access denied | Cleared | When the socket changes |
-| The service refuses this account | Access denied | Cleared | When the socket changes |
-| Unsupported protocol version | Incompatible version | Cleared | When the socket changes |
-| Unreadable reply | Incompatible version | Cleared | When the socket changes |
-| The service reports another target | Connecting | Cleared | After 1 second, with every check repeated |
+| No `omacus` account | Omacus isn't set up | Cleared | When the socket changes |
+| The account exists, but nothing listens | Omacus isn't running, or Omacus isn't answering after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| No answer, the connection ended, or 30 seconds of silence | Omacus isn't responding, or Omacus isn't answering after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| The path is unsafe, or another account listens | Omacus can't be verified | Cleared | When the socket changes |
+| The service refuses this account | No access to Omacus | Cleared | When the socket changes |
+| Unsupported protocol version | Omacus and this app don't match | Cleared | When the socket changes |
+| Unreadable reply | Omacus sent an unreadable reply | Cleared | When the socket changes |
+| The service reports another target | Connecting to Omacus | Cleared | After 1 second, with every check repeated |
 
-A line below the explanation tells conditions with the same heading apart, such as **The Omacus service is not running**. A stale status becomes current only after a new connection passes every check.
+After the window was hidden or the socket was replaced, Now says **Checking Omacus again** and keeps the last status until the first new attempt ends. A stale status becomes current only after a new connection passes every check.
 
 ## Fixture results
 
@@ -60,6 +60,8 @@ On 25 December 2026 the adapter and the app also ran against the Omacus service 
 - A missing account and a stopped service were told apart.
 - The app itself ran on a headless native Wayland compositor. It went from **Setup required** to **Connected** with the target, then to **Connection lost** when the service stopped.
 
+The app still showed Overview and Connection then. Now has not run against a service.
+
 This is no evidence for an installed service. To check one, run the opt-in test as its owner.
 
 ```sh
@@ -68,6 +70,7 @@ cargo test --locked -p omacus-observer --lib -- --ignored --nocapture
 
 ## Not done yet
 
+- A check of Now against the service built from source.
 - A check against an installed service, with its packages and systemd unit.
 - A manual check on native Wayland under Omarchy, with keyboard navigation, the built-in theme and Orca.
 - Documentation of the optional shell integration, which Omacus owns.

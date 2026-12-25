@@ -1,10 +1,43 @@
 # Read your local workspace
 
-The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its connection at the bottom. One header above the page gives its title, the local workspace and target, and the System, Light and Dark choice. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+Macus opens on [Overview](#overview) and Omacus on [Now](#now-on-omacus).
+
+The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its state at the bottom. One header above the page has the System, Light and Dark choice. On Macus it also gives the page's title, the local workspace and target. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+
+## Now on Omacus
+
+**Now** says whether Omacus works on this computer. It replaces Overview and Connection there. The heading gives the situation, and the sentence below says what it means or what you can do.
+
+| Heading | This computer | Color | Meaning |
+| --- | --- | --- | --- |
+| Omacus is ready | Ready | Green | The service recently reached ExOS. |
+| Omacus is starting | Starting | Cyan | The service runs and has not finished checking ExOS. |
+| Omacus can't reach ExOS | Failed | Red | The service runs and answers, but cannot serve requests. |
+| Connecting to Omacus | Connecting | Cyan | Nothing has been verified yet. |
+| Checking Omacus again | Connecting | Cyan | The app closed the connection itself, for example while the window was hidden. |
+| Omacus isn't answering | Not answering | Amber | A verified connection was lost at the time shown. |
+| Omacus isn't running | Offline | Red | Nothing is listening. |
+| Omacus isn't responding | Offline | Red | Something is listening but did not answer in time. |
+| Omacus isn't set up | Not set up | Gray | This computer has no Omacus service. |
+| No access to Omacus | No access | Red | The service belongs to another account. |
+| Omacus can't be verified | Not verified | Red | Another program may be answering in its place. |
+| Omacus and this app don't match | Incompatible | Red | They use different versions of the connection. |
+| Omacus sent an unreadable reply | Incompatible | Red | Nothing from the reply is shown. |
+| This build can't connect to Omacus | Not checked | Gray | Nothing on this computer has been checked. |
+
+**ExOS host** shows the full ID that a verified service reported. When the connection is lost, the host and the last status stay under **Last known** until the service answers again. In every other case neither is shown. The time of loss uses your time zone and has a date if it was on another day.
+
+Now shows nothing else, because the service reports nothing else. **Ready does not mean that agents can work.** Now does not know about agents, instances, waiting requests or permissions, or why the service cannot reach ExOS. A service that is set up without a host looks the same as one that is not running.
+
+There is no button. The app looks again by itself after 1 to 30 seconds, and when the service starts. It cannot start the service or set it up.
+
+Below 640 px the sidebar folds to icons. Point at one to read its name. An outline marks the open page there. The app asks for at least 800 × 540, but a tiling window manager can make it smaller. Now remains usable down to 480 × 320.
+
+Focus starts on Now. Tab moves to the appearance choice. Page Up, Page Down, Home and End scroll. A change of situation is announced once.
 
 ## Overview
 
-**Runtime overview** on Macus and **Service overview** on Omacus show three readings from the same observation.
+**Runtime overview** on Macus shows three readings from the same observation.
 
 | Reading | How to interpret it |
 | --- | --- |
@@ -28,7 +61,7 @@ The Freshness reading repeats the state's color. In the sidebar only the icon ta
 
 ## Inspect
 
-**View connection** opens the same page as Connection in the sidebar. **View history** appears for a bound Macus workspace, even offline. Both cards fit side by side at 960 × 640 and stack at 800 × 540. A workspace that supports only status has one full-width card.
+**View connection** opens the same page as Connection in the sidebar. **View history** appears for a bound Macus workspace, even offline. Both cards fit side by side at 960 × 640 and stack at 800 × 540. Without access history there is one full-width card.
 
 Click a button or Tab to it and press Enter or Space. Focus brings the buttons into view. A solid outline marks the control that has keyboard focus. In the sidebar that can be a page other than the open one. Clicking a page shows no outline until you press a key. Up and Down switch pages from Overview and Connection. If history disappears while you use it, focus returns to Overview with an explanation.
 
@@ -113,7 +146,9 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 228 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 68 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 330 PNGs in Light and Dark. Add `Omacus`, `Instance` or the name of a Macus scenario to render only that part.
+
+Omacus has 102, with every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. The other 228 show Macus at the two larger sizes. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 68 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, and a virtual machine. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
