@@ -70,13 +70,13 @@ A list stops being current when Incus is closed to clients, for example during a
 
 Opening the page keeps focus in the sidebar, where Up and Down switch pages. Tab to the table or click a row to use it. In the table, Up and Down select a row, and its values appear above the table. The selection follows the instance when rows around it change, and ends if the instance is removed. With focus in the table, Escape clears the selection and stays on the page. Leaving the page or hiding the window clears the list and the selection. Changes of state are announced. Changes to rows are not.
 
-The page is read-only. It cannot start, stop, create, change or delete an instance. Use the `incus` command to make changes.
+The page itself changes nothing. Open an instance to [start, stop or restart it](#start-stop-and-restart). Use the `incus` command for other changes. The page shows the progress and result of an action after you leave the instance.
 
 ### One instance
 
 Select an instance and choose **Open**, press Enter in the table or double-click the row. The view shows what runs inside that instance. **Back to Instances**, Escape, Command-[ or Instances in the sidebar returns to the list with the same row selected.
 
-**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Nothing in the view changes the instance or a process.
+**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Reading changes nothing in the instance, and nothing in the view changes a process.
 
 | Part | What it shows |
 | --- | --- |
@@ -129,6 +129,34 @@ What it misses or gets wrong:
 - A short command such as `claude update` is listed while it runs.
 
 The rules follow packages, source code and documentation, and were not checked on real processes. See [the versions and rules](macus.md#coding-agents).
+
+#### Start, stop and restart
+
+The buttons are at the right of **Back to Instances**. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
+
+| Status or place | What the view offers |
+| --- | --- |
+| Running or Ready | **Restart** and **Stop** |
+| Stopped | **Start** |
+| Frozen, Error, a status that is changing or an unknown one | No button, with the reason |
+| An instance that Docker manages | No button. Use the `docker` command. |
+| The list is not current, or another action is under way | The buttons are disabled, with the reason |
+
+- **Stop and restart are clean.** The instance has 60 seconds to shut down. If it does not, the page offers **Force stop** or **Force restart**, with a question of its own. Force ends the instance as if the power was cut. The app never forces by itself.
+- **A temporary instance can only be started.** Incus deletes it when it stops, so the app does not stop or restart it.
+- **The question belongs to one instance.** If that instance is removed, replaced or changed while the question is open, or the list is no longer current, you can only close it.
+- **One action runs at a time.** You can leave the page, and the Instances page then shows the progress and the result. Quitting the app does not stop an action that Macus has accepted.
+
+| Result | Meaning |
+| --- | --- |
+| Was started, stopped or restarted | Incus finished it. A virtual machine may still be booting. |
+| Was not started, stopped or restarted | Nothing was sent. The page gives the reason. |
+| Macus refused | Nothing changed. |
+| Did not shut down in 60 seconds | Incus gave up waiting. The instance may still stop later, and after a restart it may then not start again. |
+| Incus could not do it | Incus tried and failed. The page shows its message. |
+| Unknown | The answer was lost. The app does not send the request again. Look at the status, or at **Started** after a restart. |
+
+See [how it works and what the access history shows](macus.md#start-stop-and-restart). This was checked with synthetic data only.
 
 ## Compare synthetic screens
 

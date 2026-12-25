@@ -174,6 +174,23 @@ cargo run --locked --release -p workspace-ui --example processes -- 20
 
 Not covered: the packaged app, a native window, VoiceOver, a real Macus and every real agent.
 
+### Start, stop and restart
+
+[The buttons of an open instance](overview.md#start-stop-and-restart) use the Incus API through the gateway, with the same certificate as the list. The live connection still sends only joins, leaves and heartbeats.
+
+1. Opening the question reads the instance once: type, status, creation time, `volatile.uuid`, whether it is temporary and whether it has saved memory. The rest of the answer is dropped.
+2. Confirming reads it again. Unless it is the same instance and still fits the action, nothing is sent.
+3. The app sends one `PUT /1.0/instances/NAME/state?project=PROJECT` over a new TLS 1.3 connection to the published certificate. It carries the app's certificate and not the owner-local credential.
+4. Macus accepts it with an operation, and the app waits for that to end, for at most 10 minutes.
+
+**A short gap remains between steps 2 and 3.** Incus takes no condition with this request, such as "only if it is still this one". If another client deletes the instance in that moment and creates one with the same name, the new one is changed. The app cannot close this gap.
+
+**Unknown** means that the request may have reached Incus, but its answer or result was lost. The app never sends it a second time. The instance may have changed, may still change, or may never change. The status comes from the live list and does not say which request caused it. The app reads the instance once more in this case, and also after a shutdown that ran out of time.
+
+**In the access history** each request is a row with the certificate of this app. An action usually shows as two `GET /1.0/instances/NAME`, one `PUT /1.0/instances/NAME/state` with status 202 and one or more `GET /1.0/operations/ID/wait`. The history does not hold what the request asked for, so **start, stop and restart look the same there, with or without force**.
+
+Messages from Incus can name paths or devices. The page shows them shortened and without control characters. They are not announced, logged or saved.
+
 ### Connect to workloads
 
 **Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.
