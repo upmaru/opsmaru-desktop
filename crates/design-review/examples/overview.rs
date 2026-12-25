@@ -1,4 +1,7 @@
 //! Opt-in, offline rendering through GPUI's platform renderer. No screen capture.
+#[path = "../src/actions.rs"]
+#[allow(dead_code)] // The rehearsal itself needs the review.
+mod actions;
 #[path = "../src/sample.rs"]
 mod sample;
 
@@ -128,7 +131,11 @@ impl Stage {
             Arc::new(workspace_ui::assets::Source),
             gpui_kit::platform::current_headless_renderer,
         );
-        app.update(workspace_ui::initialize);
+        app.update(|cx| {
+            workspace_ui::initialize(cx);
+            // The clock stands still here, and a dialog would never fade in.
+            cx.set_reduce_motion(true);
+        });
         let mut views = None;
         let window = app
             .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
@@ -137,6 +144,8 @@ impl Stage {
                     view.receive(first, cx);
                     view.bind(window, cx, |_, _| {});
                     view.offer_instances(|| {}, |_| {}, cx);
+                    // One confirmation at a time, and always the first.
+                    view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
                     view.use_clock(sample::clock);
                     if let Some(installation) = installation {
                         view.present(installation, cx);
@@ -192,6 +201,15 @@ impl Stage {
         let workspace = &self.workspace;
         self.app
             .update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
+    }
+
+    fn act(&mut self, actions: observation::Actions) {
+        let workspace = &self.workspace;
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                workspace.update(cx, |view, cx| view.receive_actions(actions, w, cx))
+            })
+            .unwrap();
     }
 
     /// Both appearances of what the window shows now.
@@ -257,8 +275,9 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.save(out, &format!("Instance-{name}-{width}"));
         }
         stage.receive(update(Some(sample::opened(Scene::Live, &key))));
-        // The table, then the process with the longest command line.
-        stage.press("tab down down down down down down down");
+        // Past the two actions to the table, then the process with the longest
+        // command line.
+        stage.press("tab tab tab down down down down down down down");
         stage.save(out, &format!("Instance-details-{width}"));
         stage.press("tab enter");
         stage.save(out, &format!("Instance-values-{width}"));
@@ -270,7 +289,7 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // GPUI reports a change of focus, which scrolls the page, only in an
         // active window.
         stage.activate();
-        stage.press("tab down down");
+        stage.press("tab tab tab down down");
         stage.save(out, &format!("Instance-agent-selected-{width}"));
         stage.press("end");
         stage.save(out, &format!("Instance-agent-last-{width}"));
@@ -290,6 +309,161 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// The buttons and reasons, each confirmation, an action under way and each
+/// result.
+fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use observation::{Action, Actions, Ask, AskState, Blocked, Outcome, Outdated, Run};
+    use sample::{Scenario, Scene};
+    let rows = sample::instance_rows();
+    let find = |project: &str, name: &str| {
+        let found = |row: &observation::Instance| row.project == project && row.name == name;
+        rows.iter().position(found).unwrap()
+    };
+    let web = find("default", "sample-web");
+    let build = find("default", "sample-build");
+    let desktop = find("sample-project", "sample-desktop");
+    let update = |opened| Update {
+        opened,
+        ..sample::sample(Scenario::Healthy)
+    };
+    // The list and the open instance agree on its status.
+    let with = |row: usize, status: &str, current: bool| {
+        let instance = observation::Instance {
+            status: status.into(),
+            ..rows[row].clone()
+        };
+        let mut opened = sample::opened(Scene::Live, &instance.key());
+        opened.instance = Some(Arc::new(instance));
+        let mut update = update(Some(opened));
+        if !current {
+            let list = update.instances.as_mut().unwrap();
+            list.state = InstanceState::NotCurrent(Outdated::Interrupted);
+        }
+        update
+    };
+    let ask = |row: usize, action, state| Actions {
+        ask: Some(Ask {
+            id: 1,
+            key: rows[row].key(),
+            action,
+            state,
+        }),
+        run: None,
+    };
+    let run = |row: usize, action, outcome| Actions {
+        ask: None,
+        run: Some(Run {
+            key: rows[row].key(),
+            action,
+            subject: actions::subject(&rows[web]).ok().unwrap(),
+            left: false,
+            outcome,
+        }),
+    };
+    for (width, height) in SIZES {
+        let open = |row: usize| {
+            let mut stage = Stage::open(text.clone(), (width, height), update(None), None);
+            stage.press("down");
+            stage.receive(update(None));
+            stage.press("tab tab tab");
+            for _ in 0..=row {
+                stage.press("down");
+            }
+            stage.press("enter");
+            stage.receive(with(row, &rows[row].status, true));
+            stage.press("");
+            stage
+        };
+        let save = |stage: &mut Stage, name: &str| {
+            stage.press("");
+            stage.save(out, &format!("Action-{name}-{width}"));
+        };
+
+        let mut stage = open(web);
+        for (name, status) in actions::STATUSES {
+            stage.receive(with(web, status, true));
+            save(&mut stage, name);
+        }
+        stage.receive(with(web, "Running", false));
+        save(&mut stage, "NotCurrent");
+        let engine = find("macus-containers", "sample-engine");
+        save(&mut open(engine), "Docker");
+
+        // Tab reaches Restart and then Stop.
+        let ready = |row: usize| AskState::Ready(actions::subject(&rows[row]).ok().unwrap());
+        for (name, row, keys, action, state) in [
+            (
+                "ask-checking",
+                web,
+                "tab tab enter",
+                Action::Stop,
+                AskState::Checking,
+            ),
+            ("ask-stop", web, "tab tab enter", Action::Stop, ready(web)),
+            ("ask-restart", web, "tab enter", Action::Restart, ready(web)),
+            ("ask-saved", build, "tab enter", Action::Start, ready(build)),
+            (
+                "ask-temporary",
+                desktop,
+                "tab enter",
+                Action::Start,
+                ready(desktop),
+            ),
+            (
+                "ask-refused",
+                web,
+                "tab tab enter",
+                Action::Stop,
+                AskState::Blocked(Blocked::Temporary),
+            ),
+            (
+                "ask-replaced",
+                web,
+                "tab enter",
+                Action::Restart,
+                AskState::Blocked(Blocked::Replaced),
+            ),
+        ] {
+            let mut stage = open(row);
+            stage.press(keys);
+            stage.act(ask(row, action, state));
+            save(&mut stage, name);
+        }
+
+        let mut stage = open(web);
+        stage.act(run(web, Action::Stop, None));
+        save(&mut stage, "under-way");
+        for name in actions::RESULTS {
+            stage.act(run(web, Action::Restart, Some(actions::result(name))));
+            save(&mut stage, name);
+        }
+        for (name, action) in [
+            ("force-stop", Action::Stop),
+            ("force-restart", Action::Restart),
+        ] {
+            let mut stage = open(web);
+            let late = Outcome::OutOfTime { force: true };
+            stage.act(run(web, action, Some(late.clone())));
+            stage.press("tab tab tab enter");
+            stage.act(Actions {
+                run: run(web, action, Some(late)).run,
+                ..ask(web, action.forced().unwrap(), ready(web))
+            });
+            save(&mut stage, name);
+        }
+
+        // On the page with the list.
+        let mut stage = open(web);
+        stage.act(run(web, Action::Stop, None));
+        stage.press("escape");
+        stage.receive(update(None));
+        save(&mut stage, "list-under-way");
+        let failed = actions::result("Failed");
+        stage.act(run(web, Action::Stop, Some(failed)));
+        save(&mut stage, "list-Failed");
+    }
+}
+
 fn main() {
     let out = PathBuf::from(
         std::env::args_os()
@@ -299,6 +473,7 @@ fn main() {
     std::fs::create_dir(&out).expect("Output directory must be new");
     let text = gpui_kit::platform::current_platform(true).text_system();
     instances(&out, &text);
+    action_frames(&out, &text);
     use sample::Scenario::*;
     let states = sample::SCENARIOS
         .map(|(name, scenario)| (name, Some(scenario)))
