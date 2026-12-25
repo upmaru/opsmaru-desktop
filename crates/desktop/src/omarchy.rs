@@ -244,9 +244,9 @@ fn read(path: &Path) -> Result<DesktopTheme, Unusable> {
     Ok(parse(&String::from_utf8_lossy(&content)))
 }
 
-/// Four keys, as Omarchy reads them: one on a line, values with or without
-/// quotes, and the last one counts. Everything else is ignored. Omarchy takes
-/// the first quote on a line as the start of the value, even in a comment.
+/// Four keys: one on a line, values with or without quotes, and the last one
+/// counts. Everything else is ignored. A value is quoted only if it starts with
+/// a quote. Omarchy itself also takes one in a comment for its start.
 fn parse(content: &str) -> DesktopTheme {
     let mut theme = DesktopTheme::default();
     for line in content.lines() {
@@ -254,8 +254,9 @@ fn parse(content: &str) -> DesktopTheme {
             continue;
         };
         let quote = |c| c == '"' || c == '\'';
-        let value = match value.split_once(quote) {
-            Some((_, quoted)) => quoted.split(quote).next(),
+        let value = value.trim();
+        let value = match value.strip_prefix(quote) {
+            Some(quoted) => quoted.split(quote).next(),
             // Then a comment may follow.
             None => value.split_whitespace().next(),
         }

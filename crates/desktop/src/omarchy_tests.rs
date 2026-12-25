@@ -139,9 +139,9 @@ fn values_are_read_as_omarchy_accepts_them() {
         "mode=dark\r\nbackground=#101418\r\nforeground=#E8ECF0\r\naccent=#90b8f0",
         "# a comment\n  mode = 'dark' # dark\n\"background\" = '#101418'\n\
          foreground\t=\t\"#e8ecf0\" # text\naccent = #90b8f0 # links",
-        // An apostrophe in a comment after quotes does not matter.
-        "mode = \"dark\"\nbackground = \"#101418\" # a user's\nforeground = \"#e8ecf0\"\n\
-         accent = \"#90b8f0\"",
+        // Quotes in a comment do not matter.
+        "mode = dark # it's dark\nbackground = #101418 # a user's\n\
+         foreground = \"#e8ecf0\" # a user's\naccent = #90b8f0 # \"links\"",
         // The last one counts, and tables do not matter.
         "background = \"#ffffff\"\naccent = nonsense\n[colors]\nmode = \"light\"\n\
          mode = \"dark\"\nbackground = \"#101418\"\nforeground = \"#e8ecf0\"\naccent = \"#90b8f0\"",
@@ -164,8 +164,6 @@ fn a_damaged_value_makes_the_theme_unusable() {
         ("\"#101418\"", "\"\""),
         ("\"#101418\"", "\"rgb(16, 20, 24)\""),
         ("\"#101418\"", "\"#101418\"\nbackground = \"dark\""),
-        // Omarchy reads `s own` here too.
-        ("\"#101418\"", "#101418 # the user's own"),
         ("background", "bg"),
         ("background", "color0"),
         ("foreground", "fg"),
