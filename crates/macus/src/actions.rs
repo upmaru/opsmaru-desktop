@@ -198,7 +198,9 @@ fn accepted(body: &[u8]) -> Option<String> {
     is_uuid(&operation.id).then_some(operation.id)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// The error is raw here, so only tests can print it.
+#[derive(PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 enum Progress {
     Running,
     Success,

@@ -259,6 +259,19 @@ mod tests {
             let text = format!("HTTP/1.1 400 Bad Request\r\n{rest}");
             assert_eq!(read(&text).await, Some((400, None)), "{rest:?}");
         }
+        // The whole body arrives, and one byte decides.
+        for (size, fits) in [(LIMIT, true), (LIMIT + 1, false)] {
+            let text = "x".repeat(size);
+            let expected = Some((400, fits.then(|| text.clone())));
+            let length = format!("HTTP/1.1 400 No\r\nContent-Length: {size}\r\n\r\n{text}");
+            assert_eq!(read(&length).await, expected);
+            let (first, rest) = text.split_at(9);
+            let chunked = format!(
+                "HTTP/1.1 400 No\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{first}\r\n{:x}\r\n{rest}\r\n0\r\n\r\n",
+                rest.len()
+            );
+            assert_eq!(read(&chunked).await, expected);
+        }
         let long = format!(
             "HTTP/1.1 400 No\r\nTransfer-Encoding: chunked\r\n\r\n1;{}",
             "x".repeat(2 * MAX_CHUNK_LINE)
