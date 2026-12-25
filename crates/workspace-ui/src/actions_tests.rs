@@ -724,6 +724,75 @@ fn a_confirmation_that_comes_too_late_says_so(cx: &mut TestAppContext) {
     assert!(!labels(&page.show(), "Group").contains(&title));
 }
 
+/// The product keeps only its newest state for the page. Leaving right after
+/// the confirmation can hide the one with the reason.
+#[gpui_kit::test]
+fn leaving_does_not_lose_that_nothing_was_sent(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "Running");
+    page.stopping();
+    page.finish(Outcome::Done);
+    page.ready("action-stop", "Running");
+    let before = page.product.borrow().actions.clone();
+    {
+        let product = &mut *page.product.borrow_mut();
+        product.actions.lose(Blocked::NotCurrent, None);
+    }
+    page.focus(accept);
+    activate(page.w, "enter");
+    // News from before the confirmation does not bring the old result back.
+    let view = page.view.clone();
+    page.w.update(|w, cx| {
+        view.update(cx, |view, cx| view.receive_actions(before, w, cx));
+    });
+    assert!(!said(&page.settle()).contains("was stopped"));
+    assert!(page.w.debug_bounds("action-line").is_none());
+    let left = page.click("back-to-instances");
+    assert!(page.product.borrow().actions.ask.is_none());
+    let expected = "web in project default was not stopped. The live list is no longer current. Nothing was sent.";
+    assert_eq!(said(&left), expected);
+    assert!(page.w.debug_bounds("action-line").is_some());
+}
+
+/// The same name in another installation is another instance.
+#[gpui_kit::test]
+fn a_result_stays_with_its_installation(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "Running");
+    let unknown = Outcome::Unknown {
+        accepted: true,
+        status: None,
+    };
+    let note = "This was in the installation selected before.";
+    for (outcome, title) in [
+        (Outcome::Done, "web in project default was stopped"),
+        (
+            unknown,
+            "Unknown whether web in project default was stopped",
+        ),
+    ] {
+        page.status("Running");
+        page.stopping();
+        page.finish(outcome);
+        assert!(page.w.debug_bounds("action-line").is_some());
+        let other = page.change(|p| p.actions.lose(Blocked::OtherInstallation, None));
+        // The open page has the same name, and shows nothing of it.
+        assert!(page.w.debug_bounds("action-line").is_none());
+        assert_eq!(buttons(&other), [RESTART, STOP]);
+        assert!(said(&other).contains(note));
+        // Nor does the next question speak of an earlier request.
+        let ready = page.ready("action-stop", "Running");
+        assert!(!dialog(&ready).unwrap().1.contains("An earlier request"));
+        page.click("action-cancel");
+        // The list says where it belongs, and nothing about its status now.
+        page.status("Stopped");
+        let list = page.click("back-to-instances");
+        assert!(labels(&list, "Group").contains(&title.into()));
+        assert!(list.contains(note) && !list.contains("It is stopped now."));
+        page.click("action-dismiss");
+        assert!(page.w.debug_bounds("action-line").is_none());
+        page.open(&key("web"));
+    }
+}
+
 #[gpui_kit::test]
 fn a_new_action_replaces_what_was_not_sent(cx: &mut TestAppContext) {
     let mut page = Page::new(cx, "Running");

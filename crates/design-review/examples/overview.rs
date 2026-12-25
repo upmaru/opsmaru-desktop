@@ -358,6 +358,7 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             key: rows[row].key(),
             action,
             state,
+            subject: None,
         }),
         run: None,
     };
@@ -368,6 +369,7 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             action,
             subject: actions::subject(&rows[web]).ok().unwrap(),
             left: false,
+            elsewhere: false,
             outcome,
         }),
     };
@@ -472,6 +474,10 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let failed = actions::result("Failed");
         stage.act(run(web, Action::Stop, Some(failed)));
         save(&mut stage, "list-Failed");
+        let mut before = run(web, Action::Stop, Some(actions::result("UnknownAccepted")));
+        before.run.as_mut().unwrap().elsewhere = true;
+        stage.act(before);
+        save(&mut stage, "list-elsewhere");
     }
 }
 

@@ -135,6 +135,16 @@ The app SHALL follow an accepted operation until it ends, for at most 10 minutes
 - **WHEN** the owner chooses another installation while an action is followed
 - **THEN** the app stops following it, says that the result is unknown and sends nothing about it to the other installation
 
+#### Scenario: Same name in the other installation
+
+- **WHEN** the owner opens an instance there with the name of the one that was changed
+- **THEN** its page shows nothing of the earlier action, and the list page says that the result was in the installation selected before
+
+#### Scenario: Changed just before confirming
+
+- **WHEN** something changes just before the owner confirms, and the owner leaves the page at once
+- **THEN** nothing is sent, and the app still says so and why
+
 ### Requirement: Force only after a clean attempt
 
 The app SHALL offer to force a stop or restart only after the same clean action ran out of time and a new read shows the same instance still running. It SHALL take a clean stop or restart as out of time only when Incus reports that the shutdown did, and MUST NOT conclude it from the elapsed time alone. A failed start MUST NOT lead to force. It SHALL say that unsaved data may be lost, and MUST NOT force by itself. After a clean action ran out of time it SHALL say that the instance may still stop later, and after a restart also that it may not start again.
