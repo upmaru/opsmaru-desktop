@@ -279,7 +279,7 @@ Report what differs. Task 1.1 can be ticked when all six behave as written. A fa
 | --- | --- |
 | 2.1 Drawing | Colors, wrapping, resizing, the alternate screen, wide and combining characters, 5,000 lines of scrollback, a view that stays in place, both themes at 800 × 540 and 960 × 640. The 16 colors have at least 4.5 to 1 against the background, except the one closest to it. |
 | 2.2 Keyboard and pointer | Each key of the design's table, every key that Kit or a page binds, 48 keys with four combinations of Command, composed, accepted and cancelled text, drag, double-click, triple-click and the wheel |
-| 2.3 Paste | Control characters, the end sequence, four forms of a line break, the question with its three ways out, 1 MiB, and one byte more, which is refused |
+| 2.3 Paste | Control characters, the end sequence, four forms of a line break, the question with its three ways out, hidden characters shown in it, 1 MiB, and one byte more, which is refused |
 | 2.4 Untrusted output | Written sequences, and 1.7 MB of random ones with resizing, scrolling and selecting. Nothing panicked, memory stayed below 8 MB, and each answer had one of the fixed forms. |
 | 2.5 Privacy | A process of its own prints, types, pastes and copies marked text, with logging and full error traces requested. Its output, its errors and the files in its home hold none of it. |
 | 2.6 Design review | 18 states in both themes and sizes. Typed and pasted text changes nothing on the page. |

@@ -16,6 +16,13 @@ pub struct Paste(String);
 #[derive(Debug, PartialEq)]
 pub struct TooLong;
 
+/// Marks that change the order of text or cannot be seen. A line must look like
+/// what would run.
+fn hidden(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
 impl fmt::Debug for Paste {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Paste(..)")
@@ -55,7 +62,12 @@ impl Paste {
     /// The first lines, shortened, and how many more there are.
     pub fn first(&self) -> (Vec<String>, usize) {
         let short = |line: &str| {
-            let mut out: String = line.replace('\t', " ").chars().take(WIDTH).collect();
+            let shown = |c| match c {
+                '\t' => ' ',
+                c if hidden(c) => char::REPLACEMENT_CHARACTER,
+                c => c,
+            };
+            let mut out: String = line.chars().take(WIDTH).map(shown).collect();
             if line.chars().nth(WIDTH).is_some() {
                 out.push('…');
             }

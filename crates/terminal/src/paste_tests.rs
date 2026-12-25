@@ -64,6 +64,11 @@ fn the_question_shows_the_first_lines() {
     assert_eq!(more, 2);
     let (shown, more) = Paste::new("one\ntwo").unwrap().first();
     assert_eq!((shown.len(), more), (2, 0));
+    // The text itself stays as it was copied.
+    let marks = "a\u{202e}b\u{200b}c\nd";
+    let paste = Paste::new(marks).unwrap();
+    assert_eq!(paste.first().0, ["a\u{fffd}b\u{fffd}c", "d"]);
+    assert_eq!(sent(marks, false), marks.replace('\n', "\r"));
 }
 
 #[test]
