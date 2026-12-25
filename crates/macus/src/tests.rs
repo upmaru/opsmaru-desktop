@@ -15,9 +15,11 @@ pub(crate) fn publish(root: &Path, endpoint: &Endpoint) {
         ("local-cli.token",format!("{}\n",endpoint.token)),
         ("endpoint.json",json!({"url":endpoint.url.as_str(),"schema_version":1,"certificate_fingerprint":endpoint.fingerprint}).to_string())
     ]{
-        let path=server.join(name);
-        fs::write(&path,text).unwrap();
-        fs::set_permissions(&path,fs::Permissions::from_mode(0o600)).unwrap();
+        // At once, so that no reader finds half a file.
+        let part=server.join("part");
+        fs::write(&part,text).unwrap();
+        fs::set_permissions(&part,fs::Permissions::from_mode(0o600)).unwrap();
+        fs::rename(&part,server.join(name)).unwrap();
     }
 }
 

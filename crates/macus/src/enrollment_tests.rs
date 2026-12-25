@@ -345,20 +345,28 @@ async fn the_owner_reads_why_no_token_was_issued() {
 async fn an_unsafe_identity_is_explained_and_never_presented() {
     bounded(async {
         let (home, peer) = home().await;
+        let helper = Helper::default();
+        let (client, updates, mut ws) = unconnected(&home, &peer, &helper).await;
+        // It turns unsafe after the page opened, so only the click can
+        // explain it. The attempt ends too soon to wait for its progress.
         assert!(home.account.store.load_or_create().is_ok());
         let key = home.account.folder().join("client.key");
         std::fs::remove_file(&key).unwrap();
-        let (client, updates) = home.launch_with(unused());
-        client.window(true, Page::Instances);
-        let (mut ws, certificate) = admit_with_certificate(&peer).await;
-        assert_eq!(certificate, None);
-        let failed = InstanceState::Failed(ConnectFailure::Identity);
-        live(&updates, failed).await;
         client.connect();
-        shown(&updates, state(InstanceState::Connecting)).await;
+        let failed = InstanceState::Failed(ConnectFailure::Identity);
         live(&updates, failed).await;
         ws.silent().await;
         no_connection(&peer).await;
+
+        // An app that starts with it explains it without a click.
+        drop((client, updates, ws));
+        let (client, updates) = home.launch_with(helper.tokens());
+        client.window(true, Page::Instances);
+        let (mut ws, certificate) = admit_with_certificate(&peer).await;
+        assert_eq!(certificate, None);
+        live(&updates, failed).await;
+        ws.silent().await;
+        assert!(helper.calls().is_empty());
         assert!(!key.exists());
     })
     .await;

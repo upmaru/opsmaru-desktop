@@ -1,16 +1,21 @@
-//! Read-only Macus gateway observations. One owner task serializes file,
-//! visibility and socket events. Dropping the last handle cancels it.
+//! Macus gateway observations, and the few changes that the owner confirms.
+//! One owner task serializes file, visibility and socket events. Dropping the
+//! last handle cancels it.
+mod actions;
 mod channels;
 mod discovery;
 mod enrollment;
 mod history;
+mod http;
 mod identity;
 mod instance;
 mod instances;
 mod runtime;
+mod shell;
 mod transport;
 mod watch;
 
+use actions::{Desk, Wish};
 use channels::{Channels, Event as Frame, Topic};
 use discovery::{Endpoint, Error};
 use enrollment::{Answer, Attempt};
@@ -20,9 +25,12 @@ use history::History;
 use identity::{Identity, Refusal, Store};
 use instances::Change;
 use observation::{
-    Access, AccessSource, ConnectFailure, Event, InstanceKey, InstanceState, Instances,
-    Observation, Outdated, Page, Product, Report, Roster, Update, Visit,
+    Access, AccessSource, Action, Actions, Blocked, ConnectFailure, Event, InstanceKey,
+    InstanceState, Instances, Observation, Outdated, Page, Product, Report, Roster, ShellSize,
+    ShellUser, Update, Visit,
 };
+use shell::Shells;
+pub use shell::{Content, INPUT_LIMIT, Shell, Untaken};
 use std::{
     path::PathBuf,
     time::{Duration, SystemTime},
@@ -52,6 +60,10 @@ struct Interest {
     /// How often the instances page went out of sight. The driver can miss
     /// one that lasts only a moment.
     hides: u64,
+    wish: Wish,
+    /// The shell of the open page, and how many there were.
+    shell: Option<shell::Request>,
+    shells: u64,
 }
 impl Interest {
     fn runtime(&self) -> bool {
@@ -71,13 +83,22 @@ impl Interest {
         (self.window, self.page) = (visible, page);
         if shown && !self.instances() {
             self.hides += 1;
+            self.wish.dismiss();
+        }
+        // A hidden window keeps the shell. Another page does not.
+        if page != Page::Instances {
+            self.shell = None;
         }
         old != (visible, page)
     }
 }
 
 #[derive(Clone)]
-pub struct Client(signal::Sender<Interest>, Option<PathBuf>);
+pub struct Client(
+    signal::Sender<Interest>,
+    Option<PathBuf>,
+    async_channel::Receiver<Actions>,
+);
 impl Client {
     /// The state directory this observer selected, if the selection is
     /// valid. Hosts bind other work to it instead of deriving a selection
@@ -107,9 +128,51 @@ impl Client {
             if changes {
                 v.opened = instance;
                 v.visits += 1;
+                v.wish.dismiss();
+                v.shell = None;
             }
             changes
         });
+    }
+    /// Ask the owner to confirm an action on an instance of the list. This
+    /// only reads the instance. Returns the number of the confirmation.
+    pub fn ask(&self, instance: InstanceKey, action: Action) -> u64 {
+        let mut id = 0;
+        self.0.send_modify(|v| id = v.wish.ask(instance, action));
+        id
+    }
+    /// Carry out the action of this confirmation. Call this only when the
+    /// owner confirms it. It works once, and only for the confirmation that is
+    /// open and ready. Confirming too early uses it up.
+    pub fn confirm(&self, id: u64) {
+        self.0.send_if_modified(|v| v.wish.confirm(id));
+    }
+    /// Close the confirmation. An action that was confirmed goes on.
+    pub fn dismiss(&self) {
+        self.0.send_if_modified(|v| v.wish.dismiss());
+    }
+    /// The open confirmation and the last action, each time they change.
+    /// Only one receiver gets each state.
+    pub fn actions(&self) -> async_channel::Receiver<Actions> {
+        self.2.clone()
+    }
+    /// Open a shell in the open instance. Call this only when the owner
+    /// chooses it: it sends one request, and never again. An earlier shell
+    /// ends. The shell also ends when its page is left, but not while the
+    /// window is hidden. `None` if no instance is open.
+    pub fn open_shell(&self, user: ShellUser, size: ShellSize) -> Option<Shell> {
+        let mut shell = None;
+        self.0.send_if_modified(|v| {
+            let Some(key) = v.opened.clone().filter(|_| v.instances()) else {
+                return false;
+            };
+            v.shells += 1;
+            let (request, end) = shell::Request::new(v.shells, key, user, size);
+            v.shell = Some(request);
+            shell = Some(end);
+            true
+        });
+        shell
     }
     /// Ask Macus to trust this app with workloads. Call this only when the
     /// owner chooses it. It does nothing while an attempt is under way.
@@ -156,6 +219,7 @@ fn launch(
 ) -> (Client, async_channel::Receiver<Update>) {
     let (tx, rx) = signal::channel(Interest::default());
     let (out, updates) = async_channel::bounded(1);
+    let (acted, actions) = async_channel::bounded(1);
     let selected = selection.as_ref().ok().cloned();
     std::thread::spawn(move || {
         let Ok(state) = selection else {
@@ -171,7 +235,7 @@ fn launch(
             });
             return;
         };
-        let mut driver = Driver::new(state, out, store, tokens);
+        let mut driver = Driver::new(state, out, acted, store, tokens);
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -183,10 +247,12 @@ fn launch(
             driver.run(rx).await;
             // Cancel an attempt, but let it revoke its token.
             driver.attempt = None;
+            driver.desk.quit();
+            driver.shells.quit();
             while driver.tasks.join_next().await.is_some() {}
         });
     });
-    (Client(tx, selected), updates)
+    (Client(tx, selected, actions), updates)
 }
 
 struct Driver {
@@ -209,7 +275,12 @@ struct Driver {
     /// The last request to connect that was seen.
     asked: u64,
     attempt: Option<Attempt>,
-    /// Attempts, including cancelled ones that still clean up.
+    /// The owner's confirmation and action.
+    desk: Desk,
+    /// The shell of the open instance.
+    shells: Shells,
+    /// Attempts, including cancelled ones that still clean up, and the work
+    /// of the desk and the shell.
     tasks: JoinSet<()>,
     /// An attempt ended and the next join decides. If it is refused, this is
     /// what the owner reads.
@@ -240,6 +311,7 @@ impl Driver {
     fn new(
         state: PathBuf,
         out: async_channel::Sender<Update>,
+        acted: async_channel::Sender<Actions>,
         store: Store,
         tokens: Tokens,
     ) -> Self {
@@ -261,6 +333,8 @@ impl Driver {
             presented: Err(Refusal::Missing),
             asked: 0,
             attempt: None,
+            desk: Desk::new(acted),
+            shells: Shells::new(),
             tasks: JoinSet::new(),
             verifying: None,
             closes: 0,
@@ -278,10 +352,19 @@ impl Driver {
     /// so that it cannot return as if it were current.
     fn follow(&mut self, interest: Interest) {
         self.interest = interest;
+        self.desk.confirm(&self.interest.wish, &mut self.tasks);
         if self.interest.visits != self.visits {
             self.visits = self.interest.visits;
+            self.desk.leave();
             self.visit = self.interest.opened.clone().map(Visit::new);
         }
+        self.shells.follow(
+            self.interest.shell.as_ref(),
+            &self.roster,
+            self.endpoint.as_ref(),
+            &self.store,
+            &mut self.tasks,
+        );
         if !self.interest.instances() {
             self.roster = Roster::default();
             self.oversized = false;
@@ -296,6 +379,19 @@ impl Driver {
             self.asked = self.interest.asked;
             self.enroll();
         }
+        self.desk.ask(
+            &self.interest.wish,
+            &self.roster,
+            self.endpoint.as_ref(),
+            &self.store,
+            &mut self.tasks,
+        );
+    }
+    /// The server does not trust this app, or the server cannot be trusted.
+    fn lose_access(&mut self) {
+        self.visit = None;
+        self.desk.end(Blocked::AccessRemoved);
+        self.shells.withdraw();
     }
     /// What to watch now, if anything. It differs after each opening and each
     /// time out of sight, which both start over.
@@ -352,7 +448,7 @@ impl Driver {
         self.presented = identity.as_ref().map(|_| ()).map_err(|why| *why);
         if self.presented.is_err() {
             self.verifying = None;
-            self.visit = None;
+            self.lose_access();
         } else if self.refusal == Some(InstanceState::Failed(ConnectFailure::Identity)) {
             self.refusal = None;
         }
@@ -399,6 +495,8 @@ impl Driver {
         if let Some(visit) = &mut self.visit {
             visit.follow(&self.roster, SystemTime::now());
         }
+        self.desk.publish(&self.roster);
+        self.shells.publish(&self.roster);
         let shown = self.visit.as_ref().filter(|_| self.interest.instances());
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
@@ -418,7 +516,7 @@ impl Driver {
         self.joined = false;
         self.forget_instances();
         if matches!(event, Event::Denied) {
-            self.visit = None;
+            self.lose_access();
         }
         self.obs.cancel();
         self.apply(event);
@@ -513,7 +611,10 @@ impl Driver {
                     let before = self.visited.replace(endpoint.fingerprint.clone());
                     if before.is_some_and(|before| before != endpoint.fingerprint) {
                         self.visit = None;
+                        self.desk.end(Blocked::OtherInstallation);
+                        self.shells.withdraw();
                     }
+                    self.desk.place(endpoint);
                 }
                 self.history = History::default();
                 self.joined = false;
@@ -593,6 +694,9 @@ impl Driver {
                         answer = enrollment::answer(&mut self.attempt) => {
                             self.settle(answer);
                         }
+                        // Shown above, also while the window is hidden.
+                        step = self.desk.next() => self.desk.take(step),
+                        step = self.shells.next() => self.shells.take(step),
                     }
                     continue;
                 }
@@ -632,6 +736,14 @@ impl Driver {
                     // did not trust yet.
                     answer = enrollment::answer(&mut self.attempt) => {
                         if self.settle(answer) { break Ok(End::Enrolled); }
+                        self.publish();
+                    }
+                    step = self.desk.next() => {
+                        self.desk.take(step);
+                        self.publish();
+                    }
+                    step = self.shells.next() => {
+                        self.shells.take(step);
                         self.publish();
                     }
                     socket = &mut connect => break match socket {
@@ -775,7 +887,7 @@ impl Driver {
             Frame::Incompatible(Topic::Instance) => self.report(Report::Incompatible),
             Frame::Instance(report) => self.report(report),
             Frame::Denied(Topic::Instances) => {
-                self.visit = None;
+                self.lose_access();
                 // A reconnect does not make the last attempt's reason wrong.
                 let failed = self
                     .refusal
@@ -958,6 +1070,14 @@ impl Driver {
                 }
                 answer = enrollment::answer(&mut self.attempt) => {
                     if self.settle(answer) { return Ok(End::Enrolled); }
+                    self.publish();
+                }
+                step = self.desk.next() => {
+                    self.desk.take(step);
+                    self.publish();
+                }
+                step = self.shells.next() => {
+                    self.shells.take(step);
                     self.publish();
                 }
                 _ = sleep_until(runtime_deadline), if channels.joining(Topic::Runtime) => return Err(Failure::Transient),
