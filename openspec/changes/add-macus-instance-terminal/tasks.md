@@ -1,6 +1,6 @@
 # Tasks
 
-Implementation starts after the owner approves this plan and answers the [four choices](proposal.md#owners-choices). Sections 2, 3 and 4 are one pull request each, in this order. They do not wait for 1.1: on 25 December 2026 the owner decided to build them while its six checks by a person are still open. A fault that those checks find is fixed in the component.
+Implementation starts after the owner approves this plan and answers the [choices](proposal.md#owners-choices). Sections 2, 3 and 4 are one pull request each, in this order. They do not wait for 1.1: on 25 December 2026 the owner decided to build them while its six checks by a person are still open. A fault that those checks find is fixed in the component.
 
 ## 1. Prototype and limits
 
@@ -12,12 +12,12 @@ Implementation starts after the owner approves this plan and answers the [four c
   - A cell with endless zero-width characters stays limited, by a fixed release or by a limit before the engine.
   - Clipboard access is off, and no other event of the engine needs an answer that a program can choose.
 
-  The prototype is built and [its results](../../../docs/macus.md#terminal-prototype) are recorded. `alacritty_terminal` stays. The task stays open until the six [checks that need a person](../../../docs/macus.md#checks-that-need-a-person): typing in the active window, a real Japanese input method, dead keys and listening to VoiceOver, are done.
+  The prototype is built and [its results](../../../docs/macus.md#terminal-prototype) are recorded. They were measured with `alacritty_terminal`, and section 9 shows again what depends on the engine. The task stays open until the six [checks that need a person](../../../docs/macus.md#checks-that-need-a-person): typing in the active window, a real Japanese input method, dead keys and listening to VoiceOver, are done.
 - [ ] 1.2 In the Macus repository and with the owner's OK, raise the lifetime of a native connection as [described](design.md#macus) and add the fixture for a connection that carries only pings. Verify both there. The other sections do not wait for this, but the Macus pin in 8.1 does.
 
 ## 2. Terminal component
 
-What was checked is [recorded](../../../docs/macus.md#terminal-component).
+What was checked is [recorded](../../../docs/macus.md#terminal-component), with `alacritty_terminal`. Section 9 repeats the parts of 2.1, 2.4 and 2.5 that depend on the engine.
 
 - [x] 2.1 Add `crates/terminal` with the engine, pinned to an exact version, its guard and the view as in decision 2. Test colors, wrapping, resizing with text, the alternate screen, wide and combining characters, scrollback at its limit and a view that stays in place while output arrives. Test at 960 × 640 and 800 × 540 in both themes, and measure the contrast of the 16 colors. Verify that a screen full of characters never drawn before keeps each update under 16 ms.
 - [x] 2.2 Add keyboard, selection, copy and the wheel as in decision 12. Test every row of its table, Kit's competing shortcuts, a composed and a cancelled input method text, and that nothing typed with Command is ever input.
@@ -45,7 +45,7 @@ What was checked is [recorded](../../../docs/macus.md#shell-connection).
 
 ## 5. Boundaries
 
-- [ ] 5.1 Extend the isolation check. The Linux app has no engine and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
+- [ ] 5.1 Extend the isolation check. The Linux app has no engine, neither `crates/ghostty-vt` nor its library, and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
 - [ ] 5.2 Review every fixture, screenshot and record for content from a real instance before each pull request. Record how each fixture was written.
 
 ## 6. Client checks, fixtures only
@@ -69,3 +69,18 @@ Use a temporary home, an isolated state directory and instances the test creates
 - [ ] 8.5 With a shell open, stop, restart, pause and delete the instance, replace it with one of the same name, remove the certificate, restart the server and upgrade the runtime. Compare each result with decision 8.
 - [ ] 8.6 Type and print a marker. Search the app's output, the server's log, the access log and the state directory for it and for the secrets. Check that the access log names the instance and the app's certificate. Report any match in Macus as a separate issue.
 - [ ] 8.7 Repeat 7.2 in the packaged app with a real shell. Record the hardware, OS, both revisions and redacted results apart from sections 6 and 7.
+
+## 9. The engine, before sections 6 to 8
+
+This switches the merged component to `libghostty-vt` as in [decision 2](design.md#2-the-terminal-engine). Sections 4 and 5 can go on meanwhile. 9.2 to 9.4 are one pull request, 9.5 to 9.9 another. [The engine document](engine.md) has the versions, digests, options and the change to each test.
+
+- [ ] 9.1 Get the owner's OK for [the downloads](engine.md#downloads). Nothing is fetched before that.
+- [ ] 9.2 Add the script that fetches and builds the library. Test it with small invented files: a wrong digest, a wrong size, a cut file and an archive with a path outside its directory are refused before anything is unpacked, and building never uses the network. Check the signatures of the real files once and record it.
+- [ ] 9.3 Add `crates/ghostty-vt`. Compare the size and offsets of every declared type with the library's own list. Verify that its build script downloads nothing, runs no compiler, and stops with a clear text when the library is missing or has another digest.
+- [ ] 9.4 Build the library in the three native CI jobs, and add the crate to the isolation check. Record the build time, the size of the library and the libraries it needs on each platform.
+- [ ] 9.5 Write the new guard and test it without the engine. Every sequence on the list arrives whole and in order wherever the input is cut. Every other one, and an unfinished one, does not arrive. Test each question that the engine would answer by itself.
+- [ ] 9.6 Switch `engine.rs`, `guard.rs` and `colors.rs`. Keep the names and types that other crates use. Verify that the view, keyboard, paste, connection and design review need no change, and that every test passes with only the changes listed in the engine document.
+- [ ] 9.7 Show the limits again: a full scrollback, plain and at its worst, endless zero-width characters, and unfinished and very long sequences. Count the engine's memory too, which Rust's allocator does not see.
+- [ ] 9.8 Show the safety again: the clipboard, titles, links, notifications, every fixed answer, random bytes over a longer time, resizing during output, and no content in output, errors or files.
+- [ ] 9.9 Repeat the speed test with 100 MB and 1,000 MB on the Mac that measured the prototype. Verify that UI updates stay under 16 ms and memory stops growing, with the safety checks on. Measure without them too, and ask the owner only if the checked build misses the limits.
+- [ ] 9.10 Record the results, the size of the app, the removed packages and the linked parts with their licenses in `docs/macus.md`, and the license texts a product must ship in `docs/candidates.md`.

@@ -32,7 +32,7 @@ Behavior follows Macus [`add-native-app`](https://github.com/upmaru/macus/blob/a
 
 **Macus does not have to change before this works.** One change there should ship before the terminal does: the gateway ends every connection after one hour, so a longer shell is cut. The [design](design.md#macus) says exactly what to change.
 
-The change adds a new crate, `crates/terminal`, and one third-party library, `alacritty_terminal`. It touches `crates/macus`, `crates/observation`, `crates/workspace-ui`, `crates/design-review` and the macOS part of `crates/desktop`. The Linux app gets none of it.
+The change adds a new crate, `crates/terminal`, and one third-party engine. The merged component uses `alacritty_terminal`. The owner has since chosen `libghostty-vt`, which adds a second crate, `crates/ghostty-vt`, a script that fetches and builds the library, and the Zig compiler as a build tool. [The engine document](engine.md) has the details. It touches `crates/macus`, `crates/observation`, `crates/workspace-ui`, `crates/design-review` and the macOS part of `crates/desktop`. The Linux app gets none of it.
 
 It builds on [`add-macus-instance-detail`](../add-macus-instance-detail/proposal.md), whose code is merged. Separate changes plan coding agents and start, stop and restart on the same page. The design says [where each fits](design.md#1-a-terminal-tab-on-the-instance-page).
 
@@ -45,4 +45,5 @@ Work starts after the owner has approved the plan and answered these.
 | 1 | What happens to a shell when you go to another page or instance? | **It ends, and the app asks first.** This is what Macus planned, and no shell is forgotten. | Up to four shells keep running and the Instances page lists them. Better for long jobs, but more to build and it changes the plan in Macus. |
 | 2 | What happens when you close the window and Macus stays in the menu bar? | **The shell keeps running**, and the menu says that a shell is open. | It ends, after asking. |
 | 3 | Macus ends every shell after one hour. Should that change? | **Yes, to 24 hours, before the terminal ships.** It is a small change in Macus. | Ship with one hour. The app says why the shell ended. |
-| 4 | May the app use the library `alacritty_terminal`? | **Yes.** It is the terminal engine of the Alacritty app, free to use under Apache 2.0. | Write our own engine. That takes far longer and would have more faults. |
+| 4 | Which terminal engine? | **Decided on 26 December 2026: `libghostty-vt`**, the engine of the Ghostty app, free to use under the MIT license. It replaces `alacritty_terminal`. | |
+| 5 | May each build computer and CI download [the listed files](engine.md#downloads)? | **Yes.** About 68 MB, from Ghostty and Zig, checked by digest. Nothing has been downloaded yet. | The switch waits, and the present engine stays. |
