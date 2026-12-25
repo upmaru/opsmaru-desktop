@@ -429,8 +429,7 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Shell`, `Themes` or a scenario of Macus. Everything
-    // without a name.
+    // `Omacus`, `Instance`, `Shell` or a scenario of Macus. Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
@@ -443,6 +442,7 @@ fn main() {
     if wanted("Shell") {
         shells(&out, &text);
     }
+    // A part of its own too.
     if wanted("Themes") {
         themes::render(&out, &text);
     }
