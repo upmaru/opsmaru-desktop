@@ -608,6 +608,29 @@ async fn every_change_of_the_endpoint_is_noticed() {
     assert!(socket.connect().await.is_ok());
 }
 
+/// The new directory is not the one that is watched, so nothing would report
+/// what happens in it later.
+#[tokio::test]
+async fn a_directory_that_appears_between_watching_and_looking_is_noticed() {
+    for existed in [false, true] {
+        let place = Place::new();
+        if !existed {
+            fs::remove_dir(place.directory()).unwrap();
+        }
+        let mut socket = place.socket();
+        socket.watch().unwrap();
+        if existed {
+            fs::rename(place.directory(), place.root.join("old")).unwrap();
+        }
+        directory(&place.directory());
+        let _listener = place.publish();
+        socket.look();
+        timeout(Duration::from_secs(5), socket.changed())
+            .await
+            .unwrap_or_else(|_| panic!("missed, existed: {existed}"));
+    }
+}
+
 #[tokio::test]
 async fn a_restarted_service_is_verified_again() {
     local!({

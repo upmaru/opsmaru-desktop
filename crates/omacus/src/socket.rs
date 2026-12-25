@@ -8,6 +8,10 @@ use std::{
     fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -78,6 +82,16 @@ impl Socket {
             found: Vec::new(),
         }
     }
+
+    pub(crate) fn watch(&mut self) -> Result<(), Failure> {
+        self.watch = None;
+        self.watch = Some(Watch::new(&self.directory).map_err(|_| Failure::Closed)?);
+        Ok(())
+    }
+
+    pub(crate) fn look(&mut self) {
+        self.found = look(&self.directory);
+    }
 }
 
 impl Service for Socket {
@@ -87,9 +101,8 @@ impl Service for Socket {
     async fn connect(&mut self) -> Result<Open, Failure> {
         // Watch before looking, so that no change is missed in between. A
         // service that cannot be watched is tried again later instead.
-        self.watch = None;
-        self.watch = Some(Watch::new(&self.directory).map_err(|_| Failure::Closed)?);
-        self.found = look(&self.directory);
+        self.watch()?;
+        self.look();
         let accounts = fs::read(&self.accounts).map_err(|_| Failure::Closed)?;
         let service = account(&accounts, ACCOUNT).ok_or(Failure::Missing)?;
         check(&self.found, service, self.own)?;
@@ -104,20 +117,22 @@ impl Service for Socket {
     }
 
     async fn changed(&mut self) {
-        loop {
-            let event = match &mut self.watch {
-                Some(watch) => watch.events.recv().await,
-                None => None,
-            };
-            if event.is_none() {
-                std::future::pending::<()>().await;
+        let Some(watch) = &mut self.watch else {
+            return std::future::pending().await;
+        };
+        while watch.events.recv().await.is_some() {
+            // Another directory can be in place that is not watched, even if
+            // `connect` has already looked into it.
+            if watch.outdated.load(Ordering::Acquire) {
+                return;
             }
-            // One rename raises several events, and some arrive only after
-            // `connect` has seen its result.
+            // One rename of the socket raises several events, and some arrive
+            // only after `connect` has seen its result.
             if look(&self.directory) != self.found {
                 return;
             }
         }
+        std::future::pending().await
     }
 }
 
@@ -223,6 +238,8 @@ fn identifies(service: u32, own: u32) -> bool {
 struct Watch {
     _watcher: RecommendedWatcher,
     events: mpsc::Receiver<()>,
+    /// A directory itself has changed since it was watched.
+    outdated: Arc<AtomicBool>,
 }
 
 impl Watch {
@@ -231,20 +248,19 @@ impl Watch {
             let watched = watchable(directory);
             let (tx, events) = mpsc::channel(1);
             let (root, socket) = (directory.to_owned(), directory.join(SOCKET));
-            let relevant = move |event: notify::Event| {
-                // No path means that events were lost.
-                event.paths.is_empty()
-                    || event
-                        .paths
-                        .iter()
-                        .any(|path| root.starts_with(path) || *path == socket)
-            };
+            let outdated = Arc::new(AtomicBool::new(false));
+            let flag = outdated.clone();
             let mut watcher = RecommendedWatcher::new(
                 move |event: notify::Result<notify::Event>| {
-                    if event.map_or(true, &relevant) {
-                        // A full channel already holds an unseen change.
-                        let _ = tx.try_send(());
+                    // An error, or no path, means that events were lost.
+                    let paths = event.map(|event| event.paths).unwrap_or_default();
+                    if paths.is_empty() || paths.iter().any(|path| root.starts_with(path)) {
+                        flag.store(true, Ordering::Release);
+                    } else if !paths.contains(&socket) {
+                        return;
                     }
+                    // A full channel already holds an unseen change.
+                    let _ = tx.try_send(());
                 },
                 Config::default()
                     .with_follow_symlinks(false)
@@ -258,6 +274,7 @@ impl Watch {
                 return Ok(Self {
                     _watcher: watcher,
                     events,
+                    outdated,
                 });
             }
         }

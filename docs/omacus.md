@@ -46,7 +46,7 @@ A line below the explanation tells conditions with the same heading apart, such 
 | Tests | Service | Cover |
 | --- | --- | --- |
 | [13 driver tests](../crates/omacus/tests/status.rs) | [A fixture](../crates/omacus/tests/fixture/mod.rs) in memory | The order of the checks, every row above, retry delays, late replies, hiding and quitting |
-| [15 socket tests](../crates/omacus/src/socket_tests.rs), on Linux only | Real Unix sockets in a temporary directory | Every sample, line limits, silence, unsafe paths, the peer check, and a directory or socket that appears, disappears or is replaced |
+| [16 socket tests](../crates/omacus/src/socket_tests.rs), on Linux only | Real Unix sockets in a temporary directory | Every sample, line limits, silence, unsafe paths, the peer check, and a directory or socket that appears, disappears or is replaced |
 
 The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
 
