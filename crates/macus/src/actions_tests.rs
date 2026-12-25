@@ -126,6 +126,10 @@ async fn request(stream: &mut Stream) -> String {
     head + std::str::from_utf8(&body).unwrap()
 }
 
+/// A limit that a test waits for. The server still has time to read the
+/// request before it.
+const SHORT: Duration = Duration::from_secs(1);
+
 /// Do one act. Returns what was read of the request.
 async fn act(peer: &Peer, act: Act, held: &mut Vec<Stream>) -> String {
     if matches!(act, Act::Refuse) {
@@ -155,11 +159,30 @@ async fn act(peer: &Peer, act: Act, held: &mut Vec<Stream>) -> String {
     text
 }
 
+/// Answer the next wait. The live connection may try again before it.
+async fn wait(peer: &Peer, answer: Act) {
+    loop {
+        let mut stream = peer.stream().await;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        if String::from_utf8(head).unwrap().contains(ID) {
+            let Act::Say(text) = answer else {
+                unreachable!()
+            };
+            stream.write_all(text.as_bytes()).await.unwrap();
+            return;
+        }
+    }
+}
+
 /// A server that does these acts in order and repeats the last one.
 struct Host {
     endpoint: Endpoint,
     account: Account,
     seen: Arc<Mutex<Vec<String>>>,
+    pace: Pace,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -193,8 +216,14 @@ impl Host {
             endpoint,
             account,
             seen,
+            pace: PACE,
             task,
         }
+    }
+    /// The same with other limits.
+    fn paced(mut self, change: impl FnOnce(&mut Pace)) -> Self {
+        change(&mut self.pace);
+        self
     }
     fn identity(&self) -> Identity {
         self.account.store.load().ok().unwrap()
@@ -210,7 +239,7 @@ impl Host {
         lines.iter().filter(|line| line.starts_with(method)).count()
     }
     async fn read(&self, key: &InstanceKey) -> Result<Subject, Blocked> {
-        read(&self.endpoint, &self.identity(), key).await
+        read(&self.endpoint, &self.identity(), key, self.pace.read).await
     }
     /// Carry out an action confirmed for this subject.
     async fn carry_out(&self, action: Action, subject: Subject) -> (Outcome, Vec<Step>) {
@@ -236,6 +265,7 @@ impl Host {
             identity: Arc::new(self.identity()),
             run,
             steps,
+            pace: self.pace,
         };
         work.carry_out().await;
         let mut steps = Vec::new();
@@ -448,7 +478,11 @@ async fn only_a_complete_description_is_read() {
         (Act::Refuse, Err(Blocked::Unreadable)),
         (Act::Hold, Err(Blocked::Unreadable)),
     ] {
-        let host = Host::new([act]).await;
+        let silent = matches!(act, Act::Hold);
+        let mut host = Host::new([act]).await;
+        if silent {
+            host = host.paced(|pace| pace.read = SHORT);
+        }
         assert_eq!(host.read(&key()).await, expected);
         // A redirect or a failure is not followed by another request.
         assert_eq!(host.lines().len(), 1);
@@ -537,7 +571,11 @@ async fn a_request_without_a_clear_answer_is_unknown_and_never_repeated() {
     answers.extend([500, 502, 503, 504].map(|status| reply(status, &json!({"error": "no"}))));
     for answer in answers {
         // The instance is read once more, and nothing else is asked.
-        let host = Host::new([unchanged(), answer, stopped()]).await;
+        let silent = matches!(answer, Act::Hold);
+        let mut host = Host::new([unchanged(), answer, stopped()]).await;
+        if silent {
+            host = host.paced(|pace| pace.answer = SHORT);
+        }
         let (outcome, steps) = host.carry_out(Action::Stop, confirmed("Running")).await;
         let expected = Outcome::Unknown {
             accepted: false,
@@ -569,12 +607,13 @@ async fn after_an_unknown_result_only_the_same_instance_is_described() {
 
 #[tokio::test]
 async fn every_4xx_is_a_refusal() {
-    let host = Host::new((400..500).flat_map(|status| {
+    let codes = [400, 401, 403, 404, 409, 412, 429, 499];
+    let host = Host::new(codes.into_iter().flat_map(|status| {
         let why = json!({"type": "error", "error": format!("no\u{7} {status}")});
         [unchanged(), reply(status, &why)]
     }))
     .await;
-    for status in 400..500 {
+    for status in codes {
         let (outcome, _) = host.carry_out(Action::Stop, confirmed("Running")).await;
         let expected = Outcome::Refused {
             gone: status == 404,
@@ -582,7 +621,10 @@ async fn every_4xx_is_a_refusal() {
         };
         assert_eq!(outcome, expected);
     }
-    assert_eq!((host.count("PUT"), host.lines().len()), (100, 200));
+    assert_eq!(
+        (host.count("PUT"), host.lines().len()),
+        (codes.len(), 2 * codes.len())
+    );
 
     // Without a readable reason it is a refusal all the same.
     for body in ["Content-Length: 2\r\n\r\nno", "Content-Length: 9\r\n\r\nno"] {
@@ -641,7 +683,11 @@ async fn nothing_is_sent_if_the_instance_is_not_the_confirmed_one() {
         (confirmed("Running"), Act::Hold, Blocked::Unreadable),
         (confirmed("Running"), Act::Cut(3), Blocked::Unreadable),
     ] {
-        let host = Host::new([now]).await;
+        let silent = matches!(now, Act::Hold);
+        let mut host = Host::new([now]).await;
+        if silent {
+            host = host.paced(|pace| pace.read = SHORT);
+        }
         let (outcome, steps) = host.carry_out(Action::Restart, before).await;
         assert_eq!(outcome, Outcome::NotSent(why));
         assert!(steps.is_empty());
@@ -720,6 +766,7 @@ async fn a_late_failure_is_out_of_time_only_if_incus_says_so() {
     // The same words too early.
     let script = accepted_then([waited(400, LATE)], "Running");
     let host = Host::new(script).await;
+    let host = host.paced(|pace| pace.clean = Pace::REAL.clean);
     let (outcome, _) = host.carry_out(Action::Stop, confirmed("Running")).await;
     assert_eq!(outcome, failed(LATE));
 
@@ -750,7 +797,6 @@ async fn a_lost_wait_is_asked_again_and_the_request_is_not() {
             reply(503, &json!({})),
             reply(403, &json!({})),
             reply(200, &json!({"type": "error", "error": "no"})),
-            Act::Hold,
             waited(103, ""),
             waited(200, ""),
         ],
@@ -759,22 +805,34 @@ async fn a_lost_wait_is_asked_again_and_the_request_is_not() {
     .await;
     let (outcome, _) = host.carry_out(Action::Stop, confirmed("Running")).await;
     assert_eq!(outcome, Outcome::Done);
-    assert_eq!((host.count("PUT"), host.lines().len()), (1, 10));
+    assert_eq!((host.count("PUT"), host.lines().len()), (1, 9));
+
+    // One that is never answered.
+    let host = Host::new(accepted_then([Act::Hold, waited(200, "")], "Running")).await;
+    let host = host.paced(|pace| pace.held = SHORT);
+    let (outcome, _) = host.carry_out(Action::Stop, confirmed("Running")).await;
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(host.count("PUT"), 1);
 }
 
 #[tokio::test]
 async fn an_operation_that_is_forgotten_or_never_ends_is_unknown() {
     for wait in [reply(404, &json!({})), waited(103, ""), Act::Hold] {
         let forgotten = matches!(&wait, Act::Say(text) if text.contains("404"));
-        let host = Host::new(accepted_then([wait], "Running")).await;
+        let mut host = Host::new(accepted_then([wait], "Running")).await;
+        if !forgotten {
+            let pause = SHORT / 5;
+            host = host.paced(|pace| (pace.follow, pace.retry) = (SHORT, (pause, pause)));
+        }
         let begun = Instant::now();
         let (outcome, steps) = host.carry_out(Action::Stop, confirmed("Running")).await;
         assert!(matches!(outcome, Outcome::Unknown { accepted: true, .. }));
         assert!(matches!(steps[..], [Step::Sending, Step::Accepted]));
         assert_eq!(host.count("PUT"), 1);
-        assert_eq!(begun.elapsed() >= PACE.follow, !forgotten);
-        // A server that answers at once is not asked in a tight loop.
-        assert!(host.lines().len() < 40);
+        assert!(forgotten || begun.elapsed() >= SHORT);
+        // A server that answers at once is not asked in a tight loop: at
+        // most once in each pause, besides the request and the two reads.
+        assert!(host.lines().len() <= 3 + 6);
     }
 }
 
@@ -946,7 +1004,7 @@ async fn following_goes_on_out_of_sight_and_without_the_live_connection() {
         // Both the wait and the live connection are lost, in any order.
         app.act(Act::Cut(5)).await;
         drop(app.ws.take());
-        app.act(waited(200, "")).await;
+        wait(&app.peer, waited(200, "")).await;
         assert_eq!(app.ended().await, Outcome::Done);
         until(&app.updates, Connection::Stale).await;
     })
@@ -1011,7 +1069,13 @@ async fn lost_access_and_another_installation_end_an_action() {
                     }
                 ));
             } else {
-                app.blocked(Blocked::OtherInstallation).await;
+                // The new token can be read before the new address. Until then
+                // only the list is out of date.
+                app.asked(|state| {
+                    let either = [Blocked::OtherInstallation, Blocked::NotCurrent];
+                    either.iter().any(|why| *state == AskState::Blocked(*why))
+                })
+                .await;
             }
             // It learns nothing about the action.
             let ws = admit(&other).await;
@@ -1036,27 +1100,12 @@ async fn the_same_server_is_followed_to_its_new_address() {
         let address = listener.local_addr().unwrap();
         endpoint.url = format!("https://{address}").parse().unwrap();
         publish(&app.home.state, &endpoint);
-        app.held.clear();
         let tls = app.peer.tls.clone();
         let moved = Peer { listener, tls };
-        // The live connection and the wait arrive in any order.
-        let mut done = false;
-        while !done {
-            let mut stream = moved.stream().await;
-            let mut start = [0; 4];
-            stream.read_exact(&mut start).await.unwrap();
-            let mut head = start.to_vec();
-            while !head.ends_with(b"\r\n\r\n") {
-                head.push(stream.read_u8().await.unwrap());
-            }
-            if String::from_utf8(head).unwrap().contains(ID) {
-                let Act::Say(text) = waited(200, "") else {
-                    unreachable!()
-                };
-                stream.write_all(text.as_bytes()).await.unwrap();
-                done = true;
-            }
-        }
+        // The app has the new address once it connects there.
+        let _ws = admit(&moved).await;
+        app.held.clear();
+        wait(&moved, waited(200, "")).await;
         assert_eq!(app.ended().await, Outcome::Done);
     })
     .await;

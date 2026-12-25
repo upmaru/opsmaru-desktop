@@ -19,6 +19,7 @@ use tokio::{
 };
 
 /// How long each part may take.
+#[derive(Clone, Copy)]
 struct Pace {
     /// One read of the instance, with its connection.
     read: Duration,
@@ -50,15 +51,17 @@ impl Pace {
 
 #[cfg(not(test))]
 const PACE: Pace = Pace::REAL;
+/// Long enough for a slow machine. A test that waits for a limit sets that
+/// one lower.
 #[cfg(test)]
 const PACE: Pace = Pace {
-    read: Duration::from_millis(500),
-    connect: Duration::from_millis(500),
-    answer: Duration::from_millis(500),
-    held: Duration::from_millis(1000),
+    read: Duration::from_secs(5),
+    connect: Duration::from_secs(5),
+    answer: Duration::from_secs(5),
+    held: Duration::from_secs(5),
     clean: Duration::from_millis(300),
     retry: (Duration::from_millis(20), Duration::from_millis(80)),
-    follow: Duration::from_millis(2500),
+    follow: Duration::from_secs(9),
 };
 
 /// The most a reply may hold. An instance comes with its configuration.
@@ -242,9 +245,10 @@ async fn read(
     endpoint: &Endpoint,
     identity: &Identity,
     key: &InstanceKey,
+    limit: Duration,
 ) -> Result<Subject, Blocked> {
     let path = path(key, "").ok_or(Blocked::Unreadable)?;
-    let deadline = Instant::now() + PACE.read;
+    let deadline = Instant::now() + limit;
     match get(endpoint, identity, &path, INSTANCE_LIMIT, deadline).await {
         Some(Reply {
             status: 200,
@@ -272,6 +276,7 @@ struct Work {
     identity: Arc<Identity>,
     run: Run,
     steps: mpsc::UnboundedSender<Step>,
+    pace: Pace,
 }
 
 impl Work {
@@ -286,7 +291,7 @@ impl Work {
 
     async fn read(&self) -> Result<Subject, Blocked> {
         let endpoint = self.place.borrow().clone();
-        read(&endpoint, &self.identity, &self.run.key).await
+        read(&endpoint, &self.identity, &self.run.key, self.pace.read).await
     }
 
     async fn act(&mut self) -> Outcome {
@@ -296,17 +301,17 @@ impl Work {
         };
         // Incus takes no condition with the request, so compare just before.
         let run = &self.run;
-        let same = read(&endpoint, &self.identity, &run.key).await;
+        let same = read(&endpoint, &self.identity, &run.key, self.pace.read).await;
         if let Err(why) = same.and_then(|now| run.subject.still(&now, run.action)) {
             return Outcome::NotSent(why);
         }
         let connect = transport::connect_tls(&endpoint, Some(&self.identity));
-        let Ok(Ok(stream)) = timeout(PACE.connect, connect).await else {
+        let Ok(Ok(stream)) = timeout(self.pace.connect, connect).await else {
             return Outcome::NotSent(Blocked::NoConnection);
         };
         self.report(Step::Sending);
         let sent = Instant::now();
-        let deadline = sent + PACE.answer;
+        let deadline = sent + self.pace.answer;
         let operation = match http::exchange(stream, &request, OPERATION_LIMIT, deadline).await {
             Some(Reply {
                 status: 202,
@@ -329,12 +334,12 @@ impl Work {
             return self.unknown(false).await;
         };
         self.report(Step::Accepted);
-        match self.follow(&id, sent + PACE.follow).await {
+        match self.follow(&id, sent + self.pace.follow).await {
             Some(Progress::Success) => Outcome::Done,
             // Incus does not say when an operation failed. Counted from
             // before the request, this is never less than what it took.
             Some(Progress::Failure(error))
-                if out_of_time(self.run.action, sent.elapsed(), PACE.clean, &error) =>
+                if out_of_time(self.run.action, sent.elapsed(), self.pace.clean, &error) =>
             {
                 let now = self.read().await;
                 let run = &self.run;
@@ -351,11 +356,11 @@ impl Work {
     async fn follow(&mut self, id: &str, until: Instant) -> Option<Progress> {
         let project = encoded(&self.run.key.0);
         let path = format!("/1.0/operations/{id}/wait?project={project}&timeout=30");
-        let (first, longest) = PACE.retry;
+        let (first, longest) = self.pace.retry;
         let mut pause = first;
         while Instant::now() < until {
             let asked = Instant::now();
-            let deadline = until.min(asked + PACE.held);
+            let deadline = until.min(asked + self.pace.held);
             let endpoint = self.place.borrow_and_update().clone();
             match get(&endpoint, &self.identity, &path, OPERATION_LIMIT, deadline).await {
                 // Incus forgets an operation soon after its end.
@@ -491,6 +496,7 @@ impl Desk {
                     identity,
                     run,
                     steps,
+                    pace: PACE,
                 }
                 .carry_out()
             })
@@ -534,7 +540,9 @@ impl Desk {
             identity: identity.clone(),
         });
         self.job = Some(spawn(tasks, |steps| async move {
-            let _ = steps.send(Step::Read(read(&endpoint, &identity, &key).await));
+            let _ = steps.send(Step::Read(
+                read(&endpoint, &identity, &key, PACE.read).await,
+            ));
         }));
     }
 
