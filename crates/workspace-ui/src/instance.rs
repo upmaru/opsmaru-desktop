@@ -1,8 +1,9 @@
-//! One open instance on the Instances page: a summary, its processes and the
-//! details of the selected one. Nothing here changes an instance or a process.
+//! One open instance on the Instances page: a summary, its coding agents, its
+//! processes and the details of the selected one. Nothing here changes an
+//! instance or a process.
 use super::*;
 use gpui_kit::{
-    Focusable, ScrollHandle, ScrollStrategy, SharedString, Subscription,
+    Focusable, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription, Task,
     assets::IconName,
     component::{
         FocusableExt, Sizable, Size,
@@ -17,7 +18,12 @@ use observation::{
     Reading, ReadingState, visible,
 };
 use panel::Tone;
-use std::{sync::Arc, time::UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+mod agents;
 
 const COLUMNS: [(&str, f32); 5] = [
     ("Name", 188.),
@@ -32,8 +38,6 @@ const INDENT: f32 = 12.;
 /// The table keeps its header and a few rows when the window is small. The
 /// page scrolls instead.
 const TABLE: f32 = 128.;
-/// Where the table is among the parts of the page.
-const PROCESSES: usize = 3;
 /// About four lines of a command line.
 const COMMAND: f32 = 76.;
 const MISSING: &str = "—";
@@ -223,21 +227,45 @@ impl TableDelegate for Processes {
     }
 }
 
+/// A table whose rows are processes of a reading.
+trait Follows: TableDelegate {
+    fn reading(&self) -> &Arc<Reading>;
+    fn replace(&mut self, reading: Arc<Reading>);
+    /// The process in a row, or none past the last one.
+    fn key(reading: &Reading, row: usize) -> Option<ProcessKey>;
+
+    fn row(reading: &Reading, key: ProcessKey) -> Option<usize> {
+        let mut keys = (0..).map_while(|row| Self::key(reading, row));
+        keys.position(|other| other == key)
+    }
+}
+
+impl Follows for Processes {
+    fn reading(&self) -> &Arc<Reading> {
+        &self.0
+    }
+    fn replace(&mut self, reading: Arc<Reading>) {
+        self.0 = reading;
+    }
+    fn key(reading: &Reading, row: usize) -> Option<ProcessKey> {
+        Some(reading.rows().get(row)?.process.key())
+    }
+}
+
 /// Replace the reading. Kit selects and scrolls by position, so keep both on
 /// the same processes.
-fn publish(
-    state: &mut TableState<Processes>,
+fn publish<T: Follows>(
+    state: &mut TableState<T>,
     reading: Arc<Reading>,
-    cx: &mut Context<TableState<Processes>>,
+    cx: &mut Context<TableState<T>>,
 ) {
-    let before = state.delegate().0.clone();
+    let before = state.delegate().reading().clone();
     let moved = |i: usize| {
-        let key = before.rows().get(i)?.process.key();
-        let rows = reading.rows();
-        if rows.get(i).is_some_and(|row| row.process.key() == key) {
+        let key = T::key(&before, i)?;
+        if T::key(&reading, i) == Some(key) {
             Some(i)
         } else {
-            rows.iter().position(|row| row.process.key() == key)
+            T::row(&reading, key)
         }
     };
     let old = state.selected_row();
@@ -259,7 +287,7 @@ fn publish(
         let y = offset.y + row * (from as f32 - to as f32);
         list.base_handle.set_offset(point(offset.x, y.min(px(0.))));
     }
-    state.delegate_mut().0 = reading;
+    state.delegate_mut().replace(reading);
     if next != old {
         match next {
             Some(i) => state.set_selected_row(i, cx),
@@ -338,7 +366,14 @@ pub(super) struct Open {
     /// The product has answered about this instance. It stops when it closes
     /// the instance itself.
     answered: bool,
+    agents: agents::Section,
     table: Option<(Entity<TableState<Processes>>, [Subscription; 2])>,
+    /// Where the table is among the parts of the page, as last drawn.
+    table_item: usize,
+    /// A new reading must not move what the owner reads.
+    hold: bool,
+    /// Unless the page is about to scroll to what has focus.
+    shows_focus: bool,
     selected: Option<Selected>,
     /// The owner has just selected a process, so its details come into view.
     reveal: bool,
@@ -375,7 +410,11 @@ impl Open {
             listed,
             data: None,
             answered: false,
+            agents: Default::default(),
             table: None,
+            table_item: 0,
+            hold: false,
+            shows_focus: false,
             selected: None,
             reveal: false,
             back,
@@ -405,6 +444,7 @@ impl Open {
     /// Nobody sees the instance. Drop what was read but keep it open.
     pub(super) fn hide(&mut self) {
         self.data = None;
+        self.agents = Default::default();
         self.table = None;
         self.selected = None;
         self.feedback = Feedback::State;
@@ -439,6 +479,8 @@ impl Open {
         }
         let reading = opened.reading.clone().filter(|r| !r.rows().is_empty());
         self.data = Some(opened);
+        self.hold = true;
+        self.agents.update(reading.as_ref(), cx);
         match (&self.table, reading) {
             (Some((table, _)), Some(reading)) => {
                 if !Arc::ptr_eq(&table.read(cx).delegate().0, &reading) {
@@ -451,8 +493,14 @@ impl Open {
         self.follow_selection(cx);
     }
 
-    /// Show the details of the process that is selected now.
+    /// Show the details of the process that is selected now, and select it
+    /// among the agents if it is one.
     fn follow_selection(&mut self, cx: &mut Context<Workspace>) {
+        self.show_selected(cx);
+        self.agents.agree(self.selected.as_ref().map(|s| s.key), cx);
+    }
+
+    fn show_selected(&mut self, cx: &mut Context<Workspace>) {
         let process = self.table.as_ref().and_then(|(table, _)| {
             let table = table.read(cx);
             let row = table.delegate().0.rows().get(table.selected_row()?)?;
@@ -499,6 +547,7 @@ impl Open {
 
     pub(super) fn focus_handles(&self, cx: &App) -> Vec<FocusHandle> {
         let mut handles = vec![self.back.clone()];
+        handles.extend(self.agents.focus_handle(cx));
         if let Some((table, _)) = &self.table {
             handles.push(table.focus_handle(cx));
         }
@@ -517,6 +566,28 @@ impl Open {
             Some((table, _)) => table.focus_handle(cx),
             None => self.back.clone(),
         }
+    }
+
+    /// Bring a part of the page into view that has just got focus.
+    fn show_focus(&mut self, item: usize, page: &ScrollHandle) {
+        self.shows_focus = true;
+        page.scroll_to_item(item);
+    }
+
+    /// Where the top of the process table must stay while what is above it
+    /// changes: the owner has scrolled the page to read it or the details. In
+    /// the agents they read those, until they scroll past their start.
+    fn held(&mut self, page: &ScrollHandle, window: &Window, cx: &App) -> Option<Pixels> {
+        let shows_focus = std::mem::take(&mut self.shows_focus);
+        if !std::mem::take(&mut self.hold) || shows_focus || self.table.is_none() {
+            return None;
+        }
+        let view = page.bounds().top() - page.offset().y;
+        let table = page.bounds_for_item(self.table_item)?;
+        let agents = page.bounds_for_item(agents::SECTION)?;
+        let scrolled = page.offset().y < px(0.);
+        let reads = agents.top() < view || (scrolled && !self.agents.is_focused(window, cx));
+        reads.then(|| table.top() - view)
     }
 
     fn announcement(&mut self, state: String) -> String {
@@ -763,6 +834,7 @@ impl Workspace {
     ) -> Option<(gpui_kit::AnyElement, String)> {
         let p = palette(cx);
         let connection = self.observation.connection();
+        let clock = self.clock;
         let current = self
             .instances
             .data
@@ -804,6 +876,9 @@ impl Workspace {
             body = Some((data, notice));
         }
         let reading = open.data.as_ref().and_then(|data| data.reading.clone());
+        let live = connection == Connection::Live
+            && (open.data.as_ref()).is_some_and(|data| data.state == ReadingState::Live);
+        let agents = open.agents_section(live, clock, window, cx);
         let current = current && open.data.as_ref().is_none_or(|data| data.listed);
         let facts = facts(&open.listed, current, reading.as_deref());
         let mut page = div()
@@ -876,7 +951,20 @@ impl Workspace {
                     }),
             );
         }
+        let held = open.held(&self.scroll, window, cx);
+        let mark = agents::SECTION + usize::from(agents.is_some());
+        // A reading without processes has no agents either, and says so.
+        page = page.children(agents);
         if let Some(reading) = reading.filter(|r| !r.rows().is_empty()) {
+            // The page can scroll to one of its parts, but not to a place in
+            // it. This part takes no room and marks the place to hold.
+            let place = held.unwrap_or_default();
+            let marker = div().h_0().flex_shrink_0().mt(-place);
+            page = page.child(marker.mb(place - px(theme::GAP)));
+            if held.is_some() {
+                self.scroll.scroll_to_top_of_item(mark);
+            }
+            open.table_item = mark + 1;
             page = page
                 .child(open.process_table(reading, window, cx))
                 .children(open.details(window, p, cx));
@@ -909,7 +997,9 @@ impl Open {
                 }
             });
             let focus = cx.on_focus(&table.focus_handle(cx), window, |this, _, cx| {
-                this.scroll.scroll_to_item(PROCESSES);
+                if let Some(open) = &mut this.instances.opened {
+                    open.show_focus(open.table_item, &this.scroll);
+                }
                 cx.notify();
             });
             (table, [selection, focus])
