@@ -2,7 +2,7 @@
 
 The Linux app shows the target and the health that the Omacus service reports on its owner socket, `/run/omacus/owner.sock`. It reads nothing else and cannot change anything.
 
-**Omacus has no installable release yet.** Until it is set up, the app shows **Setup required**. No result below comes from an installed service.
+**Omacus has no installable release yet.** Until it is set up, the app says **Omacus isn't set up**. No result below comes from an installed service.
 
 ## The contract
 
@@ -26,18 +26,18 @@ The adapter watches `/run` and `/run/omacus`. If the socket appears, disappears 
 
 No argument, setting or environment variable selects another path or account. Only a visible window holds a connection. Hiding or closing the window closes the connection and leaves the service alone.
 
-| Condition | Workspace | Last status | Next attempt |
+| Condition | Heading on [Now](overview.md#now-on-omacus) | Last status | Next attempt |
 | --- | --- | --- | --- |
-| No `omacus` account | Setup required | Cleared | When the socket changes |
-| The account exists, but nothing listens | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
-| No answer, the connection ended, or 30 seconds of silence | Offline, or Connection lost after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
-| The path is unsafe, or another account listens | Access denied | Cleared | When the socket changes |
-| The service refuses this account | Access denied | Cleared | When the socket changes |
-| Unsupported protocol version | Incompatible version | Cleared | When the socket changes |
-| Unreadable reply | Incompatible version | Cleared | When the socket changes |
-| The service reports another target | Connecting | Cleared | After 1 second, with every check repeated |
+| No `omacus` account | Omacus isn't set up | Cleared | When the socket changes |
+| The account exists, but nothing listens | Omacus isn't running, or Omacus isn't answering after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| No answer, the connection ended, or 30 seconds of silence | Omacus isn't responding, or Omacus isn't answering after a verified status | Kept and marked stale | After 1 second, doubling up to 30, or when the socket changes |
+| The path is unsafe, or another account listens | Omacus can't be verified | Cleared | When the socket changes |
+| The service refuses this account | No access to Omacus | Cleared | When the socket changes |
+| Unsupported protocol version | Omacus and this app don't match | Cleared | When the socket changes |
+| Unreadable reply | Omacus sent an unreadable reply | Cleared | When the socket changes |
+| The service reports another target | Connecting to Omacus | Cleared | After 1 second, with every check repeated |
 
-A line below the explanation tells conditions with the same heading apart, such as **The Omacus service is not running**. A stale status becomes current only after a new connection passes every check.
+After the window was hidden or the socket was replaced, Now says **Checking Omacus again** and keeps the last status until the first new attempt ends. A stale status becomes current only after a new connection passes every check.
 
 ## Fixture results
 
@@ -50,6 +50,21 @@ A line below the explanation tells conditions with the same heading apart, such 
 
 The socket tests run under one account. They give the user ID of the test to `omacus` and another one to the client. A different peer is therefore a different expected ID, not a second account.
 
+The [checks for a clean native build](../README.md#verify-a-clean-native-build) also cover Now, with synthetic observations. On 25 December 2026 they passed at `69cfcfb` on [Apple Silicon](https://github.com/upmaru/opsmaru-desktop/actions/runs/51808932367/job/160169168261) and [x86-64 Linux](https://github.com/upmaru/opsmaru-desktop/actions/runs/51808932367/job/160169168747).
+
+## Review build on native Wayland
+
+On 25 December 2026 the [design review](../README.md#offline-design-review) at `01dce54` ran on x86-64 Linux in a private namespace, with invented data, headless Sway 1.12, no XWayland and Orca 51.2 with a silent speech output. No service was involved.
+
+- By keyboard alone we opened **Omacus** and went through all 16 scenarios three times: tiled at 960 × 640, tiled at 480 × 320 beside two other windows, and floating at 640 × 480. Orca was given the planned heading and sentence of each once. **LongHost** follows **NotChecked**, so it was announced as ready again.
+- Sway tiled the window at 480 × 640 and then 480 × 320, although the app asks for at least 800 × 540. It also resized the floating window to 480 × 320 when told to. The sidebar folded at 480 and not at 640.
+- Tab reached Now and the appearance choice with a visible ring. Down left Now open and End scrolled to the end of the 128 character host. The choice of Dark was kept.
+- The accessibility tree had one heading for the product, one for the situation, **This computer, Ready** and the full host.
+
+This does not show Hyprland under Omarchy, audible speech, reading the page with Orca's own navigation keys, or a real display.
+
+The Macus pages were rendered before and after this change at both sizes in Light and Dark. Of 228 frames 227 were identical. The other shows a process with its hidden values, where a fading scroll bar also makes runs of the old build differ. In four runs of each build, every form of that frame from the new build also came from the old one.
+
 ## Check with a local build of Omacus
 
 On 25 December 2026 the adapter and the app also ran against the Omacus service built from revision `596cb97`. Both ran on x86-64 Linux in a private user and mount namespace, with separate accounts for the service, its owner, the router and others, and the real path `/run/omacus/owner.sock` inside that namespace. The host was not changed.
@@ -60,6 +75,8 @@ On 25 December 2026 the adapter and the app also ran against the Omacus service 
 - A missing account and a stopped service were told apart.
 - The app itself ran on a headless native Wayland compositor. It went from **Setup required** to **Connected** with the target, then to **Connection lost** when the service stopped.
 
+The app still showed Overview and Connection then. Now has not run against a service.
+
 This is no evidence for an installed service. To check one, run the opt-in test as its owner.
 
 ```sh
@@ -68,6 +85,7 @@ cargo test --locked -p omacus-observer --lib -- --ignored --nocapture
 
 ## Not done yet
 
+- A check of Now against the service built from source.
 - A check against an installed service, with its packages and systemd unit.
 - A manual check on native Wayland under Omarchy, with keyboard navigation, the built-in theme and Orca.
 - Documentation of the optional shell integration, which Omacus owns.

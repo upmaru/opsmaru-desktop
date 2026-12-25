@@ -16,6 +16,8 @@ use workspace_ui::{Choice, Desktop, WindowLayout, Workspace, assets};
 const PRODUCTS: [(Product, &str); 2] = [(Product::Macus, "Macus"), (Product::Omacus, "Omacus")];
 const APPEARANCES: [(Choice, &str); 2] = [(Choice::Light, "light"), (Choice::Dark, "dark")];
 const WIDTH: f32 = 960.;
+/// Omacus shows only the mark here.
+const NARROW: f32 = 480.;
 const HEIGHT: f32 = 640.;
 const SIZE: f32 = 28.;
 
@@ -38,7 +40,12 @@ fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
 }
 
 /// Where the mark is laid out, after checking what assistive technology reads.
-fn read(text: Arc<dyn PlatformTextSystem>, product: Product, name: &str) -> Bounds<Pixels> {
+fn read(
+    text: Arc<dyn PlatformTextSystem>,
+    product: Product,
+    name: &str,
+    width: f32,
+) -> Bounds<Pixels> {
     let cx = Box::leak(Box::new(TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -50,7 +57,7 @@ fn read(text: Arc<dyn PlatformTextSystem>, product: Product, name: &str) -> Boun
         Desktop::new(view, WindowLayout::Sidebar, w, cx)
     });
     w.simulate_accessibility_activation();
-    w.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    w.simulate_resize(size(px(width), px(HEIGHT)));
     w.run_until_parked();
     let tree = w.update(|w, cx| {
         w.draw(cx).clear(cx);
@@ -61,9 +68,11 @@ fn read(text: Arc<dyn PlatformTextSystem>, product: Product, name: &str) -> Boun
     let named: Vec<_> = nodes
         .iter()
         .filter(|n| {
-            ["label", "value", "description"]
-                .iter()
-                .any(|key| n["aria"][key].as_str().is_some_and(|v| v.contains(name)))
+            // The heading of Now is a sentence that starts with the name.
+            ["label", "value", "description"].iter().any(|key| {
+                let text = n["aria"][key].as_str().unwrap_or_default();
+                text == name || product == Product::Macus && text.contains(name)
+            })
         })
         .collect();
     assert_eq!(named.len(), 1, "{name} is read once: {named:?}");
@@ -102,6 +111,7 @@ fn expected(side: i32, under: [u8; 3]) -> Vec<[u8; 3]> {
 fn render(
     text: Arc<dyn PlatformTextSystem>,
     product: Product,
+    width: f32,
     at: Bounds<Pixels>,
     scale: f32,
 ) -> bool {
@@ -122,7 +132,7 @@ fn render(
     let desktop = Rc::new(RefCell::new(None));
     let slot = desktop.clone();
     let window = app
-        .open_window(size(px(WIDTH), px(HEIGHT)), move |window, cx| {
+        .open_window(size(px(width), px(HEIGHT)), move |window, cx| {
             let observation = Observation::new(product, "Installation");
             let view = cx.new(|cx| Workspace::new(observation, window, cx));
             let view = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, window, cx));
@@ -150,7 +160,7 @@ fn render(
             let pixel = image.get_pixel(device(at.left()) + x, device(at.top()) + y);
             [pixel[0], pixel[1], pixel[2]]
         };
-        let place = format!("{product:?} · {appearance} at scale {scale}");
+        let place = format!("{product:?} · {appearance} · {width} px at scale {scale}");
         for (index, want) in expected(side as i32, under).into_iter().enumerate() {
             let (x, y) = (index as u32 % side, index as u32 / side);
             assert!(
@@ -192,9 +202,13 @@ fn main() {
     let text = gpui_kit::platform::current_platform(true).text_system();
     let mut frames = 0;
     for (product, name) in PRODUCTS {
-        let at = read(text.clone(), product, name);
-        for scale in [1., 2.] {
-            if render(text.clone(), product, at, scale) {
+        let widths: &[f32] = match product {
+            Product::Macus => &[WIDTH],
+            Product::Omacus => &[WIDTH, NARROW],
+        };
+        for (&width, scale) in widths.iter().flat_map(|w| [(w, 1.), (w, 2.)]) {
+            let at = read(text.clone(), product, name, width);
+            if render(text.clone(), product, width, at, scale) {
                 frames += APPEARANCES.len();
             }
         }

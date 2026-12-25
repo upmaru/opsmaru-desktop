@@ -390,7 +390,7 @@ mod tests {
         let (desktop, window) = cx.add_window_view(|w, cx| {
             let content = cx.new(|cx| {
                 let mut workspace =
-                    Workspace::new(Observation::new(Product::Omacus, "Local"), w, cx);
+                    Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
                 workspace.bind(w, cx, move |_, _| record.set(record.get() + 1));
                 workspace
             });

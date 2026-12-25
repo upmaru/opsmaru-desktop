@@ -691,7 +691,7 @@ fn access_changes_leave_focus_on_the_appearance_selector(cx: &mut TestAppContext
     });
     assert!(tree(w).contains("History is unavailable"));
     w.update(|w, cx| {
-        assert_eq!(view.read(cx).page, Page::Overview);
+        assert_eq!(view.read(cx).page, Page::Now);
         assert!(option.is_focused(w), "removed");
     });
 }
@@ -775,14 +775,14 @@ fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
     view.update_in(w, |v, w, cx| v.select(Page::Connection, w, cx));
     tree(w);
-    let [connection, history] = [Page::Connection, Page::History].map(|i| page(&view, w, i));
+    let [now, history] = [Page::Now, Page::History].map(|i| page(&view, w, i));
     focus(w, &history);
     view.update(w, |v, cx| {
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
     });
     assert!(!tree(w).contains("Access history"));
     w.update(|w, cx| {
-        assert_eq!(view.read(cx).page, Page::Connection);
-        assert!(connection.is_focused(w));
+        assert_eq!(view.read(cx).page, Page::Now);
+        assert!(now.is_focused(w));
     });
 }

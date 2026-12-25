@@ -30,6 +30,16 @@ impl Tone {
             border: p.divider,
         }
     }
+
+    /// The color of the icon beside the device. Only a status color is legible
+    /// on glass, so a neutral icon follows its label, which is ink there.
+    pub(super) fn on_sidebar(self, p: Palette, sidebar: &theme::Sidebar) -> u32 {
+        if self == Self::neutral(p) {
+            sidebar.label
+        } else {
+            self.text
+        }
+    }
 }
 
 impl From<Pair> for Tone {
@@ -97,15 +107,6 @@ impl Status {
             freshness,
             tone,
             icon,
-        }
-    }
-    /// The color of the icon beside the device. Only a status color is legible
-    /// on glass, so a neutral icon follows its label, which is ink there.
-    pub(super) fn sidebar_icon(&self, p: Palette, sidebar: &theme::Sidebar) -> u32 {
-        if self.tone == Tone::neutral(p) {
-            sidebar.label
-        } else {
-            self.tone.text
         }
     }
 
@@ -224,7 +225,15 @@ impl Workspace {
     /// The title and context of the open page, on the page's own surface. It
     /// stays outside the scrolled content, and `Desktop` places the appearance
     /// selector in the space kept at its right.
-    pub(super) fn header(&self, status: &Status, p: Palette) -> impl IntoElement + use<> {
+    pub(super) fn header(&self, status: &Status, p: Palette) -> gpui_kit::AnyElement {
+        // Now shows its heading with its content, which has the full width.
+        if self.page == Page::Now {
+            return div()
+                .debug_selector(|| "context".into())
+                .flex_shrink_0()
+                .h(px(theme::HEADER))
+                .into_any_element();
+        }
         let title = self.title();
         let selector = if self.embedded {
             0.
@@ -275,6 +284,21 @@ impl Workspace {
                     .truncate()
                     .child(format!("Local workspace · {}", status.target)),
             )
+            .into_any_element()
+    }
+
+    /// Why the page that was open, or had focus, is no longer there.
+    pub(super) fn removal(&self) -> Option<String> {
+        let page = self.removed?;
+        let place = match page {
+            Page::Instances => "Instances are",
+            Page::History => "History is",
+            _ => &format!("{} is", label(page)),
+        };
+        let shown = label(home(self.observation.product()));
+        Some(format!(
+            "{place} unavailable for this installation. Showing {shown}."
+        ))
     }
 
     fn inspect(&self, cx: &Context<Self>, p: Palette) -> impl IntoElement + use<> {
@@ -439,12 +463,7 @@ impl Workspace {
                 .child(status.badge()),
         )
         .children(self.location_warning())
-        .when_some(self.removed, |s, page| {
-            let message = if page == Page::Instances {
-                "Instances are unavailable for this installation. Showing Overview."
-            } else {
-                "History is unavailable for this installation. Showing Overview."
-            };
+        .when_some(self.removal(), |s, message| {
             s.child(Alert::info("removed", message).small())
         })
         .child(group("health", p).child(status.readings(p)))

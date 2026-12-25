@@ -106,7 +106,7 @@ Show the `monitor` icon, **This computer** and the word from the table with its 
 
 ### Work in a narrow tile
 
-The app asks for at least 800 × 540, but a tiling window manager can give it less. Below 640 px, fold the sidebar to a 56 px column of icons. The mark, the open page and this computer keep their icons, accessible names and states, and the heading still says the state in words. A tooltip shows each name. The open page normally stands out by its bold label. Without labels, give it an outline in the `control` color as well as its fill.
+The app asks for at least 800 × 540, but a tiling window manager can give it less. Below 640 px, fold the sidebar to a 56 px column of icons. The mark, the open page and this computer keep their icons, accessible names and states, and the heading still says the state in words. A tooltip shows each name. The open page normally stands out by its bold label. Without labels, give it an outline in the color of a label as well as its fill. The `control` color has only 2.78:1 against that fill in Light.
 
 At 480 px this leaves 424 px, enough for the selector and its margins. Support windows down to 480 × 320 and scroll the content when it is taller. Text wraps, including a 128 character host ID without spaces. Folding does not move focus. Letting the content shrink beside a full sidebar was the alternative, but at 480 px the selector would not fit.
 

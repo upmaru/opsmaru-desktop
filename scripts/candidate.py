@@ -21,7 +21,7 @@ LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 # Drawn by Kit's own controls: the filter's clear button and a loading button.
 CONTROL_ICONS = ("close", "loader")
 # The icons the production views name. test_candidate.py keeps the two the same.
-ICONS = ("arrow-left", "boxes", "check", "circle-check", "circle-x", "clock-alert", "globe", "info",
+ICONS = ("activity", "arrow-left", "boxes", "check", "circle-check", "circle-x", "clock-alert", "globe", "info",
          "laptop", "layout-dashboard", "monitor", "refresh-cw", "rotate-ccw-clock", "triangle-alert")
 FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",
          "JetBrainsMono-Regular")

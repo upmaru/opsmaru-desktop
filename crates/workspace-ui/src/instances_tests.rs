@@ -433,7 +433,7 @@ fn the_page_exists_only_where_a_macus_product_offers_it(cx: &mut TestAppContext)
         w.simulate_accessibility_activation();
         let tree = tree(w);
         assert!(!labels(&tree, "Button").contains(&"Instances".into()));
-        w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
+        w.update(|_, cx| assert_eq!(view.read(cx).page, crate::home(product)));
     }
     // A change of product takes the open page away.
     let (view, _, w) = open(cx);
@@ -442,7 +442,7 @@ fn the_page_exists_only_where_a_macus_product_offers_it(cx: &mut TestAppContext)
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
     });
     assert!(tree(w).contains("Instances are unavailable for this installation"));
-    w.update(|w, cx| assert!(view.read(cx).focus(Page::Overview).is_focused(w)));
+    w.update(|w, cx| assert!(view.read(cx).focus(Page::Now).is_focused(w)));
 }
 
 #[gpui_kit::test]
