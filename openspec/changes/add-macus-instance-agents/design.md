@@ -37,7 +37,9 @@ The Instances list shows nothing about agents, not even a dash, so that it does 
 
 - Skip options and, for those that take a separate value, the value: `-r`, `--require`, `--import`, `--loader`, `--experimental-loader`, `-C` and `--conditions` for Node and Bun, `-W` and `-X` for Python.
 - For Python, `-m NAME` gives a module instead. For Bun, skip `run`.
-- `-e`, `--eval`, `-p`, `--print`, `-c` and `-` mean that there is no script.
+- `-e`, `--eval`, `-p`, `--print`, `-c` and `-` mean that there is no script, also with a joined value such as `--eval=code`.
+
+Macus cuts a command line at 4 KiB. The last argument of one that long may be incomplete, so it never counts as the program or script.
 
 The script counts if its file name is the agent's command, as in `/usr/local/bin/gemini`, or if the last `node_modules/` in its path is followed by one of the agent's own files. No other argument counts, so `vim claude` and `node server.js claude` never match.
 
@@ -177,6 +179,8 @@ Nothing has to change for this version. When it is approved, the plan in Macus (
 **Worth a follow-up in any case.** Macus computes a start time from the kernel's boot time, which can move when the machine's clock is corrected. Every process would then look new and the selection would end. Section 6 of the tasks checks this with a sleeping Mac. Sending the raw start value as well would avoid it.
 
 ## Decisions for the owner
+
+The owner approved all five as recommended on 2026-12-25.
 
 1. **Show agents only on the page of an open instance for now?** Recommended: yes. It costs nothing extra. The Instances list needs a change in Macus.
 2. **Show each agent's folder without selecting it?** Recommended: yes, with values that look like secrets hidden. It relaxes a rule you approved. The alternative is to show the folder only after selecting the agent, as now.

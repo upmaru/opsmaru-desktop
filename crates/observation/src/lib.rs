@@ -3,9 +3,11 @@
 
 use std::sync::{Arc, OnceLock};
 
+mod agents;
 mod instances;
 mod reading;
 mod redaction;
+pub use agents::{Agent, AgentRow};
 pub use instances::*;
 pub use reading::*;
 pub use redaction::Masked;
