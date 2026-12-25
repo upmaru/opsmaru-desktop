@@ -920,29 +920,48 @@ async fn special_statuses_count_only_before_anything_happened() {
     }
 }
 
+/// Only what came before the end says that something happened.
 #[tokio::test]
 async fn nothing_is_taken_while_the_status_is_read() {
     bounded(async {
-        let mut rig = Rig::new().await;
-        let mut wires = rig.open().await;
-        assert_eq!(rig.send("x"), Ok(()));
-        typed(&mut wires.terminal, 1).await;
-        wires.terminal.send(Message::text("")).await.unwrap();
-        gone(&mut wires.terminal).await;
-        gone(&mut wires.control).await;
-        let mut stream = rig.peer.stream().await;
-        request(&mut stream).await;
-        // The reason is not known yet, and the list says that it runs.
-        for status in ["Running", "Frozen", "Running"] {
-            rig.list(status);
-            assert_eq!(rig.send("y"), Err(Untaken::NotOpen), "{status}");
+        for (typed_before, expected) in
+            [(false, ShellEnd::NoSh), (true, ShellEnd::Exited(Some(127)))]
+        {
+            let mut rig = Rig::new().await;
+            let mut wires = rig.open().await;
+            if typed_before {
+                rig.send("x").unwrap();
+                typed(&mut wires.terminal, 1).await;
+            }
+            wires.terminal.send(Message::text("")).await.unwrap();
+            gone(&mut wires.terminal).await;
+            gone(&mut wires.control).await;
+            let mut stream = rig.peer.stream().await;
+            request(&mut stream).await;
+            assert_eq!(rig.send("y"), Err(Untaken::NotOpen));
+            // The reason is not known yet, and the list says that it runs.
+            for status in ["Running", "Frozen", "Running"] {
+                rig.list(status);
+                assert_eq!(rig.send("y"), Err(Untaken::NotOpen), "{status}");
+            }
+            let status = ended(200, Some(127));
+            stream.write_all(status.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+            assert_eq!(rig.end().await, expected);
         }
-        let status = ended(200, Some(0));
-        stream.write_all(status.as_bytes()).await.unwrap();
-        stream.shutdown().await.unwrap();
-        assert_eq!(rig.end().await, ShellEnd::Exited(Some(0)));
     })
     .await;
+}
+
+/// Saying goodbye is too short to type in it, so this is about the gate alone.
+#[test]
+fn a_finished_gate_stays_closed() {
+    let (request, shell) = Request::new(1, key(), root(), SIZE);
+    request.gate.open(false);
+    assert!(!request.gate.finish(), "nothing was typed");
+    request.gate.open(false);
+    assert_eq!(shell.send(Content::new("x")), Err(Untaken::NotOpen));
+    assert!(!request.gate.finish(), "typed too late");
 }
 
 #[tokio::test]
@@ -1053,6 +1072,7 @@ async fn a_listed_stop_ends_the_shell_after_its_last_output() {
         wires.terminal.send(last).await.unwrap();
         // It starts again. The shell stays ended and lets go.
         rig.list("Running");
+        assert_eq!(rig.send("x"), Err(Untaken::NotOpen));
         rig.step().await;
         assert_eq!(rig.shown().await, b"going down");
         assert!(gone(&mut wires.terminal).await.is_empty());

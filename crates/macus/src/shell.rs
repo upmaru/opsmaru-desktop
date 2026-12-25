@@ -120,7 +120,7 @@ struct Gate(Mutex<Queue>);
 #[derive(Default)]
 struct Queue {
     open: bool,
-    /// The connection has ended, so nothing opens it again.
+    /// It has ended, so nothing opens it again.
     over: bool,
     paused: bool,
     waiting: usize,
@@ -128,22 +128,21 @@ struct Queue {
 }
 
 impl Gate {
-    fn set(&self, open: bool, paused: bool) {
+    fn open(&self, paused: bool) {
         let mut queue = self.0.lock().unwrap();
-        (queue.open, queue.paused) = (open && !queue.over, paused);
+        (queue.open, queue.paused) = (!queue.over, paused);
     }
-    fn finish(&self) {
+    /// Take nothing more, for good. Returns whether anything was taken.
+    fn finish(&self) -> bool {
         let mut queue = self.0.lock().unwrap();
         (queue.open, queue.over) = (false, true);
+        queue.used
     }
     fn is_open(&self) -> bool {
         self.0.lock().unwrap().open
     }
     fn sent(&self, bytes: usize) {
         self.0.lock().unwrap().waiting -= bytes;
-    }
-    fn used(&self) -> bool {
-        self.0.lock().unwrap().used
     }
 }
 
@@ -615,7 +614,7 @@ impl Work {
             left = steer => left,
         };
         // Nothing is sent from here on, though the reason takes longer.
-        gate.finish();
+        let used = gate.finish();
         // Incus ends the command only when both are closed.
         let _ = timeout(self.pace.close, async {
             tokio::join!(keys.close(), control.close())
@@ -627,7 +626,7 @@ impl Work {
             last: last?,
             control: ended.get().copied(),
             status: None,
-            quiet: !shown.load(Relaxed) && !gate.used(),
+            quiet: !shown.load(Relaxed) && !used,
             machine: self.machine,
         };
         if facts.status_matters() {
@@ -684,7 +683,7 @@ struct Held {
 
 impl Held {
     fn end(&mut self, why: ShellEnd) {
-        self.request.gate.set(false, false);
+        self.request.gate.finish();
         self.state = ShellState::Ended(why);
         self.ended.get_or_insert_with(Instant::now);
     }
@@ -694,7 +693,7 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         self.job = None;
-        self.request.gate.set(false, false);
+        self.request.gate.finish();
         self.request.output.close();
         self.request.states.close();
     }
@@ -789,7 +788,7 @@ impl Shells {
         let ended = held.ended.is_some();
         match step {
             Some(Step::Open) if !ended => {
-                held.request.gate.set(true, held.paused);
+                held.request.gate.open(held.paused);
                 held.state = ShellState::Open {
                     paused: held.paused,
                 };
@@ -872,7 +871,7 @@ impl Held {
             (ShellState::Open { .. }, Some(why)) => self.end(why),
             (ShellState::Opening, None) => {}
             (ShellState::Open { .. }, None) => {
-                self.request.gate.set(true, self.paused);
+                self.request.gate.open(self.paused);
                 self.state = ShellState::Open {
                     paused: self.paused,
                 };
