@@ -369,6 +369,34 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
 }
 
+/// An adapter learns only whether its own product is on screen.
+#[gpui_kit::test]
+fn an_omacus_adapter_follows_the_window(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility;
+    use std::{cell::RefCell, rc::Rc};
+    cx.update(super::initialize);
+    let calls = Rc::new(RefCell::new(vec![]));
+    let record = calls.clone();
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut view = Workspace::new(Observation::new(Product::Omacus, "Default"), w, cx);
+        view.bind(w, cx, move |visible, _| record.borrow_mut().push(visible));
+        view
+    });
+    assert_eq!(*calls.borrow(), [true]);
+    for (visibility, shown) in [
+        (WindowVisibility::Hidden, false),
+        (WindowVisibility::Visible, true),
+    ] {
+        w.simulate_visibility_change(visibility);
+        w.run_until_parked();
+        assert_eq!(calls.borrow().last(), Some(&shown));
+    }
+    view.update(w, |v, cx| {
+        v.replace(Observation::new(Product::Macus, "Other"), cx)
+    });
+    assert_eq!(calls.borrow().last(), Some(&false));
+}
+
 #[cfg(debug_assertions)]
 #[gpui_kit::test]
 fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {

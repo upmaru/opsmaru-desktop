@@ -19,8 +19,8 @@ Each connection state has one color and one icon, on Overview, on Connection and
 | Connected | Green | Check in a circle | The service answers. |
 | Connecting | Cyan | Information | Waiting for the first verified response. |
 | Connection lost | Amber | Clock with an alert | Shows the last known facts, which are stale. |
-| Offline, Access denied, Incompatible version, Update required | Red | Cross in a circle | The service is unreachable, refused access, cannot be read or is too old for live status. |
-| Setup required, Adapter unavailable | Gray with a border | Information | Nothing has been checked. This is neither progress nor failure. |
+| Offline, Access denied, Incompatible version, Update required | Red | Cross in a circle | The service is unreachable, refused access or could not be verified, cannot be read, or is too old for live status. |
+| Setup required, Adapter unavailable | Gray with a border | Information | No service is set up, or this build cannot check for one. This is neither progress nor failure. |
 
 The Freshness reading repeats the state's color. In the sidebar only the icon takes it.
 

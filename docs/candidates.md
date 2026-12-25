@@ -19,7 +19,7 @@ Each [native CI job](../.github/workflows/desktop.yml) builds its own locked rel
 | Target | Baseline and runtime | Accepted consumer protocol |
 | --- | --- | --- |
 | `aarch64-apple-darwin` | macOS 26.0 or later on Apple Silicon. The builder sets and checks the deployment target. System frameworks including AppKit, Metal and Security, and system dylibs only. | `macus-live-v1` covers the [Macus adapter](macus.md) with endpoint schema 1, Phoenix 2.0.0 framing and runtime and access payloads at v1. |
-| `x86_64-unknown-linux-gnu` | Ubuntu 24.04 build baseline, glibc 2.39, native Wayland, xkbcommon, fontconfig, fonts and a Vulkan driver. No shell plugin required. | `offline` explicitly accepts a workspace with no live adapter. The supported protocol map is empty. An Omacus live pin must fail. |
+| `x86_64-unknown-linux-gnu` | Ubuntu 24.04 build baseline, glibc 2.39, native Wayland, xkbcommon, fontconfig, fonts and a Vulkan driver. No shell plugin required. | `omacus-owner-v1` covers the [Omacus adapter](omacus.md) with version 1 of the owner protocol. An `offline` pin, for earlier candidates without a live adapter, must fail. |
 
 Manifest schema 1 records the version, full source revision, target, minimum platform, libraries, protocol ranges (inclusive), embedded resource inventory, executable size and archive SHA-256. Library names come from `otool -L` or ELF `NEEDED` entries plus the Wayland and Vulkan loaders on Linux. The Linux builder also checks glibc symbol versions. The baseline uses Vulkan. The optional GL backend can also load EGL and Wayland EGL. This does not qualify a particular driver or distribution.
 

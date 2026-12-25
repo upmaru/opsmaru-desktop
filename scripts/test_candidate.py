@@ -157,27 +157,29 @@ class Consumer(unittest.TestCase):
         bundled = re.findall(r'bundled!\("(.+?)"', (ui / "src/fonts.rs").read_text())
         self.assertEqual(bundled, [f"fonts/{name}.ttf" for name in c.FONTS])
 
-    def test_linux_requires_explicit_offline_selection(self):
-        self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX], protocols={},
+    def test_linux_requires_the_owner_protocol(self):
+        self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX],
+                         protocols={"omacus-owner": {"min": 1, "max": 1}},
                          libraries=["libc.so.6", "libvulkan.so.1", "libwayland-client.so.0"])
-        self.pin.update(target=c.LINUX, protocol="omacus-v1")
+        self.pin.update(target=c.LINUX, protocol="offline")
         elf = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00>\x00" + self.binary[16:]
         self.info["executable_size"] = len(elf)
         for resource in self.info["resources"].values():
             resource["offset"] += 4
         self.repin(c.archive(elf))
-        with self.assertRaisesRegex(ValueError, "no live Omacus"):
+        with self.assertRaisesRegex(ValueError, "incompatible Omacus protocol"):
             self.verify()
-        self.pin["protocol"] = "offline"
+        self.pin["protocol"] = "omacus-owner-v1"
         self.assertEqual(self.verify(), elf)
         self.info["libraries"].remove("libvulkan.so.1")
         self.repin(self.package)
         with self.assertRaisesRegex(ValueError, "runtime loaders"):
             self.verify()
-        self.info["protocols"] = {"omacus": {"min": 1, "max": 1}}
-        self.repin(self.package)
-        with self.assertRaisesRegex(ValueError, "protocol range"):
-            self.verify()
+        for protocols in ({}, {"omacus-owner": {"min": 1, "max": 2}}):
+            self.info["protocols"] = protocols
+            self.repin(self.package)
+            with self.assertRaisesRegex(ValueError, "protocol range"):
+                self.verify()
 
     def test_stage_only_after_verification_and_never_replace(self):
         with tempfile.TemporaryDirectory() as tmp:

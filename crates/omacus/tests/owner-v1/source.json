@@ -1,0 +1,15 @@
+{
+  "repository": "upmaru/omacus",
+  "revision": "596cb97f87c7df87d3618232706f31fe736eae5a8942e5e6e98f92528ed43e0f",
+  "path": "contracts/owner/v1",
+  "files": {
+    "accepted.jsonl": "372e51c9624a3466a14016eeadd923d3c93868ff66bf5da425a152ad081ef1ef",
+    "bad-request.jsonl": "98634220df22f5fa8fec546412ff3337e0a0337b14884c5c04d9849578d3dd48",
+    "refused.jsonl": "2d9b1a7e2dec2e2c57d62c94978dec3a5e280fb73db1fed1e9ccd68ecce79639",
+    "rejected.jsonl": "879cf127432c3ce8a2725d1120e01228d7f9100e65d90c68c3c4a7e06a687778",
+    "silent.jsonl": "b72a02a5dee7c74e45b930b51fdbd8265e300e5304ea99cb86c1977efa7b1a4e",
+    "status.jsonl": "6bd2628b0b5b63c4794585640e111a201fe02f5c151910d692decbb0fb37cf2f",
+    "target-changed.jsonl": "2da7da3eff7964c337390eac15380a84a2b041db80a2e4637629ed416e323498",
+    "unsupported.jsonl": "5d578e3d9ec53bb553e3fe66600d596a492750209cc7174e9add1d24ca1e938e"
+  }
+}
