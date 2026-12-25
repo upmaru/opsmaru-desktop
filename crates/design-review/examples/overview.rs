@@ -402,37 +402,55 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let engine = find("macus-containers", "sample-engine");
         save(&mut open(engine), "Docker");
 
-        // Tab reaches Restart and then Stop.
+        // Tab reaches the tabs, Restart and then Stop.
         let ready = |row: usize| AskState::Ready(actions::subject(&rows[row]).ok().unwrap());
         for (name, row, keys, action, state) in [
             (
                 "ask-checking",
                 web,
-                "tab tab enter",
+                "tab tab tab enter",
                 Action::Stop,
                 AskState::Checking,
             ),
-            ("ask-stop", web, "tab tab enter", Action::Stop, ready(web)),
-            ("ask-restart", web, "tab enter", Action::Restart, ready(web)),
-            ("ask-saved", build, "tab enter", Action::Start, ready(build)),
+            (
+                "ask-stop",
+                web,
+                "tab tab tab enter",
+                Action::Stop,
+                ready(web),
+            ),
+            (
+                "ask-restart",
+                web,
+                "tab tab enter",
+                Action::Restart,
+                ready(web),
+            ),
+            (
+                "ask-saved",
+                build,
+                "tab tab enter",
+                Action::Start,
+                ready(build),
+            ),
             (
                 "ask-temporary",
                 desktop,
-                "tab enter",
+                "tab tab enter",
                 Action::Start,
                 ready(desktop),
             ),
             (
                 "ask-refused",
                 web,
-                "tab tab enter",
+                "tab tab tab enter",
                 Action::Stop,
                 AskState::Blocked(Blocked::Temporary),
             ),
             (
                 "ask-replaced",
                 web,
-                "tab enter",
+                "tab tab enter",
                 Action::Restart,
                 AskState::Blocked(Blocked::Replaced),
             ),

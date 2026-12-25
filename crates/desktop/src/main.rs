@@ -168,19 +168,17 @@ fn quit(
     // The menu may still be closing, so not at once.
     window
         .spawn(async move |cx| {
-            let asks = view.update_in(cx, |view, window, cx| {
-                let asks = !view.may_quit(window, cx);
-                if asks {
-                    menu::unhide();
-                    cx.activate(true);
-                    window.activate_window();
-                }
-                asks
-            });
-            if !asks.unwrap_or(false) {
-                // Also when the window is gone.
-                gpui_kit::AsyncApp::update(cx, |cx| cx.quit());
+            let quits = view.update_in(cx, |view, window, cx| view.may_quit(window, cx));
+            // Also when the window is gone.
+            if quits.unwrap_or(true) {
+                return gpui_kit::AsyncApp::update(cx, |cx| cx.quit());
             }
+            // AppKit calls back at once, so not while GPUI is in an update.
+            menu::unhide();
+            let _ = cx.update(|window, cx| {
+                cx.activate(true);
+                window.activate_window();
+            });
         })
         .detach();
 }
