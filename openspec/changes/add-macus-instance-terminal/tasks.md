@@ -1,10 +1,10 @@
 # Tasks
 
-Implementation starts after the owner approves this plan and answers the [four choices](proposal.md#owners-choices). Section 1 comes first and decides the engine. Sections 2, 3 and 4 are one pull request each, in this order.
+Implementation starts after the owner approves this plan and answers the [four choices](proposal.md#owners-choices). Sections 2, 3 and 4 are one pull request each, in this order. They do not wait for 1.1: on 25 December 2026 the owner decided to build them while its six checks by a person are still open. A fault that those checks find is fixed in the component.
 
 ## 1. Prototype and limits
 
-- [ ] 1.1 On a branch that is not merged, build `alacritty_terminal` with the pinned GPUI Kit and Rust 1.100.0 and draw a scripted session. Verify the list below on macOS, and building and tests on Linux. Record the added packages with their licenses, the size of the executable before and after, and the answers in `docs/macus.md`. If a point fails, try `vt100` and update decision 2 before going on.
+- [ ] 1.1 On a branch that is not merged, build `alacritty_terminal` with the pinned GPUI Kit and Rust 1.100.0 and draw a scripted session. Verify the list below on macOS, and building and tests on Linux. Record the added packages with their licenses, the size of the executable before and after, and the answers in `docs/macus.md`. If a point fails, fix it in the component. If the engine is the cause, update decision 2.
   - Typing, Tab, Escape, Control keys and key repeat reach the view before Kit's own shortcuts, and Control-Tab leaves it.
   - A Japanese input method and dead keys compose at the cursor.
   - VoiceOver reads the visible lines and the cursor's place.
@@ -12,17 +12,19 @@ Implementation starts after the owner approves this plan and answers the [four c
   - A cell with endless zero-width characters stays limited, by a fixed release or by a limit before the engine.
   - Clipboard access is off, and no other event of the engine needs an answer that a program can choose.
 
-  The prototype is built and [its results](../../../docs/macus.md#terminal-prototype) are recorded. `alacritty_terminal` stays. Still open are the [checks that need a person](../../../docs/macus.md#checks-that-need-a-person): typing in the active window, a real Japanese input method, dead keys and listening to VoiceOver.
+  The prototype is built and [its results](../../../docs/macus.md#terminal-prototype) are recorded. `alacritty_terminal` stays. The task stays open until the six [checks that need a person](../../../docs/macus.md#checks-that-need-a-person): typing in the active window, a real Japanese input method, dead keys and listening to VoiceOver, are done.
 - [ ] 1.2 In the Macus repository and with the owner's OK, raise the lifetime of a native connection as [described](design.md#macus) and add the fixture for a connection that carries only pings. Verify both there. The other sections do not wait for this, but the Macus pin in 8.1 does.
 
 ## 2. Terminal component
 
-- [ ] 2.1 Add `crates/terminal` with the engine, pinned to an exact version, its guard and the view as in decision 2. Test colors, wrapping, resizing with text, the alternate screen, wide and combining characters, scrollback at its limit and a view that stays in place while output arrives. Test at 960 × 640 and 800 × 540 in both themes, and measure the contrast of the 16 colors. Verify that a screen full of characters never drawn before keeps each update under 16 ms.
-- [ ] 2.2 Add keyboard, selection, copy and the wheel as in decision 12. Test every row of its table, Kit's competing shortcuts, a composed and a cancelled input method text, and that nothing typed with Command is ever input.
-- [ ] 2.3 Add paste as in decision 10. Test control characters, the end sequence of a bracketed paste, line break forms, the question, the limit and a paste refused as a whole.
-- [ ] 2.4 Test every row of decision 10 with written sequences. Run random bytes and unfinished, nested and very long sequences through the engine. Verify that nothing panics, memory stays limited, and every answer has its fixed form with no text from the output. Only the numbers named in decision 10 may vary.
-- [ ] 2.5 Hold content in types without readable debug output. Verify with marker text, in input and output, that no debug output, error, announcement, standard output or file contains it.
-- [ ] 2.6 Show an invented session in design review, with states for ready, opening, open, paused, unavailable and each kind of end. Verify that typed text goes nowhere.
+What was checked is [recorded](../../../docs/macus.md#terminal-component).
+
+- [x] 2.1 Add `crates/terminal` with the engine, pinned to an exact version, its guard and the view as in decision 2. Test colors, wrapping, resizing with text, the alternate screen, wide and combining characters, scrollback at its limit and a view that stays in place while output arrives. Test at 960 × 640 and 800 × 540 in both themes, and measure the contrast of the 16 colors. Verify that a screen full of characters never drawn before keeps each update under 16 ms.
+- [x] 2.2 Add keyboard, selection, copy and the wheel as in decision 12. Test every row of its table, Kit's competing shortcuts, a composed and a cancelled input method text, and that nothing typed with Command is ever input.
+- [x] 2.3 Add paste as in decision 10. Test control characters, the end sequence of a bracketed paste, line break forms, the question, the limit and a paste refused as a whole.
+- [x] 2.4 Test every row of decision 10 with written sequences. Run random bytes and unfinished, nested and very long sequences through the engine. Verify that nothing panics, memory stays limited, and every answer has its fixed form with no text from the output. Only the numbers named in decision 10 may vary.
+- [x] 2.5 Hold content in types without readable debug output. Verify with marker text, in input and output, that no debug output, error, announcement, standard output or file contains it.
+- [x] 2.6 Show an invented session in design review, with states for ready, opening, open, paused, unavailable and each kind of end. Verify that typed text goes nowhere.
 
 ## 3. Connection
 
