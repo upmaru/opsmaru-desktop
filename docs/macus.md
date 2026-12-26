@@ -427,6 +427,8 @@ This is section 4 of the same change. The tab is in [`crates/workspace-ui/src/sh
 
 With `e7ffa13`, every README check passed on Apple Silicon with 580 tests. A release candidate was built from a clean checkout. Its executable has 39,674,560 bytes and the same 23 embedded files as before. The 96 frames of the tab were rendered at both sizes in both themes and looked at.
 
+`906c604` corrected which marks after an emoji the question before a paste leaves alone, and a test that used a key of the Mac on Linux. Every README check passed again, with 581 tests.
+
 **Not covered.** The packaged app, a native window, the question after **Quit Macus** in a hidden window, VoiceOver, a real Macus and a real shell.
 
 The output in the tests and in design review is written by hand or generated from fixed numbers. None comes from an instance.
