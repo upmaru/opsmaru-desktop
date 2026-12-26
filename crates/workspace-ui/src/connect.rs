@@ -171,8 +171,10 @@ impl Workspace {
         let Some(Cover::Connect(connect)) = &self.cover else {
             return None;
         };
-        // The button is gone once the app is connected.
-        if !offered && connect.connect.is_focused(window) {
+        // Connect and Not Now are gone once the app is connected.
+        if (!offered && connect.connect.is_focused(window))
+            || (connected && connect.skip.is_focused(window))
+        {
             let next = if connected {
                 &connect.go_on
             } else {

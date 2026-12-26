@@ -333,6 +333,25 @@ fn an_outage_offers_no_connection(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_connection_moves_the_focus_from_the_buttons_that_go(cx: &mut TestAppContext) {
+    let buttons: [fn(&Connect) -> &FocusHandle; 2] = [|c| &c.connect, |c| &c.skip];
+    for button in buttons {
+        let mut app = App::new(cx);
+        app.tell(InstanceState::NotConnected);
+        app.act(|view, w, cx| {
+            if let Some(Cover::Connect(connect)) = &view.cover {
+                w.focus(button(connect), cx);
+            }
+        });
+        assert!(app.on(button));
+        app.tell(InstanceState::Connecting);
+        assert!(app.on(button));
+        app.tell(InstanceState::Current);
+        assert!(app.on(|connect| &connect.go_on));
+    }
+}
+
+#[gpui_kit::test]
 fn the_owner_can_connect_later(cx: &mut TestAppContext) {
     let mut app = App::new(cx);
     app.tell(InstanceState::NotConnected);
