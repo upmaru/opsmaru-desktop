@@ -938,7 +938,7 @@ impl Maker {
                 self.reading = None;
                 self.state.checked(facts);
             }
-            Next::Step(Some(Step::Differs(facts))) => self.state.checked(Some(facts)),
+            Next::Step(Some(Step::Differs(facts))) => self.state.differs(facts),
             Next::Step(Some(Step::Stage(stage))) => self.state.advance(stage),
             Next::Step(Some(Step::Ended(outcome))) => {
                 self.job = None;

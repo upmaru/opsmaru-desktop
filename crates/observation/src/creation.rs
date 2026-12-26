@@ -369,6 +369,15 @@ impl Creations {
         }
     }
 
+    /// The last read before sending found something else than the form showed.
+    /// A form that was opened since has asked for itself.
+    pub fn differs(&mut self, facts: Facts) {
+        let from = self.run.as_ref().map(|run| run.form);
+        if self.form.as_ref().map(|form| form.id) == from {
+            self.checked(Some(facts));
+        }
+    }
+
     /// Why this cannot be sent now. The view and the driver both ask.
     pub fn obstacle(&self, order: &Order, list: &Instances) -> Option<Obstacle> {
         self.hurdle(order.kind, order.image, list)

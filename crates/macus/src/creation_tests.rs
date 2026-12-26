@@ -1513,6 +1513,37 @@ fn an_old_ticket_never_replaces_a_newer_click() {
 }
 
 #[tokio::test]
+async fn a_late_check_never_changes_a_newer_form() {
+    let list = Instances {
+        state: InstanceState::Current,
+        rows: Default::default(),
+        more: false,
+        making: None,
+    };
+    let less = |free| Facts { free, ..plain() };
+    for reopened in [false, true] {
+        let mut maker = super::Maker::new(async_channel::bounded(1).0);
+        maker.state.open(1);
+        maker.state.checked(Some(plain()));
+        assert!(maker.state.send(1, debian(), &list));
+        let mut shows = less(20 * GIB);
+        if reopened {
+            maker.state.close();
+            maker.state.open(2);
+            // Before and after its own reads.
+            maker.take(Next::Step(Some(Step::Differs(less(20 * GIB)))));
+            let form = maker.state.form.clone().unwrap();
+            assert_eq!(form.facts, FormFacts::Reading);
+            shows = less(25 * GIB);
+            maker.take(Next::Facts(Some(shows.clone())));
+        }
+        maker.take(Next::Step(Some(Step::Differs(less(20 * GIB)))));
+        let form = maker.state.form.unwrap();
+        assert_eq!(form.facts, FormFacts::Ready(shows), "{reopened}");
+    }
+}
+
+#[tokio::test]
 async fn a_double_click_sends_one_request() {
     // A ticket that was never given out.
     bounded(async {
