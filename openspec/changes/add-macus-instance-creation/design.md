@@ -41,7 +41,7 @@ Project  default
 - **Virtual machines** need a Mac that supports nested virtualization. Incus names `qemu` among its drivers in `GET /1.0` [only if it can run them](https://github.com/lxc/incus/blob/v7.0.2/cmd/incusd/api_1.0.go) (to check on a Mac without support). Otherwise the choice is disabled: "This Mac cannot run virtual machines inside Macus."
 - **The form is the confirmation.** It names everything that will happen, so no second question follows. Focus starts on the name. Enter in a field does not send. Only **Create and start** does, and it has no shortcut. Leaving the form sends nothing and forgets it.
 
-**Reads.** When the form opens, the app reads `GET /1.0`, the default profile and the free space of the storage pool that the profile uses. It keeps the driver names, the profile's root disk, the names and types of its other devices, and two numbers. The rest is dropped while parsing, because it can hold secrets. **Create and start** is disabled with "Checking Macus…" until they arrive, for at most 10 seconds. If a read fails, the form says so and offers **Check again**.
+**Reads.** When the form opens, the app reads `GET /1.0`, the default profile and the free space of the storage pool that the profile uses. It keeps the driver names, the two numbers for the space, and from the profile the root disk, the values of `limits.cpu` and `limits.memory`, the names of its other settings, and the names and types of its other devices. The rest, such as the values of other settings, is dropped while parsing, because it can hold secrets. **Create and start** is disabled with "Checking Macus…" until they arrive, for at most 10 seconds. If a read fails, the form says so and offers **Check again**.
 
 **The form cannot be sent** while the list is not current, access is missing, another creation runs, the profile has no root disk, or there is too little space. It gives the reason. If the list or access is lost while it is open, it keeps what the owner typed and can be sent when both are back. If the owner chooses another installation, the form closes.
 
@@ -79,10 +79,11 @@ The page of the server lists each of these for ARM64. Alpine is there as a virtu
 | CPUs | No limit | 2 | Incus would give a virtual machine 1 |
 | Memory | No limit | 1 GiB | The default of Incus, and what Macus's own tests use |
 
+- **Limits in the profile come first.** A fresh Macus sets none. If the owner's default profile sets `limits.cpu` or `limits.memory`, the new instance gets that value, for both kinds, and the form shows it in place of the one in the table: "2 CPUs and 2GiB of memory, from your default profile." The app never overrides it.
 - **Space.** Macus [sets space aside](https://github.com/upmaru/macus/blob/952cd0af67d34cf42ecd6ec92d4ce507348a13ea/Integration/guest/bootstrap.sh) for the whole disk of a container at once, and Incus does not do this for the disk of a virtual machine. So 5 GiB of a container are gone from the 32 GiB, and a virtual machine can fill the disk later. A small start is better, because a disk can always grow, but not every disk can shrink.
 - **Before sending**, the free space must be at least the size of the new disk, for both kinds. Otherwise the form says how much is free and how much is needed. The image needs space too, and the form says so without a number. Whether Incus reports space that is set aside as used is to be checked.
 - **The disk** is the root disk of the default profile with another size. The app copies that device from the profile and changes only `size`, so a different pool keeps working.
-- **Other devices of the profile** come with it, as with the `incus` command. A fresh Macus has only the network. If the owner added others, for example a folder of the Mac, the form names them: "Your default profile also adds: projects (disk)."
+- **Everything else in the profile** comes with it, as with the `incus` command. A fresh Macus has only the network. If the owner added devices, for example a folder of the Mac, or other settings, the form names them without values: "Your default profile also adds: projects (disk), limits.processes."
 
 ### 4. The request
 
@@ -108,7 +109,7 @@ POST /1.0/instances?project=default
 }
 ```
 
-A virtual machine also has `limits.cpu` and `limits.memory`. One function builds the body from the closed lists above, the name, the UUID and the profile's root disk.
+A virtual machine also has `limits.cpu` and `limits.memory`, each only if the profile does not set it. A container never has them in the request. One function builds the body from the closed lists above, the name, the UUID, the profile's root disk and whether the profile sets a limit.
 
 - **One request does all three steps.** With `start: true` Incus downloads, creates and starts [within one operation](https://github.com/lxc/incus/blob/v7.0.2/cmd/incusd/instances_post.go). A second request to start could be lost by itself.
 - **The mark.** `user.macus.request` is a new UUID for each click. Incus stores `user.*` settings as they are. It lets the app tell its own instance from one of the same name that another client made. It is not secret. Programs in the instance can read it, and it says nothing about the owner. It stays on the instance.

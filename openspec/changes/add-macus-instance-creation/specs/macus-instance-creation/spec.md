@@ -27,7 +27,7 @@ The Instances page SHALL offer **Create instance**, also when there are no insta
 
 ### Requirement: Show everything before the click
 
-Before the owner can send the form, it SHALL show the name, type, image, the server it comes from, that Macus may download it, the disk size, the limits, the project, and any device that the default profile adds besides its disk and network. Only **Create and start** SHALL send it. That button SHALL have no shortcut, and Enter in another field MUST NOT send the form.
+Before the owner can send the form, it SHALL show the name, type, image, the server it comes from, that Macus may download it, the disk size, the CPU and memory limits that will apply, the project, and the name of any other device or setting that the default profile adds besides its disk and network. A CPU or memory limit in the default profile SHALL apply to both types, and the app MUST NOT override it. Only **Create and start** SHALL send it. That button SHALL have no shortcut, and Enter in another field MUST NOT send the form.
 
 #### Scenario: Enter in the name
 
@@ -38,6 +38,11 @@ Before the owner can send the form, it SHALL show the name, type, image, the ser
 
 - **WHEN** the default profile adds a disk called `projects`
 - **THEN** the form names it before the owner can send
+
+#### Scenario: Limit in the profile
+
+- **WHEN** the default profile sets `limits.memory` to 2GiB
+- **THEN** the form shows 2GiB for a container and for a virtual machine, and the request leaves that limit to the profile
 
 #### Scenario: Cancelled
 
@@ -74,8 +79,8 @@ The app SHALL read the default profile, the free space and whether the name is f
 
 #### Scenario: Profile changed meanwhile
 
-- **WHEN** the default profile gets another device after the form was opened
-- **THEN** nothing is sent, and the form shows the new device and waits for another click
+- **WHEN** the default profile gets another device, setting or limit after the form was opened
+- **THEN** nothing is sent, and the form shows what is new and waits for another click
 
 ### Requirement: One request with a mark
 
