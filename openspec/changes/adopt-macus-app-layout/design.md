@@ -283,25 +283,45 @@ Its sidebar with the name row, folding, Now, appearance switch, words, sizes and
 
 ## Build order and files
 
-The frame comes first, in small pull requests that each leave a working app. The old pages stay reachable until task 1.7 replaces them.
+The frame comes first, in small pull requests that each leave a working app. Two parts need no frame and are built beside it: the artwork, and the canvas of the map. Until the frame can use them, only the review app shows them. The old pages stay reachable until task 1.7 replaces them.
 
 After the frame, each page is its own view with a narrow connection to the frame: it receives the current facts, asks to go to a place, and gives its title, its title bar controls, its announcement and the controls that can take the focus. A track may change only the files in its row and its own section of `tasks.md`.
 
 | Track | `crates/workspace-ui/src` | Review app and guide |
 | --- | --- | --- |
-| Frame | `lib.rs`, `workspace.rs`, `place.rs`, `status.rs`, `parts.rs`, `access.rs`, `icons.rs`, `pictures.rs`, `sidebar.rs`, `titlebar.rs`, `settings.rs`, `settings/`, `installation.rs`, `appearance.rs`, `theme.rs`, `assets.rs`, `mark.rs`, `fonts.rs`, `omacus.rs`, `navigation.rs` | `main.rs`, `sample.rs`, `omacus.rs`, `scenes/settings.rs`, `examples/`, `docs/overview.md` |
+| Frame | `lib.rs`, `workspace.rs`, `place.rs`, `status.rs`, `panel.rs`, `parts.rs`, `access.rs`, `icons.rs`, `sidebar.rs`, `titlebar.rs`, `settings.rs`, `settings/`, `installation.rs`, `appearance.rs`, `theme.rs`, `assets.rs`, `mark.rs`, `fonts.rs`, `omacus.rs`, `navigation.rs` | `main.rs`, `sample.rs`, `omacus.rs`, `scenes/settings.rs`, `examples/`, `docs/overview.md` |
+| Artwork, beside the frame | `scene/`: ring, orb, instances and setup scenes | Its scenes, the picture files and their entries in `scripts/candidate.py` |
 | Now | `now.rs`, `now/` | `scenes/now.rs`, `docs/workspace/now.md` |
 | Setup | `setup.rs`, `setup/`, `connect.rs`, `ready.rs`, `ready/`, `step.rs` | `scenes/setup.rs`, `scenes/ready.rs`, `docs/workspace/setup.md` |
 | Projects | `project.rs`, `project/`, `instances.rs`, `instance.rs`, `instance/`, `actions.rs`, `creation.rs`, `shell.rs` | `scenes/projects.rs`, `scenes/actions.rs`, `scenes/creation.rs`, `scenes/shell.rs`, `docs/workspace/projects.md` |
 | Map, Find and History | `map.rs`, `map/`, `find.rs`, `find/`, `history.rs` | `scenes/map.rs`, `scenes/find.rs`, `scenes/history.rs`, `docs/workspace/map.md` |
 
-`access.rs` holds the words about access to workloads and about a list that is not current. Now, Settings, Connect and the project pages all need them, and today they are in `instances.rs`. Now shows the line about a running action or creation that the Projects view hands to the frame, so it does not need the files of that track.
+`panel.rs` keeps the badges and fact lists that Omacus shares. `access.rs` holds the words about access to workloads and about a list that is not current. Now, Settings, Connect and the project pages all need them, and today they are in `instances.rs`. Now shows the line about a running action or creation that the Projects view hands to the frame, so it does not need the files of that track.
 
-Each `*_tests.rs` file belongs to the track of the file it tests. The assets, `scripts`, `Cargo` files, `crates/observation`, `crates/macus` and `crates/desktop` belong to the frame. A track that needs something there stops and asks for a frame pull request of its own.
+Each `*_tests.rs` file belongs to the track of the file it tests. The other assets and `scripts`, the `Cargo` files, `crates/observation`, `crates/macus` and `crates/desktop` belong to the frame. A track that needs something there stops and asks for a frame pull request of its own.
 
-`now.rs` belongs to Omacus today. The frame renames it to `omacus.rs` first. `map.rs` and `find.rs` start as small files that say "not ready", and the sidebar, title bar and menus leave out what is not ready. So the Map track can switch its pages on without touching the frame.
+`now.rs` belongs to Omacus today. The frame renames it to `omacus.rs` first. The canvas of the map starts beside the frame in `map/`. `map.rs` and `find.rs` start as small files that say "not ready", and the sidebar, title bar and menus leave out what is not ready. So the Map track can switch its pages on without touching the frame.
 
 Three open pull requests touch neighboring files. One changes the review app for Omarchy themes, and the step that splits the review app starts after it is merged or closed. The other two prepare another terminal engine. They work beside `crates/terminal` and change `scripts/check-isolation.py`, which only the frame changes here. Only the Projects track may adapt `shell.rs` to a new engine.
+
+## Matching the approved design
+
+The design is the reference, not a suggestion. Each task with a visible result names the approved screens it matches. The mockup is private, so they are named by what they show.
+
+| Tasks | Approved screens |
+| --- | --- |
+| 1.6 | The Settings window with its tabs under the title and rows in rounded groups |
+| 1.7 | The sidebar and title bar, as on every screen, in Light and Dark |
+| 1.3, 2.1 to 2.4 | Now with a request, Now when all is quiet, Now when Macus does not answer, and the small panel of an instance |
+| 1.3, 3.1 to 3.4 | Welcome, Setting up and Ready |
+| 4.1 to 4.5 | The page of a project with one instance selected, in Light and Dark |
+| 5.1, 5.2 | The map of agents, in Light and Dark. The map of the network gives only its controls and its panel. |
+| 5.3 | Find over the page Now |
+| 5.4 | History with one entry selected |
+
+Such a task is done only when its pictures in Light and Dark at 960 × 640 and 800 × 540 were compared with those screens. The pull request shows the pictures, lists every difference, small ones too, and gives the reason for each. A difference that is not in the list below needs the owner's agreement.
+
+Some parts have no approved screen: the review before setup, Connect, the tabs General, Agents and This Mac, the instance page, the terminal, the form for a new instance, and the pages at the two smaller sizes. They use the parts of the nearest approved screen, and their pull request shows them to the owner as new. A later feature that needs a screen or a part that the design does not cover gets its look agreed with the owner before it is built.
 
 ## Differences from the mockup
 
@@ -320,6 +340,7 @@ Three open pull requests touch neighboring files. One changes the review app for
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
 | History of actions with proof | Requests recorded by the gateway |
+| Colored gradient over the sidebar | The material of macOS, which shows what is behind the window |
 | Plus on Now connects an agent | The same, and **Create instance** when there are none |
 
 ## Choices for the owner

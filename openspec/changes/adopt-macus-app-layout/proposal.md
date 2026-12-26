@@ -18,6 +18,10 @@ The app shows only what it has data for. Approvals, agent tasks, the history of 
 
 Omacus keeps its sidebar, its Now screen and its appearance switch.
 
+## Following the design
+
+Each task with a visible result names the approved screens it matches, and is done only when its pictures in both appearances and window sizes were compared with them. Every difference is listed with its reason. A later feature that needs a look the design does not cover gets it agreed with the owner first. The [design](design.md#matching-the-approved-design) has the details.
+
 ## Capabilities
 
 ### New Capabilities
@@ -44,7 +48,7 @@ No earlier change is archived yet, so these replace requirements of changes that
 
 ## Impact
 
-The first usable result is the frame with today's features inside it. After that, four tracks can be built at the same time. The [design](design.md#build-order-and-files) names the files of each.
+The first usable result is the frame with today's features inside it. The artwork and the canvas of the map are built beside it. After the frame, four tracks can be built at the same time. The [design](design.md#build-order-and-files) names the files of each.
 
 The work changes `crates/workspace-ui`, `crates/design-review` and, in the frame step only, `crates/observation`, `crates/macus`, `crates/desktop` and `scripts`. It adds no dependency, protocol, permission or stored setting. `crates/omacus`, `crates/macus-helper` and `crates/terminal` do not change.
 

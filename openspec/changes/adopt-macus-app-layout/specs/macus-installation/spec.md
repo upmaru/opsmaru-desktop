@@ -18,7 +18,7 @@ The Macus desktop SHALL consider only a verified application in `/Applications` 
 
 ### Requirement: Check registration on demand
 
-The Macus desktop SHALL inspect only the default state using its own bundled helper after the owner explicitly requests a check in Settings. Opening Settings MUST NOT request one. It MUST NOT start the helper during launch, observation or reconnection. It SHALL leave service management to Macus and MUST NOT change state or call another installation. It SHALL show no runtime action for another installation, a missing bundle or an unknown result.
+The Macus desktop SHALL inspect only the default state using its own bundled helper after the owner explicitly requests a check in Settings. Opening Settings MUST NOT request one. It MUST NOT start the helper for this check during launch, observation or reconnection. The automatic read of agent access in `macus-agent-connection` is a separate request and inspects no registration. It SHALL leave service management to Macus and MUST NOT change state or call another installation. It SHALL show no runtime action for another installation, a missing bundle or an unknown result.
 
 #### Scenario: Default state
 

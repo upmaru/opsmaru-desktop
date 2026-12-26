@@ -28,7 +28,7 @@ After setup, and for an installation that Homebrew or another copy set up, the f
 
 ### Requirement: Ask Macus only on request
 
-The app SHALL run its helper for agents only when the owner opens Ready or presses a control there, and at most once in each launch to read which agents have access. That read SHALL happen only after Macus reported that it is ready, with the main window visible and no setup shown. It MUST change nothing and MUST NOT be repeated by itself, also after a failure. Requests SHALL run one at a time. An open Ready page MUST NOT run the helper. Leaving Ready MUST NOT stop a request that was sent, and its answer MUST NOT change the clipboard.
+The app SHALL run its helper for agents when the owner opens Ready or presses a control there, as often as the owner does so. The only other run SHALL be one automatic `list` request in each launch, which reads which agents have access. The automatic request SHALL be sent only after Macus reported that it is ready, with the main window visible and no setup shown, and only if Ready was not opened before. It MUST change nothing and MUST NOT be repeated by itself, also after a failure. Requests SHALL run one at a time. An open Ready page MUST NOT run the helper. Leaving Ready MUST NOT stop a request that was sent, and its answer MUST NOT change the clipboard.
 
 #### Scenario: Launch
 
@@ -43,7 +43,7 @@ The app SHALL run its helper for agents only when the owner opens Ready or press
 #### Scenario: The read fails
 
 - **WHEN** the helper is missing, too old or gives no usable answer
-- **THEN** the sidebar shows no agents, Settings says that the access is not known, nothing else changes and the app does not ask again by itself
+- **THEN** the sidebar shows no agents, Settings says that the access is not known, nothing else changes and the app does not ask again by itself, but opening Ready or **Try Again** there asks again
 
 #### Scenario: The owner opens Ready meanwhile
 

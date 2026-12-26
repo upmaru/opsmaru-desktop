@@ -4,7 +4,7 @@
 
 ### Requirement: Enrollment only on request
 
-The app SHALL enroll its certificate only after the owner chooses **Connect to workloads**, and only with the selected installation. Opening the app, opening a page, reconnecting and losing trust MUST NOT create an identity, run the helper or send an enrollment request.
+The app SHALL enroll its certificate only after the owner chooses **Connect to workloads**, and only with the selected installation. Opening the app, opening a page, reconnecting and losing trust MUST NOT create an identity, run the helper for enrollment or send an enrollment request. The automatic read of agent access in `macus-agent-connection` is a separate request and enrolls nothing.
 
 #### Scenario: Before the click
 

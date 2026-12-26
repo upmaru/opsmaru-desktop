@@ -2,6 +2,20 @@
 
 ## ADDED Requirements
 
+### Requirement: Match the approved design
+
+Every visible change to the Macus app SHALL be compared with the approved design before it is accepted, in Light and Dark at 960 by 640 and 800 by 540 logical pixels. Its pull request SHALL list each difference with the reason. A screen or part that the design does not cover MUST have its look agreed with the owner before it is built.
+
+#### Scenario: Page differs from its screen
+
+- **WHEN** a pull request changes a page and the page differs from its approved screen
+- **THEN** the pull request names the screen in words, shows the pictures and gives a reason for each difference
+
+#### Scenario: Part without a design
+
+- **WHEN** a new feature needs a part that no approved screen shows
+- **THEN** the owner sees and agrees its look before code for it is merged
+
 ### Requirement: Pictures and orb
 
 Large illustrations SHALL ship as ready-made pictures, one for each appearance. The app SHALL draw the orb only at 96 logical pixels or more and only once in a window. A picture MUST NOT carry a fact that text does not give, and MUST NOT show the logo of another company or suggest what software an instance runs. Pictures and the orb MUST NOT move by themselves. Together the files SHALL stay below 4 MB.
