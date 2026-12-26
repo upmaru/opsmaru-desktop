@@ -503,3 +503,29 @@ fn work_grows_with_the_length_only() {
         started.elapsed()
     );
 }
+
+/// The rules are those of command lines, over all lines together.
+#[test]
+fn a_log_keeps_its_lines_and_loses_its_secrets() {
+    let lines = [
+        "Started with\ttoken=marker-one",
+        "",
+        "Password:",
+        "marker-two",
+        "-----BEGIN PRIVATE KEY-----",
+        "marker-three",
+        "-----END PRIVATE KEY----- after",
+        "\u{1b}[31mDone in 12 s\u{202e}",
+    ]
+    .map(String::from);
+    let shown = redact(&lines);
+    assert_eq!(shown.len(), lines.len());
+    assert!(
+        shown.iter().all(|line| !line.contains("marker")),
+        "{shown:?}"
+    );
+    assert_eq!(shown[0], format!("Started with token={MASK}"));
+    assert_eq!(shown[6], format!("{MASK} after"));
+    assert_eq!(shown[7], "[31mDone in 12 s");
+    assert!(redact(&[]).is_empty());
+}

@@ -1,7 +1,7 @@
 //! Fixed requests and typed facts for the bundled Macus CLI. No helper-provided
 //! command, path or credential escapes the decoder. Neither does its diagnostic
 //! text, except the reason why setup cannot work, which is display text.
-use crate::plan;
+use crate::{Status, plan};
 use observation::{Message, setup::Plan};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
@@ -15,28 +15,25 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Capabilities,
-    Setup,
-    SetupWithoutClient,
     Remove,
     Recover,
     /// Read-only: which installation registered the default state's services.
     Inspect,
     /// Read-only: what setup would do for the default state.
     Plan,
+    /// Read-only: how the default state's runtime is, for diagnostics.
+    Status,
 }
 
 impl Request {
     pub fn args(self) -> &'static [&'static str] {
         match self {
             Self::Capabilities => &["capabilities", "--json"],
-            Self::Setup => &["start", "--json", "--progress", "plain"],
-            Self::SetupWithoutClient => {
-                &["start", "--without-client", "--json", "--progress", "plain"]
-            }
             Self::Remove => &["services", "remove", "--json"],
             Self::Recover => &["services", "remove", "--stale", "--json"],
             Self::Inspect => &["services", "inspect", "--json"],
             Self::Plan => &["start", "--plan", "--json", "--without-client"],
+            Self::Status => &["runtime", "status", "--json"],
         }
     }
 
@@ -44,8 +41,7 @@ impl Request {
         Duration::from_secs(match self {
             Self::Capabilities => 10,
             // Leave room for the helper to report its own 10-second timeout.
-            Self::Inspect | Self::Plan => 15,
-            Self::Setup | Self::SetupWithoutClient => 1800,
+            Self::Inspect | Self::Plan | Self::Status => 15,
             Self::Remove | Self::Recover => 650,
         })
     }
@@ -113,7 +109,7 @@ impl Token {
         stdout: &[u8],
         stderr: &[u8],
     ) -> Result<Outcome, Failure> {
-        let body = reply(false, exit, stdout, stderr)?;
+        let body = reply(exit, stdout, stderr)?;
         let token = &body["trust_token"];
         let same =
             |value: &Value, path: &Path| value.as_str().is_some_and(|v| Path::new(v) == path);
@@ -174,10 +170,6 @@ pub enum Outcome {
     Capabilities {
         supported: bool,
     },
-    Setup {
-        installed: bool,
-    },
-    SetupWithoutClient,
     Removed {
         removed: bool,
     },
@@ -185,6 +177,7 @@ pub enum Outcome {
     Plan(Plan),
     /// Setup cannot work here, for the reason that the helper gives.
     Impossible(Option<Message>),
+    Status(Status),
     /// The token is in the requested file. The ID can revoke it.
     Issued {
         id: String,
@@ -276,12 +269,10 @@ pub fn decode(
     stdout: &[u8],
     stderr: &[u8],
 ) -> Result<Outcome, Failure> {
-    let progress = matches!(request, Request::Setup | Request::SetupWithoutClient);
-    let body = match reply(progress, exit, stdout, stderr) {
+    let body = match reply(exit, stdout, stderr) {
         // The owner needs to know why. Only the reason is passed on.
         Err(failure) if request == Request::Plan && !UNFIT.contains(&failure) => {
-            let error = stderr.split(|b| *b == b'\n').rfind(|line| !line.is_empty());
-            let error = object(error.unwrap_or_default())?;
+            let error = object(stderr)?;
             let message = error["error"]["message"].as_str().and_then(Message::new);
             return Ok(Outcome::Impossible(message));
         }
@@ -295,6 +286,13 @@ pub fn decode(
         || (request != Request::Plan && includes(&body, PLAN))
     {
         return Err(Failure::Protocol);
+    }
+    if request == Request::Status {
+        return if host || setup || removal || inspection {
+            Err(Failure::Protocol)
+        } else {
+            Status::decode(&body).map(Outcome::Status)
+        };
     }
     if request == Request::Capabilities {
         if setup
@@ -322,9 +320,6 @@ pub fn decode(
         Request::Remove | Request::Recover if !setup && !inspection => Ok(Outcome::Removed {
             removed: body["removed"].as_bool().ok_or(Failure::Protocol)?,
         }),
-        Request::Setup | Request::SetupWithoutClient if !removal && !inspection => {
-            setup_result(request, &body, state)
-        }
         Request::Inspect => installation(&body, helper).map(Outcome::Installation),
         Request::Plan if !setup && !removal && !inspection => {
             plan::decode(&body, state).map(Outcome::Plan)
@@ -334,25 +329,14 @@ pub fn decode(
 }
 
 /// The only object a finished helper may answer with, or its failure.
-fn reply(
-    progress: bool,
-    exit: Option<i32>,
-    stdout: &[u8],
-    stderr: &[u8],
-) -> Result<Value, Failure> {
-    let diagnostics = std::str::from_utf8(stderr).map_err(|_| Failure::Protocol)?;
-    if exit != Some(0) {
-        if !stdout.is_empty() {
-            return Err(Failure::Protocol);
-        }
-        let mut lines = diagnostics.lines();
-        let terminal = lines.next_back().ok_or(Failure::Protocol)?;
-        check_progress(progress, lines)?;
-        let body = object(terminal.as_bytes())?;
-        return Err(error_code(exit, &body));
+fn reply(exit: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
+    // Output on both streams makes the result ambiguous.
+    match exit {
+        Some(0) if stderr.is_empty() => object(stdout),
+        Some(0) => Err(Failure::Protocol),
+        _ if stdout.is_empty() => Err(error_code(exit, &object(stderr)?)),
+        _ => Err(Failure::Protocol),
     }
-    check_progress(progress, diagnostics.lines())?;
-    object(stdout)
 }
 
 // Recognize mixed replies without rejecting additive fields from a newer helper.
@@ -389,15 +373,6 @@ fn includes(body: &Value, keys: &[&str]) -> bool {
     keys.iter().any(|key| body.get(key).is_some())
 }
 
-fn check_progress(progress: bool, mut lines: std::str::Lines<'_>) -> Result<(), Failure> {
-    // Plain setup progress may precede the final error line. Another JSON
-    // envelope, even on the other stream, makes the result ambiguous.
-    if lines.any(|line| !progress || line.trim_start().starts_with('{')) {
-        return Err(Failure::Protocol);
-    }
-    Ok(())
-}
-
 fn error_code(exit: Option<i32>, body: &Value) -> Failure {
     let detail = &body["error"];
     if includes(body, HOST)
@@ -419,48 +394,6 @@ fn error_code(exit: Option<i32>, body: &Value) -> Failure {
         (Some(1 | 2), Some("invalid_request")) => Failure::InvalidRequest,
         (Some(130), Some("interrupted")) => Failure::Interrupted,
         _ => Failure::Protocol,
-    }
-}
-
-fn setup_result(request: Request, body: &Value, state: &str) -> Result<Outcome, Failure> {
-    let installed = body["installed"].as_bool().ok_or(Failure::Protocol)?;
-    let commands = body["next_commands"].as_array().ok_or(Failure::Protocol)?;
-    if body["ready"] != true
-        || commands.is_empty()
-        || !commands
-            .iter()
-            .all(|c| c.as_str().is_some_and(|s| !s.trim().is_empty()))
-    {
-        return Err(Failure::Protocol);
-    }
-    match request {
-        Request::Setup
-            if body["connected"] == true
-                && body["remote"] == "macus"
-                && body["incus"]
-                    .as_str()
-                    .is_some_and(|s| Path::new(s).is_absolute())
-                && body.get("client_setup").is_none() =>
-        {
-            Ok(Outcome::Setup { installed })
-        }
-        Request::SetupWithoutClient
-            if body["connected"] == false
-                && !installed
-                && body["client_setup"] == "skipped"
-                && body.get("remote").is_none()
-                && body.get("incus").is_none()
-                && commands.iter().any(|c| {
-                    // Match the product's state argument, including POSIX quoting
-                    // for homes with spaces. Never interpret a shell expression.
-                    let quoted = state.replace('\'', "'\"'\"'");
-                    c == &format!("macus --state-dir {state} client setup")
-                        || c == &format!("macus --state-dir '{quoted}' client setup")
-                }) =>
-        {
-            Ok(Outcome::SetupWithoutClient)
-        }
-        _ => Err(Failure::Protocol),
     }
 }
 

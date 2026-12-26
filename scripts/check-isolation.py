@@ -125,6 +125,19 @@ for crate in ("observation", "workspace-ui", "design-review"):
     for source in (root / "crates" / crate / "src").rglob("*.rs"):
         if "/1.0/" in source.read_text():
             raise SystemExit(f"Incus path in a shared crate: {source}")
+# Only the Mac desktop can set up Macus. Review shows invented runs.
+for marker in (b"--progress-file", b"setup/start.log", b"setup/progress.jsonl"):
+    if marker in review or (marker in production and not mac):
+        raise SystemExit(f"Setup in wrong binary: {marker!r}")
+# Setup is followed through its file. Nothing opens the sockets that Macus keeps
+# to itself, and the shared crates know no file of its state.
+for source in (root / "crates").glob("*/src/**/*.rs"):
+    text = source.read_text()
+    shared = source.relative_to(root / "crates").parts[0] in (
+        "observation", "workspace-ui", "design-review")
+    if any(name in text for name in ("runtime.sock", "incus.sock")) or (
+            shared and any(name in text for name in ("progress.jsonl", "start.log"))):
+        raise SystemExit(f"Private file of Macus named in {source}")
 # Only the Linux desktop reads the owner socket.
 marker = b"/run/omacus"
 if marker in review or (marker in production) == mac:

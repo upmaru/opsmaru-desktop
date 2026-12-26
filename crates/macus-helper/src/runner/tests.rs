@@ -10,15 +10,15 @@ use std::{
 use tempfile::{TempDir, tempdir};
 
 // Dispatched operations share the process-wide busy flag.
-static DISPATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static DISPATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-struct Bundle {
+pub(crate) struct Bundle {
     _root: TempDir,
-    app: PathBuf,
-    dir: PathBuf,
+    pub(crate) app: PathBuf,
+    pub(crate) dir: PathBuf,
 }
 impl Bundle {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = tempdir().unwrap();
         let contents = root
             .path()
@@ -47,7 +47,7 @@ impl Bundle {
         }
     }
 
-    fn configure(&self, mode: &str, response: &str) {
+    pub(crate) fn configure(&self, mode: &str, response: &str) {
         fs::write(self.dir.join("mode"), mode).unwrap();
         fs::write(self.dir.join("response"), response).unwrap();
     }
@@ -59,7 +59,7 @@ impl Bundle {
         progress: &Sender<usize>,
     ) -> Result<Outcome> {
         helper.execute(
-            Request::Setup,
+            Request::Remove,
             Path::new("/Users/example"),
             &AtomicBool::new(false),
             progress,
@@ -160,16 +160,6 @@ fn fixed_operations_reject_redirection_and_cancel_only_the_owned_child() {
             Outcome::Capabilities { supported: true },
         ),
         (
-            Request::Setup,
-            include_str!("../../tests/fixtures/setup.json"),
-            Outcome::Setup { installed: false },
-        ),
-        (
-            Request::SetupWithoutClient,
-            include_str!("../../tests/fixtures/skipped.json"),
-            Outcome::SetupWithoutClient,
-        ),
-        (
             Request::Remove,
             include_str!("../../tests/fixtures/removed.json"),
             Outcome::Removed { removed: true },
@@ -210,7 +200,7 @@ fn fixed_operations_reject_redirection_and_cancel_only_the_owned_child() {
     assert_eq!(block_on(late.finish()), Err(Error::Cancelled));
     expected.push_str("services remove --stale --json\n");
     b.configure("stall", "");
-    let op = start(Request::Setup, &state).unwrap();
+    let op = start(Request::Remove, &state).unwrap();
     wait_until(|| op.progress_lines() == Some(1), 10);
     assert!(matches!(start(Request::Remove, &state), Err(Error::Busy)));
     let pid: i32 = fs::read_to_string(b.dir.join("pid"))
@@ -231,11 +221,11 @@ fn fixed_operations_reject_redirection_and_cancel_only_the_owned_child() {
         io::Error::last_os_error().raw_os_error(),
         Some(libc::ECHILD)
     );
-    expected.push_str("start --json --progress plain\n");
+    expected.push_str("services remove --json\n");
     assert_eq!(fs::read_to_string(calls).unwrap(), expected);
 }
 
-fn wait_until(mut done: impl FnMut() -> bool, seconds: u64) {
+pub(crate) fn wait_until(mut done: impl FnMut() -> bool, seconds: u64) {
     let deadline = Instant::now() + Duration::from_secs(seconds);
     while !done() {
         assert!(Instant::now() < deadline, "fixture timed out");
@@ -269,7 +259,7 @@ fn independent_limits_and_a_slow_progress_reader() {
 fn deadline_and_inherited_pipes_do_not_kill_independent_work() {
     let b = Bundle::new();
     let helper = Helper::resolve(&b.app).unwrap();
-    b.configure("inherit", include_str!("../../tests/fixtures/setup.json"));
+    b.configure("inherit", include_str!("../../tests/fixtures/removed.json"));
     let now = Instant::now();
     assert_eq!(b.execute(&helper, now, &bounded(1).0), Err(Error::Deadline));
     assert!(!b.dir.join("calls").exists());
@@ -540,7 +530,12 @@ fn tokens_use_the_observed_state_beside_service_work() {
 
     // Service work for that state is still refused before a child starts.
     fs::remove_file(&calls).unwrap();
-    for request in [Request::Setup, Request::Remove, Request::Inspect] {
+    for request in [
+        Request::Status,
+        Request::Plan,
+        Request::Remove,
+        Request::Inspect,
+    ] {
         let op = Operation::dispatch(request, Some(state.clone()), b.app.clone()).unwrap();
         assert_eq!(block_on(op.finish()), Err(Error::Refused));
     }

@@ -97,6 +97,21 @@ pub(crate) fn directory(path: &str) -> Masked {
     shown
 }
 
+/// Lines of a log, by the same rules, for text that the owner may share.
+pub fn redact(lines: &[String]) -> Vec<String> {
+    let lines: Vec<_> = lines.iter().map(|line| clean(line)).collect();
+    let hide = |(line, ranges): (&String, &Vec<_>)| {
+        let mut shown = Masked::default();
+        write(&mut shown, line, ranges);
+        shown.text
+    };
+    lines
+        .iter()
+        .zip(&secrets(&lines, false))
+        .map(hide)
+        .collect()
+}
+
 /// The whole command line, for the owner who asked to see it.
 pub(crate) fn full_command(arguments: &[String]) -> String {
     let mut arguments: Vec<_> = arguments.iter().map(|a| clean(a)).collect();

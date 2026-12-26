@@ -4,7 +4,7 @@
 
 ### Requirement: Return typed command results
 
-The adapter SHALL use JSON mode and distinguish the start plan, installation inspection, runtime status, normal removal, stale removal and capability checks. It SHALL require exit status and result shape to agree, separate progress from the terminal result and reject incompatible replies. It MUST NOT publish raw child streams or execute instructions from a reply. When the start plan says that setup cannot work on this Mac, the adapter SHALL return the helper's reason as one short line of display text without control characters.
+The adapter SHALL use JSON mode and distinguish the start plan, installation inspection, runtime status, normal removal, stale removal and capability checks. It SHALL require exit status and result shape to agree and reject incompatible replies and output beside the result. It MUST NOT publish raw child streams or execute instructions from a reply. When the start plan says that setup cannot work on this Mac, the adapter SHALL return the helper's reason as one short line of display text without control characters.
 
 #### Scenario: Start plan
 
@@ -26,9 +26,9 @@ The adapter SHALL use JSON mode and distinguish the start plan, installation ins
 - **WHEN** either removal operation succeeds for the selected state with `removed` false
 - **THEN** the adapter returns a successful no-op distinct from a removal
 
-#### Scenario: The helper reports a failure after progress
+#### Scenario: The helper reports a failure
 
-- **WHEN** an operational, usage or interruption response follows progress on stderr
+- **WHEN** the helper answers with an operational, usage or interruption error
 - **THEN** for every request except the plan, the adapter preserves the distinction between `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io`, `invalid_request` and `interrupted` without exposing the raw message
 
 #### Scenario: Contradictory output

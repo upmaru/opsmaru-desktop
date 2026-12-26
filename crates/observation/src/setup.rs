@@ -294,6 +294,31 @@ impl Run {
     }
 }
 
+/// What the files of a product say about its setup.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    /// The last run that is on record.
+    pub run: Option<Run>,
+    /// A server has published where it can be reached. That happens before
+    /// the first boot, so it does not say that setup is complete.
+    pub published: bool,
+}
+
+impl Standing {
+    /// The run that the owner has to know about, whether or not there is an
+    /// endpoint: one that goes on, failed or was interrupted.
+    pub fn unfinished(&self) -> Option<&Run> {
+        self.run
+            .as_ref()
+            .filter(|run| run.progress != Progress::Ready)
+    }
+
+    /// Whether nothing was set up here yet.
+    pub fn is_fresh(&self) -> bool {
+        !self.published && self.unfinished().is_none()
+    }
+}
+
 #[cfg(test)]
 #[path = "setup_tests.rs"]
 mod tests;

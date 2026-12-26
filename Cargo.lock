@@ -4381,6 +4381,7 @@ dependencies = [
  "jiff 1.1.1",
  "libc",
  "observation",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

@@ -17,7 +17,7 @@ pub use actions::*;
 pub use agents::{Agent, AgentRow};
 pub use instances::*;
 pub use reading::*;
-pub use redaction::Masked;
+pub use redaction::{Masked, redact};
 pub use shell::*;
 
 /// Internal observation schema version, independent of product wire protocols.
