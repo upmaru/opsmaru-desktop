@@ -4,7 +4,7 @@ use crate::{
     Record,
     runner::{DEFAULT_STATE, account_home},
 };
-use async_channel::{Receiver, bounded};
+use async_channel::{Receiver, Sender, bounded};
 use observation::setup::{Progress, Standing};
 use rustix::fs::{FileType, Mode, OFlags, Stat, fstat, openat};
 use std::{
@@ -75,17 +75,7 @@ impl Setup {
         // Without a thread the channel closes, and the page stays as it is.
         let _ = thread::Builder::new()
             .name("macus-setup-follower".into())
-            .spawn(move || {
-                let mut last = None;
-                while !sender.is_closed() {
-                    let standing = setup.read();
-                    if last.as_ref() != Some(&standing) {
-                        let _ = sender.force_send(standing.clone());
-                        last = Some(standing);
-                    }
-                    thread::sleep(POLL);
-                }
-            });
+            .spawn(move || watch(&sender, || setup.read()));
         receiver
     }
 
@@ -117,6 +107,18 @@ impl Setup {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(file)
+    }
+}
+
+fn watch(sender: &Sender<Standing>, read: impl Fn() -> Standing) {
+    let mut last = None;
+    while !sender.is_closed() {
+        let standing = read();
+        if last.as_ref() != Some(&standing) {
+            let _ = sender.force_send(standing.clone());
+            last = Some(standing);
+        }
+        thread::sleep(POLL);
     }
 }
 

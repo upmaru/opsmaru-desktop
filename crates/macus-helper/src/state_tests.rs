@@ -206,7 +206,7 @@ fn a_file_over_the_limit_does_not_count() {
 }
 
 #[test]
-fn follows_each_change_until_nobody_listens() {
+fn follows_each_change() {
     let home = Home::new();
     let mut child = process();
     let own = by(RUNNING, child.id(), started(child.id()));
@@ -231,14 +231,15 @@ fn follows_each_change_until_nobody_listens() {
     let ready = next().run.unwrap();
     assert_ne!(ready.id, run.id);
     assert_eq!(ready.progress, Progress::Ready);
+}
 
-    let watched = changes.downgrade();
+#[test]
+fn stops_when_nobody_listens() {
+    let (sender, changes) = bounded(1);
+    let thread = thread::spawn(move || watch(&sender, Standing::default));
+    assert_eq!(changes.recv_blocking(), Ok(Standing::default()));
+    // Nothing changes any more, so only the closed channel can end it.
+    assert!(!thread.is_finished());
     drop(changes);
-    // Only the thread could hold the channel now.
-    home.write(FAILED);
-    wait(|| {
-        watched
-            .upgrade()
-            .is_none_or(|receiver| receiver.is_closed())
-    });
+    wait(|| thread.is_finished());
 }
