@@ -12,6 +12,8 @@ allowed = {
     "observation": set(),
     # The terminal draws and takes keys. It opens no connection.
     "terminal": {"alacritty_terminal", "async-channel", "gpui-kit", "memchr", "unicode-width"},
+    # The binding of the next engine. It only links a library that was built before.
+    "ghostty-vt": {"sha2"},
     "workspace-ui": {"gpui-kit", "jiff", "observation"},
     "design-review": {"gpui-kit", "observation", "terminal", "workspace-ui"},
 }
@@ -53,7 +55,7 @@ if any(line.startswith("design-review ") for line in tree.splitlines()):
 # Nothing opens a shell yet, so neither desktop has a terminal. Later only the
 # Mac's gets one.
 linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
-if linked & {"terminal", "alacritty_terminal"}:
+if linked & {"terminal", "alacritty_terminal", "ghostty-vt"}:
     raise SystemExit("Production links the terminal")
 
 # Libraries can log what they receive, and process details must reach no log.
@@ -77,6 +79,11 @@ for package in workspace["packages"]:
                 raise SystemExit(f"{adapter} must be a {system}-only dependency")
         elif deps:
             raise SystemExit(f"Unexpected {adapter} dependency in {package['name']}")
+
+# Nothing uses the binding of the next engine until the terminal does.
+for package in workspace["packages"]:
+    if any(d["name"] == "ghostty-vt" for d in package["dependencies"]):
+        raise SystemExit(f"Unexpected ghostty-vt dependency in {package['name']}")
 
 host = subprocess.check_output(["rustc", "-vV"], text=True)
 mac = "apple-darwin" in host

@@ -72,11 +72,15 @@ From a fresh checkout on each platform, run
 ```sh
 rustup show active-toolchain
 cargo fmt --all --check
+python3 scripts/ghostty-vt.py fetch
+python3 scripts/ghostty-vt.py build
 cargo build --locked --workspace
 python3 scripts/check-isolation.py
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
+
+The two `ghostty-vt.py` commands build [the next terminal engine](crates/ghostty-vt/README.md) from checked files. They are needed once, and again when that script changes. The app itself does not use the engine yet and builds without it.
 
 The isolation check audits the GPUI Kit features of each binary, workspace dependencies and markers in both debug executables. A separate test rasterizes the bundled checkmark offline. It does not sandbox the process. Tests inject observations and inspect the headless GPUI accessibility tree. Live connections, VoiceOver and Orca use, packaging and platform performance need separate verification.
 
