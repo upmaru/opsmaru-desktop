@@ -26,7 +26,7 @@ The desktop SHALL offer System, Light and Dark through a keyboard-accessible app
 
 The workspace SHALL use consistent navigation, grouped facts, typography and state indicators in both appearances. Text MUST have at least 4.5:1 contrast against its actual background. Focus and meaningful non-text indicators MUST have at least 3:1 contrast against adjacent colors. Controls SHALL expose accessible names, roles, states and visible keyboard focus.
 
-The macOS workspace sidebar SHALL use the same frosted material up to the window edge in both appearances. The content pane MUST remain opaque. The sidebar MUST fall back to a solid surface when the platform lacks native blur or requests reduced transparency or increased contrast at launch.
+The macOS workspace sidebar SHALL use the same frosted material up to the window edge in both appearances. On Macus, the page behind setup and the title area of Settings SHALL use it too. Every other content pane MUST remain opaque. Each of these surfaces MUST fall back to a solid one when the platform lacks native blur or requests reduced transparency or increased contrast at launch.
 
 #### Scenario: Change appearance with the sidebar visible
 

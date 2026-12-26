@@ -4,7 +4,7 @@
 
 ### Requirement: Match the approved design
 
-Every visible change to the Macus app SHALL be compared with the approved design before it is accepted, in Light and Dark at 960 by 640 and 800 by 540 logical pixels. Its pull request SHALL list each difference with the reason. A screen or part that the design does not cover MUST have its look agreed with the owner before it is built.
+Every visible change to the Macus app SHALL be compared with the approved design before it is accepted, in Light and Dark at 1280 by 820 logical pixels first, and also at 960 by 640 and 800 by 540. The content of setup SHALL be compared with its approved page of 880 by 640, and Settings in its own window at 720 by 640 and 600 by 480. Its pull request SHALL list each difference with the reason. A screen or part that the design does not cover MUST have its look agreed with the owner before it is built.
 
 #### Scenario: Page differs from its screen
 

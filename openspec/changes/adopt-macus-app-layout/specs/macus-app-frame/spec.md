@@ -129,9 +129,23 @@ The app menu SHALL have Settings with Command-comma and Quit with Command-Q. A V
 - **WHEN** the terminal has the focus and the owner presses Command-K
 - **THEN** the terminal clears its text as before, and Find opens from the title bar or the menu
 
+### Requirement: Size of the main window
+
+The main window of Macus SHALL open at 1280 by 820 logical pixels when the usable area of the screen has room for it, and otherwise at the largest size that fits. Its smallest size SHALL be 800 by 540. Setup SHALL use the same window.
+
+#### Scenario: Room for the full size
+
+- **WHEN** the app opens on a screen with a usable area of 1470 by 880 logical pixels
+- **THEN** the window is 1280 by 820, and Now shows the wide layout
+
+#### Scenario: Smaller screen
+
+- **WHEN** the usable area is 1200 by 700 logical pixels
+- **THEN** the window is 1200 by 700 and lies inside that area
+
 ### Requirement: Small windows and many items
 
-The Macus layout SHALL work at 960 by 640 and at 800 by 540 logical pixels without horizontal scrolling of a page or overlap. A text MUST NOT be hidden without a way to read it. Lists, tiles and tables SHALL draw only what is in view.
+The Macus layout SHALL work at 1280 by 820, at 960 by 640 and at 800 by 540 logical pixels without horizontal scrolling of a page or overlap. A text MUST NOT be hidden without a way to read it. Lists, tiles and tables SHALL draw only what is in view.
 
 #### Scenario: Smallest window
 
@@ -145,7 +159,7 @@ The Macus layout SHALL work at 960 by 640 and at 800 by 540 logical pixels witho
 
 ### Requirement: Keyboard, VoiceOver and display settings
 
-Every function SHALL work with the keyboard and have a name, a role and a state for assistive technology. Each page SHALL have one level 1 heading and one live region. With reduced motion, every change SHALL show its final state at once. With reduced transparency or increased contrast at launch, the sidebar SHALL be solid. Whatever floats inside a window SHALL be solid in every case. With increased contrast, cards, tiles and panels SHALL have a border with at least 3:1 contrast. Color or dimming alone MUST NOT carry a meaning.
+Every function SHALL work with the keyboard and have a name, a role and a state for assistive technology. Each page SHALL have one level 1 heading and one live region. With reduced motion, every change SHALL show its final state at once. With reduced transparency or increased contrast at launch, the sidebar, the page of setup and the title area of Settings SHALL be solid. Whatever floats inside a window SHALL be solid in every case. With increased contrast, cards, tiles and panels SHALL have a border with at least 3:1 contrast. Color or dimming alone MUST NOT carry a meaning.
 
 #### Scenario: Reduced motion
 

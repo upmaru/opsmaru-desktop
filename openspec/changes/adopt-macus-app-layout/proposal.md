@@ -6,7 +6,7 @@ The owner approved a design for the Macus app with one calm screen called Now, a
 
 ## What Changes
 
-- **Frame.** The sidebar gets Now, Map, History, then Projects, then Agents, with This Mac and its state at the bottom. The product name row and the appearance switch leave the pages. Settings opens in a window of its own with Command-comma.
+- **Frame.** The window opens at the size of the approved screens if there is room. The sidebar gets Now, Map, History, then Projects, then Agents, with This Mac and its state at the bottom. The product name row and the appearance switch leave the pages. Settings opens in a window of its own with Command-comma.
 - **Now.** The first page shows the ring picture with the real instances inside and the connected agents outside, one heading that says what is true, and lists of the same things.
 - **Setup.** Welcome, Setting up, Connect and Ready get the approved pictures and layout. Every number, failure and review step stays.
 - **Projects.** Each project gets a page with picture tiles or a list, and a details panel. An instance still opens to its processes, agents and terminal.
@@ -20,7 +20,7 @@ Omacus keeps its sidebar, its Now screen and its appearance switch.
 
 ## Following the design
 
-Each task with a visible result names the approved screens it matches, and is done only when its pictures in both appearances and window sizes were compared with them. Every difference is listed with its reason. A later feature that needs a look the design does not cover gets it agreed with the owner first. The [design](design.md#matching-the-approved-design) has the details.
+Each task with a visible result names the approved screens it matches, and is done only when its pictures in both appearances were compared with them, first at 1,280 × 820, the size of the screens, and then at 960 × 640 and 800 × 540. Every difference is listed with its reason. A later feature that needs a look the design does not cover gets it agreed with the owner first. The [design](design.md#matching-the-approved-design) has the details.
 
 ## Capabilities
 

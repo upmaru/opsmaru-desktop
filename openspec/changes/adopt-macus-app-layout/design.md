@@ -49,6 +49,7 @@ When one of these gets data, its own change adds it. The frame leaves these plac
 
 | Part | Rule |
 | --- | --- |
+| Main window | Opens at 1,280 × 820, the size of the approved screens, in the middle of the screen. If the area without menu bar and Dock is smaller, it opens at the largest size that fits. It never gets smaller than 800 × 540. Setup uses the same window. |
 | Sidebar | 220 px wide, frosted as now. It starts below the window buttons, without a product name row. Rows are 32 px high. |
 | Order | Now, Map, History, then **Projects**, then **Agents**. The list scrolls if it is long. |
 | This Mac | Always visible at the bottom, with one word, icon and color for its state. Pressing it opens Settings on This Mac. |
@@ -144,7 +145,7 @@ If a project's last instance goes while its page is open, the page stays and say
 
 ### Settings in its own window
 
-One window of 720 × 640, at least 600 × 480, with a title and three tabs.
+One window of 720 × 640, at least 600 × 480, with a title and three tabs. The area of the title and tabs has the material of the sidebar, and the content below is solid.
 
 | Tab | Content |
 | --- | --- |
@@ -179,7 +180,7 @@ The picture has five places inside and three outside. When Now opens, running in
 
 | Main area | Layout |
 | --- | --- |
-| 1,000 px wide or more | As in the mockup: picture 1,060 × 590, heading over its top left corner, two lists below |
+| 1,000 px wide or more, as at 1,280 × 820 | As in the mockup, with the dots 20 px apart behind the picture: picture 1,060 × 590, heading over its top left corner, two lists below |
 | Less, as at 960 × 640 | Heading above, picture scaled to the width, one list below the other |
 | Less than 620 px, as at 800 × 540 | The same without name labels in the picture |
 
@@ -189,7 +190,7 @@ The lists hold everything the picture holds, and more: every instance with its p
 
 ### Setup
 
-All four steps use the page of the mockup: the picture above, a heading, one sentence and one main button below. At 960 × 640 the picture is 560 × 350. At 800 × 540, and on steps with more text, it gets smaller and then leaves, so that the text and the buttons never have to.
+All four steps use the page of the mockup: the picture above, a heading, one sentence and one main button below. The content keeps the measures of the approved 880 × 640 page and stands in the middle of the window. The material of the sidebar fills the window behind it. Text on it has the full text color, and figures, steps and failures stand on solid cards. At 960 × 640 the picture is 560 × 350. At 800 × 540, and on steps with more text, it gets smaller and then leaves, so that the text and the buttons never have to.
 
 | Step | Layout | Kept from today |
 | --- | --- | --- |
@@ -273,7 +274,7 @@ The pictures and the orb identify Upmaru products. `assets/NOTICE` says so for t
 - The menus hold Settings (⌘,), Now (⌘1), Map (⌘2), History (⌘3), Find (⌘K), Connect an Agent… and Quit.
 - Every page has one level 1 heading and one live region. A change is announced once. Percentages, times and moving through the map are not.
 - Reduce motion, as GPUI Kit reads it at launch, shows every final state at once. Otherwise a panel may take 200 ms and a control 120 ms. Nothing blinks, circles or flows, so the app does no work while nothing changes.
-- With reduce transparency or increase contrast the sidebar is solid, as now. What floats is always solid. With increase contrast every card, tile and panel gets the stronger border.
+- With reduce transparency or increase contrast the sidebar, the page of setup and the title area of Settings are solid. What floats is always solid. With increase contrast every card, tile and panel gets the stronger border.
 - States have a word and an icon. The grey of old data is never the only sign.
 - Long names end in an ellipsis. The full name is in the panel and is read by VoiceOver.
 
@@ -319,9 +320,9 @@ The design is the reference, not a suggestion. Each task with a visible result n
 | 5.3 | Find over the page Now |
 | 5.4 | History with one entry selected |
 
-Such a task is done only when its pictures in Light and Dark at 960 × 640 and 800 × 540 were compared with those screens. The pull request shows the pictures, lists every difference, small ones too, and gives the reason for each. A difference that is not in the list below needs the owner's agreement.
+Such a task is done only when its pictures in Light and Dark were compared with those screens. Compare at 1,280 × 820 first, because the screens were drawn for that size. Then compare at 960 × 640 and 800 × 540. For setup, compare the content with the approved 880 × 640 page. For Settings, compare its own window at 720 × 640 and 600 × 480. The pull request shows the pictures, lists every difference, small ones too, and gives the reason for each. A difference that is not in the list below needs the owner's agreement.
 
-Some parts have no approved screen: the review before setup, Connect, the tabs General, Agents and This Mac, the instance page, the terminal, the form for a new instance, and the pages at the two smaller sizes. They use the parts of the nearest approved screen, and their pull request shows them to the owner as new. A later feature that needs a screen or a part that the design does not cover gets its look agreed with the owner before it is built.
+Some parts have no approved screen: the review before setup, Connect, the tabs General, Agents and This Mac, the instance page, the terminal, the form for a new instance, and the pages at 960 × 640 and 800 × 540. They use the parts of the nearest approved screen, and their pull request shows them to the owner as new. A later feature that needs a screen or a part that the design does not cover gets its look agreed with the owner before it is built.
 
 ## Differences from the mockup
 
@@ -335,12 +336,12 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | Logos of the agents | Names with a neutral icon |
 | Orb with upright eyes that blinks, moving dots | Orb with oval eyes, still |
 | Frosted panels and map controls inside the window | Solid |
-| Window of 1,280 × 820, setup in 880 × 640 | One window that opens at 960 × 640 and may shrink to 800 × 540 |
+| Setup in a window of 880 × 640 | The same content in the middle of the main window, which opens at 1,280 × 820 if the screen has room |
 | Setup without a review, with a fixed size and time | A review with the real figures |
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
 | History of actions with proof | Requests recorded by the gateway |
-| Colored gradient over the sidebar | The material of macOS, which shows what is behind the window |
+| Colored gradient over the sidebar, setup and the title area of Settings | The material of macOS, which shows what is behind the window |
 | Plus on Now connects an agent | The same, and **Create instance** when there are none |
 
 ## Choices for the owner

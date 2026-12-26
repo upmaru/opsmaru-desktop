@@ -36,4 +36,4 @@ The workspace SHALL identify the selected page in the sidebar and place local st
 
 **Reason**: The approved Macus design has no Overview, and Omacus has none already.
 
-**Migration**: `macus-app-frame` covers both window sizes, long names, focus and the sidebar material on Macus. `now-screen` covers Omacus.
+**Migration**: `macus-app-frame` covers the window sizes, long names, focus and the sidebar material on Macus. `now-screen` covers Omacus.
