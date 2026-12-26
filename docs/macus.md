@@ -250,6 +250,8 @@ On x86-64 and ARM64 Linux, the [native jobs](https://github.com/upmaru/opsmaru-d
 - **Appearance**: the design review rendered 184 frames of the button, the form, the steps and the results, at 960 × 640 and 800 × 540 in both themes. Each of the 46 states was looked at in both themes and at both sizes. Each was also looked at with the colors of Increase Contrast at 800 × 540, twelve of them in both themes. A temporary change turned these colors on.
 - **Boundaries**: the isolation check found the creation request in the macOS desktop only, and no Incus path in the shared crates. The name of the image server is in the shared crates as text. Only the code that writes the request for Incus makes an address of it. The change adds no permission and no dependency.
 
+**The check of the whole profile** was added later. With `ef837c9`, the same checks passed on Apple Silicon, with 874 workspace tests passed and 4 ignored, and a release candidate was built and verified. The tests change a value behind the same names, such as the folder of a disk, the pool or the only network. Nothing was sent until a second click, which then sent one request with the new root disk. Undoing each of 8 safeguards made a test fail. That Incus sends the ETag comes from reading the source of 7.0.2, and that the gateway passes it on from its source and tests. Neither was tried on a real Macus.
+
 Not covered: the packaged app, a native window, VoiceOver, a real Macus, a real download and real instances.
 
 ### Shell connection
