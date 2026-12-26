@@ -4,10 +4,14 @@
 mod actions;
 #[path = "../src/omacus.rs"]
 mod omacus;
+#[path = "../src/palettes.rs"]
+mod palettes;
 #[path = "../src/sample.rs"]
 mod sample;
 #[path = "../src/shell.rs"]
 mod shell;
+#[path = "overview/themes.rs"]
+mod themes;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
@@ -226,22 +230,26 @@ impl Stage {
     /// Both appearances of what the window shows now.
     fn save(&mut self, out: &Path, name: &str) {
         for (label, choice) in [("light", Choice::Light), ("dark", Choice::Dark)] {
-            let desktop = &self.desktop;
-            self.app
-                .update_window(self.window, |_, w, cx| {
-                    desktop.update(cx, |d, cx| d.choose(choice, w, cx))
-                })
-                .unwrap();
-            self.app.run_until_parked();
-            self.app
-                .update_window(self.window, |_, w, cx| w.draw(cx).clear(cx))
-                .unwrap();
-            self.app
-                .capture_screenshot(self.window)
-                .expect("GPUI renderer")
-                .save(out.join(format!("{name}-{label}.png")))
-                .expect("Write synthetic frame");
+            self.save_as(choice, out.join(format!("{name}-{label}.png")));
         }
+    }
+
+    fn save_as(&mut self, choice: Choice, file: PathBuf) {
+        let desktop = &self.desktop;
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                desktop.update(cx, |d, cx| d.choose(choice, w, cx))
+            })
+            .unwrap();
+        self.app.run_until_parked();
+        self.app
+            .update_window(self.window, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        self.app
+            .capture_screenshot(self.window)
+            .expect("GPUI renderer")
+            .save(file)
+            .expect("Write synthetic frame");
     }
 }
 
@@ -624,6 +632,10 @@ fn main() {
     }
     if wanted("Shell") {
         shells(&out, &text);
+    }
+    // A part of its own too.
+    if wanted("Themes") {
+        themes::render(&out, &text);
     }
     use sample::Scenario::*;
     let states = sample::SCENARIOS

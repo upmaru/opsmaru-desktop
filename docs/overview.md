@@ -35,6 +35,25 @@ Below 640 px the sidebar folds to icons. Point at one to read its name. An outli
 
 Focus starts on Now. Tab moves to the appearance choice. Page Up, Page Down, Home and End scroll. A change of situation is announced once.
 
+## Colors on Omarchy
+
+On Omarchy, **System** means the current desktop theme. The app takes three colors from it, the background, the text and the accent, and whether it is light or dark. It makes the sidebar, cards, borders and secondary text from them. When you switch themes, the open window changes within a second. The page, the focus and the connection stay as they are.
+
+**Light** and **Dark** show the built-in colors and ignore the desktop theme. Choose one of them if you prefer the Upmaru look. The choice lasts until you quit.
+
+Green, cyan, amber and red come from the built-in colors, not from the theme. Some themes give these names other colors, and a failure could look healthy.
+
+If secondary text, links, borders or the focus outline would be too faint, the app moves them toward the text color. On a theme with low contrast, secondary text then looks almost like other text, and size and weight tell them apart.
+
+The built-in colors replace the whole theme, in its light or dark mode if that is known, when
+
+- the text has less than 7:1 contrast on the background, or a color made from the theme stays too faint
+- a color is missing, is not written as `#rrggbb` or has only an older name such as `bg`
+- the theme is missing for more than two seconds, cannot be read or is larger than 64 KiB
+- Omarchy was not there when the app started.
+
+A later theme that can be used is adopted without a restart, except in the last case. The app only reads the theme. It changes nothing in Omarchy and needs no plugin.
+
 ## Overview
 
 **Runtime overview** on Macus shows three readings from the same observation.
@@ -252,6 +271,8 @@ The frames use the solid sidebar fallback and exclude native window controls. Ch
 It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
 
 It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action`, `Shell` or the name of a Macus scenario after the directory to render only that part.
+
+`Themes` is a part too, of 190 PNGs at 960 × 640. It shows five invented desktop themes, named at the end of each file name, on every situation of Omacus and every scenario of Macus. A selected instance, a process with hidden values, Access history and Now at 480 × 320 are included. The [Terminal tab](#terminal) is not. There the shell keeps the built-in light or dark colors, whichever fits the mode of the theme, and only the page around it follows the theme.
 
 ## Comparison at `88c66c8`
 
