@@ -1,1 +1,0 @@
-{"client_setup":"skipped","connected":false,"installed":false,"next_commands":["macus --state-dir /Users/example/.tama/incus-mac client setup"],"ready":true,"server_ownership":"launchd","service_ownership":"launchd","state_directory":"/Users/example/.tama/incus-mac"}

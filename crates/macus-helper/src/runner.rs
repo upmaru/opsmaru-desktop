@@ -25,6 +25,24 @@ const LIMIT: usize = 1024 * 1024;
 const GRACE: Duration = Duration::from_secs(5);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Service work excludes other service work while this exists.
+pub(crate) struct Claim(());
+
+impl Claim {
+    pub(crate) fn take() -> Result<Self> {
+        if BUSY.swap(true, Ordering::AcqRel) {
+            return Err(Error::Busy);
+        }
+        Ok(Self(()))
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::Release);
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Stream {
     Stdout,
@@ -59,10 +77,10 @@ impl Job {
         }
     }
 
-    /// Service work excludes other service work. Tokens touch no service, and
-    /// revoking one must not fail because an inspection is running.
+    /// Tokens touch no service, and revoking one must not fail because an
+    /// inspection is running. Diagnostics must not fail because of one either.
     fn exclusive(&self) -> bool {
-        matches!(self, Self::Fixed(..))
+        matches!(self, Self::Fixed(request, _) if *request != Request::Status)
     }
 }
 
@@ -102,30 +120,20 @@ impl Operation {
     }
 
     fn spawn(job: Job, app: PathBuf) -> Result<Self> {
-        let exclusive = job.exclusive();
-        if exclusive && BUSY.swap(true, Ordering::AcqRel) {
-            return Err(Error::Busy);
-        }
+        let claim = job.exclusive().then(Claim::take).transpose()?;
         let (send, result) = bounded(1);
         let (updates, progress) = bounded(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = cancel.clone();
         let deadline = Instant::now() + job.timeout();
-        let worker = thread::Builder::new()
+        thread::Builder::new()
             .name("macus-helper".into())
             .spawn(move || {
                 let outcome = run(&app, job, &stopped, &updates, deadline);
-                if exclusive {
-                    BUSY.store(false, Ordering::Release);
-                }
+                drop(claim);
                 let _ = send.try_send(outcome);
-            });
-        if worker.is_err() {
-            if exclusive {
-                BUSY.store(false, Ordering::Release);
-            }
-            return Err(Error::Spawn);
-        }
+            })
+            .map_err(|_| Error::Spawn)?;
         Ok(Self {
             cancel,
             progress,
@@ -200,7 +208,7 @@ fn run(
     }
 }
 
-const DEFAULT_STATE: &str = ".tama/incus-mac";
+pub(crate) const DEFAULT_STATE: &str = ".tama/incus-mac";
 
 /// The only state a service request accepts: `~/.tama/incus-mac` in the account home
 /// from the password database. Compare the observer's own selection with it
@@ -237,7 +245,7 @@ pub(crate) fn account_home() -> Result<PathBuf> {
     }
 }
 
-struct Helper {
+pub(crate) struct Helper {
     path: PathBuf,
     file: File,
 }
@@ -256,6 +264,7 @@ unsafe extern "C" {
         env: *const *const libc::c_char,
         out: i32,
         err: i32,
+        detached: i32,
     ) -> i32;
 }
 
@@ -275,7 +284,7 @@ fn pointers(values: &[CString]) -> Vec<*const libc::c_char> {
 }
 
 impl Helper {
-    fn resolve(app: &Path) -> Result<Self> {
+    pub(crate) fn resolve(app: &Path) -> Result<Self> {
         let contents = app.parent().and_then(Path::parent).ok_or(Error::Refused)?;
         let bundle = contents.parent().ok_or(Error::Refused)?;
         if !cfg!(target_arch = "aarch64")
@@ -324,6 +333,51 @@ impl Helper {
         progress: &Sender<usize>,
         deadline: Instant,
     ) -> Result<Finished> {
+        let (stdout, out) = io::pipe().map_err(|_| Error::Io)?;
+        let (stderr, err) = io::pipe().map_err(|_| Error::Io)?;
+        let mut streams = [
+            Capture::new(stdout, Stream::Stdout)?,
+            Capture::new(stderr, Stream::Stderr)?,
+        ];
+        check_budget(cancel, deadline)?;
+        let mut child = self.suspended(args, home, out.as_raw_fd(), err.as_raw_fd(), false)?;
+        drop((out, err));
+        // Recheck after image validation. A cancelled mutation should never
+        // begin executing merely because launch was slow.
+        if let Err(error) = check_budget(cancel, deadline) {
+            child.kill_and_reap();
+            return Err(error);
+        }
+        child.resume()?;
+        child.collect(&mut streams, cancel, progress, deadline)?;
+        let exit = child
+            .status
+            .and_then(|s| libc::WIFEXITED(s).then(|| libc::WEXITSTATUS(s)));
+        let [stdout, stderr] = streams.map(|stream| stream.bytes);
+        Ok(Finished {
+            exit,
+            stdout,
+            stderr,
+        })
+    }
+
+    /// Run the helper in a session of its own with `log` as its output. The
+    /// caller must not drop the child while it runs.
+    pub(crate) fn detach(&self, args: Vec<OsString>, home: &Path, log: &File) -> Result<Child> {
+        let mut child = self.suspended(args, home, log.as_raw_fd(), log.as_raw_fd(), true)?;
+        child.resume()?;
+        Ok(child)
+    }
+
+    /// Start the helper, verify its image and leave it suspended.
+    fn suspended(
+        &self,
+        args: Vec<OsString>,
+        home: &Path,
+        out: i32,
+        err: i32,
+        detached: bool,
+    ) -> Result<Child> {
         let args = strings(std::iter::once(self.path.clone().into_os_string()).chain(args))?;
         let mut home_var = OsString::from("HOME=");
         home_var.push(home);
@@ -335,13 +389,6 @@ impl Helper {
             "LANG=en_US.UTF-8".into(),
             "NO_COLOR=1".into(),
         ])?;
-        let (stdout, out) = io::pipe().map_err(|_| Error::Io)?;
-        let (stderr, err) = io::pipe().map_err(|_| Error::Io)?;
-        let mut streams = [
-            Capture::new(stdout, Stream::Stdout)?,
-            Capture::new(stderr, Stream::Stderr)?,
-        ];
-        check_budget(cancel, deadline)?;
         // SAFETY: all descriptors and NUL-terminated argument/environment
         // storage outlive the synchronous call. The program is never an input.
         let pid = unsafe {
@@ -350,37 +397,16 @@ impl Helper {
                 self.file.as_raw_fd(),
                 pointers(&args).as_ptr(),
                 pointers(&vars).as_ptr(),
-                out.as_raw_fd(),
-                err.as_raw_fd(),
+                out,
+                err,
+                detached.into(),
             )
         };
-        drop((out, err));
-        let mut child = match pid {
-            -2 => return Err(Error::Refused),
-            ..=0 => return Err(Error::Spawn),
-            _ => Child { pid, status: None },
-        };
-        // Recheck after image validation. A cancelled mutation should never
-        // begin executing merely because launch was slow.
-        if let Err(error) = check_budget(cancel, deadline) {
-            child.kill_and_reap();
-            return Err(error);
+        match pid {
+            -2 => Err(Error::Refused),
+            ..=0 => Err(Error::Spawn),
+            _ => Ok(Child { pid, status: None }),
         }
-        // SAFETY: only resume our verified, suspended child.
-        if unsafe { libc::kill(pid, libc::SIGCONT) } != 0 {
-            child.kill_and_reap();
-            return Err(Error::Spawn);
-        }
-        child.collect(&mut streams, cancel, progress, deadline)?;
-        let exit = child
-            .status
-            .and_then(|s| libc::WIFEXITED(s).then(|| libc::WEXITSTATUS(s)));
-        let [stdout, stderr] = streams.map(|stream| stream.bytes);
-        Ok(Finished {
-            exit,
-            stdout,
-            stderr,
-        })
     }
 }
 
@@ -455,13 +481,28 @@ impl Capture {
     }
 }
 
-struct Child {
+/// Dropping it ends the process if it still runs.
+pub(crate) struct Child {
     pid: i32,
     status: Option<i32>,
 }
 
 impl Child {
-    fn wait(&mut self, options: i32) -> Result<bool> {
+    pub(crate) fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// Let our verified, suspended child run.
+    fn resume(&mut self) -> Result<()> {
+        // SAFETY: the unreaped child retains its pid.
+        if unsafe { libc::kill(self.pid, libc::SIGCONT) } != 0 {
+            self.kill_and_reap();
+            return Err(Error::Spawn);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn wait(&mut self, options: i32) -> Result<bool> {
         if self.status.is_some() {
             return Ok(true);
         }
@@ -541,4 +582,4 @@ impl Drop for Child {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
