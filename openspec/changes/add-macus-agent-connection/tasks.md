@@ -16,7 +16,7 @@ This change covers task 4.4 of `add-first-run-onboarding` in Macus, without the 
 - [x] 2.2 Add Ready with its tabs and the switch. Test that the switch is off at first, changes one agent only and shows only what Macus reported, for each row of design decision 4.
 - [x] 2.3 Add Copy, Try Again and Remove Access. Test that Copy adds an agent only when it has no access, a double press, a change of tab and leaving while a request runs, a late answer, access that was changed or removed elsewhere, each failure, and that the clipboard holds the command and nothing else.
 - [x] 2.4 Bind both to the helper and the observer. Test that opening the app and showing its window run nothing, and that an app outside Applications gives no command.
-- [x] 2.5 Add the menu bar. Test that Connect an Agent… opens Ready and returns to the open page, that it is disabled during setup, that it ends an unused shell, asks about a used one and does nothing after Cancel, and that Quit asks about an open shell.
+- [x] 2.5 Add the menu bar. Test that Connect an Agent… opens Ready and returns to the open page, that it is disabled during setup, and that Quit asks about an open shell, also from Ready. With an unused and a used shell, test that it stays open with its output, gets no key from Ready, and that Done says what happened if the shell, the instance or the access went meanwhile.
 - [x] 2.6 Test names, roles and states for assistive technology, tab order, focus after each change and the announcements.
 - [x] 2.7 Add review scenarios with invented data for every state. Check them at 960 × 640 and 800 × 540 in both themes.
 - [x] 2.8 Update the README and the guides.

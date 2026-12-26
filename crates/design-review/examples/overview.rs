@@ -498,8 +498,8 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
-/// Every state of a shell, then the questions before pasting lines and before
-/// leaving.
+/// Every state of a shell, then the questions before pasting lines, before
+/// leaving and before quitting from Ready.
 fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let mut app = HeadlessAppContext::with_platform(
@@ -585,6 +585,23 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         press(&mut app, "a");
         press(&mut app, "cmd-[");
         save(&mut app, "ShellLeave");
+        // The same question, asked over the page that connects an agent.
+        press(&mut app, "escape");
+        app.update_window(window, |_, w, cx| {
+            let workspace = shell.read(cx).workspace.clone();
+            workspace.update(cx, |view, cx| {
+                view.offer_agents(agents::host(agents::Scene::LookOnly), w, cx);
+                view.connect_agent(w, cx);
+            });
+        })
+        .unwrap();
+        draw(&mut app);
+        app.update_window(window, |_, w, cx| {
+            let workspace = shell.read(cx).workspace.clone();
+            assert!(!workspace.update(cx, |view, cx| view.may_quit(w, cx)));
+        })
+        .unwrap();
+        save(&mut app, "ShellQuitOverReady");
     }
 }
 

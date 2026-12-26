@@ -143,27 +143,27 @@ The app SHALL run its helper for Ready only when the owner opens Ready or presse
 
 ### Requirement: Open Ready again
 
-The app SHALL offer **Connect an Agent…** in its Help menu, which opens Ready with the current access. Leaving it SHALL return to the page that was open. It MUST NOT cover a shell that runs: an open shell SHALL end first, and the app SHALL ask before if the owner has used it. It MUST NOT start, repeat or change a setup, and SHALL be disabled while the setup flow shows.
+The app SHALL offer **Connect an Agent…** in its Help menu, which opens Ready with the current access. Leaving it SHALL return to the page that was open, and a shell in an instance SHALL stay open. Nothing typed or pasted on Ready SHALL reach that shell. Quitting SHALL ask about the shell as it does on the instance page. Ready MUST NOT start, repeat or change a setup, and the menu item SHALL be disabled while the setup flow shows.
 
-#### Scenario: Unused shell
+#### Scenario: From an instance
 
-- **WHEN** the owner opens Ready while a shell is open in which they have typed nothing
-- **THEN** the shell ends and Ready opens without a question
+- **WHEN** the owner opens Ready while a shell is open and then presses **Done**
+- **THEN** the instance is shown again with the same shell, the output that arrived meanwhile, and the focus in the terminal
 
-#### Scenario: Used shell
+#### Scenario: Keys on Ready
 
-- **WHEN** the owner has typed in the open shell and chooses **Connect an Agent…**
-- **THEN** the app asks before the shell ends, and Ready opens only after the owner agrees
+- **WHEN** the owner types, pastes or presses Control-C on Ready
+- **THEN** the shell receives nothing
 
-#### Scenario: Keep the shell
+#### Scenario: Quit from Ready
 
-- **WHEN** the owner cancels that question
-- **THEN** the shell stays open with the focus in it, and Ready does not open
+- **WHEN** the owner quits from Ready and has used the shell
+- **THEN** the app asks about the shell over Ready, and **Keep shell** returns to Ready with the shell open
 
-#### Scenario: Back to the instance
+#### Scenario: The instance goes meanwhile
 
-- **WHEN** the owner opened Ready from an instance and presses **Done**
-- **THEN** the same instance is shown again
+- **WHEN** the shell ends, the instance is removed or the app loses its access while Ready shows
+- **THEN** Ready stays, and **Done** leads to a page that says what happened and has the focus
 
 ### Requirement: Keyboard and assistive technology
 

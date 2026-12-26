@@ -6,7 +6,7 @@
 use crate::{Location, setup::Later, step, theme::palette};
 use gpui_kit::{
     ClipboardItem, Context, EventEmitter, FocusHandle, ScrollHandle, Task, WeakFocusHandle, Window,
-    prelude::*,
+    component::WindowExt, prelude::*,
 };
 use observation::pairing::{Access, Agent, Grant, Grants, Standing};
 use std::{rc::Rc, time::SystemTime};
@@ -143,6 +143,8 @@ pub(crate) struct Ready {
     scroll: ScrollHandle,
     /// What had the focus when the page was last drawn.
     focused: Option<WeakFocusHandle>,
+    /// The controls of the access went away.
+    lost: bool,
     /// The control that this or the next drawing scrolls to.
     reveal: Option<FocusHandle>,
 }
@@ -177,6 +179,7 @@ impl Ready {
             done: handle(cx),
             scroll: Default::default(),
             focused: None,
+            lost: false,
             reveal: None,
         }
     }
@@ -209,6 +212,7 @@ impl Ready {
         self.known = Known::Reading;
         self.choice = Default::default();
         self.news = None;
+        self.lost = false;
         self.said.clear();
     }
 
@@ -335,7 +339,7 @@ impl Ready {
             Answer::List(Err(why)) => {
                 self.known = Known::Not(why);
                 self.said = words::trouble(why).into();
-                self.focus_again(window, cx);
+                self.lost = true;
             }
             Answer::Add(Ok(grant)) => {
                 if let Known::Grants(grants) = &mut self.known {
@@ -414,8 +418,13 @@ impl Ready {
     }
 
     /// The controls of the access are gone, and Kit keeps the switch's own
-    /// focus. The tabs and the button at the end stay.
-    fn focus_again(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// focus. The tabs and the button at the end stay. A question over the
+    /// page keeps the focus until it is answered.
+    fn focus_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.lost || window.has_active_dialog(cx) {
+            return;
+        }
+        self.lost = false;
         let stays = [&self.page, &self.tabs, &self.done];
         if !stays
             .iter()

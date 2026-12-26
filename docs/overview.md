@@ -65,7 +65,7 @@ Tab reaches every button, and Page Up, Page Down, Home and End scroll. When a pa
 
 ## Connect an agent
 
-An agent on this Mac, such as Claude Code, can use your containers and virtual machines through Macus. The page is the last step of the first run. **Connect an Agent…** in the Help menu opens it again, and **Done** returns to the page you came from. The page takes the whole window, so a shell in the Terminal tab ends first. If you have typed in it, the app asks before.
+An agent on this Mac, such as Claude Code, can use your containers and virtual machines through Macus. The page is the last step of the first run. **Connect an Agent…** in the Help menu opens it again, and **Done** returns to the page you came from. A shell in the Terminal tab stays open meanwhile, and its output goes on. What you type on this page never reaches it.
 
 1. Choose **Claude Code**, **Codex** or **Other MCP client**.
 2. Leave **Allow changes** off if the agent should only look. That includes the settings of your instances, with any password stored there. With the switch on, the agent can create, change and stop your containers and virtual machines and run commands in them, and Macus does not ask you before each step.
@@ -273,13 +273,13 @@ No other key with Command is sent. The wheel scrolls through the last 5,000 line
 
 | You | The shell |
 | --- | --- |
-| Change to **Processes** | Continues |
+| Change to **Processes** or choose **Connect an Agent…** | Continues |
 | Close the window with Macus in the menu bar | Continues. The menu says **Shell open in 1 instance**. |
-| Go back, open another page or choose **Connect an Agent…** | Ends |
+| Go back or open another page | Ends |
 | Choose **Quit Macus**, or close the window without the menu | Ends |
 | Quit from the Dock, log out or shut down | Ends without a question |
 
-Where a shell ends, the app first asks if you have typed or pasted into it. **Keep shell** has focus, and Escape keeps it too. **Programs running in a shell end with it.** It cannot be opened again. Use `tmux` in the instance for work that must go on.
+Where a shell ends, the app first asks if you have typed or pasted into it, also when you quit from the page that connects an agent. **Keep shell** has focus, and Escape keeps it too. **Programs running in a shell end with it.** It cannot be opened again. Use `tmux` in the instance for work that must go on.
 
 | State | Meaning |
 | --- | --- |
@@ -303,7 +303,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 348 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 96 show the Terminal tab: each state of an invented shell, the question before pasting several lines and the one before a shell ends. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 352 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 100 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

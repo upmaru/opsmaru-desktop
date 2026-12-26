@@ -39,6 +39,7 @@ impl Ready {
             ),
             again: stable && matches!(self.known, Known::Not(_)),
         };
+        self.focus_again(window, cx);
         self.keep_focus(shown, window, cx);
         self.follow_focus(window, cx);
         let (heading, sentence) = match self.first {

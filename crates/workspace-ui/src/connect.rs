@@ -12,10 +12,16 @@ const SENTENCE: &str = "This lets the app show your containers and virtual machi
 /// What takes the whole window after setup.
 pub(super) enum Cover {
     Connect(Connect),
-    /// `back` had the focus before, if the owner came from the menu.
-    Ready {
-        back: Option<FocusHandle>,
-    },
+    /// Over the page that is open, if the owner came from the menu.
+    Ready(Option<Below>),
+}
+
+/// The page below Ready. It goes on as if it were shown.
+pub(super) struct Below {
+    /// Has the focus after **Done**.
+    focus: Option<FocusHandle>,
+    /// An instance was open.
+    instance: bool,
 }
 
 pub(super) struct Connect {
@@ -64,7 +70,7 @@ impl Workspace {
         self.cover = None;
         self.select(home(self.observation.product()), window, cx);
         if connected && let Some(ready) = self.ready.clone() {
-            self.cover = Some(Cover::Ready { back: None });
+            self.cover = Some(Cover::Ready(None));
             ready.update(cx, |ready, cx| ready.open(true, window, cx));
         }
         cx.notify();
@@ -76,29 +82,20 @@ impl Workspace {
         self.ready.is_some() && self.setup.is_none() && self.cover.is_none()
     }
 
-    /// From the menu. It takes the whole window, so a shell ends first, and
-    /// the owner is asked if they have used it. The page stays open below.
+    /// From the menu. The page stays open below, and so does a shell.
     pub fn connect_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::WindowExt;
         // An open question comes first.
-        if self.can_connect_agent()
-            && !window.has_active_dialog(cx)
-            && !self.asks_to_leave(shell::Leave::Agent, window, cx)
-        {
-            self.open_ready(window, cx);
+        if !self.can_connect_agent() || window.has_active_dialog(cx) {
+            return;
         }
-    }
-
-    /// Nothing is left to ask.
-    pub(super) fn open_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.clone() else {
             return;
         };
-        if let Some(opened) = &mut self.instances.opened {
-            opened.shell.end();
-        }
-        let back = window.focused(cx);
-        self.cover = Some(Cover::Ready { back });
+        self.cover = Some(Cover::Ready(Some(Below {
+            focus: window.focused(cx),
+            instance: self.instances.opened.is_some(),
+        })));
         ready.update(cx, |ready, cx| ready.open(false, window, cx));
         cx.notify();
     }
@@ -107,11 +104,37 @@ impl Workspace {
         if let Some(ready) = &self.ready {
             ready.update(cx, |ready, _| ready.leave());
         }
-        if let Some(Cover::Ready { back }) = self.cover.take() {
+        if let Some(Cover::Ready(below)) = self.cover.take() {
+            // What had the focus can have gone with its instance.
+            let below = below.filter(|b| !b.instance || self.instances.opened.is_some());
+            let back = below.and_then(|below| below.focus);
             let back = back.unwrap_or_else(|| self.focus(self.page).clone());
             window.focus(&back, cx);
         }
         cx.notify();
+    }
+
+    /// Let something move the focus of the page. Below Ready, that is where
+    /// the focus goes after **Done**, and Ready or a question over it keeps it.
+    pub(super) fn below(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) {
+        let back = match &self.cover {
+            Some(Cover::Ready(Some(below))) => below.focus.clone(),
+            _ => None,
+        };
+        let (Some(back), Some(top)) = (back, window.focused(cx)) else {
+            return act(self, window, cx);
+        };
+        window.focus(&back, cx);
+        act(self, window, cx);
+        if let Some(Cover::Ready(Some(below))) = &mut self.cover {
+            below.focus = window.focused(cx);
+        }
+        window.focus(&top, cx);
     }
 
     /// What takes the whole window, if there is one.
@@ -121,7 +144,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         match self.cover.as_ref()? {
-            Cover::Ready { .. } => Some(self.ready.clone()?.into_any_element()),
+            Cover::Ready(_) => {
+                // Quitting asks about the shell here too.
+                self.follow_question(window, cx);
+                Some(self.ready.clone()?.into_any_element())
+            }
             Cover::Connect(_) => self.connect_view(window, cx),
         }
     }

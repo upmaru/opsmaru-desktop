@@ -143,9 +143,9 @@ Every **Continue** of the setup flow leads here: after setup, after a failed set
 
 The versions come from Macus's documentation, which took them from Claude Code's changelog and Codex's source. Neither was tried, and the guide says so.
 
-At the end of the first run **Open Macus** opens Overview. From the menu the button is **Done**, and it returns to the page that was open.
+At the end of the first run **Open Macus** opens Overview. From the menu the button is **Done**, and it returns to the page that was open. A shell in an instance stays open meanwhile.
 
-Ready takes the whole window, so it must not cover a shell that runs. An open shell ends first. If the owner has used it, the app asks, with the question for leaving the Terminal tab in any other way, and Cancel leaves everything as it is. The instance and the last output of its shell are there again after **Done**. This replaces an earlier draft in which the shell stayed open out of sight.
+The page below goes on as if it were still shown, with two differences. Nothing there can take the focus or a key, and what would have moved the focus decides where it goes after **Done**. Quitting or closing the window asks about a used shell as usual, over Ready. If the shell, the instance or the access goes meanwhile, Ready stays, and the page after **Done** says what happened.
 
 ### 8. The menu bar
 

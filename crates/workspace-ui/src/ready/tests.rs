@@ -884,3 +884,32 @@ fn a_press_of_the_mouse_does_not_move_the_page(cx: &mut TestAppContext) {
     assert!(app.focused(|ready| &ready.switch));
     assert_eq!(app.w.debug_bounds("allow-changes"), Some(switch));
 }
+
+/// Quitting can ask about a shell while the page shows.
+#[gpui_kit::test]
+fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
+    use gpui_kit::component::{WindowExt, button::Button};
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("remove-access");
+    app.focus(|ready| &ready.remove);
+    let keep = app.w.update(|w, cx| {
+        let keep = cx.focus_handle().tab_stop(true);
+        let button = keep.clone();
+        w.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .title("A question")
+                .footer(Button::new("keep").label("Keep").track_focus(&button))
+        });
+        w.focus(&keep, cx);
+        keep
+    });
+    tree(app.w);
+    app.removed(Err(Trouble::NotRunning));
+    app.list(Err(Trouble::NotRunning));
+    assert!(app.says("Access not known"));
+    assert!(app.w.update(|w, _| keep.is_focused(w)));
+    // Then it goes where it would have gone without the question.
+    app.w.update(|w, cx| w.close_dialog(cx));
+    app.w.run_until_parked();
+    assert!(app.focused(|ready| &ready.again));
+}

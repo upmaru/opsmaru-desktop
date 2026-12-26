@@ -168,9 +168,10 @@ Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured d
 **Fixtures and invented data only.** On 26 December 2026 the checks in the README passed on Apple Silicon for the change that added Connect and the page that [connects an agent](overview.md#connect-an-agent).
 
 - The requests were checked against the source of Macus at `952cd0a`, with written replies, temporary folders and a small program in place of the helper. A shell read the same words from the commands, also with spaces, quotes and `$` in a path.
-- The window tests supply every fact and reply themselves. They cover access that is missing, look only, with changes, ended, removed or changed elsewhere, both tokens of an unfinished change, each failure, double presses, late replies, leaving, the clipboard, the Help menu with an unused and a used shell, focus, tab order, names, roles and announcements.
-- 25 safeguards of the two pages were undone one at a time. A test failed for each. Six had no test at first, among them the one that keeps a late answer off the clipboard after leaving, and got one.
-- All 122 pictures were looked at. In a window of 800 × 540 the message after **Copy** pushed the button out of view. The page now scrolls to it.
+- The window tests supply every fact and reply themselves. They cover access that is missing, look only, with changes, ended, removed or changed elsewhere, both tokens of an unfinished change, each failure, double presses, late replies, leaving, the clipboard, the Help menu, focus, tab order, names, roles and announcements.
+- The page and an open shell were tested together, with an unused and a used one. Output that arrives meanwhile is there after **Done**, and the focus returns to the terminal. No key, paste or Control-C on the page reaches the shell. Quitting asks about a used shell over the page, and the question goes away if the shell ends by itself. When the shell, the instance or the access goes meanwhile, the page after **Done** says so and has the focus.
+- 30 safeguards of the two pages were undone one at a time. A test failed for each. Seven had no test at first, among them the one that keeps a late answer off the clipboard after leaving, and got one.
+- All 122 pictures were looked at, and the four of the question over the page. In a window of 800 × 540 the message after **Copy** pushed the button out of view. The page now scrolls to it.
 - The focus ring of the new controls has a contrast of at least 5.4:1 in Light and 6.2:1 in Dark.
 
 Not done: a request to a real Macus, the packaged app, VoiceOver, and a connection from Claude Code or Codex. They are sections 4 and 5 of `add-macus-agent-connection`.

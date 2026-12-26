@@ -58,8 +58,6 @@ type Opener =
 pub(super) enum Leave {
     Back,
     Page(Page),
-    /// The page that connects an agent. The instance stays open below it.
-    Agent,
     Quit,
 }
 
@@ -253,14 +251,6 @@ impl Shell {
         )
     }
 
-    /// End a shell that runs. The text of one that has ended stays.
-    pub(super) fn end(&mut self) {
-        if self.runs() {
-            (self.console, self.state) = (None, None);
-            (self.marked, self.refused) = (false, false);
-        }
-    }
-
     /// Leaving it now would end what the owner may be doing.
     fn in_use(&self, cx: &App) -> bool {
         self.runs() && self.console.as_ref().is_some_and(|shell| shell.used(cx))
@@ -381,8 +371,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Show what became of the shell.
+    /// Show what became of the shell. The page can be below the one that
+    /// connects an agent.
     pub fn receive_shell(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
+        match news {
+            // Only a new state moves the focus.
+            ShellNews::State(_) => {
+                self.below(window, cx, |this, w, cx| this.take_shell_news(news, w, cx))
+            }
+            _ => self.take_shell_news(news, window, cx),
+        }
+    }
+
+    fn take_shell_news(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
         let Some(opened) = &mut self.instances.opened else {
             return;
         };
@@ -411,6 +412,8 @@ impl Workspace {
         match state {
             ShellState::Opening => {}
             ShellState::Ended(why) if never_ran(why) => {
+                // It takes the focus back from a question of its own.
+                console.set_state(state, format!("Terminal, {title}, shell ended"), window, cx);
                 let terminal = console.focus_handle(cx);
                 let focused =
                     terminal.contains_focused(window, cx) || shell.panel.is_focused(window);
@@ -634,7 +637,6 @@ impl Workspace {
         match question.to {
             Leave::Back => self.close_instance(window, cx),
             Leave::Page(page) => self.select(page, window, cx),
-            Leave::Agent => self.open_ready(window, cx),
             Leave::Quit => cx.quit(),
         }
     }
