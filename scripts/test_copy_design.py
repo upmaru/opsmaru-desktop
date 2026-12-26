@@ -55,6 +55,8 @@ class CopyDesign(unittest.TestCase):
         (repo / "gpui" / "upmaru.json").write_text('{"themes": []}\n')
         (repo / "tokens.json").write_text('{"color": {}}\n')
         (repo / "logo" / "mark.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>\n')
+        for pose in ("rest", "awake", "think"):
+            (repo / "logo" / f"orb-{pose}.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>\n')
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                     "FAKE_DESIGN": str(self.design)}
 
@@ -75,7 +77,9 @@ class CopyDesign(unittest.TestCase):
         self.assertEqual(record["files"]["mark.svg"]["source"], "logo/mark.svg")
         self.assertEqual((self.assets / "tokens.json").read_text(), '{"color": {}}\n')
         self.assertEqual(sorted(p.name for p in self.assets.iterdir()),
-                         ["design.json", "fonts", "mark.svg", "tokens.json", "upmaru.json"])
+                         ["design.json", "fonts", "mark.svg", "pictures", "tokens.json", "upmaru.json"])
+        self.assertEqual(sorted(p.name for p in (self.assets / "pictures/source").iterdir()),
+                         ["orb-awake.svg", "orb-rest.svg", "orb-think.svg"])
         # Files are read at the resolved commit, never at a moving name.
         calls = (self.design / "calls").read_text().splitlines()
         self.assertTrue(all(c.endswith(f"?ref={COMMIT}") for c in calls if "/contents/" in c))

@@ -14,7 +14,8 @@ import candidate as c
 # One listed file of each kind, and an unlisted one beside it.
 KINDS = {"icons/laptop.svg": "icons/file-text.svg",
          "fonts/HostGrotesk-Medium.ttf": "fonts/HostGrotesk-Bold.ttf",
-         "upmaru.json": "other.json", "mark.svg": "mark-dark.svg"}
+         "upmaru.json": "other.json", "mark.svg": "mark-dark.svg",
+         "pictures/orb.png": "pictures/sky.png"}
 # The ELF machine of each Linux target.
 MACHINES = {c.LINUX: b"\x3e\x00", c.LINUX_ARM: b"\xb7\x00"}
 
@@ -38,8 +39,8 @@ class Consumer(unittest.TestCase):
         # Reviewed fixture pins. Never derive the accepted values from the download.
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
-            "sha256": "a695f1cb72fc44c4adb0ea187bf4d32cfc60174d2376bc8e5250582917aeee95",
-            "manifest_sha256": "330fea62dd94c9a6a973dfcb2e56606b631bb6dfe624b075be85e16fa748a8f3",
+            "sha256": "69e4728085618ab446860d261fde40f16d09d2dd8fccbb7455e060f09fdb60ab",
+            "manifest_sha256": "413433292dea90fdbb2f2f432a52a78ce2dc2a5e20c4f6e75e6fe0a7102e77f5",
             "protocol": "macus-live-v1",
         }
 
@@ -119,14 +120,15 @@ class Consumer(unittest.TestCase):
     def test_build_rejects_a_file_that_differs_from_its_record(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for folder in ("icons", "fonts"):
+            for folder in ("icons", "fonts", "pictures"):
                 (root / folder).mkdir()
             for name, content in self.contents.items():
                 (root / name).write_bytes(content)
-            icon, font, *design = KINDS
+            icon, font, *design, picture = KINDS
             entry = {name: {"sha256": c.sha(self.contents[name])} for name in KINDS}
             for path, record in [("icons.json", {"icons": {icon: entry[icon]}}),
                                  ("fonts/fonts.json", {Path(font).name: entry[font]}),
+                                 ("pictures/pictures.json", {"files": {picture: entry[picture]}}),
                                  ("design.json", {"files": {name: entry[name] for name in design}})]:
                 (root / path).write_text(json.dumps(record))
             self.assertEqual(c.design_files(root, root), self.contents)
@@ -150,11 +152,10 @@ class Consumer(unittest.TestCase):
             named.update(re.findall(r"\bIconName::([A-Z]\w*)", production))
         icons = {re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower() for name in named}
         self.assertEqual(icons, set(c.ICONS))
-        # Kit's controls draw the others. Each needs the use that brings it in.
+        # Kit's control draws the other one. It needs the use that brings it in.
         views = "".join(path.read_text() for path in (ui / "src").glob("*.rs"))
-        self.assertEqual(c.CONTROL_ICONS, ("close", "loader"))
+        self.assertEqual(c.CONTROL_ICONS, ("close",))
         self.assertIn(".cleanable(true)", views)
-        self.assertIn(".loading(", views)
         extra = json.loads((ui / "assets/icons.json").read_text())["icons"]
         self.assertLessEqual(set(extra), set(c.RESOURCES), "embedded icons no view uses")
         bundled = re.findall(r'bundled!\("(.+?)"', (ui / "src/fonts.rs").read_text())

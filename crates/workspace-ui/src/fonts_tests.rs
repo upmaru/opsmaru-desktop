@@ -39,7 +39,14 @@ fn committed_files_match_their_records() {
     let names: BTreeSet<_> = files.keys().map(String::as_str).collect();
     assert_eq!(
         names,
-        BTreeSet::from(["mark.svg", "tokens.json", "upmaru.json"])
+        BTreeSet::from([
+            "mark.svg",
+            "pictures/source/orb-awake.svg",
+            "pictures/source/orb-rest.svg",
+            "pictures/source/orb-think.svg",
+            "tokens.json",
+            "upmaru.json"
+        ])
     );
     check_digests(Path::new(ASSETS), files);
 

@@ -5,6 +5,18 @@
       "sha256": "55f99739768944df01192d8e9a9471e1e10c39c930ab5cdd77edfd8201e89f53",
       "source": "logo/mark.svg"
     },
+    "pictures/source/orb-awake.svg": {
+      "sha256": "7947777db4d4c4cc28620ca59ca70656fe96881cdced15ff1c433392d1b3206f",
+      "source": "logo/orb-awake.svg"
+    },
+    "pictures/source/orb-rest.svg": {
+      "sha256": "0daace5e8a760346ec1f4ce2b6872b9c04d716621e92b877b34ae4192dac9f29",
+      "source": "logo/orb-rest.svg"
+    },
+    "pictures/source/orb-think.svg": {
+      "sha256": "31d09009303b75c548b81c1b984d174bb7a4ff43348ec51d3f2bb0ab1d5d971c",
+      "source": "logo/orb-think.svg"
+    },
     "tokens.json": {
       "sha256": "afb14a59ad85623076dabbe428d0a641c45c86f895cf23352307d77ec0d8bcff",
       "source": "tokens.json"

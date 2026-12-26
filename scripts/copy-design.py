@@ -25,6 +25,9 @@ FILES = {
     "upmaru.json": "gpui/upmaru.json",
     "tokens.json": "tokens.json",
     "mark.svg": "logo/mark.svg",
+    # Drawn into pictures/orb.png by scripts/artwork.py. Not embedded.
+    **{f"pictures/source/orb-{pose}.svg": f"logo/orb-{pose}.svg"
+       for pose in ("rest", "awake", "think")},
 }
 RECORD = "design.json"
 
@@ -80,6 +83,7 @@ def record(tag, sha, contents):
 def write(path, data):
     if path.exists() and path.read_bytes() == data:
         return False
+    path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         temp.write(data)
     os.chmod(temp.name, 0o644)
@@ -97,7 +101,6 @@ def main(argv):
         contents[name] = gh(f"repos/{REPOSITORY}/contents/{source}?ref={sha}", raw=True)
         check(name, contents[name])
     contents[RECORD] = record(tag, sha, contents)
-    ASSETS.mkdir(parents=True, exist_ok=True)
     changed = [name for name, data in contents.items() if write(ASSETS / name, data)]
     print(f"{tag} ({sha}): " + (", ".join(changed) + " updated" if changed else "no changes"))
 

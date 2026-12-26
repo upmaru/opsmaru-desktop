@@ -18,6 +18,7 @@ const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod actions;
 mod agents;
+mod artwork;
 mod creation;
 mod map;
 mod omacus;
@@ -64,6 +65,7 @@ enum Page {
     Logs,
     Gallery,
     Terminal,
+    Artwork,
 }
 
 struct Review {
@@ -86,6 +88,7 @@ struct Review {
     instance: Option<observation::InstanceKey>,
     scene: usize,
     shell: Entity<shell::Shell>,
+    artwork: Entity<artwork::Artwork>,
     node: usize,
     errors: bool,
     pinned: bool,
@@ -239,6 +242,7 @@ impl Review {
             instance: None,
             scene: 0,
             shell,
+            artwork: cx.new(|_| artwork::Artwork::new()),
             node: 0,
             errors: false,
             pinned: false,
@@ -283,6 +287,8 @@ impl Review {
             self.shell.update(cx, |shell, cx| shell.next(window, cx));
         } else if self.page == Page::Map {
             self.map.update(cx, |map, cx| map.next(cx));
+        } else if self.page == Page::Artwork {
+            self.artwork.update(cx, |artwork, cx| artwork.next(cx));
         } else if self.page == Page::Omacus {
             self.situation = (self.situation + 1) % omacus::SCENARIOS.len();
             let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
@@ -552,6 +558,7 @@ impl Render for Review {
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
             ("Terminal", Page::Terminal),
+            ("Artwork", Page::Artwork),
         ] {
             bar = bar.child(button(
                 title,
@@ -571,6 +578,7 @@ impl Render for Review {
             Page::Setup => first_scene(self.first_scene),
             Page::Map => Some(self.map.read(cx).scene()),
             Page::Terminal => Some(self.shell.read(cx).scene()),
+            Page::Artwork => Some(self.artwork.read(cx).scene()),
             _ => None,
         };
         if let Some(name) = name {
@@ -591,6 +599,7 @@ impl Render for Review {
             Page::Setup => self.first_run.clone().into_any_element(),
             Page::Map => self.map.clone().into_any_element(),
             Page::Terminal => self.shell.clone().into_any_element(),
+            Page::Artwork => self.artwork.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
             Page::Gallery => self.gallery(cx).into_any_element(),
@@ -699,11 +708,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and eight page tabs.
+    /// focus, so traverse the three appearance choices and nine page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 8 + 1) {
+            for _ in 0..(3 + 9 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -1230,17 +1239,18 @@ mod interactions {
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
             // Eight pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 8 + 1),
-                (Page::Omacus, false, 8 + 1),
-                (Page::Setup, false, 8 + 1),
-                (Page::Map, false, 8 + 1),
-                (Page::Graph, false, 8 + 3),
-                (Page::Logs, false, 8 + 1),
-                (Page::Gallery, false, 8 + 1),
-                (Page::Gallery, true, 8 + 1),
+                (Page::Status, false, 9 + 1),
+                (Page::Omacus, false, 9 + 1),
+                (Page::Setup, false, 9 + 1),
+                (Page::Map, false, 9 + 1),
+                (Page::Graph, false, 9 + 3),
+                (Page::Logs, false, 9 + 1),
+                (Page::Gallery, false, 9 + 1),
+                (Page::Gallery, true, 9 + 1),
                 // Next scenario, Back to Instances, two actions, the user and
                 // Open shell.
-                (Page::Terminal, false, 8 + 6),
+                (Page::Terminal, false, 9 + 6),
+                (Page::Artwork, false, 9 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1482,6 +1492,22 @@ mod interactions {
             assert!(click(window, "Status").contains("Healthy"));
             assert!(click(window, "Terminal").contains("No shell open"));
         }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_the_artwork_can_be_reached(cx: &mut TestAppContext) {
+        use super::artwork::SCENES;
+        let window = open_review(cx);
+        let mut tree = click(window, "Artwork");
+        for (name, _) in SCENES {
+            assert!(tree.contains(name), "{name}");
+            // Tiles stand beside their own text. Every other scene is one image
+            // that says what it shows.
+            let image = tree.contains(r#""Image""#) && tree.contains("icture of");
+            assert_eq!(image, !name.starts_with("Tiles"), "{name}: {tree}");
+            tree = click(window, "Next scenario");
+        }
+        assert!(tree.contains(SCENES[0].0), "after the last comes the first");
     }
 
     #[gpui_kit::test]

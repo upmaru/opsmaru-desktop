@@ -1,0 +1,44 @@
+{
+  "files": {
+    "pictures/orb.png": {
+      "sha256": "0fe0a278c24ed42c8e9f07c38907ac63524aef3ed0d1ea826e770ea4bdb1561d"
+    },
+    "pictures/parts-dark.png": {
+      "sha256": "46e7b28f179307f6c16cb73a37e372f66c3e33d219ea56a1564538f4300f4932"
+    },
+    "pictures/parts-light.png": {
+      "sha256": "7a2ac0ef969388829c9c2148990cb5952ed800479e83990c38bd754ded740238"
+    },
+    "pictures/past-dark.png": {
+      "sha256": "9623ce0c95fddfc8b17d008d71653aa9288b215981f855cafa3c268c005b4cfb"
+    },
+    "pictures/past-light.png": {
+      "sha256": "55852a924ed9e41801980204f825526d81b45232ee141536e911bba85ae41e6b"
+    },
+    "pictures/ring-dark.png": {
+      "sha256": "659f3062e17fbdcb4f269fd93da2e24163dc30dc57a5825862aca193450385d4"
+    },
+    "pictures/ring-light.png": {
+      "sha256": "ebd501053d26b440905da46f8bd947578de3ea34c1e88e08157a15b86ba858b2"
+    },
+    "pictures/setup-dark.png": {
+      "sha256": "1e40c0f82131fe9f97f1474ffb5657c61874552fdcccde97d29282cf76ad90e3"
+    },
+    "pictures/setup-light.png": {
+      "sha256": "2d99917e1205a6b208be57e05a0319b675473bff46f84550f7241fb2a9302fea"
+    }
+  },
+  "origin": {
+    "commit": "3d72f53967d05059cad1c5245db2cd36a8e84a6a",
+    "path": "src/brand/scene.mjs",
+    "repository": "upmaru/upmaru-web"
+  },
+  "sources": {
+    "assets/pictures/source/orb-awake.svg": "7947777db4d4c4cc28620ca59ca70656fe96881cdced15ff1c433392d1b3206f",
+    "assets/pictures/source/orb-rest.svg": "0daace5e8a760346ec1f4ce2b6872b9c04d716621e92b877b34ae4192dac9f29",
+    "assets/pictures/source/orb-think.svg": "31d09009303b75c548b81c1b984d174bb7a4ff43348ec51d3f2bb0ab1d5d971c",
+    "assets/tokens.json": "afb14a59ad85623076dabbe428d0a641c45c86f895cf23352307d77ec0d8bcff",
+    "examples/artwork.rs": "e62fcfb33b033e09001dd038fbdc51d1e02d3b344b66c090d9a23e4f57cfa018",
+    "src/scene/parts.rs": "21d73b84bd7ccdee6189b63d0d04cca845f9f26271607ad6a880d926a0be74e9"
+  }
+}

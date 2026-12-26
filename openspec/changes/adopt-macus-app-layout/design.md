@@ -251,22 +251,23 @@ Keep the reader, its limits, filter, source labels and gap marker. The filter mo
 
 | Files | Size each | Use |
 | --- | --- | --- |
-| `pictures/ring-light.png`, `-dark.png` | 2,120 × 1,180, about 600 KB | Floor, ring, center and gate of Now |
-| `pictures/container-…`, `container-off-…`, `machine-…`, `machine-off-…`, `computer-…` in light and dark | 240 × 240, about 30 KB | Objects on Now and tiles |
-| `pictures/setup-1-…`, `setup-2-…`, `setup-3-…` in light and dark | 1,280 × 800, up to 280 KB | Setup, Connect and Ready |
-| `orb-rest.svg`, `orb-awake.svg`, `orb-think.svg` | About 12 KB | Center of the ring and of the setup scenes |
+| `pictures/orb.png` | 1,204 × 372, 227 KB | The orb at rest, awake and thinking, the same in both appearances |
+| `pictures/ring-light.png`, `-dark.png` | 1,588 × 1,640, up to 178 KB | Floor and ring of Now |
+| `pictures/parts-light.png`, `-dark.png` | 1,204 × 1,354, up to 271 KB | Containers and virtual machines in each state, plinths, laptops, roads and the gate, for Now and tiles |
+| `pictures/past-light.png`, `-dark.png` | 1,588 × 2,368, up to 442 KB | All of these in gray, for what was last known |
+| `pictures/setup-light.png`, `-dark.png` | 1,204 × 2,072, up to 229 KB | The ring of setup and what stands in it, for Setup, Connect and Ready |
 
-These are the pixels for a 2× screen. The sizes come from a test export of the mockup. All files together must stay below 4 MB. The names carry the ending `-light.png` or `-dark.png` where the table shortens them.
+These nine files are sheets with several drawings at the pixels of a 2× screen. The app takes each drawing from its sheet, so the picture fits any number of instances without a file for each. All files together must stay below 4 MB.
 
-The pictures come from `upmaru/design`, like the mark, so that repository must export them under a new tag first. It needs one new drawing, the virtual machine. `scripts/copy-design.py` copies them, checks that a PNG has the expected size, and records their digests in `design.json`. The orb files are in v0.5.0 already. They have the oval eyes that replaced the upright bars of the mockup.
+`scripts/artwork.py` draws the sheets in this repository, with the colors in `tokens.json` and the orb files of `upmaru/design`. That repository exports no pictures for them. The shapes are code and began as the drawings of the public website. The virtual machine is a new drawing. `scripts/copy-design.py` copies `orb-rest.svg`, `orb-awake.svg` and `orb-think.svg` from v0.5.0, like the mark, and records them in `design.json`. They have the oval eyes that replaced the upright bars of the mockup, and are not embedded. `pictures.json` records the digest of every source and every sheet, and a test fails when they do not belong together. The app checks the size of a sheet when it decodes it.
 
-The orb rests while Macus does not answer or is stopped, thinks while Macus starts or setup runs, and is awake when Macus is ready. The poses `look` and `ask` are not shipped. The app draws each orb once for its size, as it does with the mark, and not while a frame waits. If that takes more than 16 ms, export it as a PNG as well.
+The orb rests while Macus does not answer or is stopped, thinks while Macus starts or setup runs, and is awake when Macus is ready. The poses `look` and `ask` are not shipped. The app ships the orb as a PNG and scales it, so it never draws the SVG.
 
 Roads between places and the labels are drawn by the app, so they fit the real instances.
 
 The pictures and the orb identify Upmaru products. `assets/NOTICE` says so for them too. They bring no third-party license. Logos of Claude, Codex or others are not included. Their names are, with the neutral icon `bot`.
 
-`scripts/candidate.py` lists every picture and orb by path, and every new icon. Its test finds icons by the names that views use. Four tracks would all have to edit that list, so all icons get names in one file, `icons.rs`, in the first step. The [candidate guide](../../../docs/candidates.md) is corrected at the same time. It says 23 files, and the list has 25.
+`scripts/candidate.py` lists every picture by path, and every new icon. Its test finds icons by the names that views use. Four tracks would all have to edit that list, so all icons get names in one file, `icons.rs`, in the first step. The [candidate guide](../../../docs/candidates.md) gives the number of files and is corrected with the list.
 
 ### Access for everyone
 

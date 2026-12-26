@@ -52,7 +52,7 @@ The first usable result is the frame with today's features inside it. The artwor
 
 The work changes `crates/workspace-ui`, `crates/design-review` and, in the frame step only, `crates/observation`, `crates/macus`, `crates/desktop` and `scripts`. It adds no dependency, protocol, permission or stored setting. `crates/omacus`, `crates/macus-helper` and `crates/terminal` do not change.
 
-The pictures must first be exported in `upmaru/design` under a new version tag. The orb files are already in v0.5.0.
+The pictures are nine sheets that `scripts/artwork.py` draws in this repository, from the colors and orb files of `upmaru/design` v0.5.0. The orb ships as a PNG. `upmaru/design` needs no new version for them.
 
 A desktop candidate gets a new list of embedded files. Macus keeps working with its current pin and changes its list, pin and notices together, once, after the whole layout is merged. A signed release and the check on a real Macus come after that and are recorded separately.
 
