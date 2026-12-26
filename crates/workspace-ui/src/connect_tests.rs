@@ -4,15 +4,17 @@ use crate::{
     ready::{ConnectAgent, Trouble},
     tests::{activate, observe, tree},
 };
-use gpui_kit::{TestAppContext, VisualTestContext, size};
+use gpui_kit::{ClipboardItem, TestAppContext, VisualTestContext, size};
 use observation::{
     ConnectFailure, Event, Instances, Outdated, PROTOCOL, Snapshot, Update,
-    pairing::{Access, Grants},
+    pairing::{Access, Grant, Grants},
 };
 use std::{
     cell::{Cell, RefCell},
-    future::{pending, ready},
+    future::{pending, poll_fn, ready},
     rc::Rc,
+    task::{Poll, Waker},
+    time::SystemTime,
 };
 
 struct App<'a> {
@@ -170,7 +172,8 @@ impl<'a> App<'a> {
         })
     }
 
-    /// Whether the item in the menu can be chosen now, and choose it.
+    /// Whether the item in the menu can be chosen now, and choose it. If not,
+    /// asking for the page in another way must do nothing either.
     fn menu(&mut self) -> bool {
         tree(self.w);
         let offered = self
@@ -178,6 +181,9 @@ impl<'a> App<'a> {
             .update(|w, cx| w.is_action_available(&ConnectAgent, cx));
         self.w.dispatch_action(ConnectAgent);
         self.w.run_until_parked();
+        if !offered {
+            self.act(|view, w, cx| view.connect_agent(w, cx));
+        }
         tree(self.w);
         offered
     }
@@ -383,6 +389,63 @@ fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
     }
 }
 
+/// Such as the one before an instance stops.
+#[gpui_kit::test]
+fn the_menu_waits_for_an_open_question(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt;
+    let mut app = App::launch(cx, true);
+    app.act(|_, w, cx| {
+        w.open_dialog(cx, |dialog, _, _| dialog.title("Stop it?"));
+    });
+    assert!(!app.menu());
+    assert!(!app.shows("ready"));
+    assert_eq!(app.reads.get(), 0);
+    app.act(|_, w, cx| w.close_dialog(cx));
+    assert!(app.menu());
+    assert!(app.shows("ready"));
+}
+
+#[gpui_kit::test]
+fn an_answer_after_leaving_does_not_reach_the_clipboard(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let answer = Rc::<RefCell<Option<Waker>>>::default();
+    let slow = answer.clone();
+    let mut host = agents(&app.reads);
+    host.add = Rc::new(move |_, access| {
+        let slow = slow.clone();
+        let mut asked = false;
+        Box::pin(poll_fn(move |cx| {
+            if std::mem::replace(&mut asked, true) {
+                return Poll::Ready(Ok(Grant {
+                    access,
+                    expires: SystemTime::now(),
+                    active: true,
+                    in_file: true,
+                }));
+            }
+            *slow.borrow_mut() = Some(cx.waker().clone());
+            Poll::Pending
+        }))
+    });
+    app.act(|view, w, cx| view.offer_agents(host, w, cx));
+    // Copy must not be below the end of the window.
+    app.w.simulate_resize(size(px(800.), px(900.)));
+    for leaves in [true, false] {
+        app.w
+            .write_to_clipboard(ClipboardItem::new_string("before".into()));
+        assert!(app.menu());
+        app.click("copy-command");
+        if leaves {
+            app.click("ready-done");
+        }
+        answer.borrow_mut().take().unwrap().wake();
+        app.w.run_until_parked();
+        let copied = app.w.read_from_clipboard().and_then(|item| item.text());
+        let expected = if leaves { "before" } else { "sample" };
+        assert_eq!(copied.as_deref(), Some(expected));
+    }
+}
+
 #[gpui_kit::test]
 fn the_menu_waits_for_the_first_run(cx: &mut TestAppContext) {
     let mut app = App::launch(cx, true);
@@ -395,6 +458,7 @@ fn the_menu_waits_for_the_first_run(cx: &mut TestAppContext) {
     app.click("continue");
     assert!(!app.menu());
     assert!(app.shows("connect"));
+    assert_eq!(app.reads.get(), 0);
     app.tell(InstanceState::Current);
     app.click("continue");
     assert!(!app.menu());

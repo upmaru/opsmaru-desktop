@@ -1028,7 +1028,8 @@ fn agents(reads: &Rc<Cell<usize>>) -> crate::ready::Host {
     }
 }
 
-/// Choose **Connect an Agent…** in the menu. False if it is disabled.
+/// Choose **Connect an Agent…** in the menu. False if it is disabled. Then
+/// asking for the page in another way must do nothing either.
 fn choose(page: &mut Fixture) -> bool {
     tree(page.w);
     let offered = page
@@ -1036,6 +1037,9 @@ fn choose(page: &mut Fixture) -> bool {
         .update(|w, cx| w.is_action_available(&crate::ready::ConnectAgent, cx));
     page.w.dispatch_action(crate::ready::ConnectAgent);
     page.settle();
+    if !offered {
+        page.act(|view, w, cx| view.connect_agent(w, cx));
+    }
     offered
 }
 

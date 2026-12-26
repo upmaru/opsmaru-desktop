@@ -1,6 +1,6 @@
 //! Every state of Connect and Ready, which follow the pages of `setup`, with
-//! invented facts. No agent gets access
-//! here, and nothing looks at this computer.
+//! invented facts. No agent gets access here, and nothing looks at this
+//! computer.
 use crate::sample::clock;
 use gpui_kit::{Context, Window};
 use observation::{

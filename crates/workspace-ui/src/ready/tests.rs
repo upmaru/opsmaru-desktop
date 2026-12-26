@@ -517,6 +517,23 @@ fn ended_access_can_only_look_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_choice_is_for_the_next_token_only(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("allow-changes");
+    assert!(app.on());
+    // Meanwhile the owner gave access in a terminal.
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert_eq!(app.calls(), [List]);
+    assert!(!app.on());
+    // The next token must not get what was chosen for that one.
+    NOW.set(90 * DAY);
+    app.ready.update(app.w, |_, cx| cx.notify());
+    assert_eq!(app.standing(), "Access has ended");
+    assert!(!app.on());
+}
+
+#[gpui_kit::test]
 fn a_token_outside_the_file_is_shown_and_can_be_ended(cx: &mut TestAppContext) {
     let mut app = App::with(cx, &[(ClaudeCode, loose(Changes))]);
     assert_eq!(app.standing(), "Cannot connect");
@@ -680,6 +697,12 @@ fn a_late_answer_changes_nothing_after_the_page_is_left(cx: &mut TestAppContext)
     app.added(Ok(token(Changes)));
     assert!(app.calls().is_empty());
     assert_eq!(app.clipboard(), None);
+
+    // A list changes nothing, so the next visit does not wait for the last one.
+    app.open(false);
+    app.leave();
+    app.open(false);
+    assert_eq!(app.calls(), [List, List]);
 }
 
 #[gpui_kit::test]
