@@ -52,7 +52,7 @@ ZIG_GLOBAL_CACHE_DIR=EMPTY zig build --prefix OUT --system DEPS \
 | Features | Only what we use. Images, custom glyphs, saved sessions, search and input encoding are not in the library at all. |
 | Targets | `aarch64-macos`, `x86_64-linux-gnu.2.39` and `aarch64-linux-gnu.2.39`. The last two fix the glibc version of the [candidate baseline](../../../docs/candidates.md). |
 | Linking | Static. The library needs only the C library, not a C++ one. The candidate builder already rejects any other shared library. |
-| CI | The same two commands before `cargo build`, in all three native jobs, with nothing kept between runs. The job already allows 45 minutes. |
+| CI | The same two commands before `cargo build`, in the three native jobs for Apple Silicon, x86-64 Linux and ARM64 Linux. The three downloaded files may be kept between runs, because `fetch` checks their digests every time, whether they were downloaded or kept. The finished library is never kept: every run builds it. |
 | Checking our declarations | The source file contains a machine-readable list of its types for `aarch64-macos` and `x86_64-linux-gnu`. A test compares sizes and offsets with ours. ARM64 Linux has the same sizes, which the test also checks against constants. |
 
 Design review and the tests use the terminal on Linux too, so `cargo build --workspace` needs the library there. `cargo run -p opsmaru-desktop` on Linux does not.
@@ -69,7 +69,9 @@ SHA-256 and size come from the publishers. The two Ghostty digests were checked:
 | [`zig-aarch64-linux-0.17.1.tar.xz`](https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz) | ARM64 Linux | 52,977,364 | `a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795` |
 | [`zig-aarch64-macos-0.17.1.tar.xz`](https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz) | Apple Silicon | 54,001,240 | `75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d` |
 
-So one x86-64 Linux computer downloads 67.9 MB, one ARM64 Linux computer 63.5 MB and one Mac 64.5 MB. CI does this on every run. No crate, system package or signature tool is added.
+So one x86-64 Linux computer downloads 67.9 MB, one ARM64 Linux computer 63.5 MB and one Mac 64.5 MB. CI does this when it has not kept the files from an earlier run. No crate, system package or signature tool is added.
+
+**The owner approved these files on 26 December 2026**, for the development computers and CI. Any other file, version or source needs a new approval.
 
 The dependency file contains these packages. They are not fetched on their own.
 
@@ -198,7 +200,7 @@ The [prototype's results](../../../docs/macus.md#terminal-prototype) and those o
 | Step | Touches | Meets |
 | --- | --- | --- |
 | 1. This plan | This change only | Nothing open |
-| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | The ARM64 Linux branch changes `desktop.yml`, and the instance actions change the isolation check. So it comes after both. |
+| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | Nothing open. The ARM64 Linux job and the instance actions, which changed the same files, are merged. |
 | 3. The switch, one pull request | `engine.rs`, `guard.rs`, `colors.rs`, their tests, `Cargo.toml`, the lock file, the isolation check | Nobody else should change these files meanwhile |
 | 4. The results | `docs/macus.md`, `docs/candidates.md` | Task 4.4, which names the licenses. Whoever is second takes over the other's text. |
 

@@ -46,4 +46,4 @@ Work starts after the owner has approved the plan and answered these.
 | 2 | What happens when you close the window and Macus stays in the menu bar? | **The shell keeps running**, and the menu says that a shell is open. | It ends, after asking. |
 | 3 | Macus ends every shell after one hour. Should that change? | **Yes, to 24 hours, before the terminal ships.** It is a small change in Macus. | Ship with one hour. The app says why the shell ended. |
 | 4 | Which terminal engine? | **Decided on 26 December 2026: `libghostty-vt`**, the engine of the Ghostty app, free to use under the MIT license. It replaces `alacritty_terminal`. | |
-| 5 | May each build computer and CI download [the listed files](engine.md#downloads)? | **Yes.** About 68 MB, from Ghostty and Zig, checked by digest. Nothing has been downloaded yet. | The switch waits, and the present engine stays. |
+| 5 | May each build computer and CI download [the listed files](engine.md#downloads)? | **Approved on 26 December 2026.** About 68 MB, from Ghostty and Zig, checked by digest. | |

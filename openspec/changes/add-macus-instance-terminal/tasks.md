@@ -50,7 +50,7 @@ What was checked is [recorded](../../../docs/macus.md#shell-connection).
 
 ## 6. Client checks, fixtures only
 
-- [ ] 6.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions, the size of both executables and the results in `docs/macus.md` as fixture evidence.
+- [ ] 6.1 Run every check in `README.md` on Apple Silicon, x86-64 Linux and ARM64 Linux, plus the candidate checks. Record revisions, the size of both executables and the results in `docs/macus.md` as fixture evidence.
 - [ ] 6.2 In a release build, print without pause for 10 minutes through the local TLS server, with 5,000 lines of scrollback. Verify that UI updates stay under 16 ms, that a typed key shows within 100 ms, that Control-C ends the output within 1 second and that memory stops growing. Record the machine and the measurements.
 
 ## 7. Packaged app and native window, without a real Macus
@@ -74,10 +74,10 @@ Use a temporary home, an isolated state directory and instances the test creates
 
 This switches the merged component to `libghostty-vt` as in [decision 2](design.md#2-the-terminal-engine). Sections 4 and 5 can go on meanwhile. 9.2 to 9.4 are one pull request, 9.5 to 9.9 another. [The engine document](engine.md) has the versions, digests, options and the change to each test.
 
-- [ ] 9.1 Get the owner's OK for [the downloads](engine.md#downloads). Nothing is fetched before that.
+- [x] 9.1 Get the owner's OK for [the downloads](engine.md#downloads). Nothing is fetched before that. The owner approved exactly these files on 26 December 2026.
 - [ ] 9.2 Add the script that fetches and builds the library. Test it with small invented files: a wrong digest, a wrong size, a cut file and an archive with a path outside its directory are refused before anything is unpacked, and building never uses the network. Check the signatures of the real files once and record it.
 - [ ] 9.3 Add `crates/ghostty-vt`. Compare the size and offsets of every declared type with the library's own list. Verify that its build script downloads nothing, runs no compiler, and stops with a clear text when the library is missing or has another digest.
-- [ ] 9.4 Build the library in the three native CI jobs, and add the crate to the isolation check. Record the build time, the size of the library and the libraries it needs on each platform.
+- [ ] 9.4 Build the library in the three native CI jobs, on Apple Silicon, x86-64 Linux and ARM64 Linux, and add the crate to the isolation check. Record the build time, the size of the library and the libraries it needs on each platform.
 - [ ] 9.5 Write the new guard and test it without the engine. Every sequence on the list arrives whole and in order wherever the input is cut. Every other one, and an unfinished one, does not arrive. Test each question that the engine would answer by itself.
 - [ ] 9.6 Switch `engine.rs`, `guard.rs` and `colors.rs`. Keep the names and types that other crates use. Verify that the view, keyboard, paste, connection and design review need no change, and that every test passes with only the changes listed in the engine document.
 - [ ] 9.7 Show the limits again: a full scrollback, plain and at its worst, endless zero-width characters, and unfinished and very long sequences. Count the engine's memory too, which Rust's allocator does not see.
