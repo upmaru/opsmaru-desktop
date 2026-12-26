@@ -181,6 +181,9 @@ fn answers_bell_and_modes() {
     assert_eq!(t.mode(Mode::Ansi(4)), Some(true));
     assert_eq!(t.mode(Mode::Private(2004)), Some(false));
     assert_eq!(t.mode(Mode::Private(31_000)), None);
+    // 1 and 4 are on, and these differ from them only in the highest bit.
+    assert_eq!(t.mode(Mode::Private(0x8001)), None);
+    assert_eq!(t.mode(Mode::Ansi(0x8004)), None);
     // Nobody takes them, so only whole ones up to the limit stay.
     t.write(&b"\x1b[6n".repeat(10_000));
     let answers = t.take_answers();

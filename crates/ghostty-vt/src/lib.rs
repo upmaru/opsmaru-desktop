@@ -82,11 +82,11 @@ pub enum Mode {
 }
 
 impl Mode {
-    fn bits(self) -> u16 {
-        match self {
-            Mode::Ansi(number) => number & 0x7fff | 0x8000,
-            Mode::Private(number) => number & 0x7fff,
-        }
+    /// The library keeps the number in 15 bits. It knows no larger one.
+    fn bits(self) -> Option<u16> {
+        let (Mode::Ansi(number) | Mode::Private(number)) = self;
+        let ansi = matches!(self, Mode::Ansi(_));
+        (number < 0x8000).then_some(number | u16::from(ansi) << 15)
     }
 }
 
@@ -221,7 +221,7 @@ impl Terminal {
     /// Show the current screen, although the program still holds it back.
     pub fn end_hold(&mut self) -> Result<(), Error> {
         let config = sys::Mode {
-            mode: Mode::Private(2026).bits(),
+            mode: 2026,
             value: false,
         };
         self.set(sys::option::MODE, (&raw const config).cast())?;
@@ -260,7 +260,7 @@ impl Terminal {
     /// Whether a mode is on, or nothing if the library does not know it.
     pub fn mode(&self, mode: Mode) -> Option<bool> {
         let mut config = sys::Mode {
-            mode: mode.bits(),
+            mode: mode.bits()?,
             value: false,
         };
         let result = unsafe {
