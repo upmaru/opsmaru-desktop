@@ -425,7 +425,7 @@ This is section 4 of the same change. The tab is in [`crates/workspace-ui/src/sh
 
 **Boundaries.** The isolation check found the engine, the script and the two connections in the macOS desktop only. Design review has the tab and the terminal but no connection. The change adds no permission and no embedded file, and no package that was not in the lock file.
 
-With `b015496`, every README check passed on Apple Silicon with 580 tests. A release candidate was built from a clean checkout. Its executable has 39,674,560 bytes and the same 23 embedded files as before. The 96 frames of the tab were rendered at both sizes in both themes and looked at.
+With `e7ffa13`, every README check passed on Apple Silicon with 580 tests. A release candidate was built from a clean checkout. Its executable has 39,674,560 bytes and the same 23 embedded files as before. The 96 frames of the tab were rendered at both sizes in both themes and looked at.
 
 **Not covered.** The packaged app, a native window, the question after **Quit Macus** in a hidden window, VoiceOver, a real Macus and a real shell.
 
