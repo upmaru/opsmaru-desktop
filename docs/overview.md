@@ -228,7 +228,7 @@ It writes 112 PNGs of the actions: each status and reason, question, result and 
 
 It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action`, `Shell` or the name of a Macus scenario after the directory to render only that part.
 
-`Themes` is a part too, of 190 PNGs at 960 × 640. It shows five invented desktop themes, named at the end of each file name, on every situation of Omacus and every scenario of Macus. A selected instance, a process with hidden values, Access history and Now at 480 × 320 are included. The Terminal page is not, and how a shell looks in these themes has not been checked yet.
+`Themes` is a part too, of 190 PNGs at 960 × 640. It shows five invented desktop themes, named at the end of each file name, on every situation of Omacus and every scenario of Macus. A selected instance, a process with hidden values, Access history and Now at 480 × 320 are included. The Terminal page is not. There the shell keeps the built-in light or dark colors, whichever fits the mode of the theme, and only the page around it follows the theme.
 
 ## Comparison at `88c66c8`
 

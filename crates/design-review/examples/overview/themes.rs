@@ -67,7 +67,8 @@ pub fn render(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         opened: Some(sample::opened(Scene::Live, &rows[row].key())),
         ..macus(Scenario::Healthy)
     });
-    stage.press("tab down down down down down down down");
+    // Past the two actions to the table.
+    stage.press("tab tab tab down down down down down down down");
     save(&mut stage, out, &format!("Instance-details-{}", wide.0));
 
     let mut stage = open(wide, macus(Scenario::Healthy));
