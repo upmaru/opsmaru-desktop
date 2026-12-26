@@ -64,6 +64,7 @@ pub fn update(state: Option<InstanceState>) -> Update {
             state,
             rows: Default::default(),
             more: false,
+            making: None,
         }),
         opened: None,
     }

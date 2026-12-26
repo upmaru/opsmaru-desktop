@@ -137,6 +137,7 @@ fn instances(scenario: Scenario) -> Instances {
         state,
         rows: rows.into_iter().map(Arc::new).collect(),
         more: false,
+        making: None,
     }
 }
 

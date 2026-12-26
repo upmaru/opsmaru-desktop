@@ -8,6 +8,7 @@ use std::{
 
 mod actions;
 mod agents;
+mod creation;
 mod instances;
 pub mod pairing;
 mod reading;
@@ -16,6 +17,7 @@ pub mod setup;
 mod shell;
 pub use actions::*;
 pub use agents::{Agent, AgentRow};
+pub use creation::*;
 pub use instances::*;
 pub use reading::*;
 pub use redaction::{Masked, redact};

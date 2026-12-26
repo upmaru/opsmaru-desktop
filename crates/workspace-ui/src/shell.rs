@@ -129,6 +129,7 @@ fn reason(why: NoShell, status: &str) -> String {
         NoShell::Paused => "The instance is paused.".into(),
         NoShell::Gone => "The instance no longer exists.".into(),
         NoShell::NotCurrent => "The list of instances is not current.".into(),
+        NoShell::Creating => "Macus is still creating this instance.".into(),
     }
 }
 
@@ -144,7 +145,9 @@ impl Words {
 
     fn unavailable(title: &'static str, why: NoShell, status: &str, p: Palette) -> Self {
         let (icon, tone) = match why {
-            NoShell::NotRunning | NoShell::Paused => (IconName::Info, Tone::neutral(p)),
+            NoShell::NotRunning | NoShell::Paused | NoShell::Creating => {
+                (IconName::Info, Tone::neutral(p))
+            }
             NoShell::NotCurrent => (IconName::ClockAlert, p.stale.into()),
             NoShell::Gone => (IconName::CircleX, p.denied.into()),
         };

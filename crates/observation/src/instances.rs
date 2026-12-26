@@ -103,6 +103,15 @@ pub struct Instances {
     pub rows: InstanceRows,
     /// There are more instances than the rows given here.
     pub more: bool,
+    /// The instance that this app is having created.
+    pub making: Option<InstanceKey>,
+}
+
+impl Instances {
+    /// Whether this app is still having the instance created.
+    pub fn is_making(&self, instance: &Instance) -> bool {
+        self.making.as_ref() == Some(&instance.key())
+    }
 }
 
 /// The list for one subscription. Only a complete list makes it current.
@@ -113,6 +122,7 @@ pub struct Roster {
     /// others are removed.
     known: BTreeMap<InstanceKey, Arc<Instance>>,
     rows: InstanceRows,
+    making: Option<InstanceKey>,
 }
 
 impl Roster {
@@ -164,6 +174,16 @@ impl Roster {
         self.known.get(key)
     }
 
+    /// Nothing may be done to this instance until it has been created. The
+    /// list has it earlier.
+    pub fn making(&mut self, key: Option<InstanceKey>) {
+        self.making = key;
+    }
+
+    pub(crate) fn is_making(&self, key: &InstanceKey) -> bool {
+        self.making.as_ref() == Some(key)
+    }
+
     pub fn is_current(&self) -> bool {
         self.state == Some(InstanceState::Current)
     }
@@ -173,6 +193,7 @@ impl Roster {
             state: self.state.unwrap_or(InstanceState::Waiting),
             rows: self.rows.clone(),
             more: self.known.len() > self.rows.len(),
+            making: self.making.clone(),
         }
     }
 

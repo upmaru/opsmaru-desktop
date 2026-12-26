@@ -72,6 +72,8 @@ pub enum Withheld {
     Changing,
     /// The server has no status, or one that this client does not know.
     UnknownStatus,
+    /// This app is still having it created.
+    Creating,
 }
 
 /// The actions to offer for an instance of a list in this state.
@@ -160,6 +162,8 @@ pub enum Blocked {
     NoConnection,
     /// Another action is under way.
     Busy,
+    /// This app is still having the instance created.
+    Creating,
     /// The action is not offered for this instance. Force follows only a
     /// clean attempt that ran out of time.
     NotOffered,
@@ -441,6 +445,9 @@ fn listed(key: &InstanceKey, action: Action, roster: &Roster) -> Result<(), Bloc
         return Err(Blocked::NotCurrent);
     }
     let instance = roster.get(key).ok_or(Blocked::Gone)?;
+    if roster.is_making(key) {
+        return Err(Blocked::Creating);
+    }
     offered(instance, InstanceState::Current).map_err(|why| match why {
         Withheld::Docker | Withheld::UnknownKind => Blocked::NotOffered,
         _ => Blocked::Status,

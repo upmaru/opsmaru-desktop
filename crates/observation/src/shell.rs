@@ -39,6 +39,8 @@ pub enum NoShell {
     Gone,
     /// There is no current list.
     NotCurrent,
+    /// This app is still having it created.
+    Creating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +103,11 @@ impl Roster {
         if !self.is_current() {
             return Err(NoShell::NotCurrent);
         }
-        NoShell::status(&self.get(key).ok_or(NoShell::Gone)?.status)
+        let instance = self.get(key).ok_or(NoShell::Gone)?;
+        if self.is_making(key) {
+            return Err(NoShell::Creating);
+        }
+        NoShell::status(&instance.status)
     }
 }
 
