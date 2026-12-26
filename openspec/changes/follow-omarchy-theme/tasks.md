@@ -53,7 +53,7 @@ On x86-64 Linux the renderer wrote 190 frames. A sample of each accepted theme w
 - **Hierarchy.** Headings, text, labels and cards keep their order in every theme. With low contrast, secondary text is close to normal text, and only size and weight tell them apart. The design expects this, and 4.2 asks the owner about it.
 - **Status.** Green, cyan, amber and red stay distinct in all of them, also in the gray theme, where nothing else has a color.
 - **Selection.** In the gray theme a selected row differs from the others only by a lighter gray. The line above the table repeats what is selected.
-- **Rejected.** All its frames that also exist in the built-in dark theme match, except for the chosen option in the selector and content that differs between the scenes.
+- **RejectedDesktop.** All its frames that also exist in the built-in dark theme match, except for the chosen option in the selector and content that differs between the scenes.
 
 3.2 needs both native targets, so it stays open.
 

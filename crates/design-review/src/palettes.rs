@@ -13,7 +13,7 @@ pub const THEMES: [(&str, DesktopTheme); 6] = [
     ("LowContrast", theme(Light, 0xe9ebe4, 0x454f49, 0x5f8a9a)),
     ("GrayOnly", theme(Dark, 0x181818, 0xd6d6d6, 0x9d9d9d)),
     // Its text is too faint, so the built-in dark theme replaces it.
-    ("Rejected", theme(Dark, 0x2b2f36, 0x9aa0a8, 0x7f9fc0)),
+    ("RejectedDesktop", theme(Dark, 0x2b2f36, 0x9aa0a8, 0x7f9fc0)),
 ];
 
 const NONE: DesktopTheme = DesktopTheme {
@@ -42,7 +42,7 @@ mod tests {
             let palette = theme.palette();
             match name {
                 "BuiltIn" => assert_eq!(theme, DesktopTheme::default()),
-                "Rejected" => assert_eq!(palette, Err("its text is too faint")),
+                "RejectedDesktop" => assert_eq!(palette, Err("its text is too faint")),
                 _ => {
                     let p = palette.expect(name);
                     assert_eq!(Some(p.canvas), theme.background, "{name}");
