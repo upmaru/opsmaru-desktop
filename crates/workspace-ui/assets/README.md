@@ -59,6 +59,11 @@ The icons are Lucide 1.43.0 SVGs bundled with the `gpui-kit-assets` 1.0.0 crate,
 | `laptop` / `monitor` | This Mac / this Linux device |
 | `clock-alert` | Stale connection |
 | `activity` | Now |
+| `layout-grid` / `list` | Now, and instances as tiles / as a list |
+| `terminal` | Open terminal |
+| `circle-dashed` | Neither working nor failed |
+
+[`src/icons.rs`](../src/icons.rs) names every icon that the pages of Macus need by its use. A new page takes its icons from there.
 
 The launcher, design review and the headless renderer all use this source. [`icons.json`](icons.json) records the crate, its version and checksum, the path of each extra icon in the crate and its SHA-256. The tests in `workspace-ui` check those digests against the embedded bytes and the lock file, and check that every icon the views name loads and draws visible pixels.
 

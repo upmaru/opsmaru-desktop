@@ -22,6 +22,7 @@ mod artwork;
 mod creation;
 mod map;
 mod omacus;
+mod parts;
 mod sample;
 mod setup;
 mod shell;
@@ -92,6 +93,7 @@ struct Review {
     node: usize,
     errors: bool,
     pinned: bool,
+    parts: Entity<parts::Parts>,
 }
 
 fn button(
@@ -246,6 +248,7 @@ impl Review {
             node: 0,
             errors: false,
             pinned: false,
+            parts: cx.new(|cx| parts::Parts::new(window, cx)),
         }
     }
 
@@ -336,6 +339,7 @@ impl Review {
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .p(px(theme::GUTTER))
@@ -407,6 +411,7 @@ impl Review {
                     .aria_label("No matching requests")
                     .child(Empty::new().child("No matching requests")),
             )
+            .child(self.parts.clone())
     }
 
     fn graph(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -677,6 +682,31 @@ mod interactions {
         let center = window.debug_bounds(button).expect(button).center();
         window.simulate_click(center, Default::default());
         labels(window)
+    }
+
+    #[gpui_kit::test]
+    fn the_gallery_shows_the_shared_parts_of_macus(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        // Tall enough for the whole gallery.
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(2600.)));
+        let gallery = click(window, "Gallery");
+        for label in super::parts::labels() {
+            assert!(gallery.contains(&format!("\"{label}\"")), "{label}");
+        }
+        assert!(gallery.contains("Nothing pressed yet"));
+        for (control, said) in [
+            ("find", "Pressed: Find"),
+            ("back", "Pressed: Back"),
+            ("open-task", "Pressed: Open task"),
+            ("try-again", "Pressed: Try again"),
+            // It is disabled.
+            ("stop", "Pressed: Try again"),
+        ] {
+            assert!(click(window, control).contains(said), "{control}");
+        }
+        assert!(window.debug_bounds("small-panel").is_some());
+        click(window, "panel-close");
+        assert!(window.debug_bounds("small-panel").is_none());
     }
 
     #[gpui_kit::test]
