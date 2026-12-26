@@ -142,6 +142,27 @@ fn main() {
                     }
                 })
                 .detach();
+                // Only **Create and start** in the form reaches `create`.
+                let [open, check, close, create] = std::array::from_fn(|_| client.clone());
+                view.offer_creation(
+                    move || open.open_form(),
+                    move || check.check_form(),
+                    move || close.close_form(),
+                    move |ticket, order| create.create(ticket, order),
+                    cx,
+                );
+                let creations = client.creations();
+                cx.spawn_in(window, async move |view, cx| {
+                    while let Ok(state) = creations.recv().await {
+                        let shown = view.update_in(cx, |view, window, cx| {
+                            view.receive_creations(state, window, cx)
+                        });
+                        if shown.is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
                 if let Some(agents) = agents {
                     view.offer_agents(agents, window, cx);
                 }

@@ -19,14 +19,14 @@ Implementation starts after the owner approves this plan and answers its choices
 
 ## 3. Page
 
-- [ ] 3.1 Add **Create instance** and the form. Test the empty page, each reason why the form cannot be sent, the name that follows the image until the owner types, focus, tab order, accessible names, that Enter in a field sends nothing, and that a double click sends one request.
-- [ ] 3.2 Add the line with progress and the results. Test every text, one announcement for each step and none for percentages, the line after leaving and returning, **Open**, and **Back to the form** with the same entries.
-- [ ] 3.3 Change the texts of decision 8, the README, the workspace guide and `docs/macus.md`. The guide says where images come from and what protects them, what a size means and how to change it, what an unknown result means, how to delete an instance, and how a creation looks in the access history.
-- [ ] 3.4 Add review scenarios with invented data for the form, each reason, each step and each result. Check them at 960 × 640 and 800 × 540 in both themes and with Increase Contrast.
+- [x] 3.1 Add **Create instance** and the form. Test the empty page, each reason why the form cannot be sent, the name that follows the image until the owner types, focus, tab order, accessible names, that Enter in a field sends nothing, and that a double click sends one request.
+- [x] 3.2 Add the line with progress and the results. Test every text, one announcement for each step and none for percentages, the line after leaving and returning, **Open**, and **Back to the form** with the same entries.
+- [x] 3.3 Change the texts of decision 8, the README, the workspace guide and `docs/macus.md`. The guide says where images come from and what protects them, what a size means and how to change it, what an unknown result means, how to delete an instance, and how a creation looks in the access history.
+- [x] 3.4 Add review scenarios with invented data for the form, each reason, each step and each result. Check them at 960 × 640 and 800 × 540 in both themes and with Increase Contrast.
 
 ## 4. Boundaries and client checks, fixtures only
 
-- [ ] 4.1 Extend the isolation check so that the Linux app and design review contain no creation request. Verify that the shared crates have no Incus path in them, that the app has no connection to the image server, and that no permission or unexpected dependency was added.
+- [x] 4.1 Extend the isolation check so that the Linux app and design review contain no creation request. Verify that the shared crates have no Incus path in them, that the app has no connection to the image server, and that no permission or unexpected dependency was added.
 - [ ] 4.2 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
 
 ## 5. Packaged app and native window, without a real Macus

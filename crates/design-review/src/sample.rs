@@ -314,8 +314,17 @@ pub fn opened(scene: Scene, key: &InstanceKey) -> Opened {
 /// `status` replaces that of the sample. What the page shows follows from it,
 /// as in the product.
 pub fn opened_as(scene: Scene, key: &InstanceKey, status: Option<&str>) -> Opened {
+    opened_among(instance_rows(), scene, key, status)
+}
+
+/// The same for an instance that is one of these.
+pub fn opened_among(
+    mut rows: Vec<Instance>,
+    scene: Scene,
+    key: &InstanceKey,
+    status: Option<&str>,
+) -> Opened {
     let now = clock();
-    let mut rows = instance_rows();
     let vm = rows.iter().any(|row| {
         let same = row.key() == *key;
         same && row.kind == "virtual-machine"

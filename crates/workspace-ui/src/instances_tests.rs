@@ -137,7 +137,7 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
         (
             only(Current),
             "No instances",
-            "Create them with the incus command",
+            "There are no instances yet.",
             false,
         ),
         (

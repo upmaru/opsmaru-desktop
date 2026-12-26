@@ -4,6 +4,7 @@ mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod assets;
 mod connect;
+mod creation;
 pub mod fonts;
 mod history;
 mod installation;
@@ -191,6 +192,8 @@ pub struct Workspace {
     instances: instances::List,
     /// The confirmation and the result of an action on an instance.
     board: actions::Board,
+    /// The form for a new instance, and what became of it.
+    creation: creation::Board,
     /// The host's shells, if it offers any.
     shells: shell::Shells,
     /// The adapter, and the one product it observes.
@@ -251,6 +254,7 @@ impl Workspace {
             history: history::History::default(),
             instances: instances::List::new(cx),
             board: actions::Board::new(cx),
+            creation: creation::Board::new(cx),
             shells: Default::default(),
             observe: None,
             visible: true,
@@ -373,6 +377,7 @@ impl Workspace {
             Page::Overview => "Runtime overview".into(),
             _ => match &self.instances.opened {
                 Some(instance) => instance.title(),
+                None if self.creation.has_form() => "Create an instance".into(),
                 None => label(self.page).into(),
             },
         }
@@ -450,12 +455,16 @@ impl Workspace {
             self.instances.clear();
             self.removed = None;
         }
+        if changed {
+            self.creation.drop_form();
+        }
         let pages = self.pages();
         self.removed = self.removed.filter(|page| !pages.contains(page));
         let gone = !pages.contains(&self.page);
         if gone {
             self.removed = Some(self.page).filter(|page| !first(*page));
             self.page = home(self.observation.product());
+            self.creation.drop_form();
             self.scroll.set_offset(Default::default());
         }
         if gone || product_changed {
@@ -479,6 +488,10 @@ impl Workspace {
             self.close_instance(window, cx);
             return;
         }
+        if page == Page::Instances && self.creation.has_form() {
+            self.leave_form(window, cx);
+            return;
+        }
         if self.asks_to_leave(shell::Leave::Page(page), window, cx) {
             return;
         }
@@ -489,6 +502,7 @@ impl Workspace {
             self.history = history::History::default();
         }
         if page != Page::Instances {
+            self.creation.drop_form();
             self.instances.clear();
         }
         self.interest();
@@ -511,9 +525,13 @@ impl Workspace {
     /// What the open page holds now that can go away.
     fn page_handles(&self, window: &Window, cx: &App) -> Vec<FocusHandle> {
         match self.page {
+            Page::Instances if self.creation.has_form() => self.creation_handles(),
             Page::Instances => {
                 let mut handles = self.instances.focus_handles(cx);
                 handles.extend(self.action_handles());
+                if self.instances.opened.is_none() {
+                    handles.extend(self.creation_handles());
+                }
                 handles
             }
             Page::History => self.history.focus_handles(window, cx),
@@ -544,7 +562,8 @@ impl Workspace {
         if content_gone || page_gone.is_some() {
             let inside = match self.page {
                 Page::Instances if content_gone => {
-                    let first = self.action_fallback(window);
+                    let first = self.creation_fallback();
+                    let first = first.or_else(|| self.action_fallback(window));
                     first.or_else(|| self.instances.fallback(cx))
                 }
                 _ => None,
@@ -587,6 +606,7 @@ impl Render for Workspace {
         let (content, announcement) = if self.page == Page::Instances {
             let (panel, announcement) = self.instances_panel(&status, window, cx);
             let announcement = self.board.announce(announcement, p);
+            let announcement = self.creation.announce(announcement, p);
             (Some(panel), announcement)
         } else if self.page == Page::Now {
             let panel = self.now_panel(p).into_any_element();
@@ -651,6 +671,7 @@ impl Render for Workspace {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 let opened = this.instances.opened.is_some();
+                let form = this.creation.has_form();
                 let command = key.modifiers.platform;
                 let back = match key.key.as_str() {
                     "escape" => !key.modifiers.modified(),
@@ -669,8 +690,14 @@ impl Render for Workspace {
                     cx.stop_propagation();
                     return;
                 }
+                if form && back {
+                    this.leave_form(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if key.key == "enter"
                     && !opened
+                    && !form
                     && let Some(row) = this.instances.focused_row(window, cx)
                 {
                     this.open_instance(row, window, cx);
@@ -688,7 +715,8 @@ impl Render for Workspace {
                 // A table scrolls itself, and so does a terminal.
                 let terminal = this.instances.opened.as_ref();
                 let terminal = terminal.is_some_and(|open| open.shell.shown());
-                if this.page != Page::History && !this.instances.shows_rows() && !terminal {
+                let rows = this.instances.shows_rows() && !form;
+                if this.page != Page::History && !rows && !terminal {
                     let scroll = &this.scroll;
                     let offset = scroll.offset();
                     let height = scroll.bounds().size.height;
@@ -707,8 +735,8 @@ impl Render for Workspace {
                         return;
                     }
                 }
-                // Inside an instance only the sidebar switches pages.
-                if opened && !this.focus.iter().any(|page| page.is_focused(window)) {
+                // Inside an instance or the form only the sidebar switches pages.
+                if (opened || form) && !this.focus.iter().any(|page| page.is_focused(window)) {
                     return;
                 }
                 match event.keystroke.key.as_str() {

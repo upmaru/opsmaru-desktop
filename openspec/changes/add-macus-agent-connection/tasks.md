@@ -23,7 +23,7 @@ This change covers task 4.4 of `add-first-run-onboarding` in Macus, without the 
 
 ## 3. Client checks, fixtures only
 
-- [ ] 3.1 Run every check in `README.md` on Apple Silicon and both Linux targets, plus the candidate checks. Record revisions and results in `docs/macus-helper.md` as fixture evidence.
+- [x] 3.1 Run every check in `README.md` on Apple Silicon and both Linux targets, plus the candidate checks. Record revisions and results in `docs/macus-helper.md` as fixture evidence.
 
 ## 4. Packaged app, without changing an installation
 

@@ -4,6 +4,9 @@
 mod actions;
 #[path = "../src/agents.rs"]
 mod agents;
+#[path = "../src/creation.rs"]
+#[allow(dead_code)] // The rehearsal itself needs the review.
+mod creation;
 #[path = "../src/omacus.rs"]
 mod omacus;
 #[path = "../src/sample.rs"]
@@ -160,6 +163,12 @@ impl Stage {
                     view.offer_instances(|| {}, |_| {}, cx);
                     // One confirmation at a time, and always the first.
                     view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
+                    let forms = std::cell::Cell::new(0);
+                    let open = move || {
+                        forms.set(forms.get() + 1);
+                        forms.get()
+                    };
+                    view.offer_creation(open, || {}, || {}, |_, _| {}, cx);
                     // The tabs. `shells` shows the second one.
                     view.offer_shell(|_, _, _| None, cx);
                     view.use_clock(sample::clock);
@@ -219,6 +228,15 @@ impl Stage {
             .update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
     }
 
+    fn create(&mut self, state: observation::Creations) {
+        let workspace = &self.workspace;
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                workspace.update(cx, |view, cx| view.receive_creations(state, w, cx))
+            })
+            .unwrap();
+    }
+
     fn act(&mut self, actions: observation::Actions) {
         let workspace = &self.workspace;
         self.app
@@ -273,7 +291,7 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.press("down");
             stage.receive(update(None));
             // Past the other pages in the sidebar to the table.
-            stage.press("tab tab tab");
+            stage.press("tab tab tab tab");
             for _ in 0..=row {
                 stage.press("down");
             }
@@ -378,7 +396,7 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             let mut stage = Stage::open(text.clone(), (width, height), update(None), None);
             stage.press("down");
             stage.receive(update(None));
-            stage.press("tab tab tab");
+            stage.press("tab tab tab tab");
             for _ in 0..=row {
                 stage.press("down");
             }
@@ -496,6 +514,194 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         before.run.as_mut().unwrap().elsewhere = true;
         stage.act(before);
         save(&mut stage, "list-elsewhere");
+    }
+}
+
+/// The form with each reason, the steps of a creation and each result.
+fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use creation::{FORMS, RESULTS, STAGES};
+    use observation::{
+        CreationOutcome, CreationStage, Creations, Image, InstanceKind, InstanceName, Order,
+        Outdated,
+    };
+    use sample::{Scenario, Scene};
+    let list = || sample::sample(Scenario::Healthy);
+    let current = list().instances.unwrap();
+    let form = |name: &str| {
+        let mut state = Creations::default();
+        state.open(1);
+        if let Some(facts) = creation::facts(name) {
+            state.checked(facts);
+        }
+        state
+    };
+    let order = |kind| Order {
+        name: InstanceName::new("debian").unwrap(),
+        kind,
+        image: Image::Debian,
+    };
+    let sent = |kind| {
+        let mut state = form("FormReady");
+        assert!(state.send(1, order(kind), &current));
+        state
+    };
+    // The list and what is being made agree.
+    let with = |state: &Creations, made: bool| {
+        let mut update = list();
+        let list = update.instances.as_mut().unwrap();
+        list.making = state.making();
+        if made {
+            let mut rows: Vec<_> = list.rows.iter().cloned().collect();
+            rows.insert(0, Arc::new(new_instance("Running")));
+            list.rows = rows.into_iter().collect();
+        }
+        update
+    };
+    for (width, height) in SIZES {
+        let page = |update: Update| {
+            let mut stage = Stage::open(text.clone(), (width, height), list(), None);
+            stage.press("down");
+            stage.receive(update);
+            stage.press("");
+            stage
+        };
+        // The form starts on its name.
+        let open = || {
+            let mut stage = page(list());
+            stage.press("tab tab tab enter");
+            stage.create(form("FormReady"));
+            stage.press("");
+            stage
+        };
+        let save = |stage: &mut Stage, name: &str| {
+            stage.press("");
+            stage.save(out, &format!("Create-{name}-{width}"));
+        };
+        let mut stage = page(list());
+        stage.press("tab tab tab");
+        save(&mut stage, "button");
+        save(&mut page(sample::sample(Scenario::Empty)), "first");
+
+        for name in FORMS {
+            let mut stage = open();
+            stage.create(form(name));
+            save(&mut stage, name);
+            if matches!(name, "FormLimits" | "FormExtras" | "FormNoSpace") {
+                stage.press("tab right");
+                save(&mut stage, &format!("{name}-machine"));
+            }
+        }
+        // To the last of the images, and the buttons.
+        let mut stage = open();
+        stage.press("tab tab right right");
+        save(&mut stage, "alpine");
+        stage.press("tab tab");
+        save(&mut stage, "button-focus");
+        for (name, keys) in [
+            ("name-capital", "cmd-a D e b"),
+            ("name-taken", "cmd-a s a m p l e - w e b"),
+            ("name-empty", "cmd-a backspace"),
+        ] {
+            let mut stage = open();
+            stage.press(keys);
+            save(&mut stage, name);
+        }
+        for (name, state) in [
+            (
+                "not-current",
+                InstanceState::NotCurrent(Outdated::Interrupted),
+            ),
+            ("no-access", InstanceState::Removed),
+        ] {
+            let mut stage = open();
+            let mut update = list();
+            update.instances.as_mut().unwrap().state = state;
+            stage.receive(update);
+            save(&mut stage, name);
+        }
+
+        for name in STAGES.into_iter().chain(["FindingOut"]) {
+            let mut stage = open();
+            let mut state = sent(InstanceKind::Container);
+            // In the app, the click comes first.
+            stage.press("tab tab tab tab enter");
+            state.advance(creation::stage(name));
+            stage.create(state.clone());
+            stage.receive(with(&state, false));
+            save(&mut stage, name);
+            if name == "Downloading" {
+                // A second one has to wait.
+                state.open(2);
+                state.checked(creation::facts("FormReady").unwrap());
+                stage.press("enter");
+                stage.create(state);
+                save(&mut stage, "busy");
+            }
+        }
+        let ended = |kind, outcome: CreationOutcome| {
+            let mut state = sent(kind);
+            if !matches!(
+                outcome,
+                CreationOutcome::NotSent(_) | CreationOutcome::Refused(_)
+            ) {
+                state.advance(CreationStage::Creating);
+            }
+            state.finish(outcome);
+            state
+        };
+        for name in RESULTS {
+            let mut stage = open();
+            stage.press("tab tab tab tab enter");
+            let state = ended(InstanceKind::Container, creation::result(name));
+            let made = matches!(name, "Done" | "NotStarted" | "Exists" | "MadeByAnother");
+            stage.receive(with(&state, made));
+            stage.create(state);
+            save(&mut stage, name);
+        }
+        let mut stage = page(list());
+        stage.create(ended(InstanceKind::Machine, CreationOutcome::Done));
+        stage.receive(with(&Creations::default(), true));
+        save(&mut stage, "machine-Done");
+        // The first request may still arrive.
+        let mut stage = page(list());
+        stage.create(ended(InstanceKind::Container, CreationOutcome::NotFound));
+        stage.press("tab tab tab enter");
+        stage.create(form("FormReady"));
+        save(&mut stage, "late");
+        let mut stage = page(list());
+        let mut away = sent(InstanceKind::Container);
+        away.move_away(true);
+        stage.create(away);
+        save(&mut stage, "elsewhere");
+
+        // The page of the new instance while it is being made.
+        let mut stage = page(list());
+        let mut state = sent(InstanceKind::Container);
+        state.advance(CreationStage::Creating);
+        stage.create(state.clone());
+        let new = new_instance("Stopped");
+        stage.receive(with(&state, true));
+        let mut update = with(&state, true);
+        stage.press("tab tab tab tab down enter");
+        update.opened = Some(sample::opened_among(
+            vec![new.clone()],
+            Scene::Live,
+            &new.key(),
+            Some("Stopped"),
+        ));
+        stage.receive(update);
+        save(&mut stage, "unfinished");
+    }
+}
+
+/// What the form makes.
+fn new_instance(status: &str) -> observation::Instance {
+    observation::Instance {
+        project: "default".into(),
+        name: "debian".into(),
+        kind: "container".into(),
+        status: status.into(),
+        image: Some("Debian 13".into()),
     }
 }
 
@@ -678,8 +884,8 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Action`, `Shell`, `Setup`, `Agents` or a scenario of
-    // Macus.
+    // `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or a
+    // scenario of Macus.
     // Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
@@ -692,6 +898,9 @@ fn main() {
     }
     if wanted("Action") {
         action_frames(&out, &text);
+    }
+    if wanted("Create") {
+        creation_frames(&out, &text);
     }
     if wanted("Shell") {
         shells(&out, &text);

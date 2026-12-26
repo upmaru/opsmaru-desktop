@@ -216,6 +216,25 @@ On x86-64 Linux, the [native job](https://github.com/upmaru/opsmaru-desktop/acti
 
 Not covered: the packaged app, a native window, VoiceOver, a real Macus and real instances.
 
+### Create an instance
+
+[The form on the Instances page](overview.md#create-an-instance) uses the Incus API through the gateway, with the same certificate as the list. [Macus allows its app](https://github.com/upmaru/macus/tree/215cea4ac0b9e48c611cf6a8621611a93b976bcc) one creation from an image and source that the owner confirmed on one page. The [plan](../openspec/changes/add-macus-instance-creation/design.md) gives the reasons.
+
+1. Opening the form reads the drivers of Incus, the default profile and the free space of its storage pool. The app keeps the root disk, the two limits, and the names of other settings and devices. The rest is dropped while reading, because it can hold secrets.
+2. **Create and start** reads the profile and the space again and asks whether the name is free. If anything is not as the form showed it, nothing is sent.
+3. The app sends one `POST /1.0/instances?project=default` over a new TLS 1.3 connection to the published certificate. It asks Incus to download the image, create the instance and start it in one operation. It carries the app's certificate and not the owner-local credential.
+4. The app follows the operation as long as Macus says that it runs. The percentage comes from the event stream of Incus. The stream carries operations of other clients too. The app reads the ID first and keeps nothing of the others.
+
+**The mark.** Each click puts a new random ID into the setting `user.macus.request` of the instance. With it the app tells its own instance from one that another client made with the same name. It is no secret and stays on the instance.
+
+**A lost answer** is never followed by a second request. The app reads the running operations, then the instance, and once more after 15 seconds. The mark decides whether this request made it. If no answer comes for 10 minutes, or access is lost, the result is unknown.
+
+**In the access history** a creation shows with the certificate of this app: a few reads, one `POST /1.0/instances` with status 202, one `GET /1.0/events` and one or more `GET /1.0/operations/ID/wait`. The history holds no request body, so **it does not show the name or the image**.
+
+**Agents** get nothing new. An agent that may make changes can use an image that Macus already holds. So after a creation here it can make more instances from that image for as long as Incus keeps it. By default that is until nobody has used the image for 10 days.
+
+Messages from Incus are shown on screen only, shortened and without control characters. They are not announced, logged or saved.
+
 ### Shell connection
 
 [`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. Only **Open shell** in [the Terminal tab](overview.md#terminal) calls it.

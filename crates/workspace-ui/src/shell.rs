@@ -466,6 +466,7 @@ impl Workspace {
             return no(NoShell::Gone, "");
         };
         match list {
+            InstanceState::Current if self.is_making(instance) => no(NoShell::Creating, ""),
             InstanceState::Current => NoShell::status(&instance.status)
                 .err()
                 .and_then(|why| no(why, &instance.status)),

@@ -18,6 +18,7 @@ const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod actions;
 mod agents;
+mod creation;
 mod omacus;
 mod sample;
 mod setup;
@@ -66,6 +67,7 @@ enum Page {
 struct Review {
     workspace: Entity<Workspace>,
     actions: Rc<RefCell<actions::Rehearsal>>,
+    creation: creation::Shared,
     /// Omacus has its own workspace, so that neither product shows the other's
     /// pages, and its own scenarios.
     omacus: Entity<Workspace>,
@@ -156,6 +158,8 @@ impl Review {
         let choose = chosen.clone();
         let actions = actions::Shared::default();
         let (visits, own, news) = (actions.clone(), actions.clone(), actions.clone());
+        let creation = creation::Shared::default();
+        let (form, made) = (creation.clone(), creation.clone());
         // Both before Macus, which takes the focus.
         let shell = cx.new(|cx| shell::Shell::new(true, window, cx));
         let omacus = cx.new(|cx| {
@@ -182,6 +186,7 @@ impl Review {
                 cx,
             );
             actions::offer(&own, &mut view, cx);
+            creation::offer(&form, &mut view, cx);
             shell::offer(&shell::Stage::default(), &mut view, cx);
             view
         });
@@ -211,11 +216,15 @@ impl Review {
         .detach();
         cx.observe_in(&workspace, window, move |_, view, window, cx| {
             actions::pass(&news, &view, window, cx);
+            creation::pass(&made, &view, window, cx);
+            // The toolbar names what the form shows.
+            cx.notify();
         })
         .detach();
         Self {
             workspace,
             actions,
+            creation,
             omacus,
             situation: 0,
             first_run,
@@ -241,11 +250,19 @@ impl Review {
                 Some(scene) => Some(actions::STATUSES[scene].1),
                 None => self.actions.borrow().status(instance),
             };
-            update.opened = Some(match status {
-                Some(status) => sample::opened_as(scene, instance, Some(status)),
-                None => sample::opened(scene, instance),
+            let made = self.creation.borrow().made(instance);
+            update.opened = Some(match (made, status) {
+                (Some(made), status) => {
+                    let status = status.unwrap_or(&made.status).to_owned();
+                    let mut rows = sample::instance_rows();
+                    rows.push(made);
+                    sample::opened_among(rows, scene, instance, Some(&status))
+                }
+                (None, Some(status)) => sample::opened_as(scene, instance, Some(status)),
+                (None, None) => sample::opened(scene, instance),
             });
         }
+        self.creation.borrow_mut().follow(&mut update);
         self.actions.borrow_mut().follow(&mut update);
         if let Some(history) = &self.history {
             update.access = Some(observation::Access {
@@ -270,7 +287,7 @@ impl Review {
             self.first_run = first_run(self.first_scene, window, cx);
         } else {
             // An action under way ends first.
-            if self.actions.borrow_mut().advance() {
+            if self.actions.borrow_mut().advance() || self.creation.borrow_mut().advance() {
             } else if self.instance.is_some() {
                 self.scene = (self.scene + 1) % scenes();
             } else {
@@ -540,6 +557,7 @@ impl Render for Review {
             ));
         }
         let name = match self.page {
+            Page::Status if let Some(name) = self.creation.borrow().scene() => Some(name),
             Page::Status if self.instance.is_some() => Some(scene_name(self.scene)),
             Page::Status => Some(SCENARIOS[self.scenario].0),
             Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
@@ -1024,6 +1042,64 @@ mod interactions {
             let ended = click(window, "Next scenario");
             assert!(ended.contains(title), "{name}: {ended}");
         }
+    }
+
+    #[gpui_kit::test]
+    fn a_creation_can_be_rehearsed(cx: &mut TestAppContext) {
+        use super::creation::{FORMS, RESULTS, STAGES};
+        let window = open_review(cx);
+        click(window, "Instances");
+        let mut tree = click(window, "create-instance");
+        // What the form can show, and back to the first.
+        let shows = [
+            "24.5 GiB are free in Macus.",
+            "Checking Macus…",
+            "The app could not check Macus.",
+            "2 CPUs and 2GiB of memory, from your default profile.",
+            "sample-projects (disk), limits.processes",
+            "This Mac cannot run virtual machines inside Macus.",
+            "Macus has 3 GiB of free space. This instance needs 5 GiB.",
+            "Your default profile has no root disk",
+        ];
+        for (name, text) in FORMS.into_iter().zip(shows) {
+            assert!(tree.contains(name) && tree.contains(text), "{name}: {tree}");
+            tree = click(window, "Next scenario");
+        }
+        for (name, title) in RESULTS.into_iter().zip([
+            "debian was created and started",
+            "debian-2 was created but did not start",
+            "debian-3 was not created",
+            "debian-3 was not created",
+            "Creating debian-3 failed",
+            "debian-3 exists",
+            "Macus does not show debian-4",
+            "It is not known whether debian-4 was created",
+            "Macus refused to create debian-4",
+            "debian-4 was not created",
+            "debian-4 was not created",
+            "debian-4 was not created",
+            "debian-4 was not created",
+        ]) {
+            let mut tree = click(window, "create-send");
+            for step in STAGES {
+                if tree.contains(title) {
+                    break;
+                }
+                assert!(tree.contains(step), "{name} {step}: {tree}");
+                tree = click(window, "Next scenario");
+            }
+            assert!(tree.contains(title), "{name}: {tree}");
+            // Refused or not sent, and the form is still there.
+            if window.debug_bounds("create-send").is_none() {
+                click(window, "create-instance");
+            }
+        }
+        // What was made can be opened.
+        click(window, "create-cancel");
+        click(window, "instance-cell-1-0");
+        let tree = click(window, "open-instance");
+        assert!(tree.contains("The instance is not running"), "{tree}");
+        assert!(tree.contains("Start debian-2 in project default"));
     }
 
     #[gpui_kit::test]

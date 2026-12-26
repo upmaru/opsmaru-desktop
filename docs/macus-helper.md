@@ -174,6 +174,8 @@ Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured d
 - All 122 pictures were looked at, and the four of the question over the page. In a window of 800 × 540 the message after **Copy** pushed the button out of view. The page now scrolls to it.
 - The focus ring of the new controls has a contrast of at least 5.4:1 in Light and 6.2:1 in Dark.
 
+The change was merged with [#80](https://github.com/upmaru/opsmaru-desktop/pull/80). For its last revision `766a9f8` the [native jobs](https://github.com/upmaru/opsmaru-desktop/actions/runs/51904809307) passed on Apple Silicon macOS, x86-64 Linux and ARM64 Linux: the clean build, formatting, tests, Clippy, the isolation check, the candidate tests, and a candidate that was built and verified. Strict OpenSpec validation [passed](https://github.com/upmaru/opsmaru-desktop/actions/runs/51904813458) too.
+
 Not done: a request to a real Macus, the packaged app, VoiceOver, and a connection from Claude Code or Codex. They are sections 4 and 5 of `add-macus-agent-connection`.
 
 ### Packaged app check

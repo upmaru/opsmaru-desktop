@@ -44,7 +44,7 @@ The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. 
 
 The builder reads each file from its source, checks it against its committed record where there is one, and finds the same bytes in the executable. The verifier rejects a missing, damaged or unlisted file and names it.
 
-The icons are the ones the workspace draws. Its views name 17 of them. GPUI Kit's own controls draw `close`, which clears the history filter, and `loader`, shown while a check or setup runs. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
+The icons are the ones the workspace draws. Its views name 17 of them. GPUI Kit's own controls draw `close`, which clears the history filter, and `loader`, shown while a check, setup or request runs. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
 
 ### Licenses the product must ship
 

@@ -7,7 +7,7 @@ use gpui_kit::{AnyElement, component::button::Button};
 use instances::{describe, heading, known, notice};
 use observation::InstanceState;
 
-const SENTENCE: &str = "This lets the app show your containers and virtual machines, and start and stop them when you confirm.";
+const SENTENCE: &str = "This lets the app show your containers and virtual machines, create one, and start and stop them when you confirm.";
 
 /// What takes the whole window after setup.
 pub(super) enum Cover {
