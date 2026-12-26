@@ -130,7 +130,8 @@ pub(crate) fn is_private(file: &File, kind: FileType) -> io::Result<bool> {
     Ok(FileType::from_raw_mode(st_mode) == kind && st_uid == user && st_mode & 0o022 == 0)
 }
 
-/// macOS uses process IDs again, so the start time must match as well.
+/// macOS uses process IDs again, so the start time must match as well. It tells
+/// nothing about a process that ended, also before its parent collects it.
 fn is_running(record: &Record) -> bool {
     let mut info = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
     let size = size_of::<libc::proc_bsdinfo>() as i32;
@@ -149,7 +150,7 @@ fn is_running(record: &Record) -> bool {
         }
         info.assume_init()
     };
-    info.pbi_start_tvsec == record.started_at && info.pbi_status != libc::SZOMB
+    info.pbi_start_tvsec == record.started_at
 }
 
 #[cfg(test)]

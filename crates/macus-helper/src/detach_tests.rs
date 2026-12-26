@@ -214,6 +214,31 @@ fn refuses_links_and_folders_that_others_can_change() {
     assert_eq!(mac.calls(), 0);
 }
 
+/// A file from before can even name the process ID that this run has now.
+#[test]
+fn only_a_new_header_of_this_run_counts() {
+    let _serial = DISPATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let mac = Mac::new("silent", "");
+    mac.release();
+    let recorded = include_str!("../tests/fixtures/progress-running.jsonl");
+    for (own, new, begun) in [
+        (true, true, Begun::Going),
+        (true, false, Begun::Refused(None)),
+        (false, true, Begun::Refused(None)),
+    ] {
+        let (mut child, log) = mac.setup.launch(&mac.bundle.app).unwrap();
+        let pid = if own { child.pid() } else { 1 };
+        let text = recorded.replace("4242", &pid.to_string());
+        fs::write(mac.setup.state().join("setup/progress.jsonl"), text).unwrap();
+        let earlier = mac.setup.record().map(|record| record.run.id);
+        assert!(earlier.is_some());
+        let earlier = earlier.filter(|_| !new);
+        let result = mac.setup.wait_for_header(&mut child, earlier, log);
+        assert_eq!(result, Ok(begun), "own {own}, new {new}");
+        child.wait(0).unwrap();
+    }
+}
+
 const APP: &str = "MACUS_SETUP_TEST_APP";
 const HOME: &str = "MACUS_SETUP_TEST_HOME";
 
