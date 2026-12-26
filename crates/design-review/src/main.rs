@@ -8,6 +8,7 @@ use gpui_kit::{
     Context, Entity, FontWeight, IntoElement, Render, Role, Window, div, prelude::*, px, rgb,
     uniform_list,
 };
+use std::{cell::RefCell, rc::Rc};
 use workspace_ui::{
     Workspace, launch,
     theme::{self, palette},
@@ -15,6 +16,7 @@ use workspace_ui::{
 
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
+mod actions;
 mod omacus;
 mod sample;
 mod shell;
@@ -35,6 +37,19 @@ const NODES: [(&str, &str); 3] = [
 ];
 const ROWS: usize = 50_000;
 
+/// The scenes of an open instance: its readings, then the statuses that offer
+/// no action.
+fn scenes() -> usize {
+    SCENES.len() + actions::STATUSES.len()
+}
+
+fn scene_name(scene: usize) -> &'static str {
+    match SCENES.get(scene) {
+        Some((name, _)) => name,
+        None => actions::STATUSES[scene - SCENES.len()].0,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Status,
@@ -47,6 +62,7 @@ enum Page {
 
 struct Review {
     workspace: Entity<Workspace>,
+    actions: Rc<RefCell<actions::Rehearsal>>,
     /// Omacus has its own workspace, so that neither product shows the other's
     /// pages, and its own scenarios.
     omacus: Entity<Workspace>,
@@ -90,14 +106,16 @@ impl Review {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Mirror the adapter's interest signal. Deliver the fixture after the
         // workspace update, so opening history uses the production navigation.
-        let requested = std::rc::Rc::new(std::cell::Cell::new(None));
+        let requested = Rc::new(std::cell::Cell::new(None));
         let interest = requested.clone();
         // The adapter would ask Macus here. The review shows that step.
-        let connecting = std::rc::Rc::new(std::cell::Cell::new(false));
+        let connecting = Rc::new(std::cell::Cell::new(false));
         let connect = connecting.clone();
         // The adapter would start or stop reading an instance here.
-        let chosen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let chosen = Rc::new(RefCell::new(None));
         let choose = chosen.clone();
+        let actions = Rc::new(RefCell::new(actions::Rehearsal::default()));
+        let [visits, ask, confirm, dismiss, news] = std::array::from_fn(|_| actions.clone());
         // Before Macus, which takes the focus.
         let omacus = cx.new(|cx| {
             let first = omacus::sample(omacus::SCENARIOS[0].1);
@@ -115,7 +133,16 @@ impl Review {
             });
             view.offer_instances(
                 move || connect.set(true),
-                move |instance| *choose.borrow_mut() = Some(instance),
+                move |instance| {
+                    visits.borrow_mut().leave();
+                    *choose.borrow_mut() = Some(instance)
+                },
+                cx,
+            );
+            view.offer_actions(
+                move |instance, action| ask.borrow_mut().ask(instance, action),
+                move |id| confirm.borrow_mut().confirm(id),
+                move || dismiss.borrow_mut().dismiss(),
                 cx,
             );
             view
@@ -144,8 +171,16 @@ impl Review {
             }
         })
         .detach();
+        cx.observe_in(&workspace, window, move |_, view, window, cx| {
+            let changed = news.borrow_mut().take();
+            if let Some(actions) = changed {
+                view.update(cx, |view, cx| view.receive_actions(actions, window, cx));
+            }
+        })
+        .detach();
         Self {
             workspace,
+            actions,
             omacus,
             situation: 0,
             history: None,
@@ -164,8 +199,17 @@ impl Review {
         let scenario = SCENARIOS[self.scenario].1;
         let mut update = sample(scenario);
         if let Some(instance) = &self.instance {
-            update.opened = Some(sample::opened(SCENES[self.scene].1, instance));
+            let scene = SCENES.get(self.scene).map_or(sample::Scene::Live, |s| s.1);
+            let status = match self.scene.checked_sub(SCENES.len()) {
+                Some(scene) => Some(actions::STATUSES[scene].1),
+                None => self.actions.borrow().status(instance),
+            };
+            update.opened = Some(match status {
+                Some(status) => sample::opened_as(scene, instance, Some(status)),
+                None => sample::opened(scene, instance),
+            });
         }
+        self.actions.borrow_mut().follow(&mut update);
         if let Some(history) = &self.history {
             update.access = Some(observation::Access {
                 source: sample::source(scenario),
@@ -184,8 +228,10 @@ impl Review {
             let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
             self.omacus.update(cx, |view, cx| view.receive(update, cx));
         } else {
-            if self.instance.is_some() {
-                self.scene = (self.scene + 1) % SCENES.len();
+            // An action under way ends first.
+            if self.actions.borrow_mut().advance() {
+            } else if self.instance.is_some() {
+                self.scene = (self.scene + 1) % scenes();
             } else {
                 self.scenario = (self.scenario + 1) % SCENARIOS.len();
             }
@@ -452,7 +498,7 @@ impl Render for Review {
             ));
         }
         let name = match self.page {
-            Page::Status if self.instance.is_some() => Some(SCENES[self.scene].0),
+            Page::Status if self.instance.is_some() => Some(scene_name(self.scene)),
             Page::Status => Some(SCENARIOS[self.scenario].0),
             Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
             Page::Terminal => Some(self.shell.read(cx).scene()),
@@ -532,7 +578,10 @@ mod interactions {
         });
         let (_, window) = cx.add_window_view(|w, cx| {
             let review = cx.new(|cx| Review::new(w, cx));
-            workspace_ui::Desktop::new(review, workspace_ui::WindowLayout::Toolbar, w, cx)
+            let layout = workspace_ui::WindowLayout::Toolbar;
+            let desktop = cx.new(|cx| workspace_ui::Desktop::new(review, layout, w, cx));
+            // Dialogs open in the root, as in the app.
+            gpui_kit::base::Root::new(desktop, w, cx)
         });
         window.simulate_accessibility_activation();
         let status = labels(window);
@@ -844,10 +893,87 @@ mod interactions {
             }
             tree = click(window, "Next scenario");
         }
+        // Only a running instance has processes.
+        for _ in super::actions::STATUSES {
+            assert!(tree.contains("The instance is not running"), "{tree}");
+            tree = click(window, "Next scenario");
+        }
         // The scenes repeat, and the list keeps its own scenario.
         assert!(tree.contains("Live processes"));
         let list = click(window, "back-to-instances");
         assert!(list.contains("Healthy") && list.contains("Live list"));
+    }
+
+    #[gpui_kit::test]
+    fn statuses_without_an_action_follow_the_scenes(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        let mut tree = click(window, "open-instance");
+        for _ in super::SCENES {
+            tree = click(window, "Next scenario");
+        }
+        for ((name, _), why) in super::actions::STATUSES.into_iter().zip([
+            "The instance is paused. Use incus resume first.",
+            "Incus reports an error. Use incus info to see it.",
+            "The instance is changing.",
+            "This app does not know this status.",
+        ]) {
+            assert!(tree.contains(name) && tree.contains(why), "{name}: {tree}");
+            assert!(window.debug_bounds("action-stop").is_none());
+            tree = click(window, "Next scenario");
+        }
+        assert!(tree.contains("Live processes"));
+        assert!(window.debug_bounds("action-stop").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_stopped_sample_shows_no_processes(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        assert!(click(window, "open-instance").contains("Live processes"));
+        window.update(|_, cx| cx.set_reduce_motion(true));
+        // It runs again after the second action.
+        for (action, title, runs) in [
+            ("action-stop", "sample-web was stopped", false),
+            ("action-start", "sample-web was started", true),
+        ] {
+            click(window, action);
+            click(window, "action-confirm");
+            let ended = click(window, "Next scenario");
+            assert!(ended.contains(title), "{ended}");
+            assert_eq!(ended.contains("Live processes"), runs, "{ended}");
+            assert_eq!(ended.contains("The instance is not running"), !runs);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_result_can_be_reached(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Instances");
+        click(window, "instance-cell-3-0");
+        click(window, "open-instance");
+        // Kit fades dialogs, and the clock of a test stands still.
+        window.update(|_, cx| cx.set_reduce_motion(true));
+        for (name, title) in super::actions::RESULTS.into_iter().zip([
+            "sample-web was restarted",
+            "sample-web did not shut down in 60 seconds",
+            "Incus could not restart sample-web",
+            "Unknown whether sample-web was restarted",
+            "Unknown whether sample-web was restarted",
+            "Macus refused to restart sample-web",
+            "Macus refused to restart sample-web",
+            "sample-web was not restarted",
+            "sample-web was not restarted",
+        ]) {
+            let asked = click(window, "action-restart");
+            assert!(asked.contains("Restart sample-web?"), "{name}: {asked}");
+            let running = click(window, "action-confirm");
+            assert!(running.contains("Restarting sample-web"), "{name}");
+            let ended = click(window, "Next scenario");
+            assert!(ended.contains(title), "{name}: {ended}");
+        }
     }
 
     #[gpui_kit::test]

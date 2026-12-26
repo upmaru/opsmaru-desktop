@@ -221,12 +221,21 @@ fn a_blocked_confirmation_stays_blocked() {
             actions.follow(&list(RUNNING));
             actions.follow(&roster);
             assert_eq!(asked(&actions), &AskState::Blocked(why));
+            // A later reason does not replace the first.
+            for later in [Roster::default(), list("Frozen")] {
+                actions.follow(&later);
+                assert_eq!(asked(&actions), &AskState::Blocked(why));
+            }
             // The old name returns, and a late answer arrives.
             actions.follow(&list(RUNNING));
             actions.checked(Ok(subject(RUNNING)));
             actions.lose(Blocked::AccessRemoved, None);
             assert_eq!(asked(&actions), &AskState::Blocked(why));
+            // The owner may have confirmed what they saw before.
             assert_eq!(actions.confirm(1), None);
+            actions.leave();
+            let result = read.then_some(Outcome::NotSent(why));
+            assert_eq!(actions.run.and_then(|run| run.outcome), result);
         }
         // Nor is it opened from such a list.
         assert!(!Actions::default().ask(1, web(), Action::Stop, &roster));
@@ -411,6 +420,37 @@ fn losing_access_ends_an_action_as_far_as_it_got() {
         actions.lose(why, None);
         assert_eq!(outcome(&actions), Some(&expected));
     }
+}
+
+#[test]
+fn another_installation_keeps_its_instances_apart() {
+    let why = Blocked::OtherInstallation;
+    // A result from before stays, and says where it belongs.
+    let mut actions = running(Action::Stop);
+    actions.finish(Outcome::Done);
+    actions.lose(Blocked::AccessRemoved, None);
+    assert!(!actions.run.as_ref().unwrap().elsewhere);
+    actions.lose(why, None);
+    assert_eq!(outcome(&actions), Some(&Outcome::Done));
+    assert!(actions.run.as_ref().unwrap().elsewhere);
+    // So does an action that this ends.
+    let mut actions = running(Action::Stop);
+    actions.lose(why, Some(true));
+    assert!(actions.run.as_ref().unwrap().elsewhere);
+    // The next action is of the new installation.
+    assert!(actions.ask(2, web(), Action::Stop, &list(RUNNING)));
+    actions.checked(Ok(subject(RUNNING)));
+    assert!(!actions.confirm(2).unwrap().elsewhere);
+    actions.finish(Outcome::Done);
+    // A late confirmation belongs to the old one, whatever came first.
+    assert!(actions.ask(3, web(), Action::Stop, &list(RUNNING)));
+    actions.checked(Ok(subject(RUNNING)));
+    actions.follow(&Roster::default());
+    actions.lose(why, None);
+    assert_eq!(asked(&actions), &AskState::Blocked(why));
+    assert_eq!(actions.confirm(3), None);
+    assert_eq!(outcome(&actions), Some(&Outcome::NotSent(why)));
+    assert!(actions.run.as_ref().unwrap().elsewhere);
 }
 
 #[test]

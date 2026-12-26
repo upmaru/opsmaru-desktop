@@ -1,6 +1,5 @@
-//! The read-only Instances page. The product supplies the list, the connect
-//! request and the reading of an open instance. Nothing here starts, stops or
-//! changes an instance.
+//! The Instances page. The product supplies the list, the connect request and
+//! the reading of an open instance. Only `actions` can change an instance.
 use super::*;
 use gpui_kit::{
     Focusable, SharedString, Subscription,
@@ -27,7 +26,8 @@ const COLUMNS: [(&str, f32); 5] = [
 ];
 /// Room between the connect button and the outside of its focus ring.
 const RING_GAP: f32 = 4.;
-const READ_ONLY: &str = "This page is read-only. Use the incus command to make changes.";
+const CHANGES: &str =
+    "Open an instance to start, stop or restart it. Use the incus command for other changes.";
 
 pub(super) fn cell(instance: &Instance, column: usize) -> String {
     let text = match column {
@@ -308,7 +308,7 @@ fn describe(data: &Instances, p: Palette) -> Notice {
             Tone::neutral(p),
             IconName::Info,
             "Not connected to workloads",
-            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus, although this page only reads.",
+            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, and to start, stop or restart one when you confirm.",
         ),
         InstanceState::Connecting => notice(
             p.live.into(),
@@ -350,7 +350,7 @@ fn describe(data: &Instances, p: Palette) -> Notice {
     }
 }
 
-fn reason(why: Outdated) -> &'static str {
+pub(super) fn reason(why: Outdated) -> &'static str {
     match why {
         Outdated::Closed => "Incus is closed to clients, for example during an upgrade.",
         Outdated::Unavailable => "Macus cannot read the instances right now.",
@@ -443,6 +443,7 @@ impl Workspace {
         ) {
             self.instances.returning = None;
         }
+        let action = self.action_line(None, None, cx);
         // Without rows, the page still says how to make changes.
         let unlisted = reachable
             && matches!(
@@ -493,6 +494,7 @@ impl Workspace {
             .track_scroll(&self.scroll)
             .p(px(theme::GUTTER))
             .gap(px(theme::GAP))
+            .children(action)
             .child(
                 panel::group("instances-state", p).child(
                     div()
@@ -503,9 +505,7 @@ impl Workspace {
                         .child(heading(notice))
                         .child(text("instances-reason", &notice.body, p))
                         .children(undo.map(|undo| text("instances-undo", undo, p)))
-                        .when(unlisted, |s| {
-                            s.child(text("instances-read-only", READ_ONLY, p))
-                        })
+                        .when(unlisted, |s| s.child(text("instances-changes", CHANGES, p)))
                         .children(button),
                 ),
             )
@@ -520,6 +520,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = palette(cx);
+        let current = data.state == InstanceState::Current;
+        let action = self.action_line(None, current.then_some(&data.rows), cx);
         let returning = self.instances.returning.take();
         // Going back put focus there. The owner may have moved it since.
         let waited = self.focus(Page::Instances).is_focused(window);
@@ -575,6 +577,7 @@ impl Workspace {
             .flex_col()
             .p(px(theme::GUTTER))
             .gap(px(theme::GAP))
+            .children(action)
             .child(
                 div()
                     .flex()
@@ -587,7 +590,7 @@ impl Workspace {
                 s.child(text("instances-reason", &notice.body, p))
             })
             .children(more.map(|more| text("instances-more", &more, p)))
-            .child(text("instances-read-only", READ_ONLY, p))
+            .child(text("instances-changes", CHANGES, p))
             .children(selected.map(|(row, selected, open)| {
                 div()
                     .flex()

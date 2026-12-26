@@ -258,6 +258,7 @@ impl Host {
             action,
             subject,
             left: false,
+            elsewhere: false,
             outcome: None,
         };
         let work = Work {
@@ -1029,7 +1030,13 @@ async fn a_confirmation_does_not_outlive_the_list() {
                 {"v": 1, "instances": [{"project": "default", "name": "c1"}]}]))
             .await;
         app.blocked(Blocked::Gone).await;
+        // The owner confirms what they still see, and leaves at once.
         app.client.confirm(id);
+        app.client.open(Some(key()));
+        app.client.open(None);
+        let left = |a: &Actions| a.run.as_ref().is_some_and(|run| run.left);
+        let run = app.shown(left).await.run.unwrap();
+        assert_eq!(run.outcome, Some(Outcome::NotSent(Blocked::Gone)));
         app.quiet().await;
     })
     .await;
@@ -1067,13 +1074,11 @@ async fn lost_access_and_another_installation_end_an_action() {
             let other = Peer { listener, tls };
             publish(&app.home.state, &endpoint);
             if confirmed {
-                assert!(matches!(
-                    app.ended().await,
-                    Outcome::Unknown {
-                        accepted: true,
-                        status: None
-                    }
-                ));
+                let ended = |a: &Actions| a.run.as_ref().is_some_and(|r| r.outcome.is_some());
+                let run = app.shown(ended).await.run.unwrap();
+                let (accepted, status) = (true, None);
+                assert_eq!(run.outcome, Some(Outcome::Unknown { accepted, status }));
+                assert!(run.elsewhere);
             } else {
                 app.blocked(Blocked::OtherInstallation).await;
             }

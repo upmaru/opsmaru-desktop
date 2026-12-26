@@ -174,6 +174,46 @@ cargo run --locked --release -p workspace-ui --example processes -- 20
 
 Not covered: the packaged app, a native window, VoiceOver, a real Macus and every real agent.
 
+### Start, stop and restart
+
+[The buttons of an open instance](overview.md#start-stop-and-restart) use the Incus API through the gateway, with the same certificate as the list. The live connection still sends only joins, leaves and heartbeats.
+
+1. Opening the question reads the instance once: type, status, creation time, `volatile.uuid`, whether it is temporary and whether it has saved memory. The rest of the answer is dropped.
+2. Confirming reads it again. Unless it is the same instance and still fits the action, nothing is sent.
+3. The app sends one `PUT /1.0/instances/NAME/state?project=PROJECT` over a new TLS 1.3 connection to the published certificate. It carries the app's certificate and not the owner-local credential.
+4. Macus accepts it with an operation, and the app waits for that to end, for at most 10 minutes.
+
+**A short gap remains between steps 2 and 3.** Incus takes no condition with this request, such as "only if it is still this one". If another client deletes the instance in that moment and creates one with the same name, the new one is changed. The app cannot close this gap.
+
+**Unknown** means that the request may have reached Incus, but its answer or result was lost. The app never sends it a second time. The instance may have changed, may still change, or may never change. The status comes from the live list and does not say which request caused it. The app reads the instance once more in this case, and also after a shutdown that ran out of time.
+
+**In the access history** each request is a row with the certificate of this app. An action usually shows as two `GET /1.0/instances/NAME`, one `PUT /1.0/instances/NAME/state` with status 202 and one or more `GET /1.0/operations/ID/wait`. The history does not hold what the request asked for, so **start, stop and restart look the same there, with or without force**.
+
+Messages from Incus can name paths or devices. The page shows them shortened and without control characters. They are not announced, logged or saved.
+
+#### Verification of start, stop and restart
+
+These are fixture and client checks. No request was sent to a real or installed Macus. All facts about Incus come from reading the source of 7.0.2.
+
+With `f6d9644`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon. 442 workspace tests passed, with the 2 opt-in disk image tests and the ten-minute measurement ignored.
+
+After merging `develop` with the Now screen of Omacus, as `455a129`, the same checks passed with 456 tests. The 360 frames that existed before the merge were the same byte for byte.
+
+With `f86d24e`, which also has the terminal component and the shell connection, the checks passed with 543 tests. A release candidate for Apple Silicon was built from a clean checkout and verified. The 108 frames of the actions were rendered again before the shell connection came in, and had not changed.
+
+With `3e5d120`, which keeps a late result and keeps installations apart, the checks passed with 546 tests, and a candidate was built and verified again. The 108 frames had not changed. Four more show a result from the installation selected before.
+
+With `72329b9`, the same checks passed with 547 tests, and a candidate was built and verified. Force is now disabled while the list is not current. The frames of the four statuses without an action changed, because the review had shown live processes for them. The other 96 were the same.
+
+On x86-64 Linux, the [native job](https://github.com/upmaru/opsmaru-desktop/actions/runs/51832631441) passed for `f953e46` with the build, tests, formatting, Clippy, the isolation check and a verified candidate. The Linux app offers none of this and contains no state request.
+
+- **Requests** ran against a local TLS 1.3 server with synthetic replies. The tests cover the exact path, names, project and body of the five requests, a connection that ends at each point, eight 4xx statuses, 500, 502, 503 and 504, a replaced or changed instance, every end of an operation, lost waits, a hidden window, lost access, another installation, a restarted server and quitting. The server counted the requests. Undoing each of 47 safeguards, one at a time, made a test fail in 45 cases. Of the other two, one repeats a check made elsewhere and one only makes a retry sooner.
+- **Page** ran in GPUI's headless window with invented instances and the product's own rules: every status and reason, the text of each question, focus, Tab, Enter, Escape, double presses, each way in which a question can stop being valid, each result and its announcement, the line on the Instances page and each end of the offer to force. Undoing each of 28 safeguards, one at a time, made a test fail in 22 cases. Four of the other six repeat a check made elsewhere, and one only keeps the words of a question while it fades out. The last one closes the question when the window is hidden. The tests call that step directly, because they cannot hide a window. Eleven more safeguards came with `e7f49c6` and `72329b9`, and undoing each made a test fail.
+- **Appearance**: the design review rendered 112 frames of the questions, progress, results and reasons, at 960 × 640 and 800 × 540 in both themes. Each was looked at. The first 54 at 800 × 540 were also looked at with the colors of Increase Contrast, which a temporary change turned on.
+- **Boundaries**: the isolation check found the state request in the macOS desktop only, and no Incus path in the shared crates. The code that sends on the live connection is unchanged. One function sends the state request, and only the confirm button of a question leads to it. The change adds no permission. `httparse` is the only new direct dependency and was already in the lock file.
+
+Not covered: the packaged app, a native window, VoiceOver, a real Macus and real instances.
+
 ### Shell connection
 
 [`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. No page calls it yet, so the app opens none.

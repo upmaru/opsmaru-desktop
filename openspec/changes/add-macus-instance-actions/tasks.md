@@ -14,22 +14,22 @@ Implementation starts after the owner approves this plan and after `allow-app-in
 
 ## 2. Buttons, confirmation and result
 
-- [ ] 2.1 Add the buttons and the reasons for their absence to the instance page. Test every row of decision 1, tab order, accessible names, focus when a button goes away, and that there is no shortcut or menu item.
-- [ ] 2.2 Add the confirmation. Test the text of each action for a container and a virtual machine, with and without a live process count, for a temporary instance and one with saved memory. Test that focus starts on **Cancel**, that Escape cancels, that Enter confirms only on the confirm button, and that a double press sends one request.
-- [ ] 2.3 Keep the dialog on one instance. Remove, rename, replace and change it while the dialog is open, lose the list, lose access, change the installation and hide the window. Verify that **Confirm** never becomes available again and that no request is sent.
-- [ ] 2.4 Show progress and results. Test each result in decisions 4 and 5, one announcement for each step, the line on the Instances page after leaving, a change from another client during an action, and that a second action is not possible.
-- [ ] 2.5 Add force as in decision 7. Test that it is offered only after a clean request ran out of time and a read shows the same instance running, that no other late failure in 1.6 offers it, that it needs its own confirmation, and each event that ends the offer.
-- [ ] 2.6 Change the texts in decision 8, the README, the workspace guide and `docs/macus.md`. The guide explains the short gap in decision 2, what an unknown result means and how the actions look in the access history.
-- [ ] 2.7 Add review scenarios with invented instances for each dialog, an action under way, each result and each reason for no action. Check them at 960 × 640 and 800 × 540 in both themes and with Increase Contrast.
+- [x] 2.1 Add the buttons and the reasons for their absence to the instance page. Test every row of decision 1, tab order, accessible names, focus when a button goes away, and that there is no shortcut or menu item.
+- [x] 2.2 Add the confirmation. Test the text of each action for a container and a virtual machine, with and without a live process count, for a temporary instance and one with saved memory. Test that focus starts on **Cancel**, that Escape cancels, that Enter confirms only on the confirm button, and that a double press sends one request.
+- [x] 2.3 Keep the dialog on one instance. Remove, rename, replace and change it while the dialog is open, lose the list, lose access, change the installation and hide the window. Verify that **Confirm** never becomes available again and that no request is sent.
+- [x] 2.4 Show progress and results. Test each result in decisions 4 and 5, one announcement for each step, the line on the Instances page after leaving, a change from another client during an action, and that a second action is not possible.
+- [x] 2.5 Add force as in decision 7. Test that it is offered only after a clean request ran out of time and a read shows the same instance running, that no other late failure in 1.6 offers it, that it needs its own confirmation, and each event that ends the offer.
+- [x] 2.6 Change the texts in decision 8, the README, the workspace guide and `docs/macus.md`. The guide explains the short gap in decision 2, what an unknown result means and how the actions look in the access history.
+- [x] 2.7 Add review scenarios with invented instances for each dialog, an action under way, each result and each reason for no action. Check them at 960 × 640 and 800 × 540 in both themes and with Increase Contrast.
 
 ## 3. Boundaries
 
-- [ ] 3.1 Extend the isolation check so that the Linux app and design review contain no state request. Verify that the shared crates have no Incus path in them, that no permission was added, and that the only new direct dependency is one already in the lock file.
-- [ ] 3.2 Verify that the live client still sends only joins, leaves and heartbeats, and that no code path outside a confirmation reaches the state request.
+- [x] 3.1 Extend the isolation check so that the Linux app and design review contain no state request. Verify that the shared crates have no Incus path in them, that no permission was added, and that the only new direct dependency is one already in the lock file.
+- [x] 3.2 Verify that the live client still sends only joins, leaves and heartbeats, and that no code path outside a confirmation reaches the state request.
 
 ## 4. Client checks, fixtures only
 
-- [ ] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Verify that the Linux app is unchanged for its user. Record revisions and results in `docs/macus.md` as fixture evidence.
+- [x] 4.1 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Verify that the Linux app is unchanged for its user. Record revisions and results in `docs/macus.md` as fixture evidence.
 
 ## 5. Packaged app and native window, without a real Macus
 
