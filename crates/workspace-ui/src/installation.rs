@@ -64,7 +64,7 @@ pub struct Installation {
 }
 
 impl Location {
-    fn stable(self) -> bool {
+    pub(crate) fn stable(self) -> bool {
         matches!(self, Self::System | Self::Account)
     }
 
@@ -89,7 +89,7 @@ impl Location {
     }
 
     /// Shown at the top of the overview. Stable copies need no warning.
-    fn warning(self) -> Option<&'static str> {
+    pub(crate) fn warning(self) -> Option<&'static str> {
         Some(match self {
             Self::System | Self::Account => return None,
             Self::NotBundled => {

@@ -19,12 +19,12 @@ This change covers tasks 4.1 to 4.3 of `add-first-run-onboarding` in Macus. Sect
 
 ## 3. Screens
 
-- [ ] 3.1 Add Welcome, the checks after Get Started and the review. Test every answer in design decision 4, that opening the window asks for nothing, that a refused location offers no button, a double press, an answer that arrives late, and an endpoint that appears meanwhile.
-- [ ] 3.2 Add Set Up and the progress view. Test that each press repeats the checks, that changed figures ask again, each state of a step, the download, the phases of the first boot, and that the bar never moves back and the time left never reaches zero while a step runs.
-- [ ] 3.3 Add failure, interruption, Try Again, Copy Diagnostics and the end. Test that nothing starts without a press, what is said about the download, Continue with and without an endpoint, and leaving when the app is connected and the runtime is ready.
-- [ ] 3.4 Test names and roles for assistive technology, tab order, focus after each change and the announcements.
-- [ ] 3.5 Add review scenarios with invented data for every screen. Check them at 960 × 640 and 800 × 540 in both themes.
-- [ ] 3.6 Update the README and the guides for the helper and Macus.
+- [x] 3.1 Add Welcome, the checks after Get Started and the review. Test every answer in design decision 4, that opening the window asks for nothing, that a refused location offers no button, a double press, an answer that arrives late, and an endpoint that appears meanwhile.
+- [x] 3.2 Add Set Up and the progress view. Test that each press repeats the checks, that changed figures ask again, each state of a step, the download, the phases of the first boot, and that the bar never moves back and the time left never reaches zero while a step runs.
+- [x] 3.3 Add failure, interruption, Try Again, Copy Diagnostics and the end. Test that nothing starts without a press, what is said about the download, Continue with and without an endpoint, and leaving when the app is connected and the runtime is ready.
+- [x] 3.4 Test names and roles for assistive technology, tab order, focus after each change and the announcements.
+- [x] 3.5 Add review scenarios with invented data for every screen. Check them at 960 × 640 and 800 × 540 in both themes.
+- [x] 3.6 Update the README and the guides for the helper and Macus.
 
 ## 4. Client checks, fixtures only
 

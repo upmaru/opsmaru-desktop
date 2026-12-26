@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) observes, and it can start, stop or restart an instance when you confirm. That part has been checked with synthetic data only. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) observes, and it can start, stop or restart an instance when you confirm. That part has been checked with synthetic data only. On a Mac without Macus, the app starts with [the first run](docs/overview.md#first-run), which can set it up. No real setup has been run from the app yet. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 
@@ -56,6 +56,8 @@ Compare the same workspace in both appearances without a running service.
 6. In **Live**, choose **Stop** or **Restart**, then **Cancel** or confirm. Nothing is contacted. The action stays under way until **Next scenario** ends it. Each confirmed action ends in another way: done, out of time with an offer to force, failed, unknown, refused and not sent. `sample-build` starts from saved memory, `sample-desktop` is temporary and the instance with the long name cannot be checked. The last four scenarios of an open instance have statuses that offer no action. See [start, stop and restart](docs/overview.md#start-stop-and-restart).
 
 Open **Omacus** in the toolbar for [Now](docs/overview.md#now-on-omacus), the only page of Omacus. **Next scenario** goes through every situation, from **Ready** to **NotChecked**, and ends with a long host ID. The hosts are invented and nothing on this computer is read. Make the window narrower than 640 px to fold the sidebar, if your window manager allows it. **Status** returns to Macus and its own scenario.
+
+Open **Setup** in the toolbar for [the first run](docs/overview.md#first-run). **Next scenario** goes through 23 situations, from **SetupWelcome** to **SetupReady**. The buttons work, but nothing is checked, downloaded or started. Some situations start on Welcome: choose **Get Started**, then **Set Up** if there is one.
 
 From **Status** in **Healthy**, open **Access history** for 50,000 synthetic requests in the shared table. Select a row, scroll down and type `sample` in the filter. Switch appearances and check that the selection, filter and visible rows stay in place. Try `POST` for 5,000 matches. **Next scenario** advances through catch-up, saved and live history. **Missing** simulates an unsafe history source and clears the table. See the [source labels and keyboard controls](docs/macus.md).
 

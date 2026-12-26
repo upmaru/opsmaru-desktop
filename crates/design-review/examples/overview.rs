@@ -6,6 +6,8 @@ mod actions;
 mod omacus;
 #[path = "../src/sample.rs"]
 mod sample;
+#[path = "../src/setup.rs"]
+mod setup;
 #[path = "../src/shell.rs"]
 mod shell;
 
@@ -572,6 +574,31 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// Every page of the first run, then the end of those that scroll.
+fn first_run(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use setup::Scene;
+    for (width, height) in SIZES {
+        for (name, scene, keys) in setup::SCENES {
+            let first = sample::sample(sample::Scenario::Missing);
+            let mut stage = Stage::open(text.clone(), (width, height), first, None);
+            let workspace = stage.workspace.clone();
+            stage
+                .app
+                .update_window(stage.window, |_, w, cx| {
+                    let host = setup::host(scene);
+                    workspace.update(cx, |view, cx| view.offer_setup(host, w, cx))
+                })
+                .unwrap();
+            stage.press(keys);
+            stage.save(out, &format!("{name}-{width}"));
+            if width == 800 && matches!(scene, Scene::Review | Scene::BootFailed) {
+                stage.press("end");
+                stage.save(out, &format!("{name}-end-{width}"));
+            }
+        }
+    }
+}
+
 /// Now in every situation, also in a narrow tile. The last keys show what does
 /// not fit there at first.
 fn now(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
@@ -596,8 +623,8 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Action`, `Shell` or a scenario of Macus. Everything without
-    // a name.
+    // `Omacus`, `Instance`, `Action`, `Shell`, `Setup` or a scenario of Macus.
+    // Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
@@ -612,6 +639,9 @@ fn main() {
     }
     if wanted("Shell") {
         shells(&out, &text);
+    }
+    if wanted("Setup") {
+        first_run(&out, &text);
     }
     use sample::Scenario::*;
     let states = sample::SCENARIOS

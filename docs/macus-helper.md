@@ -73,6 +73,8 @@ It creates missing folders of the state with mode 0700 and refuses links and fol
 | `Refused` | It ended without a progress file. The reason is the message after `Macus failed (…)` in its part of the log |
 | `Deadline` | It runs, but wrote no header within 30 seconds. It is left alone |
 
+**Screens.** `crates/desktop/src/setup.rs` gives the shared window functions for [the first run](overview.md#first-run). At launch it only reads. After **Get Started** it asks for the location, `Inspect` and `Plan`, each only if the one before allows setup. **Set Up** repeats all three and starts nothing if the plan is another one. **Try Again** repeats them too, but accepts a new plan, because a failed run changes it. The shared view knows no path, process or command to run.
+
 **Diagnostics.** `Setup::diagnostics` runs `runtime status --json` and returns a text with its known fields and the last 200 lines of `start.log`. The home folder becomes `~`, control characters are dropped, and values that look like secrets are masked by the rules for [command lines](macus.md). Nothing is sent.
 
 ## Enrollment token
@@ -127,6 +129,17 @@ On Apple Silicon, the locked workspace build (including the offline variant), fo
 On x86-64 Linux, CI run [50866797801](https://github.com/upmaru/opsmaru-desktop/actions/runs/50866797801) at `fc04a2c` passed the clean offline build, formatting, Clippy, workspace tests, isolation and candidate verification. The isolation check confirmed that neither the Linux desktop nor design review contains the helper diagnostic or the location probe.
 
 Not covered here: pixel-level review of the focus ring (the Kit theme enables it and the tests assert focus), real translocation and any inspection of a packaged pair or registered service. Product qualification remains task 3.1 of `check-macus-installation`.
+
+### First run verification
+
+**Fixtures and invented data only.** On 26 December 2026 the checks in the README passed on Apple Silicon for the change that added [the first run](overview.md#first-run).
+
+- The decoders use the examples recorded by Macus at `a370089`. The setup run uses temporary folders and a small program in place of the helper. One test ends the process that started it and finds setup still running.
+- The window tests supply every fact and reply themselves. They cover each answer, each end of a run, double presses, late replies, earlier runs, focus, tab order, names, roles and announcements.
+- Important safeguards of the run and the screens were undone one at a time, 58 in all. A test failed for each, except for a second guard against ending setup if the app's own thread fails.
+- All 96 pictures of the first run were looked at.
+
+Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured durations. They are sections 5 and 6 of `add-macus-first-run`.
 
 ### Packaged app check
 

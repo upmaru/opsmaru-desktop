@@ -31,7 +31,7 @@ fn request(selected: Option<&Path>, default: Option<&Path>) -> Option<workspace_
     }))
 }
 
-fn location(location: macus_helper::Location) -> Location {
+pub(crate) fn location(location: macus_helper::Location) -> Location {
     use macus_helper::{Folder, Location as L, Refusal::*};
     match location {
         L::Stable(Folder::System) => Location::System,

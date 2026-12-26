@@ -13,6 +13,7 @@ pub use installation::{Inspect, Installation, Location, Registration, Reply, Una
 mod navigation;
 mod now;
 mod panel;
+pub mod setup;
 pub mod theme;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
@@ -207,6 +208,8 @@ pub struct Workspace {
     check_focus: FocusHandle,
     /// Tells how long ago an agent started.
     clock: fn() -> std::time::SystemTime,
+    /// The first run, which takes the whole window while there is one.
+    setup: Option<Entity<setup::Setup>>,
 }
 
 impl Workspace {
@@ -247,6 +250,7 @@ impl Workspace {
             check: Default::default(),
             check_focus,
             clock: std::time::SystemTime::now,
+            setup: None,
         }
     }
 
@@ -304,6 +308,31 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Show the first run if there is something to set up or to know about a
+    /// setup. Only Macus has one, and it asks for nothing before the owner
+    /// presses a button.
+    pub fn offer_setup(&mut self, host: setup::Host, window: &mut Window, cx: &mut Context<Self>) {
+        let needed = host.standing.is_fresh() || host.standing.unfinished().is_some();
+        if !needed || self.observation.product() != Product::Macus {
+            return;
+        }
+        let setup = cx.new(|cx| setup::Setup::new(host, self.clock, window, cx));
+        cx.subscribe_in(&setup, window, |this, _, leave, window, cx| {
+            this.setup = None;
+            // Instances has the button that connects the app.
+            let page = match leave {
+                setup::Leave::Continue if this.pages().contains(&Page::Instances) => {
+                    Page::Instances
+                }
+                _ => home(this.observation.product()),
+            };
+            this.select(page, window, cx);
+        })
+        .detach();
+        self.setup = Some(setup);
+        cx.notify();
+    }
+
     // The Mac adapter can present saved history even without a live join.
     // Snapshot.access_history only describes the last verified scope.
     fn pages(&self) -> Vec<Page> {
@@ -345,6 +374,13 @@ impl Workspace {
     pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
         self.replace(update.observation, cx);
         self.detail = update.detail;
+        let health = self.observation.snapshot().map(|s| s.health);
+        if self.observation.connection() == Connection::Live
+            && health == Some(Health::Ready)
+            && let Some(setup) = &self.setup
+        {
+            setup.update(cx, |setup, cx| setup.connected(cx));
+        }
         if self.page == Page::Instances && self.visible {
             let connection = self.observation.connection();
             let state = update.instances.as_ref().map(|data| data.state);
@@ -505,9 +541,17 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        if let Some(setup) = &self.setup {
+            return div()
+                .size_full()
+                .bg(rgb(p.canvas))
+                .text_color(rgb(p.text))
+                .child(setup.clone())
+                .into_any_element();
+        }
         self.keep_focus(window, cx);
         self.follow_now(cx);
-        let p = palette(cx);
         let status = panel::Status::new(&self.observation, p);
         let connection = self.observation.connection();
         // Without access, the announcement is all that the page shows.
@@ -656,6 +700,7 @@ impl Render for Workspace {
                             .children(content),
                     ),
             )
+            .into_any_element()
     }
 }
 

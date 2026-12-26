@@ -41,7 +41,8 @@ impl Setup {
         (selected? == home.join(DEFAULT_STATE)).then_some(Self { home })
     }
 
-    pub(crate) fn state(&self) -> PathBuf {
+    /// The state that is set up.
+    pub fn state(&self) -> PathBuf {
         self.home.join(DEFAULT_STATE)
     }
 

@@ -160,6 +160,7 @@ async fn one_click_enrolls_once_and_lists_instances() {
         ws.silent().await;
         assert!(helper.calls().is_empty());
         assert!(!home.account.folder().exists());
+        assert!(!client.enrolled());
 
         client.connect();
         client.connect();
@@ -189,6 +190,7 @@ async fn one_click_enrolls_once_and_lists_instances() {
 
         let (mut ws, certificate) = admit_with_certificate(&peer).await;
         assert_eq!(certificate, Some(identity.fingerprint()));
+        assert!(client.enrolled());
         answer(&mut ws, "list").await;
         // The planned reconnect never looks like a lost connection, and the
         // owner sees only progress until the list arrives.

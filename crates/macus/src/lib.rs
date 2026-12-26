@@ -33,6 +33,10 @@ use shell::Shells;
 pub use shell::{Content, INPUT_LIMIT, Shell, Untaken};
 use std::{
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -98,6 +102,7 @@ pub struct Client(
     signal::Sender<Interest>,
     Option<PathBuf>,
     async_channel::Receiver<Actions>,
+    Arc<AtomicBool>,
 );
 impl Client {
     /// The state directory this observer selected, if the selection is
@@ -105,6 +110,11 @@ impl Client {
     /// from the displayed installation name.
     pub fn selection(&self) -> Option<&std::path::Path> {
         self.1.as_deref()
+    }
+    /// Whether the last connection was made with this app's own certificate,
+    /// so the owner has connected it to workloads before.
+    pub fn enrolled(&self) -> bool {
+        self.3.load(Ordering::Relaxed)
     }
     /// What to show until the first update arrives. Nothing is known yet.
     pub fn observation(&self) -> Observation {
@@ -221,6 +231,8 @@ fn launch(
     let (out, updates) = async_channel::bounded(1);
     let (acted, actions) = async_channel::bounded(1);
     let selected = selection.as_ref().ok().cloned();
+    let enrolled = Arc::new(AtomicBool::new(false));
+    let known = enrolled.clone();
     std::thread::spawn(move || {
         let Ok(state) = selection else {
             let mut obs = Observation::new(Product::Macus, INVALID);
@@ -236,6 +248,7 @@ fn launch(
             return;
         };
         let mut driver = Driver::new(state, out, acted, store, tokens);
+        driver.enrolled = known;
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -252,7 +265,7 @@ fn launch(
             while driver.tasks.join_next().await.is_some() {}
         });
     });
-    (Client(tx, selected, actions), updates)
+    (Client(tx, selected, actions, enrolled), updates)
 }
 
 struct Driver {
@@ -272,6 +285,8 @@ struct Driver {
     endpoint: Option<Endpoint>,
     /// What this connection was made with: this app's certificate, or why not.
     presented: Result<(), Refusal>,
+    /// Tells the client whether there is one.
+    enrolled: Arc<AtomicBool>,
     /// The last request to connect that was seen.
     asked: u64,
     attempt: Option<Attempt>,
@@ -331,6 +346,7 @@ impl Driver {
             tokens,
             endpoint: None,
             presented: Err(Refusal::Missing),
+            enrolled: Arc::default(),
             asked: 0,
             attempt: None,
             desk: Desk::new(acted),
@@ -446,6 +462,8 @@ impl Driver {
     fn identity(&mut self) -> Option<Identity> {
         let identity = self.store.load();
         self.presented = identity.as_ref().map(|_| ()).map_err(|why| *why);
+        self.enrolled
+            .store(self.presented.is_ok(), Ordering::Relaxed);
         if self.presented.is_err() {
             self.verifying = None;
             self.lose_access();

@@ -36,6 +36,8 @@ extra!(
     ClockAlert,
     // Now
     Activity,
+    // A step of setup that has not begun
+    Circle,
 );
 
 /// The Upmaru mark, by its path in `assets`. Drawn by `mark.rs`.
