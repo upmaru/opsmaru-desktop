@@ -806,7 +806,7 @@ fn nothing_sent_leaves_the_form_as_it_was(cx: &mut TestAppContext) {
         ),
     ] {
         let shown = page.click("create-send");
-        assert_eq!(page.orders(), [own.clone()]);
+        assert_eq!(page.orders(), std::slice::from_ref(&own));
         assert!(said(&shown).contains("Creating mine. The app is checking Macus once more."));
         let shown = page.finish(outcome);
         assert!(page.has("create-page") && page.has("creation-line"));

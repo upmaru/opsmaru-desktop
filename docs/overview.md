@@ -165,7 +165,7 @@ The list itself changes nothing. Open an instance to [start, stop or restart it]
 
 ### Create an instance
 
-**Create instance** stands above the list, and in the middle of an empty page. It opens a form in place of the list. The form is the question: it shows everything that will happen, and only **Create and start** sends it.
+**Create instance** stands above the list, or below **No instances** on an empty page. It opens a form in place of the list. The form is the question: it shows everything that will happen, and only **Create and start** sends it.
 
 | Line | What it says |
 | --- | --- |
