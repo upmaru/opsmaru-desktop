@@ -250,7 +250,7 @@ impl<'a> Page<'a> {
         self.w
             .update(|w, cx| input.update(cx, |input, cx| input.focus(w, cx)));
         tree(self.w);
-        self.keys("cmd-a backspace");
+        self.keys("secondary-a backspace");
         if !name.is_empty() {
             self.w.simulate_input(name);
         }
@@ -738,6 +738,34 @@ fn a_double_click_sends_once(cx: &mut TestAppContext) {
     assert!(page.show().contains("5 GiB of disk."));
     assert_eq!(page.calls(), [Call::Create(1, debian())]);
     assert_eq!(said(&shown), "");
+}
+
+#[gpui_kit::test]
+fn a_click_without_an_answer_shows_once_there_is_one(cx: &mut TestAppContext) {
+    let mut page = Page::form(cx, facts());
+    page.product.borrow_mut().slow = true;
+    page.click("create-send");
+    assert_eq!(page.orders(), [debian()]);
+    // The owner leaves and opens the form again before the product answers.
+    page.click("back-to-instances");
+    page.click("create-instance");
+    let shown = page.change(|product| {
+        let list = product.roster.snapshot();
+        product.state.open(1);
+        product.state.checked(Some(facts()));
+        let ticket = product.state.form.as_ref().unwrap().ticket;
+        assert!(product.state.send(ticket, debian(), &list));
+        product.state.advance(CreationStage::Creating);
+        product.state.open(2);
+        product.state.checked(Some(facts()));
+    });
+    assert!(said(&shown).contains("Macus is creating debian."));
+    page.click("create-cancel");
+    assert!(page.has("creation-line"));
+    let shown = page.finish(CreationOutcome::Unknown);
+    assert!(said(&shown).contains("It is not known whether debian was created"));
+    assert!(page.has("creation-line") && page.has("creation-dismiss"));
+    assert_eq!(page.orders(), []);
 }
 
 #[gpui_kit::test]

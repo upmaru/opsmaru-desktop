@@ -216,7 +216,7 @@ A server test with fixtures should pin the first three, so that a later change t
 
 **Separately, agents.** An approved source for agents needs its own plan in Macus: a stored setting that the owner turns on, shown where agents get their access, off by default. This change neither needs nor contains it.
 
-**Access history.** A creation shows as reads, one `POST /1.0/instances` with 202, one event stream and one or more waits, all with the app's certificate. The history holds no request body, so **it does not show the name or the image** of the new instance.
+**Access history.** A creation shows as reads, one `POST /1.0/instances` with 202, one event stream and one or more waits, all with the app's certificate. The history holds no request body, so no row shows the image. The name of the new instance is in the paths of the reads.
 
 ## Risks
 

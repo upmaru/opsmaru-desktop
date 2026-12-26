@@ -229,7 +229,7 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and real
 
 **A lost answer** is never followed by a second request. The app reads the running operations, then the instance, and once more after 15 seconds. The mark decides whether this request made it. If no answer comes for 10 minutes, or access is lost, the result is unknown.
 
-**In the access history** a creation shows with the certificate of this app: a few reads, one `POST /1.0/instances` with status 202, one `GET /1.0/events` and one or more `GET /1.0/operations/ID/wait`. The history holds no request body, so **it does not show the name or the image**.
+**In the access history** a creation shows with the certificate of this app: a few reads, one `POST /1.0/instances` with status 202, one `GET /1.0/events` and one or more `GET /1.0/operations/ID/wait`. The history holds no request body, so **no row shows the image**. **The name is in the paths of the reads**, `GET /1.0/instances/NAME`, before the request and after a lost answer. Do not put a secret into a name.
 
 **Agents** get nothing new. An agent that may make changes can use an image that Macus already holds. So after a creation here it can make more instances from that image for as long as Incus keeps it. By default that is until nobody has used the image for 10 days.
 

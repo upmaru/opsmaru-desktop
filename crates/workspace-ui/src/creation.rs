@@ -682,8 +682,10 @@ impl Workspace {
             name: input.clone(),
         };
         self.creation.form = Some(form);
-        // The result stood next to the button, and the owner went on.
-        if !self.creation.state.is_running() {
+        // The result stood next to the button, and the owner went on. A click
+        // without an answer yet has no result.
+        let run = self.creation.state.run.as_ref();
+        if run.is_some_and(|run| run.outcome.is_some()) {
             self.creation.read = true;
         }
         self.scroll.set_offset(Default::default());
