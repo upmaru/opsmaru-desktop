@@ -70,7 +70,7 @@ Ready SHALL have a tab for Claude Code, Codex and other MCP clients, each with o
 
 #### Scenario: Token expired or revoked
 
-- **WHEN** the agent's token expired, was revoked or is missing from its file
+- **WHEN** no token of the agent works any more
 - **THEN** the page says that access has ended, and **Copy** issues a new token that can only look unless the owner allows changes again
 
 #### Scenario: Issuing fails
@@ -95,7 +95,13 @@ Ready SHALL have a switch **Allow changes** for each agent, off by default, with
 #### Scenario: Both tokens work
 
 - **WHEN** Macus issued the new token but could not revoke the earlier one
-- **THEN** the page says that an earlier token still works, and **Try Again** replaces both
+- **THEN** the page says that an earlier token still works and what it allows, and **Try Again** replaces both
+
+#### Scenario: A token that works outside the file
+
+- **WHEN** the agent's file holds no token that works, but Macus lists another one that does
+- **THEN** the page says that the agent cannot connect and that an earlier token still works, with what it allows, and offers **Remove Access**
+- **AND** **Copy** issues a new token, after which the earlier one no longer works
 
 #### Scenario: Access unknown
 
@@ -109,7 +115,7 @@ Ready SHALL have a switch **Allow changes** for each agent, off by default, with
 
 ### Requirement: Remove the access of an agent
 
-While an agent has access, Ready SHALL offer **Remove Access**, which revokes its token. It SHALL say that the agent has no access only after Macus reported it.
+While any token of an agent works, Ready SHALL offer **Remove Access**, which revokes all of them. It SHALL say that the agent has no access only after Macus reported it.
 
 #### Scenario: Remove
 

@@ -89,18 +89,19 @@ From the list and the time:
 | --- | --- |
 | None | No access yet |
 | One that works, and the file holds it | Has access: look only or changes allowed, and until when |
-| The file holds one that works, and another works too | As above, with a warning that an earlier token still works, and **Try Again** |
-| None that both works and is in the file | Access has ended |
+| The file holds one that works, and another works too | As above, with a warning that an earlier token still works and what it allows, and **Try Again** |
+| At least one works, and the file holds none of them | The agent cannot connect, with a warning that an earlier token still works and what it allows |
+| None works | Access has ended |
 
-A token works if its state is `active` and it has not expired.
+A token works if its state is `active` and it has not expired. A token that works is never left out, because someone could still use a copy of it. If more than one such token is left, the warning names the wider access.
 
-**The switch** shows the access of the token in the file. Without access it shows the owner's choice for the next token, off at first, and changing it runs nothing. With access, changing it asks Macus for a new token and shows the new access only after Macus reported it. After access has ended, the switch is off again, so a renewal never keeps the wider access unnoticed.
+**The switch** shows the access of the token in the file. Without such a token it shows the owner's choice for the next one, off at first, and changing it runs nothing. With one, changing it asks Macus for a new token and shows the new access only after Macus reported it. After access has ended, the switch is off again, so a renewal never keeps the wider access unnoticed.
 
-**Copy** first asks for the list. If the agent has access, it copies the command and changes nothing, even if that access is not the one on the page. The page then shows the access that the agent has, and says so. Otherwise it adds the agent with the access on the page, and copies the command after Macus reported the token.
+**Copy** first asks for the list. If the file holds a token that works, it copies the command and changes nothing, even if that access is not the one on the page. The page then shows the access that the agent has, and says so. Otherwise it adds the agent with the access on the page, which also revokes any earlier token, and copies the command after Macus reported the new one.
 
 **Try Again** after an unfinished replacement adds the agent once more with the access of the token in the file.
 
-**Remove Access** needs no confirmation: Copy gives access again, and an agent that is set up then works as before. The button is there only while the agent has access.
+**Remove Access** needs no confirmation: Copy gives access again, and an agent that is set up then works as before. The button is there as long as any token of the agent works, also if its file does not hold it.
 
 After a failed Add or Remove the app asks for the list and shows what holds now, with the reason. If the list fails too, the page shows neither access nor command until **Try Again** succeeds.
 

@@ -4,7 +4,7 @@ This change covers task 4.4 of `add-first-run-onboarding` in Macus, without the 
 
 ## 1. Requests
 
-- [ ] 1.1 Add the plain types for an agent, its access and its tokens to `crates/observation`. Test every row of design decision 4 with tokens that work, expired, were revoked, are not in the file and are there twice.
+- [ ] 1.1 Add the plain types for an agent, its access and its tokens to `crates/observation`. Test every row of design decision 4 with tokens that work, expired, were revoked, are not in the file and are there twice, and that no token that works is left out.
 - [ ] 1.2 Decode the replies of `mcp client add`, `list` and `remove`. Test another agent, state, access or bridge command, scopes that are missing, repeated or more than allowed, entries of other clients, a repeated key, an older helper and server, each error code, and that no token ID or text of a reply appears in debug output.
 - [ ] 1.3 Send the three requests through the existing runner. With a recording program, verify the exact arguments for the default and another state, the deadlines, a request beside other work, cancellation, and refusal outside a bundle.
 - [ ] 1.4 Write the command for each agent. Compare the words with examples from Macus. Run a shell on paths with spaces, quotes, `$` and non-ASCII letters, and verify that it reads the same words. Verify that a control or invisible character gives no command.
