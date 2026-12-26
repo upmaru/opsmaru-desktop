@@ -87,6 +87,14 @@ int main(int argc, char **argv) {
         wait_for("release");
         return 0;
     }
+    // Like a change that must not stop halfway: "finished" shows that it did not.
+    if (!strcmp(action, "change")) {
+        FILE *begun = fopen("begun", "w");
+        fclose(begun);
+        wait_for("release");
+        FILE *done = fopen("finished", "w");
+        fclose(done);
+    }
     if (!strcmp(action, "refuse")) {
         append(stderr, "response");
         return 1;

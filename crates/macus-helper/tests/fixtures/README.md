@@ -10,6 +10,7 @@ These synthetic examples match [Macus at 80dc95b](https://github.com/upmaru/macu
 | `token-issued.json`, `token-revoked.json` | `issueTrustToken` and `revokeTrustToken` in `ServerAdministration.swift` and `clientFingerprintIssuesATokenBoundToThePublishedEndpoint` in `TrustTokenTests.swift` at [Macus 8884857](https://github.com/upmaru/macus/tree/8884857303b601d0abd5e942d62a3a5cd2236f6c). The replies never contain the token |
 | `plan-*.json`, `progress-*.jsonl` | Unchanged copies of [`Integration/fixtures/setup`](https://github.com/upmaru/macus/tree/a3700893a4a1/Integration/fixtures/setup), which `SetupProgressTests.swift` compares with the output of Macus |
 | `status.json` | `GatewayFixtures.swift` and `PresentationTests.swift` at [Macus a370089](https://github.com/upmaru/macus/tree/a3700893a4a1/Tests/MacusTests), with a failed runtime |
+| `agent-added-*.json`, `agents-listed.json`, `agent-removed.json` | `MCPClientCommand` in `MCPClients.swift` and `MCPClientTests.swift` at [Macus 952cd0a](https://github.com/upmaru/macus/tree/952cd0a), written by hand with sorted keys and escaped slashes. `codex` in the list has an earlier token that was not revoked. The replies never contain a token |
 | Error envelopes constructed in the protocol tests | `RuntimeError.Code`, `emit` and `emitInterrupted` in Macus, checked against `StartReportTests.swift` |
 
 Keep the command vectors and expected results in `src/protocol/tests.rs` in sync with these fixtures on a pin update. Real product assembly is a separate check.

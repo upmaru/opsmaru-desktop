@@ -9,6 +9,7 @@ use std::{
 mod actions;
 mod agents;
 mod instances;
+pub mod pairing;
 mod reading;
 mod redaction;
 pub mod setup;

@@ -2,7 +2,11 @@
 //! command, path or credential escapes the decoder. Neither does its diagnostic
 //! text, except the reason why setup cannot work, which is display text.
 use crate::{Status, plan};
-use observation::{Message, setup::Plan};
+use observation::{
+    Message,
+    pairing::{Agent, Grant, Grants},
+    setup::Plan,
+};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::{
@@ -150,12 +154,12 @@ impl Token {
     }
 }
 
-fn hex(text: &str, length: usize) -> bool {
+pub(crate) fn hex(text: &str, length: usize) -> bool {
     text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// An absolute path that means the same to the helper as to this app.
-fn plain(path: &Path) -> bool {
+pub(crate) fn plain(path: &Path) -> bool {
     path.is_absolute()
         && path
             .to_str()
@@ -183,6 +187,17 @@ pub enum Outcome {
         id: String,
     },
     Revoked,
+    /// What the agents may do.
+    Agents(Grants),
+    /// This token is in the agent's file and replaced every earlier one.
+    Added {
+        agent: Agent,
+        grant: Grant,
+    },
+    /// The agent has no token any more.
+    Withdrawn {
+        agent: Agent,
+    },
 }
 
 /// A snapshot of the installation that registered the default state's
@@ -234,7 +249,7 @@ impl fmt::Debug for Executable {
 /// Characters that display as nothing or reorder text, so a displayed path
 /// could look like another one: the Unicode format category (Cf), line and
 /// paragraph separators, and the other default-ignorable code points.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     matches!(c,
         '\u{00AD}' | '\u{034F}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}'
         | '\u{070F}' | '\u{0890}'..='\u{0891}' | '\u{08E2}' | '\u{115F}'..='\u{1160}'
@@ -329,7 +344,7 @@ pub fn decode(
 }
 
 /// The only object a finished helper may answer with, or its failure.
-fn reply(exit: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
+pub(crate) fn reply(exit: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
     // Output on both streams makes the result ambiguous.
     match exit {
         Some(0) if stderr.is_empty() => object(stdout),
@@ -369,7 +384,7 @@ const UNFIT: &[Failure] = &[
     Failure::Interrupted,
 ];
 
-fn includes(body: &Value, keys: &[&str]) -> bool {
+pub(crate) fn includes(body: &Value, keys: &[&str]) -> bool {
     keys.iter().any(|key| body.get(key).is_some())
 }
 

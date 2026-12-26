@@ -129,6 +129,14 @@ for crate in ("observation", "workspace-ui", "design-review"):
 for marker in (b"--progress-file", b"setup/start.log", b"setup/progress.jsonl"):
     if marker in review or (marker in production and not mac):
         raise SystemExit(f"Setup in wrong binary: {marker!r}")
+# Only the Mac desktop can give an agent access, through its own helper.
+marker = b"--allow-changes"
+if marker in review or (marker in production and not mac):
+    raise SystemExit("Access for agents in wrong binary")
+for source in (root / "crates").glob("*/src/**/*.rs"):
+    if source.relative_to(root / "crates").parts[0] != "macus-helper" and any(
+            name in source.read_text() for name in ("--allow-changes", "incus.exec")):
+        raise SystemExit(f"Access for agents named in {source}")
 # Setup is followed through its file. Nothing opens the sockets that Macus keeps
 # to itself, and the shared crates know no file of its state.
 for source in (root / "crates").glob("*/src/**/*.rs"):

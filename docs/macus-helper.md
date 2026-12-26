@@ -10,7 +10,7 @@ The desktop handles this option before creating GPUI, the menu or the observer. 
 
 ## Internal operations
 
-The macOS desktop is the only consumer of `macus-helper`. There are no removal buttons or CLI forwarding options. A caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. [Setup](#setup) is not one of these requests, because it outlives the app. Removal, inspection, the plan and the status require the account default `~/.tama/incus-mac`. The two [token requests](#enrollment-token) use `Operation::token` and take any absolute state directory.
+The macOS desktop is the only consumer of `macus-helper`. There are no removal buttons or CLI forwarding options. A caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. [Setup](#setup) is not one of these requests, because it outlives the app. Removal, inspection, the plan and the status require the account default `~/.tama/incus-mac`. The two [token requests](#enrollment-token) use `Operation::token` and the three [agent requests](#access-for-agents) use `Operation::agent`. Both take any absolute state directory.
 
 | Request | Fixed arguments | Deadline | Success |
 | --- | --- | --- | --- |
@@ -22,6 +22,9 @@ The macOS desktop is the only consumer of `macus-helper`. There are no removal b
 | Status | `runtime status --json` | 15 s | State, last error and readiness, for diagnostics |
 | Issue | `--state-dir STATE server trust token issue --name Macus.app --client-fingerprint SHA256 --expires-in 5m --output FILE --json` | 15 s | The token's ID. The token itself is only in the file |
 | Revoke | `--state-dir STATE server trust token revoke ID --json` | 15 s | Revoked |
+| List agents | `--state-dir STATE mcp client list --json` | 40 s | The access of the three agents |
+| Add an agent | `--state-dir STATE mcp client add NAME [--allow-changes] --json` | 75 s | The new access. The token itself is only in the agent's file |
+| Remove an agent | `--state-dir STATE mcp client remove NAME --json` | 45 s | Removed |
 
 The running executable must resolve to `<name>.app/Contents/MacOS/Macus`. Open the sibling `Helpers/macus` without following any links. Require a singly linked executable owned by root or the user without set-id or group/other write permissions. Darwin starts it suspended. Its kernel-reported path, mapped device and inode and reopened identity must agree with the pinned file before resume. Failure terminates the suspended child. Product signing and verification remain responsible for the authenticity of files already in the bundle.
 
@@ -83,11 +86,29 @@ It creates missing folders of the state with mode 0700 and refuses links and fol
 
 The state directory, fingerprint, token ID and output file are checked before launch. The reply must name the same state directory, and for a new token the same output file and fingerprint and only the `incus` scope. An ID in a refused reply is not used, not even to revoke, and that token expires after five minutes. An older helper rejects the option or answers without these fields, which the app reports as a helper that needs an update. Token requests can run beside another operation.
 
+## Access for agents
+
+`AgentRequest` lists, adds and removes the access of the owner's own agents, such as Claude Code. Macus calls them [agent clients](https://github.com/upmaru/macus/blob/952cd0a/docs/mcp.md#with-the-bridge). No screen uses these requests yet.
+
+**What can be asked for.** There are three agents with fixed names: `claude`, `codex` and `other`. There are two accesses: look only, with the scopes `runtime.read` and `incus.read`, and changes, with `incus.write` and `incus.exec` as well. A caller chooses one of each and cannot pass a name, scope, expiry or path as text.
+
+**What counts as a reply.** The reply of `add` must name the agent, its token file in the observed state, the bridge command that the app expects, a token that works and exactly the scopes asked for. Entries of `list` are checked in the same way, except the command. Entries with other names belong to the owner's own use of `macus` and are ignored. Token IDs are checked and dropped. No text of a reply leaves the decoder.
+
+**What an agent has.** `observation::pairing::Grants` says how each agent stands at a given time. A token works if its state is `active` and it has not expired. The access of an agent is that of the token in its file. If another token still works, for example because Macus could not revoke it, that is reported too, with the wider access if there are several.
+
+**Failures.** `InvalidRequest` means a helper from before this feature, and `NotFound` after `add` or `list` a server from before it. `add` can fail with the same codes before and after the new token is in the file, so ask for the list after any failure.
+
+**Cancellation.** `add` replaces a token in steps, and stopping it halfway can leave two that work. An `add` or `remove` that was started therefore goes on to its end when the handle is cancelled or dropped, and only its answer is lost. The deadlines are longer than Macus's own limits for the same reason. Reading the list stops at once.
+
+`agent_command` returns the command that connects an agent, for the owner to paste. It names the helper by its full path and the token by its file, puts words with other characters than letters, digits and `/ . _ : -` in single quotes, and refuses a path with control or invisible characters. It runs nothing. The agent keeps that path, so a caller must first check that the app is in an Applications folder.
+
+These are fixture checks against the source of Macus `952cd0a`. Nothing was run against a real Macus, Claude Code or Codex.
+
 ## Results and cancellation
 
 Only a matching exit-0 object on stdout with an empty stderr can succeed. A failure must have empty stdout and one error envelope on stderr. Exit 1 accepts `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io` or `invalid_request`. Exit 2 accepts only `invalid_request` and exit 130 only `interrupted`. Unexpected signals, invalid UTF-8, repeated keys, mixed replies and state mismatches fail the protocol. The adapter returns typed facts. No raw message, path or suggested command is logged, displayed or run, except the reason of a plan as described above.
 
-A worker drains both streams fairly with 1 MiB per stream. Each handle has a single result and a one-slot progress queue with coalesced line counts. Await `finish` off the rendering path. Cancel or drop the handle when its context ends. Overlap returns Busy. Cancellation suppresses queued results and progress. Deadline, cancellation and stream overflow stop the direct child, with up to five seconds before forced termination and reaping. Descendants holding a pipe get at most five seconds of drain time after direct exit. Independent services receive no signals. Reobserve before offering another action. A cancellation cannot undo completed changes.
+A worker drains both streams fairly with 1 MiB per stream. Each handle has a single result and a one-slot progress queue with coalesced line counts. Await `finish` off the rendering path. Cancel or drop the handle when its context ends. A [change for an agent](#access-for-agents) goes on without it. Overlap returns Busy. Cancellation suppresses queued results and progress. Deadline, cancellation and stream overflow stop the direct child, with up to five seconds before forced termination and reaping. Descendants holding a pipe get at most five seconds of drain time after direct exit. Independent services receive no signals. Reobserve before offering another action. A cancellation cannot undo completed changes.
 
 ## Verification
 
