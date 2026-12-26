@@ -38,14 +38,16 @@ What was checked is [recorded](../../../docs/macus.md#shell-connection).
 
 ## 4. Terminal tab
 
-- [ ] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. Test the top row at 800 × 540 with the controls of every change for agents or for start, stop and restart whose code has merged.
-- [ ] 4.2 Add the user field, **Open shell**, the state line and every state in decisions 6 and 8. Test valid and invalid names, text, focus, accessible names and one announcement for each state, and that a double-click on the button opens one shell.
-- [ ] 4.3 Add leaving, hiding and quitting as in decision 7. Test every row with and without typed input, both answers, Escape, the menu text, and that a shell the server has already ended needs no question.
-- [ ] 4.4 Connect the parts in the macOS app. Update the README, workspace guide and `docs/macus.md` with how a shell opens and ends, what it can change, what Macus records, the time limit and the keys. Name the licenses a product must ship in `docs/candidates.md`.
+What was checked is [recorded](../../../docs/macus.md#terminal-tab).
+
+- [x] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. Test the top row at 800 × 540 with the controls of every change for agents or for start, stop and restart whose code has merged.
+- [x] 4.2 Add the user field, **Open shell**, the state line and every state in decisions 6 and 8. Test valid and invalid names, text, focus, accessible names and one announcement for each state, and that a double-click on the button opens one shell.
+- [x] 4.3 Add leaving, hiding and quitting as in decision 7. Test every row with and without typed input, both answers, Escape, the menu text, and that a shell the server has already ended needs no question.
+- [x] 4.4 Connect the parts in the macOS app. Update the README, workspace guide and `docs/macus.md` with how a shell opens and ends, what it can change, what Macus records, the time limit and the keys. Name the licenses a product must ship in `docs/candidates.md`.
 
 ## 5. Boundaries
 
-- [ ] 5.1 Extend the isolation check. The Linux app has no engine, neither `crates/ghostty-vt` nor its library, and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
+- [x] 5.1 Extend the isolation check. The Linux app has no engine and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
 - [ ] 5.2 Review every fixture, screenshot and record for content from a real instance before each pull request. Record how each fixture was written.
 
 ## 6. Client checks, fixtures only
@@ -72,14 +74,14 @@ Use a temporary home, an isolated state directory and instances the test creates
 
 ## 9. The engine, before sections 6 to 8
 
-This switches the merged component to `libghostty-vt` as in [decision 2](design.md#2-the-terminal-engine). Sections 4 and 5 can go on meanwhile. 9.2 to 9.4 are one pull request, 9.5 to 9.9 another. [The engine document](engine.md) has the versions, digests, options and the change to each test.
+This switches the merged component to `libghostty-vt` as in [decision 2](design.md#2-the-terminal-engine). 9.2 to 9.4 are one pull request, 9.5 to 9.9 another. [The engine document](engine.md) has the versions, digests, options and the change to each test.
 
 - [x] 9.1 Get the owner's OK for [the downloads](engine.md#downloads). Nothing is fetched before that. The owner approved exactly these files on 26 December 2026.
 - [ ] 9.2 Add the script that fetches and builds the library. Test it with small invented files: a wrong digest, a wrong size, a cut file and an archive with a path outside its directory are refused before anything is unpacked, and building never uses the network. Check the signatures of the real files once and record it.
 - [ ] 9.3 Add `crates/ghostty-vt`. Compare the size and offsets of every declared type with the library's own list. Verify that its build script downloads nothing, runs no compiler, and stops with a clear text when the library is missing or has another digest.
 - [ ] 9.4 Build the library in the three native CI jobs, on Apple Silicon, x86-64 Linux and ARM64 Linux, and add the crate to the isolation check. Record the build time, the size of the library and the libraries it needs on each platform.
 - [ ] 9.5 Write the new guard and test it without the engine. Every sequence on the list arrives whole and in order wherever the input is cut. Every other one, and an unfinished one, does not arrive. Test each question that the engine would answer by itself.
-- [ ] 9.6 Switch `engine.rs`, `guard.rs` and `colors.rs`. Keep the names and types that other crates use. Verify that the view, keyboard, paste, connection and design review need no change, that `paste.rs` and its tests are unchanged, and that every test passes with only the changes listed in the engine document. In the same pull request, replace the license texts, their list in `docs/candidates.md` and the engine in the isolation check.
+- [ ] 9.6 Switch `engine.rs`, `guard.rs` and `colors.rs`. Keep the names and types that other crates use. Verify that the view, keyboard, paste, connection and design review need no change, that `paste.rs` and its tests are unchanged, and that every test passes with only the changes listed in the engine document. In the same pull request, replace the license texts, their list in `docs/candidates.md` and the engine in the isolation check. Verify that the Linux app links neither `crates/ghostty-vt` nor its library.
 - [ ] 9.7 Show the limits again: a full scrollback, plain and at its worst, endless zero-width characters, and unfinished and very long sequences. Count the engine's memory too, which Rust's allocator does not see.
 - [ ] 9.8 Show the safety again: the clipboard, titles, links, notifications, every fixed answer, random bytes over a longer time, resizing during output, and no content in output, errors or files.
 - [ ] 9.9 Repeat the speed test with 100 MB and 1,000 MB on the Mac that measured the prototype. Verify that UI updates stay under 16 ms and memory stops growing, with the safety checks on. Measure without them too, and ask the owner only if the checked build misses the limits.

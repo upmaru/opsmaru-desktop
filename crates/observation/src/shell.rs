@@ -101,11 +101,17 @@ impl Roster {
         if !self.is_current() {
             return Err(NoShell::NotCurrent);
         }
-        let instance = self.get(key).ok_or(NoShell::Gone)?;
-        match instance.status.as_str() {
+        NoShell::status(&self.get(key).ok_or(NoShell::Gone)?.status)
+    }
+}
+
+impl NoShell {
+    /// Whether a shell can open in an instance with this current status.
+    pub fn status(status: &str) -> Result<(), Self> {
+        match status {
             "Running" | "Ready" => Ok(()),
-            "Frozen" => Err(NoShell::Paused),
-            _ => Err(NoShell::NotRunning),
+            "Frozen" => Err(Self::Paused),
+            _ => Err(Self::NotRunning),
         }
     }
 }

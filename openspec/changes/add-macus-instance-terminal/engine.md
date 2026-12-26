@@ -171,7 +171,7 @@ The themes, the palette and the contrast tests stay. The file loses the engine's
 
 ### The paste check
 
-[#70](https://github.com/upmaru/opsmaru-desktop/pull/70) extends which marks count as hidden in the question before a paste, and lets an emoji keep the mark that gives it its color. `paste.rs` does not know the engine. **The switch keeps that file and its tests as they are**, and does not use the library's own check for pastes. Only the mode for bracketed paste comes from the engine.
+[#70](https://github.com/upmaru/opsmaru-desktop/pull/70) extended which marks count as hidden in the question before a paste, and an emoji keeps the mark that gives it its color. `paste.rs` does not know the engine. **The switch keeps that file and its tests as they are**, and does not use the library's own check for pastes. Only the mode for bracketed paste comes from the engine.
 
 ## Seen differences
 
@@ -225,11 +225,11 @@ So the engine does not limit the choice. Open is what we want:
 
 | Step | Touches | Meets |
 | --- | --- | --- |
-| 1. This plan | This change only | #70 in the task list. Whoever is second merges `develop` in. |
-| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | #70 in the isolation check. Whoever is second merges `develop` in. |
-| 3. The switch, one pull request | `engine.rs`, `guard.rs`, `colors.rs`, their tests, `Cargo.toml`, the lock file, the isolation check, the license list in `docs/candidates.md` | It starts after #70. Nobody else should change these files meanwhile. |
+| 1. This plan | This change only | Nothing open |
+| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | Pull requests of the first-run setup in the isolation check and the lock file. Whoever is second merges `develop` in. |
+| 3. The switch, one pull request | `engine.rs`, `guard.rs`, `colors.rs`, their tests, `Cargo.toml`, the lock file, the isolation check, the license list in `docs/candidates.md` | It starts after step 2. Nobody else should change these files meanwhile. |
 | 4. The results | `docs/macus.md` | Nothing |
 
-With #70 the Mac app ships the present engine. It adds `Alacritty-LICENSE.txt`, a row for it in `docs/candidates.md`, and a check that only the Mac links `alacritty_terminal`. The switch replaces all three in the same pull request, so that the list always names the engine that is linked: the texts in `crates/ghostty-vt/licenses`, for macOS only, and the same check for the new engine.
+The Mac app links the present engine since #70. That added `Alacritty-LICENSE.txt`, a row for it in `docs/candidates.md`, and a check that only the Mac links `alacritty_terminal`. The switch replaces all three in the same pull request, so that the list always names the engine that is linked: the texts in `crates/ghostty-vt/licenses`, for macOS only, and the same check for the new engine.
 
-There is no separate step that hides the engine behind an interface, because only those three files and their tests know it today. The names and types that other crates use from `terminal` stay the same, so the connection, the tab and design review do not change. Section 4 can go on at any time, before or after the switch. If the switch fails a check, step 3 is not merged and the app keeps the present engine. The order matters in one place: the measurements in sections 6 to 8 and the pin in Macus should use the engine that ships.
+There is no separate step that hides the engine behind an interface, because only those three files and their tests know it today. The names and types that other crates use from `terminal` stay the same, so the connection, the tab and design review do not change. Section 4 is merged with the present engine and works the same with either. If the switch fails a check, step 3 is not merged and the app keeps the present engine. The order matters in one place: the measurements in sections 6 to 8 and the pin in Macus should use the engine that ships.
