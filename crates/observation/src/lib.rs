@@ -89,7 +89,7 @@ pub enum Freshness {
     Stale,
 }
 
-/// The open page. Adapters read only what it shows.
+/// The open page. Adapters read what it shows, and what every page shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
@@ -408,9 +408,9 @@ pub struct Update {
     pub observation: Observation,
     pub detail: String,
     pub access: Option<Access>,
-    /// Present only while the instances page asks for it.
+    /// Present only while the window is visible, on every page.
     pub instances: Option<Instances>,
-    /// Present only while an instance is open on that page.
+    /// Present only while the page or the details of an instance show.
     pub opened: Option<Opened>,
 }
 

@@ -74,6 +74,7 @@ impl Workspace {
             self.cover = Some(Cover::Ready(None));
             ready.update(cx, |ready, cx| ready.open(true, window, cx));
         }
+        self.read_agents(cx);
         cx.notify();
     }
 

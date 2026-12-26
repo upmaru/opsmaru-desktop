@@ -713,6 +713,16 @@ impl Projects {
         }
     }
 
+    /// The page below an open confirmation is gone. It stays in the window and
+    /// says that nothing was sent.
+    pub(super) fn withdraw_action(&self) {
+        if self.board.dialog.is_some()
+            && let Some(control) = &self.board.control
+        {
+            (control.dismiss)();
+        }
+    }
+
     fn confirm_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ready = |dialog: &Dialog| matches!(dialog.state, AskState::Ready(_));
         if self.board.dialog.as_ref().is_some_and(ready)

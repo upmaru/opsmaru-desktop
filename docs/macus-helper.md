@@ -88,7 +88,7 @@ The state directory, fingerprint, token ID and output file are checked before la
 
 ## Access for agents
 
-`AgentRequest` lists, adds and removes the access of the owner's own agents, such as Claude Code. Macus calls them [agent clients](https://github.com/upmaru/macus/blob/952cd0a/docs/mcp.md#with-the-bridge). The page that [connects an agent](overview.md#connect-an-agent) uses these requests, one at a time and only after a press.
+`AgentRequest` lists, adds and removes the access of the owner's own agents, such as Claude Code. Macus calls them [agent clients](https://github.com/upmaru/macus/blob/952cd0a/docs/mcp.md#with-the-bridge). The page that [connects an agent](overview.md#connect-an-agent) uses these requests, one at a time. `add` and `remove` run only after a press. `list` runs when the page opens, and once by itself in each launch, after Macus is ready and outside the first run.
 
 **What can be asked for.** There are three agents with fixed names: `claude`, `codex` and `other`. There are two accesses: look only, with the scopes `runtime.read` and `incus.read`, and changes, with `incus.write` and `incus.exec` as well. A caller chooses one of each and cannot pass a name, scope, expiry or path as text.
 

@@ -218,7 +218,8 @@ impl Workspace {
 
     /// Offer the Instances page. `connect` runs only when the owner asks to
     /// connect to workloads. `open` gets the instance the owner opens, and
-    /// none when they leave it. Without this call the page does not exist.
+    /// none when they leave it, also for another page. Without this call the
+    /// page does not exist.
     pub fn offer_instances(
         &mut self,
         connect: impl Fn() + 'static,
@@ -392,6 +393,7 @@ impl Workspace {
                 }
                 _ => this.select(home(this.observation.product()), window, cx),
             }
+            this.read_agents(cx);
         })
         .detach();
         self.setup = Some(setup);
@@ -436,17 +438,43 @@ impl Workspace {
         }
     }
 
+    /// Macus answers, and says that it is ready.
+    fn is_ready(&self) -> bool {
+        let health = self.observation.snapshot().map(|s| s.health);
+        self.observation.connection() == Connection::Live && health == Some(Health::Ready)
+    }
+
+    /// Read once in each launch which agents have access. Not before Macus is
+    /// ready, not while nobody sees the window and not during the first run.
+    pub(super) fn read_agents(&mut self, cx: &mut Context<Self>) {
+        if self.is_ready()
+            && self.visible
+            && self.setup.is_none()
+            && self.cover.is_none()
+            && let Some(ready) = &self.ready
+        {
+            ready.update(cx, |ready, cx| ready.look(cx));
+        }
+    }
+
+    /// What this launch knows of the agents' access. It changes nothing on any
+    /// page yet.
+    pub fn agents<'a>(&self, cx: &'a App) -> Option<&'a ready::Known> {
+        Some(self.ready.as_ref()?.read(cx).latest())
+    }
+
     pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
         self.replace(update.observation, cx);
         self.detail = update.detail;
-        let health = self.observation.snapshot().map(|s| s.health);
-        if self.observation.connection() == Connection::Live
-            && health == Some(Health::Ready)
+        if self.is_ready()
             && let Some(setup) = &self.setup
         {
             setup.update(cx, |setup, cx| setup.connected(cx));
         }
-        if self.page == Page::Instances && self.visible {
+        self.read_agents(cx);
+        // Every page can show instances, so moving between pages asks for
+        // nothing and loses nothing.
+        if self.visible {
             self.projects.update(cx, |projects, cx| {
                 projects.receive(update.instances, update.opened, cx)
             });
@@ -502,6 +530,9 @@ impl Workspace {
         if changed {
             self.projects
                 .update(cx, |projects, _| projects.creation.drop_form());
+            if let Some(ready) = &self.ready {
+                ready.update(cx, |ready, _| ready.forget_latest());
+            }
         }
         let pages = self.pages();
         self.removed = self.removed.filter(|page| !pages.contains(page));
@@ -509,8 +540,7 @@ impl Workspace {
         if gone {
             self.removed = Some(self.page).filter(|page| !first(*page));
             self.page = home(self.observation.product());
-            self.projects
-                .update(cx, |projects, _| projects.creation.drop_form());
+            self.projects.update(cx, |projects, _| projects.leave());
             self.scroll.set_offset(Default::default());
         }
         if gone || product_changed {

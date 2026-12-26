@@ -219,6 +219,71 @@ async fn exercise_session() {
     }
 }
 
+/// Nothing connects for a while.
+async fn no_attempt(peer: &Peer) {
+    let next = timeout(Duration::from_millis(400), peer.listener.accept()).await;
+    assert!(next.is_err(), "another attempt");
+}
+
+#[tokio::test]
+async fn ten_presses_of_try_again_make_one_attempt_at_a_time() {
+    use crate::instances_tests::{admit, answer, bounded, home};
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        // Three failures, so that the next wait is 4 seconds.
+        for _ in 0..3 {
+            drop(peer.listener.accept().await.unwrap());
+        }
+        no_attempt(&peer).await;
+        let pressed = Instant::now();
+        let press = || (0..10).for_each(|_| client.try_again());
+        press();
+        let held = peer.listener.accept().await.unwrap();
+        assert!(pressed.elapsed() < Duration::from_secs(1));
+        // It is under way, so more presses start no other one.
+        press();
+        no_attempt(&peer).await;
+        // Its failure is waited for as after the first one.
+        drop(held);
+        let failed = Instant::now();
+        let mut ws = admit(&peer).await;
+        assert!(failed.elapsed() >= Duration::from_millis(900));
+        until(&updates, Connection::Live).await;
+        answer(&mut ws, "list").await;
+        // With a connection there is nothing to try, and none out of sight.
+        press();
+        ws.silent().await;
+        no_attempt(&peer).await;
+        client.window(false, Page::Overview);
+        press();
+        no_attempt(&peer).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn try_again_does_not_repeat_what_was_refused() {
+    use crate::{
+        enrollment::tests::refuse_upgrade,
+        instances_tests::{bounded, home},
+    };
+    for (status, state) in [(403, Connection::Denied), (404, Connection::Outdated)] {
+        bounded(async {
+            let (home, peer) = home().await;
+            let (client, updates) = home.launch_with(enrollment::tests::unused());
+            client.window(true, Page::Overview);
+            refuse_upgrade(&peer, status).await;
+            until(&updates, state).await;
+            client.try_again();
+            no_attempt(&peer).await;
+        })
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn a_macus_without_the_live_channel_is_asked_again_only_after_it_restarts() {
     timeout(Duration::from_secs(15), exercise_outdated())

@@ -42,7 +42,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio::{
-    sync::watch as signal,
+    sync::{Notify, watch as signal},
     task::JoinSet,
     time::{Instant, sleep_until, timeout},
 };
@@ -55,20 +55,26 @@ use transport::{Failure, Socket};
 struct Interest {
     window: bool,
     menu: bool,
-    page: Page,
+    /// The access history shows.
+    history: bool,
     /// How often the owner has asked to connect to workloads.
     asked: u64,
-    /// The open instance.
+    /// How often the owner has asked to try the connection now.
+    tries: u64,
+    /// The instance whose page or details show.
     opened: Option<InstanceKey>,
+    /// Only its details show, beside a list. The owner can be on the way to
+    /// another one.
+    selected: bool,
     /// How often the owner has opened or left one. The same name can be
     /// another instance the next time.
     visits: u64,
-    /// How often the instances page went out of sight. The driver can miss
-    /// one that lasts only a moment.
+    /// How often the window was hidden. The driver can miss one time that
+    /// lasts only a moment.
     hides: u64,
     wish: Wish,
     creation: creation::Wish,
-    /// The shell of the open page, and how many there were.
+    /// The shell of the open instance, and how many there were.
     shell: Option<shell::Request>,
     shells: u64,
 }
@@ -77,27 +83,39 @@ impl Interest {
         self.window || self.menu
     }
     fn access(&self) -> bool {
-        self.window && self.page == Page::History
+        self.window && self.history
     }
+    /// Every page can show instances and projects.
     fn instances(&self) -> bool {
-        self.window && self.page == Page::Instances
+        self.window
     }
-    /// The window shows another page, appears or is hidden. False if nothing
-    /// changes.
+    /// The window appears, is hidden or shows another page. False if that
+    /// changes nothing here. A hidden window keeps the shell and the form.
     fn show(&mut self, visible: bool, page: Page) -> bool {
-        let old = (self.window, self.page);
-        let shown = self.instances();
-        (self.window, self.page) = (visible, page);
-        if shown && !self.instances() {
+        let old = (self.window, self.history);
+        (self.window, self.history) = (visible, page == Page::History);
+        if old.0 && !visible {
             self.hides += 1;
             self.wish.dismiss();
         }
-        // A hidden window keeps the shell and the form. Another page does not.
-        if page != Page::Instances {
-            self.shell = None;
-            self.creation.close();
+        old != (self.window, self.history)
+    }
+    /// Show this instance, or none. False if that changes nothing.
+    fn visit(&mut self, instance: Option<InstanceKey>, selected: bool) -> bool {
+        if instance.is_none() && self.opened.is_none() {
+            return false;
         }
-        old != (visible, page)
+        // From its details to its page, the reading goes on.
+        let same = self.selected && !selected && self.opened == instance;
+        if !same {
+            self.visits += 1;
+        }
+        self.selected = selected && instance.is_some();
+        self.opened = instance;
+        self.wish.dismiss();
+        self.creation.close();
+        self.shell = None;
+        true
     }
 }
 
@@ -130,25 +148,24 @@ impl Client {
         obs.begin();
         obs
     }
-    /// Report the open page. The adapter reads only what that page shows.
+    /// Report whether the window is visible, and its page. The adapter reads
+    /// the list for every page, and the access history only for its own.
+    /// Another page ends nothing: the host says when the owner leaves an
+    /// instance or a form.
     pub fn window(&self, visible: bool, page: Page) {
         self.0.send_if_modified(|v| v.show(visible, page));
     }
-    /// Open an instance of the list, or go back to the list. The adapter
-    /// reads what runs inside it only while the instances page shows. Opening
-    /// the same name again starts over.
+    /// Open the page of an instance of the list, or leave it. The adapter
+    /// reads what runs inside it only while the window is visible. Opening
+    /// the same name again starts over, unless its details showed until now.
     pub fn open(&self, instance: Option<InstanceKey>) {
-        self.0.send_if_modified(|v| {
-            let changes = instance.is_some() || v.opened.is_some();
-            if changes {
-                v.opened = instance;
-                v.visits += 1;
-                v.wish.dismiss();
-                v.creation.close();
-                v.shell = None;
-            }
-            changes
-        });
+        self.0.send_if_modified(|v| v.visit(instance, false));
+    }
+    /// Show the details of an instance beside a list, or of none. The adapter
+    /// reads it once the selection has rested, so that moving through a list
+    /// asks for nothing. No shell opens from there.
+    pub fn select(&self, instance: Option<InstanceKey>) {
+        self.0.send_if_modified(|v| v.visit(instance, true));
     }
     /// Ask the owner to confirm an action on an instance of the list. This
     /// only reads the instance. Returns the number of the confirmation.
@@ -201,11 +218,11 @@ impl Client {
     /// Open a shell in the open instance. Call this only when the owner
     /// chooses it: it sends one request, and never again. An earlier shell
     /// ends. The shell also ends when its page is left, but not while the
-    /// window is hidden. `None` if no instance is open.
+    /// window is hidden. `None` if no page of an instance is open.
     pub fn open_shell(&self, user: ShellUser, size: ShellSize) -> Option<Shell> {
         let mut shell = None;
         self.0.send_if_modified(|v| {
-            let Some(key) = v.opened.clone().filter(|_| v.instances()) else {
+            let Some(key) = v.opened.clone().filter(|_| v.window && !v.selected) else {
                 return false;
             };
             v.shells += 1;
@@ -220,6 +237,12 @@ impl Client {
     /// owner chooses it. It does nothing while an attempt is under way.
     pub fn connect(&self) {
         self.0.send_modify(|v| v.asked += 1);
+    }
+    /// Try the connection now instead of at the end of the wait after a
+    /// failure. It changes nothing in Macus. It does nothing while an attempt
+    /// or a connection is there, or where only another publication can help.
+    pub fn try_again(&self) {
+        self.0.send_modify(|v| v.tries += 1);
     }
     pub fn menu(&self, visible: bool) {
         self.0.send_if_modified(|v| {
@@ -323,6 +346,10 @@ struct Driver {
     enrolled: Arc<AtomicBool>,
     /// The last request to connect that was seen.
     asked: u64,
+    /// The last request to try the connection that was seen, and whether it
+    /// was not answered yet.
+    tries: u64,
+    hurry: bool,
     attempt: Option<Attempt>,
     /// The owner's confirmation and action.
     desk: Desk,
@@ -345,13 +372,13 @@ struct Driver {
     /// Whether the server has admitted this app to the list before.
     trusted: bool,
     /// The list ended the connection by its size. Not joined again until the
-    /// owner opens the page again.
+    /// window has been hidden.
     oversized: bool,
     /// The open instance.
     visit: Option<Visit>,
     /// The last opening or leaving that was seen.
     visits: u64,
-    /// The last time the page went out of sight that was seen.
+    /// The last time the window was hidden that was seen.
     hides: u64,
     /// The certificate of the installation the instance was opened in. It
     /// stays the same when the server restarts.
@@ -387,6 +414,8 @@ impl Driver {
             presented: Err(Refusal::Missing),
             enrolled: Arc::default(),
             asked: 0,
+            tries: 0,
+            hurry: false,
             attempt: None,
             desk: Desk::new(acted),
             maker: Maker::new(made),
@@ -439,6 +468,10 @@ impl Driver {
                 visit.hide();
             }
         }
+        if self.interest.tries != self.tries {
+            self.tries = self.interest.tries;
+            self.hurry = true;
+        }
         if self.interest.asked != self.asked {
             self.asked = self.interest.asked;
             self.enroll();
@@ -476,9 +509,9 @@ impl Driver {
             visit.report(report, SystemTime::now());
         }
     }
-    /// Start the one attempt that the owner asked for, if the page offers it.
+    /// Start the one attempt that the owner asked for, if it was offered.
     fn enroll(&mut self) {
-        // The owner may have left the page since the click.
+        // Another answer may have arrived since the click.
         let offered = matches!(
             self.list().state,
             InstanceState::NotConnected | InstanceState::Failed(_) | InstanceState::Removed
@@ -543,7 +576,7 @@ impl Driver {
     fn instances(&self) -> Option<Instances> {
         self.interest.instances().then(|| self.list())
     }
-    /// What the page would show.
+    /// What a visible window would show.
     fn list(&self) -> Instances {
         let list = self.roster.snapshot();
         let verifying = self.verifying.is_some() && list.state == InstanceState::Waiting;
@@ -751,6 +784,10 @@ impl Driver {
                 .cloned();
             let interest = input.borrow_and_update().clone();
             self.follow(interest);
+            if std::mem::take(&mut self.hurry) {
+                self.retry = 1;
+                next = Instant::now();
+            }
             if !self.interest.access() {
                 self.access = None;
                 self.history = History::default();
@@ -782,8 +819,14 @@ impl Driver {
                 }
             };
             let identity = self.identity();
+            // Ends the wait, and does nothing to an attempt under way.
+            let hurry = Notify::new();
+            let hurried = hurry.notified();
             let connect = async move {
-                sleep_until(next).await;
+                tokio::select! {
+                    _ = sleep_until(next) => {}
+                    _ = hurried => {}
+                }
                 transport::connect(endpoint, identity.as_ref()).await
             };
             tokio::pin!(connect);
@@ -795,6 +838,10 @@ impl Driver {
                         let interest = input.borrow_and_update().clone();
                         self.follow(interest);
                         if !self.interest.runtime() { break Ok(End::Changed); }
+                        if std::mem::take(&mut self.hurry) {
+                            self.retry = 1;
+                            hurry.notify_waiters();
+                        }
                         if self.interest.access() {
                             self.update_history(None);
                         } else {
@@ -849,8 +896,8 @@ impl Driver {
             if self.oversized {
                 self.roster.outdated(Outdated::TooLarge);
             }
-            // What the attempt means was up to this connection, if the page
-            // asked. Later the owner may have removed the certificate.
+            // What the attempt means was up to this connection, if it asked
+            // for the list. Later the owner may have removed the certificate.
             if opened.is_some()
                 && !matches!(result, Ok(End::Enrolled))
                 && !self.interest.instances()
@@ -944,6 +991,8 @@ fn closed_delay(closes: u32) -> Duration {
 const SHORT_SESSION: Duration = Duration::from_secs(10);
 const HEARTBEAT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the details of an instance show before it is asked for.
+const REST: Duration = Duration::from_millis(300);
 /// How long a join of the list or of one instance may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
@@ -961,7 +1010,7 @@ impl Driver {
     fn frame(&mut self, event: Frame, endpoint: &Endpoint, access: bool) -> Result<(), Failure> {
         match event {
             Frame::Retry => return Err(Failure::Transient),
-            // Only the page is affected. The session leaves the topic.
+            // Only the list is affected. The session leaves the topic.
             Frame::Incompatible(Topic::Instances) => {
                 self.refusal = None;
                 self.verifying = None;
@@ -1060,8 +1109,8 @@ impl Driver {
         let mut list_deadline = runtime_deadline;
         let mut list_retry = 1;
         let mut rejoin: Option<Instant> = None;
-        // After an unsupported message, ask again when the owner opens the
-        // page again. A refusal lasts until a new connection.
+        // After an unsupported message, ask again when the window has been
+        // hidden. A refusal lasts until a new connection.
         let mut blocked = self.oversized;
         // The open instance has its own too, and needs the list. `due` is
         // when to ask for it next, and `None` if that has to wait for the
@@ -1070,6 +1119,7 @@ impl Driver {
         let mut watch_deadline = runtime_deadline;
         let mut watch_retry = 1;
         let mut due: Option<Instant> = None;
+        let mut resting = false;
         send(&mut socket, channels.subscribe(Topic::Runtime)).await?;
         loop {
             let want = self.interest.access() && self.access_denied.is_none();
@@ -1107,8 +1157,14 @@ impl Driver {
             if watched != watching {
                 watching = watched;
                 watch_retry = 1;
-                due = watched.map(|_| Instant::now());
+                resting = self.interest.selected;
+                let rest = if resting { REST } else { Duration::ZERO };
+                due = watched.map(|_| Instant::now() + rest);
                 send(&mut socket, channels.leave(Topic::Instance)).await?;
+            } else if resting && !self.interest.selected {
+                // The owner opened its page meanwhile.
+                resting = false;
+                due = due.map(|_| Instant::now());
             }
             // Ask only for what the current list has.
             let listed = self.visit.as_ref().filter(|visit| visit.is_listed());
@@ -1116,6 +1172,7 @@ impl Driver {
                 && due.is_some_and(|due| due <= Instant::now())
             {
                 due = None;
+                resting = false;
                 if instance::topic(visit.key()).is_some() {
                     watch_deadline = Instant::now() + LIST_TIMEOUT;
                     let join = channels.watch(visit.key());
@@ -1130,6 +1187,8 @@ impl Driver {
                 changed = input.changed() => {
                     let interest = input.borrow_and_update().clone();
                     self.follow(interest);
+                    // There is a connection.
+                    self.hurry = false;
                     if changed.is_err() || !self.interest.runtime() {
                         send(&mut socket, channels.leave(Topic::Instance)).await?;
                         send(&mut socket, channels.leave(Topic::Instances)).await?;
@@ -1140,8 +1199,8 @@ impl Driver {
                     if self.interest.access() && self.access_denied.is_some() {
                         self.update_history(None);
                     }
-                    // The view forgets a page it leaves, and a refused topic
-                    // sends nothing that would show it again.
+                    // The view forgets what it hides, and a refused topic sends
+                    // nothing that would show it again.
                     self.publish();
                 }
                 _ = files.changed() => {

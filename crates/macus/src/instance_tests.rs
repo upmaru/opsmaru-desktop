@@ -455,18 +455,16 @@ async fn an_instance_is_watched_only_while_it_shows() {
         until(&updates, |u| u.opened.is_none()).await;
         ws.silent().await;
         client.open(Some(key("default", "c1")));
-        frame(&mut ws, "phx_join").await;
+        let join = respond(&mut ws, "pending").await;
         assert!(pids(&opened(&updates, WAITING).await).is_empty());
+        snapshot(&mut ws, &join).await;
+        assert_eq!(pids(&opened(&updates, LIVE).await), [1]);
 
-        // Another page. The list leaves too.
+        // The page of the window ends nothing. The host says when the owner
+        // leaves the instance.
         client.window(true, Page::Overview);
-        let left = [ws.frame().await, ws.frame().await];
-        assert!(left.iter().all(|frame| frame[3] == "phx_leave"));
-        until(&updates, |u| u.opened.is_none()).await;
         client.window(true, Page::Instances);
-        answer(&mut ws, "list").await;
-        respond(&mut ws, "snapshot").await;
-        assert_eq!(pids(&opened(&updates, LIVE).await), [1, 210, 211]);
+        ws.silent().await;
 
         // A hidden window, while the menu keeps the connection.
         client.window(false, Page::Instances);
@@ -480,11 +478,11 @@ async fn an_instance_is_watched_only_while_it_shows() {
     .await;
 }
 
-/// Leave the view and return before the driver looks. It runs on its own
+/// Hide the window and show it before the driver looks. It runs on its own
 /// thread and could see two separate calls one by one.
-fn blink(client: &Client, visible: bool, page: Page) {
+fn blink(client: &Client) {
     client.0.send_modify(|interest| {
-        assert!(interest.show(visible, page));
+        assert!(interest.show(false, Page::Instances));
         assert!(interest.show(true, Page::Instances));
     });
 }
@@ -495,8 +493,9 @@ async fn a_view_left_for_a_moment_starts_over() {
         let mut s = session().await;
         respond(&mut s.ws, "snapshot").await;
         opened(&s.updates, LIVE).await;
-        for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
-            blink(&s.client, visible, page);
+        let ways: [fn(&Client); 2] = [blink, |client| client.open(Some(key("default", "c1")))];
+        for leave in ways {
+            leave(&s.client);
             frame(&mut s.ws, "phx_leave").await;
             let shown = opened(&s.updates, WAITING).await;
             assert!(shown.reading.is_none());
@@ -509,7 +508,7 @@ async fn a_view_left_for_a_moment_starts_over() {
         frame(&mut s.ws, "phx_leave").await;
         opened(&s.updates, ReadingState::Gone).await;
         list(&mut s.ws, "upsert", "Running").await;
-        blink(&s.client, false, Page::Instances);
+        blink(&s.client);
         s.ws.silent().await;
         opened(&s.updates, ReadingState::Gone).await;
     })
@@ -519,13 +518,14 @@ async fn a_view_left_for_a_moment_starts_over() {
 #[tokio::test]
 async fn a_connection_that_ends_out_of_sight_interrupts_nothing() {
     bounded(async {
-        // Without the menu, a hidden window ends the connection. Behind
-        // another page it can be lost.
-        for (visible, page) in [(false, Page::Instances), (true, Page::Overview)] {
+        // Without the menu, a hidden window ends the connection. With it, the
+        // connection can be lost.
+        for menu in [false, true] {
             let mut s = session().await;
+            s.client.menu(menu);
             respond(&mut s.ws, "snapshot").await;
             opened(&s.updates, LIVE).await;
-            s.client.window(visible, page);
+            s.client.window(false, Page::Instances);
             let left = until(&s.updates, |u| u.opened.is_none()).await;
             drop(s.ws);
             // A hidden window can say both in one update.
@@ -539,11 +539,109 @@ async fn a_connection_that_ends_out_of_sight_interrupts_nothing() {
                 u.opened.is_some() && u.observation.connection() == Connection::Live
             })
             .await;
-            assert_eq!(update.opened.unwrap().state, WAITING, "{page:?}");
+            assert_eq!(update.opened.unwrap().state, WAITING, "{menu}");
             answer(&mut ws, "list").await;
             respond(&mut ws, "snapshot").await;
             opened(&s.updates, LIVE).await;
         }
+    })
+    .await;
+}
+
+/// The owner holds an arrow key and moves through twenty tiles.
+#[tokio::test]
+async fn moving_through_a_list_asks_only_for_the_last() {
+    bounded(async {
+        let mut s = session().await;
+        s.client.open(None);
+        let names: Vec<_> = (1..20).map(|n| format!("tile-{n}")).collect();
+        let tile = |name: &String| {
+            json!({"project": "default", "name": name, "type": "container",
+                "status": "Running", "image": null})
+        };
+        let tiles: Vec<_> = names.iter().map(tile).collect();
+        let more = json!({"v": 1, "instances": tiles});
+        s.ws.push(json!(["2", null, "instances", "upsert", more]))
+            .await;
+        let listed = |u: &Update| u.instances.as_ref().is_some_and(|i| i.rows.len() == 21);
+        until(&s.updates, listed).await;
+        // The first may have been asked for before it closed.
+        while s.updates.try_recv().is_ok() {}
+        let mut ws = drain(s.ws).await;
+
+        for name in &names {
+            s.client.select(Some(key("default", name)));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let rested = Instant::now();
+        s.client.select(Some(key("default", "c1")));
+        let join = respond(&mut ws, "pending").await;
+        assert!(rested.elapsed() >= Duration::from_millis(290));
+        snapshot(&mut ws, &join).await;
+        // What shows meanwhile is empty, and never of another instance.
+        loop {
+            let shown = until(&s.updates, |u| u.opened.is_some()).await.opened;
+            let shown = shown.unwrap();
+            if shown.state == LIVE {
+                assert_eq!((&shown.key, pids(&shown)), (&key("default", "c1"), vec![1]));
+                break;
+            }
+            assert!(shown.state == WAITING && shown.reading.is_none());
+        }
+        ws.silent().await;
+        // Closing the details leaves, and so does a hidden window.
+        s.client.select(None);
+        frame(&mut ws, "phx_leave").await;
+        s.client.select(Some(key("default", "c1")));
+        respond(&mut ws, "snapshot").await;
+        s.client.menu(true);
+        s.client.window(false, Page::Instances);
+        let left = [ws.frame().await, ws.frame().await];
+        assert!(left.iter().all(|frame| frame[3] == "phx_leave"));
+        ws.silent().await;
+    })
+    .await;
+}
+
+/// Read what the client had sent until now.
+async fn drain(mut ws: Served) -> Served {
+    while tokio::time::timeout(Duration::from_millis(200), ws.frame())
+        .await
+        .is_ok()
+    {}
+    ws
+}
+
+#[tokio::test]
+async fn the_reading_goes_on_from_the_details_to_the_page() {
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(crate::enrollment::tests::unused());
+        client.window(true, Page::Instances);
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+        let c1 = || Some(key("default", "c1"));
+        client.select(c1());
+        respond(&mut ws, "snapshot").await;
+        assert_eq!(pids(&opened(&updates, LIVE).await), [1, 210, 211]);
+        client.open(c1());
+        ws.silent().await;
+        client.window(true, Page::Overview);
+        client.window(true, Page::History);
+        assert_eq!(ws.frame().await[2], "access");
+        let update = until(&updates, |u| u.opened.is_some()).await;
+        assert_eq!(pids(&update.opened.unwrap()), [1, 210, 211]);
+
+        // The page does not wait for the selection to rest.
+        client.select(Some(key("macus-containers", "docker-engine")));
+        frame(&mut ws, "phx_leave").await;
+        client.select(c1());
+        client.open(c1());
+        let opened = Instant::now();
+        frame(&mut ws, "phx_join").await;
+        assert!(opened.elapsed() < Duration::from_millis(250));
     })
     .await;
 }
