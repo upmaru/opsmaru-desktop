@@ -33,11 +33,11 @@ The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. 
 
 ## Embedded design files
 
-`resources` in the manifest has exactly these 23 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
+`resources` in the manifest has exactly these 30 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
 
 | Kind | Paths | Source |
 | --- | --- | --- |
-| Icons | `icons/` with `activity.svg`, `arrow-left.svg`, `boxes.svg`, `check.svg`, `circle.svg`, `circle-check.svg`, `circle-x.svg`, `clock-alert.svg`, `close.svg`, `copy.svg`, `globe.svg`, `info.svg`, `laptop.svg`, `layout-dashboard.svg`, `loader.svg`, `monitor.svg`, `refresh-cw.svg`, `rotate-ccw-clock.svg` and `triangle-alert.svg` | The `gpui-kit-assets` crate pinned in `Cargo.lock` |
+| Icons | `icons/` with `activity.svg`, `arrow-left.svg`, `bot.svg`, `box.svg`, `boxes.svg`, `check.svg`, `circle.svg`, `circle-check.svg`, `circle-x.svg`, `clock-alert.svg`, `close.svg`, `copy.svg`, `folder.svg`, `globe.svg`, `info.svg`, `laptop.svg`, `layout-dashboard.svg`, `loader.svg`, `minus.svg`, `monitor.svg`, `plus.svg`, `refresh-cw.svg`, `rotate-ccw-clock.svg` and `triangle-alert.svg` | The `gpui-kit-assets` crate pinned in `Cargo.lock` |
 | Fonts | `fonts/` with `HostGrotesk-Regular.ttf`, `HostGrotesk-Medium.ttf`, `HostGrotesk-SemiBold.ttf` and `JetBrainsMono-Regular.ttf` | [Committed design files](../crates/workspace-ui/assets/README.md) |
 | Themes | `upmaru.json` | Committed design files |
 | Mark | `mark.svg` | Committed design files |

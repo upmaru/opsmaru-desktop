@@ -19,6 +19,7 @@ const LABEL: &str = "SAMPLE DATA";
 mod actions;
 mod agents;
 mod creation;
+mod map;
 mod omacus;
 mod sample;
 mod setup;
@@ -58,6 +59,7 @@ enum Page {
     Status,
     Omacus,
     Setup,
+    Map,
     Graph,
     Logs,
     Gallery,
@@ -75,6 +77,7 @@ struct Review {
     /// The first run has a new workspace for each scene.
     first_run: Entity<Workspace>,
     first_scene: usize,
+    map: Entity<map::Review>,
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
@@ -229,6 +232,7 @@ impl Review {
             situation: 0,
             first_run,
             first_scene: 0,
+            map: cx.new(|cx| map::Review::new(px(0.), window, cx)),
             history: None,
             page: Page::Status,
             scenario: 0,
@@ -277,6 +281,8 @@ impl Review {
     fn next(&mut self, _: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Terminal {
             self.shell.update(cx, |shell, cx| shell.next(window, cx));
+        } else if self.page == Page::Map {
+            self.map.update(cx, |map, cx| map.next(cx));
         } else if self.page == Page::Omacus {
             self.situation = (self.situation + 1) % omacus::SCENARIOS.len();
             let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
@@ -541,6 +547,7 @@ impl Render for Review {
             ("Status", Page::Status),
             ("Omacus", Page::Omacus),
             ("Setup", Page::Setup),
+            ("Map", Page::Map),
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
@@ -562,6 +569,7 @@ impl Render for Review {
             Page::Status => Some(SCENARIOS[self.scenario].0),
             Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
             Page::Setup => first_scene(self.first_scene),
+            Page::Map => Some(self.map.read(cx).scene()),
             Page::Terminal => Some(self.shell.read(cx).scene()),
             _ => None,
         };
@@ -581,6 +589,7 @@ impl Render for Review {
             Page::Status => self.workspace.clone().into_any_element(),
             Page::Omacus => self.omacus.clone().into_any_element(),
             Page::Setup => self.first_run.clone().into_any_element(),
+            Page::Map => self.map.clone().into_any_element(),
             Page::Terminal => self.shell.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
@@ -690,11 +699,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and seven page tabs.
+    /// focus, so traverse the three appearance choices and eight page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 7 + 1) {
+            for _ in 0..(3 + 8 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -771,6 +780,25 @@ mod interactions {
             // The toolbar above holds the window buttons, so none lie here.
             let brand = bounds("sidebar-brand").top() - sidebar.top();
             assert!(brand < gpui_kit::px(20.), "{brand}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_the_map(cx: &mut TestAppContext) {
+        use super::map::{SCENES, Scene::*};
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
+        let mut tree = click(window, "Map");
+        for (name, scene) in SCENES {
+            assert!(tree.contains(&format!(r#""label": "{name}""#)), "{name}");
+            assert!(tree.contains("Map of agents"), "{name}");
+            let has = |text: &str| tree.contains(text);
+            let instances = matches!(scene, Live | Inside | Making | Fewer | LastKnown);
+            assert_eq!(has("sample-engine, instance"), instances, "{name}");
+            assert_eq!(has("Goose, agent"), scene == Inside, "{name}");
+            assert_eq!(has("240 more, instances"), scene == Many, "{name}");
+            assert_eq!(has("Connect to workloads to see"), scene == NoAccess);
+            tree = click(window, "Next scenario");
         }
     }
 
@@ -1200,18 +1228,19 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Seven pages in the toolbar, and what each page adds.
+            // Eight pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 7 + 1),
-                (Page::Omacus, false, 7 + 1),
-                (Page::Setup, false, 7 + 1),
-                (Page::Graph, false, 7 + 3),
-                (Page::Logs, false, 7 + 1),
-                (Page::Gallery, false, 7 + 1),
-                (Page::Gallery, true, 7 + 1),
+                (Page::Status, false, 8 + 1),
+                (Page::Omacus, false, 8 + 1),
+                (Page::Setup, false, 8 + 1),
+                (Page::Map, false, 8 + 1),
+                (Page::Graph, false, 8 + 3),
+                (Page::Logs, false, 8 + 1),
+                (Page::Gallery, false, 8 + 1),
+                (Page::Gallery, true, 8 + 1),
                 // Next scenario, Back to Instances, two actions, the user and
                 // Open shell.
-                (Page::Terminal, false, 7 + 6),
+                (Page::Terminal, false, 8 + 6),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
