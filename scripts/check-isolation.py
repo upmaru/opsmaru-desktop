@@ -103,6 +103,16 @@ for marker in (b"client.key", b"--client-fingerprint", b"POST /1.0/certificates 
 for marker in (b"snapshot_too_large", b"agent_unavailable"):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"Instance subscription in wrong binary: {marker!r}")
+# Only the Mac desktop can change the state of an instance. The shared crates
+# hold no path of the Incus API.
+for marker in (b'","timeout":', b',"force":', b',"stateful":'):
+    if marker in review or (marker in production) != mac:
+        raise SystemExit(f"State request in wrong binary: {marker!r}")
+root = Path(workspace["workspace_root"])
+for crate in ("observation", "workspace-ui", "design-review"):
+    for source in (root / "crates" / crate / "src").rglob("*.rs"):
+        if "/1.0/" in source.read_text():
+            raise SystemExit(f"Incus path in a shared crate: {source}")
 # Only the Linux desktop reads the owner socket.
 marker = b"/run/omacus"
 if marker in review or (marker in production) == mac:

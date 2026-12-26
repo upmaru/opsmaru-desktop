@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) supports read-only observation. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) observes, and it can start, stop or restart an instance when you confirm. That part has been checked with synthetic data only. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 
@@ -16,11 +16,11 @@ Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md)
 
 Users install their platform's product. Closing the desktop leaves the local service and its work running. Future access to an Opsmaru organization requires a separate managed session. Signing in never registers the local machine.
 
-[Build and verify a desktop candidate](docs/candidates.md) before handing it to a product packager. The Linux candidate reads the Omacus owner socket, protocol version 1.
+[Build and verify a desktop candidate](docs/candidates.md) before handing it to a product packager. Both Linux candidates, x86-64 and ARM64, read the Omacus owner socket, protocol version 1.
 
 ## Run the workspace
 
-Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standard backend and includes the lockfile. Use Apple Silicon macOS with Xcode and its command line tools, or x86-64 Linux with a native Wayland session. See [native CI](.github/workflows/desktop.yml) for Ubuntu build packages. The launch commands below use the repository toolchain. Unset any shell-wide `RUSTUP_TOOLCHAIN` override first.
+Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standard backend and includes the lockfile. Use Apple Silicon macOS with Xcode and its command line tools, or x86-64 or ARM64 Linux with a native Wayland session. See [native CI](.github/workflows/desktop.yml) for Ubuntu build packages. The launch commands below use the repository toolchain. Unset any shell-wide `RUSTUP_TOOLCHAIN` override first.
 
 ```sh
 cargo run --locked -p opsmaru-desktop
@@ -36,7 +36,7 @@ On macOS the frosted sidebar continues behind the native window buttons in both 
 
 The workspace uses the built-in palettes and bundled icons offline. Appearance changes keep the open page and its observation bindings. No preference file, product state write or shell plugin is required.
 
-Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview. With focus in the Instances table, arrows select a row, Enter opens it and Escape clears the selection. In an open instance, Escape or Command-[ goes back to the list. In its tables of agents and processes, the first Escape clears the selection. Enter on an agent moves to its process. See [an open instance](docs/overview.md#one-instance).
+Use **Tab** to move focus and **Enter** or **Space** to open the focused page. Up and Down switch pages from Overview and Connection. Use Page Up, Page Down, Home and End to read wrapped installation and target names. In history, arrows move through results and Escape clears the filter before returning to Overview. With focus in the Instances table, arrows select a row, Enter opens it and Escape clears the selection. In an open instance, Escape or Command-[ goes back to the list. In its tables of agents and processes, the first Escape clears the selection. Enter on an agent moves to its process. The buttons that start, stop or restart it come before the tables, and none has a shortcut. See [an open instance](docs/overview.md#one-instance).
 
 ### Offline design review
 
@@ -53,6 +53,7 @@ Compare the same workspace in both appearances without a running service.
 3. Continue through **Missing**, **Offline**, **Unavailable**, **Incompatible** and **Denied**. None has a verified target. In **Upgrading**, check that the service is ready while instance access is closed.
 4. Open **Instances** and continue from **Unenrolled** to **Closed**. Each step shows another state of the list, and the other pages stay as in **Healthy**. **Connect to workloads** moves to **Enrolling** and contacts nothing. The step after **Closed** returns to **Healthy**. See [the page's states](docs/overview.md#instances).
 5. Return to **Healthy**, select a row in **Instances** and choose **Open**. **Next scenario** now goes through the states of the open instance, starting with **Live** and **ManyProcesses**. In **Live**, select `sample-backup` and try **Show hidden values**. In **Agents**, select an agent and press Enter to go to its process. **LastAgents** shows them after the reading is lost. The processes, folders and secrets are invented, and ages count to a fixed time. **Back to Instances** returns to the list and its own scenario. See [an open instance](docs/overview.md#one-instance).
+6. In **Live**, choose **Stop** or **Restart**, then **Cancel** or confirm. Nothing is contacted. The action stays under way until **Next scenario** ends it. Each confirmed action ends in another way: done, out of time with an offer to force, failed, unknown, refused and not sent. `sample-build` starts from saved memory, `sample-desktop` is temporary and the instance with the long name cannot be checked. The last four scenarios of an open instance have statuses that offer no action. See [start, stop and restart](docs/overview.md#start-stop-and-restart).
 
 Open **Omacus** in the toolbar for [Now](docs/overview.md#now-on-omacus), the only page of Omacus. **Next scenario** goes through every situation, from **Ready** to **NotChecked**, and ends with a long host ID. The hosts are invented and nothing on this computer is read. Make the window narrower than 640 px to fold the sidebar, if your window manager allows it. **Status** returns to Macus and its own scenario.
 
