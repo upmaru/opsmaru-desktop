@@ -598,11 +598,15 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         stage.press("tab tab");
         save(&mut stage, "button-focus");
         for (name, keys) in [
-            ("name-capital", "secondary-a D e b"),
-            ("name-taken", "secondary-a s a m p l e - w e b"),
-            ("name-empty", "secondary-a backspace"),
+            ("name-capital", "D e b"),
+            ("name-taken", "s a m p l e - w e b"),
+            ("name-empty", "backspace"),
         ] {
             let mut stage = open();
+            stage.press(match cfg!(target_os = "macos") {
+                true => "cmd-a",
+                false => "ctrl-a",
+            });
             stage.press(keys);
             save(&mut stage, name);
         }
