@@ -235,6 +235,21 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and real
 
 Messages from Incus are shown on screen only, shortened and without control characters. They are not announced, logged or saved.
 
+#### Verification of creating an instance
+
+These are fixture and client checks. No request was sent to a real or installed Macus, and no image was downloaded. All facts about Incus come from reading the source of 7.0.2.
+
+With `2d3327a`, the locked workspace build, formatting, Clippy with warnings denied, the isolation check, the candidate script tests and strict OpenSpec validation passed on Apple Silicon. 829 workspace tests passed, with 4 ignored: two that other tests start, one for disk images and the ten-minute measurement. A release candidate was built from a clean checkout and verified.
+
+On x86-64 and ARM64 Linux, the [native jobs](https://github.com/upmaru/opsmaru-desktop/actions/runs/51923664532) passed for `ac8257f` with the build, tests, formatting, Clippy, the isolation check and a verified candidate. `2d3327a` differs from it only in the tool that renders the frames. The Linux app offers none of this and contains no creation request.
+
+- **Requests** ran against a local TLS 1.3 server with synthetic replies. The tests cover the exact body for each image and kind, the reads before the click and after it, a connection that ends at each point, eight 4xx statuses, 500, 502, 503 and 504, every end of an operation, lost waits, a hidden window, lost access, another installation and quitting. They also cover each way to find out what became of a request. The server counted the requests, and no case sent a second one. Undoing each of 37 safeguards, one at a time, made a test fail.
+- **Page** ran in GPUI's headless window with invented instances and the product's own rules: each reason why the form cannot be sent, the name that follows the image, focus, Tab, arrows, Enter, Escape, double clicks, late answers, each step and result with its announcement, and the new instance while it is being made. Undoing 43 safeguards, one or two at a time, made a test fail in 38 cases. The other five repeat a check made elsewhere.
+- **Appearance**: the design review rendered 184 frames of the button, the form, the steps and the results, at 960 × 640 and 800 × 540 in both themes. Each of the 46 states was looked at in both themes and at both sizes. Each was also looked at with the colors of Increase Contrast at 800 × 540, twelve of them in both themes. A temporary change turned these colors on.
+- **Boundaries**: the isolation check found the creation request in the macOS desktop only, and no Incus path in the shared crates. The name of the image server is in the shared crates as text. Only the code that writes the request for Incus makes an address of it. The change adds no permission and no dependency.
+
+Not covered: the packaged app, a native window, VoiceOver, a real Macus, a real download and real instances.
+
 ### Shell connection
 
 [`crates/macus/src/shell.rs`](../crates/macus/src/shell.rs) is section 3 of the [plan for a terminal](../openspec/changes/add-macus-instance-terminal/design.md). It opens one shell in the open instance over the native Incus API, with this app's certificate. Only **Open shell** in [the Terminal tab](overview.md#terminal) calls it.

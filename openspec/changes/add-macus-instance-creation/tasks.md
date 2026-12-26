@@ -27,7 +27,7 @@ Implementation starts after the owner approves this plan and answers its choices
 ## 4. Boundaries and client checks, fixtures only
 
 - [x] 4.1 Extend the isolation check so that the Linux app and design review contain no creation request. Verify that the shared crates have no Incus path in them, that the app has no connection to the image server, and that no permission or unexpected dependency was added.
-- [ ] 4.2 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
+- [x] 4.2 Run every check in `README.md` on Apple Silicon and x86-64 Linux, plus the candidate checks. Record revisions and results in `docs/macus.md` as fixture evidence.
 
 ## 5. Packaged app and native window, without a real Macus
 
