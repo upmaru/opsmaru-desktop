@@ -58,6 +58,7 @@ jobs:
         run: |
           python3 -B scripts/test_candidate.py
           python3 -B scripts/test_copy_design.py
+          python3 -B scripts/test_artwork.py
           python3 scripts/candidate.py build "${{ matrix.host }}"
           python3 -B scripts/check-candidate.py "${{ matrix.host }}" "$GITHUB_SHA"
       - name: Retain candidate for product review
