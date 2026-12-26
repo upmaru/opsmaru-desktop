@@ -909,11 +909,19 @@ impl Driver {
                     if input.has_changed().is_err() {
                         return;
                     }
-                    // The reconnect after enrolling is planned. It is a lost
-                    // connection only if it fails. History needs to know, or
-                    // it would hide its rows meanwhile.
-                    if end != End::Enrolled || self.interest.access() {
-                        self.apply(Event::Offline);
+                    match end {
+                        End::Closed => self.apply(Event::Offline),
+                        // The reconnect after enrolling is planned. History
+                        // needs to know, or it would hide its rows meanwhile.
+                        End::Enrolled if !self.interest.access() => {}
+                        // The app ended this itself. It is lost only if the
+                        // next attempt fails. Without an earlier answer there
+                        // was nothing to end, so the state stays.
+                        End::Enrolled | End::Changed => {
+                            if self.obs.snapshot().is_some() {
+                                self.apply(Event::Rechecking);
+                            }
+                        }
                     }
                     next = Instant::now();
                     if end == End::Closed {
