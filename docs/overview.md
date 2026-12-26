@@ -1,6 +1,6 @@
 # Read your local workspace
 
-Macus opens on [Overview](#overview) and Omacus on [Now](#now-on-omacus).
+Macus opens on [Overview](#overview) and Omacus on [Now](#now-on-omacus). On a Mac without Macus, or after a setup that did not finish, it opens on [the first run](#first-run).
 
 The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its state at the bottom. One header above the page has the System, Light and Dark choice. On Macus it also gives the page's title, the local workspace and target. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
@@ -34,6 +34,32 @@ There is no button. The app looks again by itself after 1 to 30 seconds, and whe
 Below 640 px the sidebar folds to icons. Point at one to read its name. An outline marks the open page there. The app asks for at least 800 × 540, but a tiling window manager can make it smaller. Now remains usable down to 480 × 320.
 
 Focus starts on Now. Tab moves to the appearance choice. Page Up, Page Down, Home and End scroll. A change of situation is announced once.
+
+## First run
+
+The first run takes the whole window. It is there when no Macus has published its address in the default folder `~/.tama/incus-mac`, and when the last setup is under way, failed or was interrupted, even if Macus can be reached. The app decides this from two files and runs nothing. With another folder selected there is no first run.
+
+1. **Welcome** has one button, **Get Started**. It looks at this Mac and changes nothing. A copy of the app outside Applications has a request to move it instead of the button.
+2. **Set up Macus** shows the size of the download, the processors, memory and disk of the virtual machine, the folder, and the eight steps. Steps without work say **Already done**.
+3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
+4. **Setting up Macus** shows a bar for the whole setup, about how long it still takes, and each step with its time. The step under way has an explanation. The download has its own bar with size and speed. You can quit the app: setup goes on, and the page is there when you open the app again.
+5. **Macus is running** ends it. **Continue** opens [Instances](#instances), where you can connect the app.
+
+The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
+
+| Get Started finds | The page says |
+| --- | --- |
+| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on. |
+| Services of a copy that is gone | Where it was, and the command that removes them |
+| A Mac or folder that cannot be used | The reason from Macus |
+| A helper that does not know the request | Download Macus again |
+| No clear answer | The check did not finish |
+
+The last four have **Check Again**. If Macus can be reached, they also have **Continue**.
+
+After a failure, the page names the step, gives the message from Macus and says what was kept. **Try Again** looks at this Mac again and starts setup. It never happens without a press. An unfinished download starts from the beginning. **Copy Diagnostics** puts the status of Macus and the end of its setup log on the clipboard, without your home folder and without values that look like secrets. Read it before you share it. If setup starts and reports nothing, the app says so and offers **Check Again**, because it may still be running. The page goes away by itself when the app is connected to workloads and Macus is ready.
+
+Tab reaches every button, and Page Up, Page Down, Home and End scroll. When a page opens, the focus is on its title, so a second Enter starts nothing. On Welcome it is on **Get Started**.
 
 ## Overview
 
@@ -251,7 +277,7 @@ The frames use the solid sidebar fallback and exclude native window controls. Ch
 
 It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
 
-It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Add `Omacus`, `Instance`, `Action`, `Shell` or the name of a Macus scenario after the directory to render only that part.
+It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 96 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Shell`, `Setup` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

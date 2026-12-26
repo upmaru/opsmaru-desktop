@@ -19,6 +19,7 @@ const LABEL: &str = "SAMPLE DATA";
 mod actions;
 mod omacus;
 mod sample;
+mod setup;
 mod shell;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
@@ -54,6 +55,7 @@ fn scene_name(scene: usize) -> &'static str {
 enum Page {
     Status,
     Omacus,
+    Setup,
     Graph,
     Logs,
     Gallery,
@@ -67,6 +69,9 @@ struct Review {
     /// pages, and its own scenarios.
     omacus: Entity<Workspace>,
     situation: usize,
+    /// The first run has a new workspace for each scene.
+    first_run: Entity<Workspace>,
+    first_scene: usize,
     history: Option<observation::Access>,
     page: Page,
     scenario: usize,
@@ -102,6 +107,17 @@ fn button(
     )
 }
 
+/// A workspace that shows one scene of the first run.
+fn first_run(scene: usize, window: &mut Window, cx: &mut Context<Review>) -> Entity<Workspace> {
+    cx.new(|cx| {
+        let mut view = Workspace::new(sample(Scenario::Missing).observation, window, cx);
+        view.embed();
+        view.use_clock(sample::clock);
+        view.offer_setup(setup::host(setup::SCENES[scene].1), window, cx);
+        view
+    })
+}
+
 impl Review {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Mirror the adapter's interest signal. Deliver the fixture after the
@@ -125,6 +141,7 @@ impl Review {
             view.bind(window, cx, |_, _| {});
             view
         });
+        let first_run = first_run(0, window, cx);
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
@@ -177,6 +194,8 @@ impl Review {
             actions,
             omacus,
             situation: 0,
+            first_run,
+            first_scene: 0,
             history: None,
             page: Page::Status,
             scenario: 0,
@@ -221,6 +240,9 @@ impl Review {
             self.situation = (self.situation + 1) % omacus::SCENARIOS.len();
             let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
             self.omacus.update(cx, |view, cx| view.receive(update, cx));
+        } else if self.page == Page::Setup {
+            self.first_scene = (self.first_scene + 1) % setup::SCENES.len();
+            self.first_run = first_run(self.first_scene, window, cx);
         } else {
             // An action under way ends first.
             if self.actions.borrow_mut().advance() {
@@ -476,6 +498,7 @@ impl Render for Review {
         for (title, page) in [
             ("Status", Page::Status),
             ("Omacus", Page::Omacus),
+            ("Setup", Page::Setup),
             ("Graph", Page::Graph),
             ("Logs", Page::Logs),
             ("Gallery", Page::Gallery),
@@ -495,6 +518,7 @@ impl Render for Review {
             Page::Status if self.instance.is_some() => Some(scene_name(self.scene)),
             Page::Status => Some(SCENARIOS[self.scenario].0),
             Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
+            Page::Setup => Some(setup::SCENES[self.first_scene].0),
             Page::Terminal => Some(self.shell.read(cx).scene()),
             _ => None,
         };
@@ -513,6 +537,7 @@ impl Render for Review {
         let content = match self.page {
             Page::Status => self.workspace.clone().into_any_element(),
             Page::Omacus => self.omacus.clone().into_any_element(),
+            Page::Setup => self.first_run.clone().into_any_element(),
             Page::Terminal => self.shell.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
@@ -523,7 +548,10 @@ impl Render for Review {
             .flex()
             .flex_col()
             .when(
-                !matches!(self.page, Page::Status | Page::Omacus | Page::Terminal),
+                !matches!(
+                    self.page,
+                    Page::Status | Page::Omacus | Page::Setup | Page::Terminal
+                ),
                 |s| s.bg(rgb(p.canvas)),
             )
             .text_color(rgb(p.text))
@@ -619,21 +647,21 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and six page tabs.
+    /// focus, so traverse the three appearance choices and seven page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 6 + 1) {
+            for _ in 0..(3 + 7 + 1) {
                 w.focus_next(cx);
             }
         });
         window.run_until_parked();
     }
 
-    fn press_space(window: &mut VisualTestContext) -> String {
+    fn press(window: &mut VisualTestContext, key: &str) -> String {
         use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
-        let keystroke = window
-            .update(|_, cx| Keystroke::parse_with_os("space", cx.platform_info().os).unwrap());
+        let keystroke =
+            window.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
         window.simulate_event(KeyDownEvent {
             keystroke: keystroke.clone(),
             is_held: false,
@@ -653,7 +681,7 @@ mod interactions {
         let button = window.update(|w, cx| w.focused(cx)).unwrap();
         for step in 1..=SCENARIOS.len() {
             let (name, scenario) = SCENARIOS[step % SCENARIOS.len()];
-            let tree = press_space(window);
+            let tree = press(window, "space");
             let shown = matches!(source(scenario), Saved | CatchingUp | Live);
             assert_eq!(tree.contains("Filter requests"), shown, "{name}");
             window.update(|w, _| assert!(button.is_focused(w), "{name}"));
@@ -665,7 +693,7 @@ mod interactions {
         let window = open_review(cx);
         assert!(click(window, "Gallery").contains("Sample unpinned"));
         focus_first_control(window);
-        assert!(press_space(window).contains("Sample pinned"));
+        assert!(press(window, "space").contains("Sample pinned"));
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let tree = appearance(window, mode);
             assert!(tree.contains("Component gallery") && tree.contains("Sample pinned"));
@@ -1071,17 +1099,18 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Six pages in the toolbar, and what each page adds.
+            // Seven pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 6 + 1),
-                (Page::Omacus, false, 6 + 1),
-                (Page::Graph, false, 6 + 3),
-                (Page::Logs, false, 6 + 1),
-                (Page::Gallery, false, 6 + 1),
-                (Page::Gallery, true, 6 + 1),
+                (Page::Status, false, 7 + 1),
+                (Page::Omacus, false, 7 + 1),
+                (Page::Setup, false, 7 + 1),
+                (Page::Graph, false, 7 + 3),
+                (Page::Logs, false, 7 + 1),
+                (Page::Gallery, false, 7 + 1),
+                (Page::Gallery, true, 7 + 1),
                 // Next scenario, Back to Instances, two actions, the user and
                 // Open shell.
-                (Page::Terminal, false, 6 + 6),
+                (Page::Terminal, false, 7 + 6),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1261,6 +1290,67 @@ mod interactions {
             let p = window.update(|_, cx| super::palette(cx));
             let ours = (colors.background, colors.foreground, colors.selection);
             assert_eq!(ours, (p.canvas, p.text, p.selection));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_setup_scene_can_be_reached(cx: &mut TestAppContext) {
+        use super::setup::{SCENES, Scene::*};
+        use gpui_kit::{px, size};
+        let window = open_review(cx);
+        for (width, height) in [(960., 640.), (800., 540.)] {
+            window.simulate_resize(size(px(width), px(height)));
+            labels(window);
+            click(window, "Setup");
+            let mut pages = std::collections::BTreeSet::new();
+            for (name, scene, keys) in SCENES {
+                let heading = match scene {
+                    Welcome | Moved | Checking => "Welcome to Macus",
+                    Review | Existing | Changed => "Set up Macus",
+                    Homebrew | Other => "Macus is already set up",
+                    Missing => "The copy of Macus that was set up is missing",
+                    Impossible => "Macus cannot be set up yet",
+                    Incompatible => "This version of Macus does not fit the app",
+                    Unclear => "This Mac could not be checked",
+                    Refused => "Setup could not start",
+                    Silent => "Setup has not reported anything yet",
+                    Downloading | Stalled | Unpacking | FirstBoot | SecondRun => "Setting up Macus",
+                    DownloadFailed | BootFailed => "Setup failed",
+                    Interrupted => "Setup was interrupted",
+                    Ready => "Macus is running",
+                };
+                let at = format!("{name} at {width}");
+                for key in keys.split_whitespace() {
+                    press(window, key);
+                }
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    for text in [name, heading] {
+                        let label = format!(r#""label": "{text}""#);
+                        assert!(tree.contains(&label), "{at}: {text}: {tree}");
+                    }
+                    // The first run has the window to itself.
+                    for other in ["Overview", "Access history", "Cedar Lab"] {
+                        assert!(!tree.contains(other), "{at}: {other}");
+                    }
+                    if mode == ThemeMode::Light {
+                        let said = tree.lines().filter(|line| line.contains(r#""label""#));
+                        let said: String = said.filter(|line| !line.contains(name)).collect();
+                        assert!(pages.insert(said), "{at} is shown twice");
+                    }
+                }
+                let next = window.debug_bounds("Next scenario").unwrap();
+                assert!(next.right() <= px(width), "{at}");
+                let banner = window.debug_bounds("sample-banner").unwrap();
+                let page = window.debug_bounds("setup").unwrap();
+                assert!(banner.bottom() <= page.top(), "{at}");
+                assert!(page.size.height > px(300.), "{at}: {page:?}");
+                click(window, "Next scenario");
+            }
+            // Around to the first one. The other pages keep their own scenes.
+            assert!(labels(window).contains("SetupWelcome"));
+            assert!(click(window, "Status").contains("Healthy"));
+            assert!(click(window, "Terminal").contains("No shell open"));
         }
     }
 

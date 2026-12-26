@@ -14,6 +14,12 @@
       "source": "assets/icons/boxes.svg",
       "use": "Instances"
     },
+    "icons/circle.svg": {
+      "license": "ISC AND MIT",
+      "sha256": "3a991bd47beaf9874fba6fdf87bbba442970a89b5e6aa391558bc8b0a00a0513",
+      "source": "assets/icons/circle.svg",
+      "use": "Setup step not begun"
+    },
     "icons/clock-alert.svg": {
       "license": "ISC",
       "sha256": "da86b2e333c5954e6457fb5797988e6573e32c2b297ec3018ab8c8f0467901eb",

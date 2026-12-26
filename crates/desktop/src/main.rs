@@ -77,6 +77,7 @@ fn main() {
             // to the observer's own selection, and runs on explicit request.
             let installation = installation::present(client.selection());
             let initial = client.observation();
+            let setup = setup::host(&client);
             let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
                 .then(|| std::rc::Rc::new(menu::Status::new()));
             client.menu(menu.is_some());
@@ -107,6 +108,9 @@ fn main() {
                 };
                 shell::offer(client.clone(), std::rc::Rc::new(open), &mut view, cx);
                 view.present(installation, cx);
+                if let Some(setup) = setup {
+                    view.offer_setup(setup, window, cx);
+                }
                 let owner = client.clone();
                 let watcher = client.clone();
                 view.offer_instances(
@@ -189,5 +193,7 @@ mod enrollment;
 mod installation;
 #[cfg(target_os = "macos")]
 mod menu;
+#[cfg(target_os = "macos")]
+mod setup;
 #[cfg(target_os = "macos")]
 mod shell;

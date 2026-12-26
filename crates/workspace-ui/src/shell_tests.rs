@@ -869,12 +869,7 @@ fn hiding_the_window_keeps_the_shell(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn quitting_asks_only_about_a_used_shell(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
-    let may = |page: &mut Fixture| {
-        let may = Rc::new(Cell::new(false));
-        let answer = may.clone();
-        page.act(move |view, w, cx| answer.set(view.may_quit(w, cx)));
-        may.get()
-    };
+    let may = may_quit;
     assert!(may(&mut page));
     page.host.used.set(true);
     assert!(!may(&mut page));
@@ -933,4 +928,82 @@ fn page_keys_leave_the_terminal_tab_alone(cx: &mut TestAppContext) {
     page.key("end");
     let offset = page.view.read_with(page.w, |view, _| view.scroll.offset());
     assert_eq!(offset, Default::default());
+}
+
+/// A Mac with Homebrew's Macus and no server yet. Counts the looks at it.
+fn first_run(looks: &Rc<Cell<usize>>) -> crate::setup::Host {
+    use crate::setup::{Answer, Host};
+    use std::future::{pending, ready};
+    let looks = looks.clone();
+    Host {
+        location: crate::Location::System,
+        standing: Default::default(),
+        follow: Rc::new(|| Box::pin(pending())),
+        check: Rc::new(move || {
+            looks.set(looks.get() + 1);
+            Box::pin(ready(Answer::Homebrew("/sample".into())))
+        }),
+        start: Rc::new(|_| panic!("nobody asked for setup")),
+        diagnostics: Rc::new(|| panic!("nobody asked for a copy")),
+        enrolled: Rc::new(|| false),
+    }
+}
+
+fn may_quit(page: &mut Fixture) -> bool {
+    let may = Rc::new(Cell::new(false));
+    let answer = may.clone();
+    page.act(move |view, w, cx| answer.set(view.may_quit(w, cx)));
+    may.get()
+}
+
+#[gpui_kit::test]
+fn the_first_run_never_covers_an_open_shell(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    let looks = Rc::<Cell<usize>>::default();
+    page.act(|view, w, cx| view.offer_setup(first_run(&looks), w, cx));
+    page.settle();
+    assert_eq!(page.page(), (Page::Instances, true));
+    assert_eq!(page.host.alive.get(), 1);
+    assert!(page.w.debug_bounds("setup").is_none());
+    assert!(page.terminal_focused());
+    assert!(!may_quit(&mut page));
+    assert!(asked(&page.settle()));
+}
+
+/// The keys of the pages behind it do nothing, there is nothing to ask before
+/// quitting, and afterwards a shell opens and is protected as ever.
+#[gpui_kit::test]
+fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
+    let mut page = Fixture::new(cx);
+    page.key("escape");
+    assert_eq!(page.page(), (Page::Instances, false));
+    let looks = Rc::<Cell<usize>>::default();
+    page.act(|view, w, cx| view.offer_setup(first_run(&looks), w, cx));
+    page.show();
+    for key in ["down", "up", "escape", "cmd-[", "pagedown", "end"] {
+        page.key(key);
+        assert_eq!(page.page(), (Page::Instances, false), "{key}");
+    }
+    assert!(may_quit(&mut page));
+    assert_eq!(dialog(&page.settle()), None);
+    assert!(page.host.opened.borrow().is_empty());
+
+    // The focus is still on Get Started.
+    assert_eq!(looks.get(), 0);
+    page.key("enter");
+    assert_eq!(looks.get(), 1);
+    page.click("continue");
+    assert!(page.w.debug_bounds("setup").is_none());
+    page.show();
+    page.act(|view, w, cx| view.open_instance(0, w, cx));
+    page.show();
+    page.click("tab-Terminal");
+    page.click("open-shell");
+    page.tell(OPEN);
+    assert!(page.terminal_focused());
+    assert!(may_quit(&mut page));
+    page.host.used.set(true);
+    assert!(!may_quit(&mut page));
+    assert!(asked(&page.settle()));
 }
