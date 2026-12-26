@@ -57,7 +57,7 @@ Macus describes both formats, version 1, in [its documentation](https://github.c
 
 `Setup` belongs to the default state. `Setup::of` gives none for another selection.
 
-**Reading.** `Setup::read` reads `setup/progress.jsonl` and looks whether `server/endpoint.json` exists. It runs nothing and writes nothing, so it can run at launch. The progress file counts only if it is a regular file of at most 1 MiB that belongs to the user, that others cannot change and that is not behind a link. The account home itself can be a link. A run without a result goes on only if the process with its ID has the start time from the header. Otherwise the file is read once more, because the run can have ended in between, and then counts as interrupted. `Setup::follow` repeats this every second in a thread and sends each change until its receiver is dropped.
+**Reading.** `Setup::read` reads `setup/progress.jsonl` and looks whether `server/endpoint.json` exists. It runs nothing and writes nothing, so it can run at launch. The progress file counts only if it is a regular file of at most 1 MiB that belongs to the user, that others cannot change and that is not behind a link or in a folder that others can change. The account home itself can be a link. A run without a result goes on only if the process with its ID has the start time from the header. Otherwise the file is read once more, because the run can have ended in between, and then counts as interrupted. `Setup::follow` repeats this every second in a thread and sends each change until its receiver is dropped.
 
 **Starting.** `Setup::start` runs the same verified helper with these arguments:
 

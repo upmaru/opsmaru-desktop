@@ -641,7 +641,7 @@ fn the_status_keeps_only_what_diagnostics_may_show() {
     };
     let expected = Status {
         state: "failed".into(),
-        error: Message::new("The guest did not report ready before the deadline."),
+        error: Some("The guest did not report ready before the deadline.".into()),
         server_ready: Some(true),
         runtime_ready: Some(false),
         upgrade_available: None,

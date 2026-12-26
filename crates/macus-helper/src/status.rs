@@ -1,6 +1,5 @@
 //! The runtime status, for diagnostics.
 use crate::Failure;
-use observation::Message;
 use serde_json::Value;
 
 /// The part of `runtime status --json` that may be copied. Anything else that
@@ -8,7 +7,8 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub(crate) state: String,
-    pub(crate) error: Option<Message>,
+    /// As it came, so it can hold secrets. Diagnostics replace them.
+    pub(crate) error: Option<String>,
     pub(crate) server_ready: Option<bool>,
     pub(crate) runtime_ready: Option<bool>,
     pub(crate) upgrade_available: Option<bool>,
@@ -27,7 +27,7 @@ impl Status {
         }
         Ok(Self {
             state: state.ok_or(Failure::Protocol)?.to_owned(),
-            error: body["last_error"].as_str().and_then(Message::new),
+            error: body["last_error"].as_str().map(str::to_owned),
             server_ready: body["server_ready"].as_bool(),
             runtime_ready: body["runtime_ready"].as_bool(),
             upgrade_available: body["upgrade_available"].as_bool(),

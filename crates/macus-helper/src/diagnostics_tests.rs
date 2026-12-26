@@ -1,5 +1,4 @@
 use super::*;
-use observation::Message;
 use std::fs;
 use tempfile::{TempDir, tempdir};
 
@@ -18,7 +17,7 @@ fn mac(log: Option<&str>) -> (TempDir, Setup) {
 fn status(error: &str) -> Status {
     Status {
         state: "failed".into(),
-        error: Message::new(error),
+        error: Some(error.into()),
         server_ready: Some(true),
         runtime_ready: Some(false),
         upgrade_available: None,
@@ -62,6 +61,30 @@ fn holds_no_secret_and_not_the_name_of_the_home_folder() {
     assert!(text.contains("Using ~/.tama/incus-mac\n"));
     assert!(text.contains("last_error: Cannot read ~/x with token=••••••\n"));
     assert!(text.ends_with("[31mdone\n"));
+}
+
+/// The error is cut to a length. That must not hide a secret from the rules, or
+/// the home folder.
+#[test]
+fn half_a_secret_is_none_either() {
+    let (_dir, setup) = mac(None);
+    let home = setup.home.display().to_string();
+    let name = home.rsplit('/').next().unwrap();
+    for before in 230..310 {
+        let before = "x".repeat(before);
+        for secret in [
+            "https://user:marker@example.com",
+            "TOKEN=marker",
+            "Bearer marker",
+            &format!("{home}/file"),
+        ] {
+            let text = setup.describe(Ok(status(&format!("{before} {secret} after"))));
+            assert!(!text.contains("mark"), "{text}");
+            assert!(!text.contains(&name[..4]), "{text}");
+        }
+    }
+    let text = setup.describe(Ok(status("Two\nlines\u{1b} of --password\nmarker")));
+    assert!(!text.contains("marker") && text.contains("last_error: Two lines"));
 }
 
 #[test]

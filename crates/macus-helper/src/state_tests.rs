@@ -171,6 +171,20 @@ fn a_file_that_others_can_change_does_not_count() {
     assert_eq!(home.run(), None);
 }
 
+/// Whoever can change a folder can put an old file back.
+#[test]
+fn a_folder_that_others_can_change_does_not_count() {
+    let home = Home::new();
+    home.write(FAILED);
+    for folder in [".tama", ".tama/incus-mac", ".tama/incus-mac/setup"] {
+        let folder = home.setup.home.join(folder);
+        for (mode, counts) in [(0o775, false), (0o757, false), (0o755, true), (0o700, true)] {
+            fs::set_permissions(&folder, Permissions::from_mode(mode)).unwrap();
+            assert_eq!(home.run().is_some(), counts, "{folder:?} {mode:o}");
+        }
+    }
+}
+
 #[test]
 fn no_link_leads_to_a_run() {
     let home = Home::new();

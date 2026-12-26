@@ -3,15 +3,12 @@
 //! progress file tells how it stands.
 use crate::{
     Error,
-    runner::{Child, Claim, DEFAULT_STATE, Helper},
+    runner::{Child, Claim, Helper},
     state::{PLAIN, Setup, is_private},
 };
 use async_channel::{Receiver, bounded};
 use observation::{Message, redact, setup::Progress};
-use rustix::{
-    fs::{FileType, Mode, OFlags, fchmod, mkdirat, openat},
-    io::Errno,
-};
+use rustix::fs::{FileType, Mode, OFlags, fchmod, openat};
 use std::{
     env,
     ffi::OsString,
@@ -100,18 +97,7 @@ impl Setup {
     /// Make the folders that are missing, and open the log. Macus refuses a
     /// state behind a link, and so does this.
     fn log(&self) -> std::io::Result<File> {
-        let mut folder = File::open(&self.home)?;
-        for name in DEFAULT_STATE.split('/').chain(["setup"]) {
-            match mkdirat(&folder, name, Mode::RWXU) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                Err(error) => return Err(error.into()),
-            }
-            let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-            folder = openat(&folder, name, flags, Mode::empty())?.into();
-            if !is_private(&folder, FileType::Directory)? {
-                return Err(std::io::ErrorKind::PermissionDenied.into());
-            }
-        }
+        let folder = self.folder(true)?;
         let private = Mode::RUSR | Mode::WUSR;
         let flags = OFlags::RDWR | OFlags::CREATE | OFlags::APPEND | OFlags::CLOEXEC | PLAIN;
         let log = File::from(openat(&folder, "start.log", flags, private)?);

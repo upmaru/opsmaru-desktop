@@ -1,6 +1,6 @@
 //! What the owner can copy after a failed setup. Nothing here sends it.
 use crate::{Error, Failure, Operation, Outcome, Request, Setup, Status};
-use observation::redact;
+use observation::{Message, redact};
 use rustix::fs::OFlags;
 use std::{
     fmt::Write,
@@ -52,8 +52,13 @@ impl Setup {
     fn write_status(&self, text: &mut String, status: &Status) -> std::fmt::Result {
         writeln!(text, "state: {}", status.state)?;
         if let Some(error) = &status.error {
-            let error = redact(&[self.shorten(error.text())]).concat();
-            writeln!(text, "last_error: {error}")?;
+            // Before anything is cut: half a secret does not look like one.
+            let lines: Vec<_> = error.lines().map(|line| self.shorten(line)).collect();
+            // Once by line, for keys, and once as the one line that is shown.
+            let line = redact(&[redact(&lines).join(" ")]).concat();
+            if let Some(error) = Message::new(&line) {
+                writeln!(text, "last_error: {}", error.text())?;
+            }
         }
         for (name, value) in [
             ("server_ready", status.server_ready),
@@ -71,7 +76,7 @@ impl Setup {
     }
 
     fn tail(&self) -> Option<Vec<String>> {
-        let mut log = self.open("setup/start.log", OFlags::RDONLY).ok()?;
+        let mut log = self.open("start.log", OFlags::RDONLY).ok()?;
         let start = log.metadata().ok()?.len().saturating_sub(TAIL);
         log.seek(SeekFrom::Start(start)).ok()?;
         let mut bytes = Vec::new();

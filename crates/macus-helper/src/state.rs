@@ -6,7 +6,10 @@ use crate::{
 };
 use async_channel::{Receiver, Sender, bounded};
 use observation::setup::{Progress, Standing};
-use rustix::fs::{FileType, Mode, OFlags, Stat, fstat, openat};
+use rustix::{
+    fs::{FileType, Mode, OFlags, Stat, fstat, mkdirat, openat},
+    io::Errno,
+};
 use std::{
     fs::File,
     io::{self, Read},
@@ -89,7 +92,7 @@ impl Setup {
     }
 
     pub(crate) fn record(&self) -> Option<Record> {
-        let file = self.open("setup/progress.jsonl", OFlags::RDONLY).ok()?;
+        let file = self.open("progress.jsonl", OFlags::RDONLY).ok()?;
         let mut bytes = Vec::new();
         file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() as u64 <= LIMIT)
@@ -97,12 +100,30 @@ impl Setup {
             .flatten()
     }
 
-    /// A file of the state that only this user can change.
+    /// The folder of setup's own files. No part of its path below the home is
+    /// a link, and only this user can change what is in any of them.
+    pub(crate) fn folder(&self, create: bool) -> io::Result<File> {
+        let mut folder = File::open(&self.home)?;
+        for name in DEFAULT_STATE.split('/').chain(["setup"]) {
+            if create {
+                match mkdirat(&folder, name, Mode::RWXU) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            folder = openat(&folder, name, flags, Mode::empty())?.into();
+            if !is_private(&folder, FileType::Directory)? {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+        Ok(folder)
+    }
+
+    /// A file in that folder that only this user can change.
     pub(crate) fn open(&self, name: &str, access: OFlags) -> io::Result<File> {
-        let home = File::open(&self.home)?;
-        let path = Path::new(DEFAULT_STATE).join(name);
         let flags = access | PLAIN | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let file = File::from(openat(home, path, flags, Mode::empty())?);
+        let file = File::from(openat(self.folder(false)?, name, flags, Mode::empty())?);
         if !is_private(&file, FileType::RegularFile)? {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
