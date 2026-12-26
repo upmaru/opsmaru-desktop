@@ -49,7 +49,7 @@ cargo run --locked -p design-review --example map -- target/map
 
 The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures in Light and Dark. Neither opens a window.
 
-On an Apple M4 Max on 26 December 2026, in milliseconds. This is the time to handle the input and to lay out and paint the frame on the UI thread. It leaves out the GPU and the display, and no screen reader was on. A frame at 60 Hz has 16.7 ms.
+On an Apple M4 Max on 26 December 2026, in milliseconds, with 100 instances in each project. This is the time to handle the input and to lay out and paint the frame on the UI thread. It leaves out the GPU and the display, and no screen reader was on. A frame at 60 Hz has 16.7 ms.
 
 | | 500 instances, median / longest | 10,000 instances, median / longest |
 | --- | ---: | ---: |
