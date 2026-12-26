@@ -2,7 +2,7 @@
 
 This supports [decision 2](design.md#2-the-terminal-engine). It says how the engine is built, what has to be downloaded, and how each guarantee of the present engine code is kept.
 
-It was read on 26 December 2026 in the source and documents of [`vt-1.1.0`](https://github.com/ghostty-org/ghostty/tree/58deb5fb92503433c9da25047f9e7932b0ef1a2c). **Nothing has been downloaded, built or run yet.** "Read" below means that the source or the library's documents say so. "Open" means that only a run can tell.
+It was read on 26 December 2026 in the source and documents of [`vt-1.1.0`](https://github.com/ghostty-org/ghostty/tree/58deb5fb92503433c9da25047f9e7932b0ef1a2c). **It was written before anything was downloaded, built or run.** "Read" below means that the source or the library's documents say so. "Open" means that only a run can tell.
 
 ## Which libghostty-vt
 
@@ -169,6 +169,10 @@ The themes, the palette and the contrast tests stay. The file loses the engine's
 
 **Memory needs a new measurement.** The tests count what Rust allocates. The library takes its pages directly from the system, so these tests would pass and prove nothing. Use the library's own figure for pages, a counting allocator for the rest, and the process as a whole in `speed.rs`.
 
+### The paste check
+
+[#70](https://github.com/upmaru/opsmaru-desktop/pull/70) extends which marks count as hidden in the question before a paste, and lets an emoji keep the mark that gives it its color. `paste.rs` does not know the engine. **The switch keeps that file and its tests as they are**, and does not use the library's own check for pastes. Only the mode for bracketed paste comes from the engine.
+
 ## Seen differences
 
 - Clearing the screen (`CSI 2 J`) no longer moves the old screen into the scrollback. The present engine does that.
@@ -195,13 +199,37 @@ The [prototype's results](../../../docs/macus.md#terminal-prototype) and those o
 | Screens full of new characters | **Yes** | The same view, but part of the speed test |
 | Keys, key repeat, Control-Tab, input method, dead keys, VoiceOver, paste, contrast | Run the tests. Nothing to measure again. | None of this code knows the engine. The six [checks by a person](../../../docs/macus.md#checks-that-need-a-person) stay open and count for either engine. |
 
+## Open question: colors from the desktop theme
+
+**Once Omacus has a terminal, should its default background, text and cursor come from the desktop theme?** Omacus has none today, so neither the build nor the switch has to answer this. The owner decides it with the plan for that terminal.
+
+On Omarchy the page around the terminal follows the desktop theme. The terminal knows only its own light and dark colors and takes one of them. In [design review with a desktop theme](https://github.com/upmaru/opsmaru-desktop/pull/72) the text is readable, but the terminal looks like a white or blue-black box on the page.
+
+What the library offers, tested with the binding in step 2:
+
+| Need | Library |
+| --- | --- |
+| Default text, background and cursor | One option for each, which can change at any time. Without a cursor color it reports none, and we choose. |
+| The 256 numbered colors | One option for all of them together |
+| Colors that a program chose | They stay on top when the defaults change. When the program resets one, the new default shows. |
+| Text that is already on the screen | It follows, because a cell keeps "default" or a number and not the color |
+| The selection, dim and bold | Nothing. Our view draws them. |
+
+So the engine does not limit the choice. Open is what we want:
+
+- **The 16 colors.** The app reads only `background`, `foreground`, `accent` and light or dark from the theme. The 16 colors would stay ours, and they were checked only on our two backgrounds. Each must stay readable on any background, or move toward the text color as the status colors do.
+- **Dim text and the selection** are also mixed with or checked against our backgrounds.
+- **A theme change while a shell is open.** The guard answers color questions, so its answers must change at the same moment. A program that asked earlier keeps the old colors, because we do not report changes.
+
 ## Landing without stopping other work
 
 | Step | Touches | Meets |
 | --- | --- | --- |
-| 1. This plan | This change only | Nothing open |
-| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | Nothing open. The ARM64 Linux job and the instance actions, which changed the same files, are merged. |
-| 3. The switch, one pull request | `engine.rs`, `guard.rs`, `colors.rs`, their tests, `Cargo.toml`, the lock file, the isolation check | Nobody else should change these files meanwhile |
-| 4. The results | `docs/macus.md`, `docs/candidates.md` | Task 4.4, which names the licenses. Whoever is second takes over the other's text. |
+| 1. This plan | This change only | #70 in the task list. Whoever is second merges `develop` in. |
+| 2. The build: script, `crates/ghostty-vt` and CI. The terminal does not use it yet. | `scripts/`, the new crate, `desktop.yml`, the isolation check, README | #70 in the isolation check. Whoever is second merges `develop` in. |
+| 3. The switch, one pull request | `engine.rs`, `guard.rs`, `colors.rs`, their tests, `Cargo.toml`, the lock file, the isolation check, the license list in `docs/candidates.md` | It starts after #70. Nobody else should change these files meanwhile. |
+| 4. The results | `docs/macus.md` | Nothing |
+
+With #70 the Mac app ships the present engine. It adds `Alacritty-LICENSE.txt`, a row for it in `docs/candidates.md`, and a check that only the Mac links `alacritty_terminal`. The switch replaces all three in the same pull request, so that the list always names the engine that is linked: the texts in `crates/ghostty-vt/licenses`, for macOS only, and the same check for the new engine.
 
 There is no separate step that hides the engine behind an interface, because only those three files and their tests know it today. The names and types that other crates use from `terminal` stay the same, so the connection, the tab and design review do not change. Section 4 can go on at any time, before or after the switch. If the switch fails a check, step 3 is not merged and the app keeps the present engine. The order matters in one place: the measurements in sections 6 to 8 and the pin in Macus should use the engine that ships.
