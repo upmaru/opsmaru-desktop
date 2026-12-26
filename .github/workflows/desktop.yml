@@ -67,6 +67,13 @@ jobs:
           cargo test --locked --workspace
           cargo clippy --locked --workspace --all-targets -- -D warnings
           git diff --exit-code -- Cargo.lock
+      - name: Show the size and system libraries of the terminal engine
+        run: |
+          ls -l ".engine/${{ matrix.host }}/libghostty-vt.a"
+          # Nothing but the engine and Rust's own library is in this test.
+          cargo test --locked --offline -p ghostty-vt --test speed --no-run 2> "$RUNNER_TEMP/executable.txt"
+          test="$(sed -n 's/.*Executable.*(\(.*\))$/\1/p' "$RUNNER_TEMP/executable.txt")"
+          if [ "$RUNNER_OS" = macOS ]; then otool -L "$test"; else readelf -d "$test" | grep NEEDED; fi
       - name: Build and verify native desktop candidate
         run: |
           python3 -B scripts/test_candidate.py
