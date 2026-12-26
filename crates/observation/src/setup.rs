@@ -113,8 +113,9 @@ const WINDOW: u64 = 10;
 
 impl Bytes {
     fn new(done: u64, total: u64, at: u64) -> Self {
+        let done = done.min(total);
         Self {
-            done: done.min(total),
+            done,
             total,
             at,
             from: (at, done),

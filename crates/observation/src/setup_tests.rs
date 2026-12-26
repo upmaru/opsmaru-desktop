@@ -140,3 +140,11 @@ fn a_run_that_vanishes_failed_only_if_a_step_did() {
     run.vanish();
     assert_eq!(run.progress, Progress::Ready);
 }
+
+#[test]
+fn a_first_report_beyond_the_total_has_no_speed() {
+    let mut bytes = Bytes::new(110, 100, 0);
+    assert_eq!((bytes.done, bytes.speed(1)), (100, None));
+    bytes.report(120, 100, 5);
+    assert_eq!((bytes.done, bytes.speed(5)), (100, None));
+}
