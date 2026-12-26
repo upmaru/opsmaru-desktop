@@ -50,11 +50,7 @@ tree = subprocess.check_output([
 if any(line.startswith("design-review ") for line in tree.splitlines()):
     raise SystemExit("Production depends on design review")
 
-# Nothing opens a shell yet, so neither desktop has a terminal. Later only the
-# Mac's gets one.
 linked = {line.split()[0] for line in tree.splitlines() if line.strip()}
-if linked & {"terminal", "alacritty_terminal"}:
-    raise SystemExit("Production links the terminal")
 
 # Libraries can log what they receive, and process details must reach no log.
 # Without a logger nothing is written, so production must not install one.
@@ -68,10 +64,14 @@ for source in Path(workspace["workspace_root"]).glob("crates/*/src/**/*.rs"):
         raise SystemExit(f"A logger is installed in {source}")
 
 # The only consumer of each product's adapters is the desktop on its platform.
-adapters = {"macus-helper": "macos", "macus-observer": "macos", "omacus-observer": "linux"}
+# The terminal is for the Mac too, but design review shows it as well.
+adapters = {"macus-helper": "macos", "macus-observer": "macos", "omacus-observer": "linux",
+            "terminal": "macos"}
 for package in workspace["packages"]:
     for adapter, system in adapters.items():
         deps = [d for d in package["dependencies"] if d["name"] == adapter]
+        if (package["name"], adapter) == ("design-review", "terminal"):
+            continue
         if package["name"] == "opsmaru-desktop":
             if len(deps) != 1 or deps[0]["target"] != f'cfg(target_os = "{system}")':
                 raise SystemExit(f"{adapter} must be a {system}-only dependency")
@@ -83,6 +83,8 @@ mac = "apple-darwin" in host
 for adapter, system in adapters.items():
     if (adapter in linked) != (system == ("macos" if mac else "linux")):
         raise SystemExit(f"{adapter} linked on wrong platform")
+if ("alacritty_terminal" in linked) != mac:
+    raise SystemExit("Terminal engine linked on wrong platform")
 
 build = Path(workspace["target_directory"]) / "debug"
 production = (build / "opsmaru-desktop").read_bytes()
@@ -108,7 +110,17 @@ for marker in (b"snapshot_too_large", b"agent_unavailable"):
 for marker in (b'","timeout":', b',"force":', b',"stateful":'):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"State request in wrong binary: {marker!r}")
+# Only the Mac desktop can open a shell: what it runs, and the two connections.
+for marker in (b"exec su -l", b"wait-for-websocket", b"/websocket?secret="):
+    if marker in review or (marker in production) != mac:
+        raise SystemExit(f"Shell request in wrong binary: {marker!r}")
 root = Path(workspace["workspace_root"])
+# Only design review opens a shell without the owner, and its shell is invented.
+for source in (root / "crates/desktop/src").rglob("*.rs"):
+    if source.name.endswith("_tests.rs"):
+        continue
+    if any(name in source.read_text() for name in ("rehearse_shell", "Session::written")):
+        raise SystemExit(f"Invented shell in production: {source}")
 for crate in ("observation", "workspace-ui", "design-review"):
     for source in (root / "crates" / crate / "src").rglob("*.rs"):
         if "/1.0/" in source.read_text():

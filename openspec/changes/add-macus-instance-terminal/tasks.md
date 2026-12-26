@@ -38,14 +38,16 @@ What was checked is [recorded](../../../docs/macus.md#shell-connection).
 
 ## 4. Terminal tab
 
-- [ ] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. Test the top row at 800 × 540 with the controls of every change for agents or for start, stop and restart whose code has merged.
-- [ ] 4.2 Add the user field, **Open shell**, the state line and every state in decisions 6 and 8. Test valid and invalid names, text, focus, accessible names and one announcement for each state, and that a double-click on the button opens one shell.
-- [ ] 4.3 Add leaving, hiding and quitting as in decision 7. Test every row with and without typed input, both answers, Escape, the menu text, and that a shell the server has already ended needs no question.
-- [ ] 4.4 Connect the parts in the macOS app. Update the README, workspace guide and `docs/macus.md` with how a shell opens and ends, what it can change, what Macus records, the time limit and the keys. Name the licenses a product must ship in `docs/candidates.md`.
+What was checked is [recorded](../../../docs/macus.md#terminal-tab).
+
+- [x] 4.1 Add the tabs. Test them by pointer, keyboard and accessible press, that the page opens on Processes, that a shell and the instance topic both continue across tabs, and that Omacus has no tabs. Remove the sentence that nothing on the page changes the instance. Test the top row at 800 × 540 with the controls of every change for agents or for start, stop and restart whose code has merged.
+- [x] 4.2 Add the user field, **Open shell**, the state line and every state in decisions 6 and 8. Test valid and invalid names, text, focus, accessible names and one announcement for each state, and that a double-click on the button opens one shell.
+- [x] 4.3 Add leaving, hiding and quitting as in decision 7. Test every row with and without typed input, both answers, Escape, the menu text, and that a shell the server has already ended needs no question.
+- [x] 4.4 Connect the parts in the macOS app. Update the README, workspace guide and `docs/macus.md` with how a shell opens and ends, what it can change, what Macus records, the time limit and the keys. Name the licenses a product must ship in `docs/candidates.md`.
 
 ## 5. Boundaries
 
-- [ ] 5.1 Extend the isolation check. The Linux app has no engine and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
+- [x] 5.1 Extend the isolation check. The Linux app has no engine and no code that opens a shell, design review has the view but not the connection, and production has no invented session and no logger. Verify that the list of bundled files and the app's permissions are unchanged.
 - [ ] 5.2 Review every fixture, screenshot and record for content from a real instance before each pull request. Record how each fixture was written.
 
 ## 6. Client checks, fixtures only

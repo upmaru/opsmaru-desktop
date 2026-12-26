@@ -72,6 +72,69 @@ fn the_question_shows_the_first_lines() {
 }
 
 #[test]
+fn the_question_shows_what_cannot_be_seen() {
+    let shown = |text: &str| Paste::new(text).unwrap().first().0.remove(0);
+    let mut hidden: Vec<char> = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{180b}\u{180e}\
+        \u{200b}\u{200d}\u{202e}\u{2060}\u{2066}\u{206f}\u{3164}\u{fe00}\u{fe0e}\u{fe0f}\u{feff}\
+        \u{ffa0}\u{fff9}\u{1d173}\u{e0100}\u{e01ef}"
+        .chars()
+        .collect();
+    hidden.extend('\u{e0000}'..='\u{e007f}');
+    for c in hidden {
+        assert_eq!(shown(&format!("l{c}s")), "l\u{fffd}s", "{:x}", c as u32);
+        assert_eq!(shown(&c.to_string()), "\u{fffd}", "{:x}", c as u32);
+    }
+    // Letters, accents, wide characters and spaces are what they look like.
+    for text in [
+        "é e\u{301} ñ",
+        "世界 こんにちは",
+        "한국어",
+        "a\u{a0}b",
+        "👍🏽 🇯🇵",
+    ] {
+        assert_eq!(shown(text), text);
+    }
+}
+
+/// Many emoji have a mark for their color. It hides nothing there, but a second
+/// one or one after a letter could.
+#[test]
+fn the_color_of_an_emoji_is_no_hidden_mark() {
+    let shown = |text: &str| Paste::new(text).unwrap().first().0.remove(0);
+    for text in [
+        "❤\u{fe0f}",
+        "☎\u{fe0f} ✔\u{fe0f}",
+        "1\u{fe0f}\u{20e3}",
+        "🌶\u{fe0f}",
+    ] {
+        assert_eq!(shown(text), text);
+    }
+    let twice = shown("❤\u{fe0f}\u{fe0f}\u{fe01}");
+    assert_eq!(twice, "❤\u{fe0f}\u{fffd}\u{fffd}");
+    assert_eq!(shown("rm 1\u{fe0f} x"), "rm 1\u{fffd} x");
+    assert_eq!(shown("a\u{fe0f}\u{20e3}"), "a\u{fffd}\u{20e3}");
+    // The mark for plain text changes nothing on these.
+    assert_eq!(shown("❤\u{fe0e}"), "❤\u{fffd}");
+    // Symbols without color, also between others that can have it, and emoji
+    // that have it without a mark.
+    for c in "⌀←─☙✁⤀⬀🂡⌚👍🦀".chars() {
+        assert_eq!(shown(&format!("{c}\u{fe0f}")), format!("{c}\u{fffd}"));
+        assert_eq!(shown(&format!("{c}\u{fe0e}")), format!("{c}\u{fffd}"));
+    }
+    // At the edge of what is shown, the mark still belongs to its symbol.
+    let edge = format!("{}❤\u{fe0f}", "x".repeat(79));
+    assert_eq!(shown(&edge), format!("{}❤…", "x".repeat(79)));
+}
+
+#[test]
+fn the_symbols_that_can_have_color_are_a_plain_list() {
+    let all: Vec<char> = COLORED.chars().collect();
+    assert_eq!(all.len(), 207);
+    assert!(all.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(!all.iter().any(|&c| c.is_ascii() || hidden(c)));
+}
+
+#[test]
 fn too_much_is_refused_as_a_whole() {
     let most = "x".repeat(LIMIT);
     assert_eq!(sent(&most, false).len(), LIMIT);
