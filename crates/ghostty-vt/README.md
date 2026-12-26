@@ -37,10 +37,20 @@ A product that ships the library must ship [these texts](licenses). They cover G
 On x86-64 Linux:
 
 - The signatures of the source, the packages and Zig are valid.
-- The library was built in a sandbox without a network, in 4 minutes. It has 6.0 MB before linking.
+- The library was built in a sandbox without a network, in 4 minutes.
 - In the tests, a debugger saw no call from the library that opens a connection, starts a program or a thread, or changes a signal. The checked build does contain such code. It belongs to Zig's debugging support.
 
-The speed test reads output on one thread while another copies the screen of 150 × 40 cells 60 times a second. Nothing is drawn.
+In CI:
+
+| | Build | Library before linking | System libraries that a program with it needs |
+| --- | --- | --- | --- |
+| Apple Silicon | 3 min 18 s and 3 min 32 s | 3.0 MB | `libSystem` |
+| ARM64 Linux | 3 min 42 s and 3 min 52 s | 3.9 MB | `libc`, `libgcc_s` |
+| x86-64 Linux | 2 min 16 s and 4 min 15 s | 6.0 MB | `libc`, `libgcc_s` and the loader |
+
+Rust programs need these without the library too. The first build had nothing kept and the second had the downloads. Fetching them takes 4 to 6 seconds, so keeping them saves traffic and hardly any time.
+
+The speed test, on x86-64 Linux, reads output on one thread while another copies the screen of 150 × 40 cells 60 times a second. Nothing is drawn.
 
 | 1,000 MB of | Read in | The same without checks | Longest wait for a copy | Most memory for text |
 | --- | --- | --- | --- | --- |

@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import socketserver
 import tarfile
 import tempfile
 import threading
@@ -74,11 +75,12 @@ class Fetch(Case):
             def log_message(self, *_):
                 pass
 
-        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # `HTTPServer` looks up a host name first, which takes seconds on macOS.
+        server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}", asked
+        return f"http://127.0.0.1:{server.server_address[1]}", asked
 
     def test_keeps_a_checked_file(self):
         body = b"sample" * 100
