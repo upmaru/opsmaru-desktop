@@ -122,7 +122,7 @@ The message stays until the owner dismisses it or acts again. The next confirmat
 - **Hiding the window** does the same. The result is there when the window is shown again. Only this one operation is followed, not the list or the instance.
 - **Losing the live connection** disables the buttons. Following uses its own connection and continues.
 - **Quitting** does not stop an accepted operation. Nothing is saved, so the next launch shows only the live list.
-- **Choosing another installation or losing access** ends the following with an unknown result. The request is never sent to the other installation.
+- **Choosing another installation or losing access** ends the following with an unknown result. The request is never sent to the other installation. A result from before shows on the Instances page only, with a note that it was in the installation selected before. An instance with the same name in the other installation shows nothing of it.
 
 ### 7. Force
 

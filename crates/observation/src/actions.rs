@@ -176,6 +176,8 @@ pub struct Ask {
     pub key: InstanceKey,
     pub action: Action,
     pub state: AskState,
+    /// The instance the owner was asked about, once it was read.
+    pub subject: Option<Subject>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -259,6 +261,9 @@ pub struct Run {
     pub subject: Subject,
     /// The owner left the instance's page meanwhile.
     pub left: bool,
+    /// Another installation was selected since. An instance with the same
+    /// name there has nothing to do with this.
+    pub elsewhere: bool,
     /// Absent while the action is under way.
     pub outcome: Option<Outcome>,
 }
@@ -291,6 +296,7 @@ impl Actions {
             key,
             action,
             state: blocked.map_or(AskState::Checking, AskState::Blocked),
+            subject: None,
         });
         blocked.is_none()
     }
@@ -310,28 +316,35 @@ impl Actions {
             }
             Ok(now)
         });
+        if let Some(ask) = &mut self.ask {
+            ask.subject = answer.as_ref().ok().cloned();
+        }
         self.set(match answer {
             Ok(subject) => AskState::Ready(subject),
             Err(why) => AskState::Blocked(why),
         });
     }
 
-    /// The owner confirmed. Returns the action to carry out, once.
+    /// The owner confirmed. Returns the action to carry out, once. If
+    /// something changed just before, the result is that nothing was sent. It
+    /// has to be kept here, since the owner can leave at the same moment.
     pub fn confirm(&mut self, id: u64) -> Option<Run> {
-        let ask = self.ask.take_if(|ask| ask.id == id)?;
-        let AskState::Ready(subject) = ask.state else {
-            self.ask = Some(ask);
-            return None;
+        let asked = |ask: &mut Ask| ask.id == id && ask.subject.is_some();
+        let ask = self.ask.take_if(asked)?;
+        let late = match ask.state {
+            AskState::Blocked(why) => Some(why),
+            _ => None,
         };
         let run = Run {
             key: ask.key,
             action: ask.action,
-            subject,
+            subject: ask.subject?,
             left: false,
-            outcome: None,
+            elsewhere: late == Some(Blocked::OtherInstallation),
+            outcome: late.map(Outcome::NotSent),
         };
         self.run = Some(run.clone());
-        Some(run)
+        late.is_none().then_some(run)
     }
 
     /// The owner cancelled, or no longer sees the confirmation.
@@ -369,8 +382,10 @@ impl Actions {
     /// `sent` tells what happened to an action under way: whether it was
     /// sent, and then whether it was accepted.
     pub fn lose(&mut self, why: Blocked, sent: Option<bool>) {
+        let elsewhere = why == Blocked::OtherInstallation;
+        // Another installation outweighs any earlier reason.
         if let Some(ask) = &self.ask
-            && !matches!(ask.state, AskState::Blocked(_))
+            && (elsewhere || !matches!(ask.state, AskState::Blocked(_)))
         {
             self.set(AskState::Blocked(why));
         }
@@ -382,6 +397,9 @@ impl Actions {
                 status: None,
             },
         });
+        if let Some(run) = &mut self.run {
+            run.elsewhere |= elsewhere;
+        }
     }
 
     /// End the action under way, if there is one.

@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 import candidate as c
 
@@ -14,6 +15,8 @@ import candidate as c
 KINDS = {"icons/laptop.svg": "icons/file-text.svg",
          "fonts/HostGrotesk-Medium.ttf": "fonts/HostGrotesk-Bold.ttf",
          "upmaru.json": "other.json", "mark.svg": "mark-dark.svg"}
+# The ELF machine of each Linux target.
+MACHINES = {c.LINUX: b"\x3e\x00", c.LINUX_ARM: b"\xb7\x00"}
 
 
 class Consumer(unittest.TestCase):
@@ -157,29 +160,78 @@ class Consumer(unittest.TestCase):
         bundled = re.findall(r'bundled!\("(.+?)"', (ui / "src/fonts.rs").read_text())
         self.assertEqual(bundled, [f"fonts/{name}.ttf" for name in c.FONTS])
 
-    def test_linux_requires_the_owner_protocol(self):
-        self.info.update(target=c.LINUX, minimum_platform=c.BASELINES[c.LINUX],
+    def linux(self, target, machine):
+        """Turn the fixture into a candidate for `target` with a program for `machine`."""
+        self.setUp()
+        self.info.update(target=target, minimum_platform="Ubuntu 24.04 / glibc 2.39, Wayland, Vulkan",
                          protocols={"omacus-owner": {"min": 1, "max": 1}},
                          libraries=["libc.so.6", "libvulkan.so.1", "libwayland-client.so.0"])
-        self.pin.update(target=c.LINUX, protocol="offline")
-        elf = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00>\x00" + self.binary[16:]
+        self.pin.update(target=target, protocol="omacus-owner-v1")
+        elf = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00" + MACHINES[machine] + self.binary[16:]
         self.info["executable_size"] = len(elf)
         for resource in self.info["resources"].values():
             resource["offset"] += 4
         self.repin(c.archive(elf))
-        with self.assertRaisesRegex(ValueError, "incompatible Omacus protocol"):
-            self.verify()
-        self.pin["protocol"] = "omacus-owner-v1"
-        self.assertEqual(self.verify(), elf)
-        self.info["libraries"].remove("libvulkan.so.1")
-        self.repin(self.package)
-        with self.assertRaisesRegex(ValueError, "runtime loaders"):
-            self.verify()
-        for protocols in ({}, {"omacus-owner": {"min": 1, "max": 2}}):
-            self.info["protocols"] = protocols
-            self.repin(self.package)
-            with self.assertRaisesRegex(ValueError, "protocol range"):
-                self.verify()
+        return elf
+
+    def test_linux_requires_the_owner_protocol(self):
+        for target in MACHINES:
+            with self.subTest(target=target):
+                elf = self.linux(target, target)
+                self.assertEqual(self.verify(), elf)
+                for protocol in ("offline", "omacus-owner-v2", "macus-live-v1"):
+                    self.pin["protocol"] = protocol
+                    with self.assertRaisesRegex(ValueError, "incompatible Omacus protocol"):
+                        self.verify()
+                self.pin["protocol"] = "omacus-owner-v1"
+                for loader in ("libvulkan.so.1", "libwayland-client.so.0"):
+                    self.info["libraries"].remove(loader)
+                    self.repin(self.package)
+                    with self.assertRaisesRegex(ValueError, "runtime loaders"):
+                        self.verify()
+                    self.info["libraries"].append(loader)
+                self.info["minimum_platform"] = "Ubuntu 26.04"
+                self.repin(self.package)
+                with self.assertRaisesRegex(ValueError, "platform baseline"):
+                    self.verify()
+                self.info["minimum_platform"] = c.BASELINES[target]
+                for protocols in ({}, {"omacus-owner": {"min": 1, "max": 2}}):
+                    self.info["protocols"] = protocols
+                    self.repin(self.package)
+                    with self.assertRaisesRegex(ValueError, "protocol range"):
+                        self.verify()
+
+    def test_linux_architectures_reject_each_other(self):
+        for target, other in (MACHINES, reversed(MACHINES)):
+            with self.subTest(target=target):
+                # The other candidate as it is, then one that claims to be for this target.
+                self.linux(other, other)
+                self.pin["target"] = target
+                with self.assertRaisesRegex(ValueError, "target mismatch"):
+                    self.verify()
+                self.linux(target, other)
+                with self.assertRaisesRegex(ValueError, "architecture"):
+                    self.verify()
+
+    def test_linux_builder_checks_the_loader_and_glibc(self):
+        loaders = {c.LINUX: "/lib64/ld-linux-x86-64.so.2", c.LINUX_ARM: "/lib/ld-linux-aarch64.so.1"}
+
+        def libraries(target, loader, glibc):
+            # What `readelf` prints for each option.
+            printed = {"-d": " 0x1 (NEEDED)  Shared library: [libc.so.6]",
+                       "-V": f"  Name: GLIBC_2.17  Flags: none\n  Name: GLIBC_{glibc}  Flags: none",
+                       "-l": f"      [Requesting program interpreter: {loader}]"}
+            with mock.patch.object(c, "command", lambda tool, option, path: printed[option]):
+                return c.libraries("app", target)
+
+        for target, other in (MACHINES, reversed(MACHINES)):
+            with self.subTest(target=target):
+                self.assertEqual(libraries(target, loaders[target], "2.39"),
+                                 ["libc.so.6", "libvulkan.so.1", "libwayland-client.so.0"])
+                with self.assertRaisesRegex(ValueError, "glibc"):
+                    libraries(target, loaders[target], "2.40")
+                with self.assertRaisesRegex(ValueError, "dynamic loader"):
+                    libraries(target, loaders[other], "2.39")
 
     def test_stage_only_after_verification_and_never_replace(self):
         with tempfile.TemporaryDirectory() as tmp:
