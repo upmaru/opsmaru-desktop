@@ -10,12 +10,12 @@ This change covers tasks 4.1 to 4.3 of `add-first-run-onboarding` in Macus. Sect
 
 ## 2. Setup run
 
-- [ ] 2.1 Decide from files what to show. Test every row of design decision 2 with temporary folders, links, wrong modes and a selection that is not the default state. Verify that nothing is written and no program runs.
-- [ ] 2.2 Follow a run. Test a live process, a gone one, one with the same ID that started at another time, a result that is written between the two reads, a file that is replaced by a new run, and that the thread ends with its reader.
-- [ ] 2.3 Start the detached run with a recording program. Verify the exact arguments and environment, its own session, no input, the log, the modes of the created files, refusal of links and foreign folders, that it survives the end of the process that started it, and that a second start is refused. Verify each failure before a progress file exists, and that a run of another process is followed.
-- [ ] 2.4 Remove the attached setup requests with their decoder. Verify that no other request changed.
-- [ ] 2.5 Add diagnostics. Put markers for a token, a password and the home folder in the status and the log, and verify that none is copied. Test the limit of 200 lines and a failed status request.
-- [ ] 2.6 Extend the isolation check. Verify that the Linux app, design review and the shared crates contain no part of the setup code, and that no code names the private sockets.
+- [x] 2.1 Decide from files what to show. Test every row of design decision 2 with temporary folders, links, wrong modes and a selection that is not the default state. Verify that nothing is written and no program runs.
+- [x] 2.2 Follow a run. Test a live process, a gone one, one with the same ID that started at another time, a result that is written between the two reads, a file that is replaced by a new run, and that the thread ends with its reader.
+- [x] 2.3 Start the detached run with a recording program. Verify the exact arguments and environment, its own session, no input, the log, the modes of the created files, refusal of links and foreign folders, that it survives the end of the process that started it, and that a second start is refused. Verify each failure before a progress file exists, and that a run of another process is followed.
+- [x] 2.4 Remove the attached setup requests with their decoder. Verify that no other request changed.
+- [x] 2.5 Add diagnostics. Put markers for a token, a password and the home folder in the status and the log, and verify that none is copied. Test the limit of 200 lines and a failed status request.
+- [x] 2.6 Extend the isolation check. Verify that the Linux app, design review and the shared crates contain no part of the setup code, and that no code names the private sockets.
 
 ## 3. Screens
 

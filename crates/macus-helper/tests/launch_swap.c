@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
         return 1;
     char *args[] = {argv[1], "capabilities", "--json", NULL};
     char *env[] = {NULL};
-    int pid = macus_spawn(helper, pinned, args, env, sink, sink);
+    int pid = macus_spawn(helper, pinned, args, env, sink, sink, 0);
     if (pid > 0) {
         // Mirror the runner's success path so a missed swap leaves a marker.
         kill(pid, SIGCONT);

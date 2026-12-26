@@ -140,3 +140,26 @@ fn a_run_that_vanishes_failed_only_if_a_step_did() {
     run.vanish();
     assert_eq!(run.progress, Progress::Ready);
 }
+
+#[test]
+fn a_run_without_success_comes_before_an_endpoint() {
+    let run = |progress| {
+        let mut run = Run::new("run".into(), SystemTime::UNIX_EPOCH);
+        run.progress = progress;
+        Some(run)
+    };
+    for (progress, unfinished) in [
+        (None, false),
+        (Some(Progress::Ready), false),
+        (Some(Progress::Going), true),
+        (Some(Progress::Failed(None)), true),
+        (Some(Progress::Interrupted(None)), true),
+    ] {
+        for published in [false, true] {
+            let run = progress.clone().and_then(run);
+            let standing = Standing { run, published };
+            assert_eq!(standing.unfinished().is_some(), unfinished);
+            assert_eq!(standing.is_fresh(), !unfinished && !published);
+        }
+    }
+}

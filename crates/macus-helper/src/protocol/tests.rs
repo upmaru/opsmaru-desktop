@@ -3,8 +3,9 @@ use super::*;
 const STATE: &str = "/Users/example/.tama/incus-mac";
 const HELPER: &str = "/Applications/Macus.app/Contents/Helpers/macus";
 const HOST: &str = include_str!("../../tests/fixtures/capabilities.json");
-const SETUP: &str = include_str!("../../tests/fixtures/setup.json");
-const SKIPPED: &str = include_str!("../../tests/fixtures/skipped.json");
+/// The result of a start, which no request asks for.
+const STARTED: &str = r#"{"ready":true,"connected":true,"installed":false,"state_directory":"/Users/example/.tama/incus-mac"}"#;
+const STATUS: &str = include_str!("../../tests/fixtures/status.json");
 const REMOVED: &str = include_str!("../../tests/fixtures/removed.json");
 
 fn success(request: Request, body: &str) -> Result<Outcome, Failure> {
@@ -22,16 +23,11 @@ fn success(request: Request, body: &str) -> Result<Outcome, Failure> {
 fn fixed_requests_and_deadlines() {
     for (op, args, seconds) in [
         (Request::Capabilities, "capabilities --json", 10),
-        (Request::Setup, "start --json --progress plain", 1800),
-        (
-            Request::SetupWithoutClient,
-            "start --without-client --json --progress plain",
-            1800,
-        ),
         (Request::Remove, "services remove --json", 650),
         (Request::Recover, "services remove --stale --json", 650),
         (Request::Inspect, "services inspect --json", 15),
         (Request::Plan, "start --plan --json --without-client", 15),
+        (Request::Status, "runtime status --json", 15),
     ] {
         assert_eq!(op.args(), args.split_whitespace().collect::<Vec<_>>());
         assert_eq!(op.timeout(), Duration::from_secs(seconds));
@@ -47,24 +43,6 @@ fn accepts_typed_results_and_additive_fields() {
             Ok(Outcome::Capabilities { supported })
         );
     }
-    for installed in [true, false] {
-        let reply = SETUP.replace("false", &installed.to_string());
-        assert_eq!(
-            success(Request::Setup, &reply),
-            Ok(Outcome::Setup { installed })
-        );
-    }
-    assert_eq!(
-        decode(
-            Request::SetupWithoutClient,
-            Path::new(STATE),
-            Path::new(HELPER),
-            Some(0),
-            SKIPPED.as_bytes(),
-            b"Skipped client setup\n9/9 stages resolved\n"
-        ),
-        Ok(Outcome::SetupWithoutClient)
-    );
     for request in [Request::Remove, Request::Recover] {
         for removed in [true, false] {
             let reply = REMOVED.replace("true", &removed.to_string());
@@ -81,50 +59,20 @@ fn rejects_inconsistent_or_cross_state_results() {
         (Request::Capabilities, HOST, "apple-vz", "other"),
         (Request::Capabilities, HOST, "true", "1"),
         (Request::Capabilities, HOST, "false", "null"),
-        (Request::Setup, SETUP, STATE, "/other"),
-        (Request::Setup, SETUP, r#""macus""#, r#""other""#),
-        (Request::Setup, SETUP, "/opt/", "relative/"),
-        (
-            Request::Setup,
-            SETUP,
-            r#""connected":true"#,
-            r#""connected":false"#,
-        ),
-        (Request::Setup, SETUP, r#""ready":true"#, r#""ready":false"#),
-        (Request::SetupWithoutClient, SKIPPED, "skipped", "installed"),
-        (Request::SetupWithoutClient, SKIPPED, "false", "true"),
-        (
-            Request::SetupWithoutClient,
-            SKIPPED,
-            "client setup",
-            "doctor",
-        ),
-        (
-            Request::SetupWithoutClient,
-            SKIPPED,
-            "macus --state-dir",
-            "other",
-        ),
-        (Request::SetupWithoutClient, SKIPPED, STATE, "/other"),
         (Request::Remove, REMOVED, STATE, "/other"),
         (Request::Recover, REMOVED, "true", "null"),
     ] {
         assert!(body.contains(from));
         assert_eq!(success(op, &body.replace(from, to)), Err(Failure::Protocol));
     }
-    assert_eq!(
-        success(
-            Request::SetupWithoutClient,
-            &SKIPPED.replacen(STATE, "/other", 1)
-        ),
-        Err(Failure::Protocol)
-    );
     for (op, wrong_body) in [
-        (Request::Remove, SKIPPED),
-        (Request::Setup, SKIPPED),
-        (Request::SetupWithoutClient, SETUP),
+        (Request::Remove, STARTED),
+        (Request::Inspect, STARTED),
+        (Request::Status, STARTED),
         (Request::Capabilities, REMOVED),
+        (Request::Status, REMOVED),
         (Request::Recover, HOST),
+        (Request::Capabilities, STATUS),
     ] {
         assert_eq!(success(op, wrong_body), Err(Failure::Protocol));
     }
@@ -148,7 +96,7 @@ fn rejects_duplicate_missing_and_mixed_envelopes() {
         );
     }
     let state = Path::new(STATE);
-    let ok = SETUP.as_bytes();
+    let ok = REMOVED.as_bytes();
     for (code, stdout, stderr) in [
         (Some(0), &b"\xff"[..], &b""[..]),
         (Some(0), ok, b"\xff"),
@@ -172,12 +120,18 @@ fn rejects_duplicate_missing_and_mixed_envelopes() {
         (
             Some(1),
             b"",
+            b"Progress\n{\"error\":{\"code\":\"io\",\"message\":\"failed\"}}\n",
+        ),
+        (Some(0), ok, b"Progress\n"),
+        (
+            Some(1),
+            b"",
             b"{}\n{\"error\":{\"code\":\"io\",\"message\":\"failed\"}}\n",
         ),
     ] {
         assert_eq!(
             decode(
-                Request::Setup,
+                Request::Remove,
                 state,
                 Path::new(HELPER),
                 code,
@@ -190,7 +144,7 @@ fn rejects_duplicate_missing_and_mixed_envelopes() {
 }
 
 #[test]
-fn classifies_terminal_errors_after_progress_by_exit_and_code_only() {
+fn classifies_errors_by_exit_and_code_only() {
     for (exit, code, expected) in [
         (1, "conflict", Failure::Conflict),
         (1, "invalid_configuration", Failure::InvalidConfiguration),
@@ -207,11 +161,9 @@ fn classifies_terminal_errors_after_progress_by_exit_and_code_only() {
         (1, "unknown", Failure::Protocol),
         (7, "timeout", Failure::Protocol),
     ] {
-        let stderr = format!(
-            "Progress canary\r\n{{\"error\":{{\"code\":\"{code}\",\"message\":\"canary\"}}}}\n"
-        );
+        let stderr = format!("{{\"error\":{{\"code\":\"{code}\",\"message\":\"canary\"}}}}\n");
         let result = decode(
-            Request::Setup,
+            Request::Remove,
             Path::new(STATE),
             Path::new(HELPER),
             Some(exit),
@@ -456,14 +408,13 @@ fn rejects_conflicting_extended_or_cross_state_inspections() {
         Request::Capabilities,
         Request::Remove,
         Request::Recover,
-        Request::Setup,
-        Request::SetupWithoutClient,
+        Request::Status,
     ] {
         for body in [NONE, CURRENT, FORMULA, MISSING] {
             assert_eq!(success(request, body), Err(Failure::Protocol));
         }
     }
-    for body in [HOST, SETUP, SKIPPED, REMOVED] {
+    for body in [HOST, STARTED, STATUS, REMOVED] {
         assert_eq!(inspect(body), Err(Failure::Protocol));
     }
     // A combined removal and inspection reply is ambiguous for removal too.
@@ -645,7 +596,7 @@ fn a_token_reply_must_match_its_request() {
         assert_eq!(answered(&token, &body), Err(Failure::Protocol), "{body}");
     }
     // A service request never accepts a token's reply.
-    for request in [Request::Remove, Request::Inspect, Request::Setup] {
+    for request in [Request::Remove, Request::Inspect, Request::Status] {
         let body = edit(REVOKED, "state_directory", json!(STATE));
         assert_eq!(success(request, &body), Err(Failure::Protocol));
     }
@@ -678,5 +629,43 @@ fn token_failures_are_typed_without_their_text() {
     ] {
         let result = issue().decode(Path::new(OBSERVED), exit, stdout, stderr);
         assert_eq!(result, Err(Failure::Protocol));
+    }
+}
+
+#[test]
+fn the_status_keeps_only_what_diagnostics_may_show() {
+    let status = |body: &str| match success(Request::Status, body) {
+        Ok(Outcome::Status(status)) => Ok(status),
+        Ok(other) => panic!("{other:?}"),
+        Err(failure) => Err(failure),
+    };
+    let expected = Status {
+        state: "failed".into(),
+        error: Message::new("The guest did not report ready before the deadline."),
+        server_ready: Some(true),
+        runtime_ready: Some(false),
+        upgrade_available: None,
+        uptime: Some(712),
+    };
+    assert_eq!(status(STATUS), Ok(expected));
+    let least = r#"{"api_version":1,"state":"ready","last_error":null}"#;
+    assert_eq!(
+        status(least),
+        Ok(Status {
+            state: "ready".into(),
+            error: None,
+            server_ready: None,
+            runtime_ready: None,
+            upgrade_available: None,
+            uptime: None,
+        })
+    );
+    for (from, to) in [
+        (r#""api_version":1"#, r#""api_version":2"#),
+        (r#""ready""#, r#""Ready: /Users/example""#),
+        (r#""ready""#, "null"),
+        (r#""state""#, r#""later""#),
+    ] {
+        assert_eq!(status(&least.replace(from, to)), Err(Failure::Protocol));
     }
 }
