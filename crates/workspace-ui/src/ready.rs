@@ -13,7 +13,7 @@ use std::{rc::Rc, time::SystemTime};
 
 mod view;
 mod words;
-pub(crate) use words::{day, tab as agent_name, title as standing};
+pub(crate) use words::{day, earlier, tab as agent_name, title as standing};
 
 // In the app's Help menu.
 gpui_kit::actions!(macus, [ConnectAgent]);

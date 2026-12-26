@@ -204,41 +204,54 @@ impl Facts {
             },
             Standing::Elsewhere(_) => Line::NotWorking,
         };
-        let word = ready::standing(standing);
+        // An earlier token may allow what the current one does not.
+        let more = matches!(
+            standing,
+            Standing::HasAccess {
+                access: Access::LookOnly,
+                earlier: Some(Access::Changes),
+                ..
+            }
+        );
+        let word = match more {
+            true => "Earlier token works",
+            false => ready::standing(standing),
+        };
         let mut detail = match standing {
             Standing::HasAccess {
                 access, expires, ..
             } => {
                 let may = match access {
+                    Access::LookOnly if more => {
+                        "Its current token can look at every instance and change nothing."
+                    }
                     Access::LookOnly => "It can look at every instance and change nothing.",
                     Access::Changes => {
                         "It can create, change and stop every instance and run commands in them."
                     }
                 };
                 match ready::day(expires, TimeZone::system()) {
+                    Some(day) if more => format!("{may} That token ends {day}."),
                     Some(day) => format!("{may} Access ends {day}."),
                     None => may.into(),
                 }
             }
-            _ => "It has no token that works.".into(),
+            _ => "It cannot connect with the token it has.".into(),
         };
-        if let Standing::HasAccess {
-            earlier: Some(_), ..
-        }
-        | Standing::Elsewhere(_) = standing
-        {
-            detail.push_str(" An earlier token still works.");
+        if let Some(earlier) = ready::earlier(standing) {
+            detail.push_str(&format!(" {earlier}"));
         }
         let works = line != Line::NotWorking;
         let old = line == Line::LastKnown;
         let (tone, icon) = match line {
+            Line::Allowed if more => (Tone::Warn, IconName::ClockAlert),
             Line::Allowed => (Tone::Good, IconName::Check),
             Line::NotWorking => (Tone::Bad, IconName::CircleX),
             _ => (Tone::Warn, IconName::ClockAlert),
         };
         let spoken = match line {
             Line::Allowed => format!("{name} has access to the instances on {host}."),
-            Line::NotWorking => format!("{name} has no working access to {host}."),
+            Line::NotWorking => format!("{name} cannot connect to {host}."),
             _ => format!("{name} was last known to have access to {host}."),
         };
         let id = ItemId::Agent(agent);
@@ -247,8 +260,12 @@ impl Facts {
             place: Place::Source,
             kind: "agent with access",
             of: format!("on {host}"),
-            icon: if works && !old { IconName::Bot } else { icon },
-            tone: if works { Tone::Quiet } else { tone },
+            icon: if works && !old && !more {
+                IconName::Bot
+            } else {
+                icon
+            },
+            tone: if works && !more { Tone::Quiet } else { tone },
             dashed: !works,
             old,
             name: name.into(),

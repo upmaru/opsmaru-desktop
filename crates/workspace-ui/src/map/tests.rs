@@ -6,9 +6,9 @@ use super::{
 };
 use crate::theme::palette;
 use gpui_kit::{
-    Bounds, Context, Entity, Focusable, IntoElement, Modifiers, MouseButton, PinchEvent, Pixels,
-    Point, Render, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, Window,
-    div, point, prelude::*, px, size,
+    Bounds, Context, Entity, Focusable, IntoElement, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    PinchEvent, Pixels, PlatformInput, Point, Render, ScrollDelta, ScrollEvent, TestAppContext,
+    TouchPhase, VisualTestContext, Window, div, point, prelude::*, px, size,
 };
 use observation::{
     ConnectFailure, Connection, Health, Instance, InstanceKey, InstanceState, Instances, Outdated,
@@ -20,7 +20,7 @@ use std::{
     collections::HashMap,
     rc::Rc,
     sync::Arc,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const CURRENT: InstanceState = InstanceState::Current;
@@ -179,6 +179,49 @@ fn only_agents_with_access_are_there() {
     assert_eq!(agents.len(), 1);
     assert!(agents[0].dashed && agents[0].tone == Tone::Bad);
     assert_eq!(graph.links[0].line, Line::NotWorking);
+}
+
+#[test]
+fn an_earlier_token_that_allows_more_is_not_hidden() {
+    let said = |access, earlier| {
+        let mut facts = small();
+        let expires = SystemTime::now() + Duration::from_secs(86_400);
+        let standing = match access {
+            Some(access) => Standing::HasAccess {
+                access,
+                expires,
+                earlier,
+            },
+            None => Standing::Elsewhere(earlier.unwrap()),
+        };
+        facts.agents = vec![(Agent::Codex, standing)];
+        let item = facts.graph().items.swap_remove(0);
+        assert_eq!(item.name, "Codex");
+        (item.line, item.badge.text, item.detail)
+    };
+    const ALLOWS: &str = "An earlier token still works. It allows changes.";
+    const LOOKS: &str = "An earlier token still works. It can only look.";
+    let (look, change) = (Some(Access::LookOnly), Some(Access::Changes));
+
+    let (line, badge, detail) = said(look, change);
+    assert_eq!(
+        (&*line, &*badge),
+        ("Earlier token works", "Earlier token works")
+    );
+    assert!(detail.starts_with("Its current token can look"), "{detail}");
+    assert!(detail.ends_with(ALLOWS), "{detail}");
+
+    let (line, _, detail) = said(look, look);
+    assert_eq!(line, "Can only look");
+    assert!(detail.ends_with(LOOKS), "{detail}");
+    let (line, _, detail) = said(change, look);
+    assert_eq!(line, "Can make changes");
+    assert!(detail.ends_with(LOOKS), "{detail}");
+    let (line, _, detail) = said(None, change);
+    assert_eq!(line, "Cannot connect");
+    assert!(detail.ends_with(ALLOWS), "{detail}");
+    let (_, _, detail) = said(look, None);
+    assert!(!detail.contains("earlier"), "{detail}");
 }
 
 #[test]
@@ -473,6 +516,15 @@ impl<'a> Page<'a> {
         }
     }
 
+    fn press_and_release(&mut self, key: &'static str) {
+        self.press(key);
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.window.update(|w, cx| {
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        });
+        self.draw();
+    }
+
     fn read<T>(&mut self, read: impl FnOnce(&Map) -> T) -> T {
         self.map.read_with(self.window, |map, _| read(map))
     }
@@ -594,6 +646,30 @@ fn tab_stops_once_on_the_map_then_on_its_controls(cx: &mut TestAppContext) {
     page.press("escape");
     assert_eq!(page.selected(), None);
     assert!(page.window.update(|w, _| handles[4].is_focused(w)));
+}
+
+#[gpui_kit::test]
+fn tab_reaches_the_zoom_buttons_and_keys_press_them(cx: &mut TestAppContext) {
+    for key in ["enter", "space"] {
+        let mut page = Page::open(cx, small(), 1_280., 820.);
+        page.focus();
+        let fitted = page.read(|map| map.camera);
+        // Zoom out, fit and zoom in, in the order of Tab.
+        for (at, zoom) in [1. / 1.2, 1., 1.2].into_iter().enumerate() {
+            page.window.update(|w, cx| w.focus_next(cx));
+            page.draw();
+            let button = page.read(|map| map.controls[at].clone());
+            assert!(page.window.update(|w, _| button.is_focused(w)), "{at}");
+            page.press_and_release(key);
+            let now = page.read(|map| map.camera.zoom);
+            assert!((now - zoom).abs() < 0.001, "{key} on {at}: {now}");
+            assert!(page.window.update(|w, _| button.is_focused(w)), "{at}");
+            assert_eq!(page.selected(), None);
+            if at == 1 {
+                assert_eq!(page.read(|map| map.camera), fitted);
+            }
+        }
+    }
 }
 
 #[gpui_kit::test]

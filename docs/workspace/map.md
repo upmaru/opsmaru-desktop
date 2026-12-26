@@ -43,7 +43,7 @@ The map is one Tab stop, followed by the button of an open card and the three zo
 ## Measure
 
 ```sh
-cargo run --locked --release -p workspace-ui --example map
+cargo run --locked --release -p workspace-ui --example map_frames
 cargo run --locked -p design-review --example map -- target/map
 ```
 
