@@ -44,7 +44,7 @@ The first run takes the whole window. It is there when no Macus has published it
 3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
 4. **Setting up Macus** shows a bar for the whole setup, about how long it still takes, and each step with its time. The step under way has an explanation. The download has its own bar with size and speed. You can quit the app: setup goes on, and the page is there when you open the app again.
 5. **Macus is running** ends it. **Continue** goes on.
-6. **Connect this app** lets the app show your instances, and start and stop them when you confirm. **Connect to workloads** does the same as on [Instances](#instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Overview, and you can connect later on Instances.
+6. **Connect this app** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Instances](#instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Overview, and you can connect later on Instances.
 7. **Macus is ready** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
 
 The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
@@ -150,7 +150,7 @@ The title above the list names its state. Its color and icon repeat the state.
 | Could not connect to workloads | Red | Cross in a circle | The attempt failed. The page gives the reason and a next step. |
 | Access to workloads was removed | Red | Cross in a circle | Macus trusted this app before and no longer does. The rows are cleared. Other pages still work. |
 | Waiting for the first list | Cyan | Information | No list has arrived. This does not mean that there are no instances. |
-| No instances | Green | Check in a circle | The current list is empty. |
+| No instances | Green | Check in a circle | The current list is empty. **Create instance** makes the first one. |
 | Live list | Green | Check in a circle | The rows are current and change as Macus reports changes. |
 | Last known list | Amber | Clock with an alert | The rows are from the last list and may be out of date. The page says why. |
 | No current list | Amber | Clock with an alert | The list is not current and there are no earlier rows to show. The page says why. |
@@ -161,7 +161,47 @@ A list stops being current when Incus is closed to clients, for example during a
 
 Opening the page keeps focus in the sidebar, where Up and Down switch pages. Tab to the table or click a row to use it. In the table, Up and Down select a row, and its values appear above the table. The selection follows the instance when rows around it change, and ends if the instance is removed. With focus in the table, Escape clears the selection and stays on the page. Leaving the page or hiding the window clears the list and the selection. Changes of state are announced. Changes to rows are not.
 
-The page itself changes nothing. Open an instance to [start, stop or restart it](#start-stop-and-restart). Use the `incus` command for other changes. The page shows the progress and result of an action after you leave the instance.
+The list itself changes nothing. Open an instance to [start, stop or restart it](#start-stop-and-restart), or [create one](#create-an-instance). Use the `incus` command for other changes. The page shows the progress and result of an action after you leave the instance.
+
+### Create an instance
+
+**Create instance** stands above the list, or below **No instances** on an empty page. It opens a form in place of the list. The form is the question: it shows everything that will happen, and only **Create and start** sends it.
+
+| Line | What it says |
+| --- | --- |
+| Name | A free name is filled in and follows the image until you type. Allowed are 1 to 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen. |
+| Kind | **Container** starts in seconds and shares the Linux system of Macus. **Virtual machine** has its own, starts more slowly and uses more memory. It is disabled on a Mac that cannot run one inside Macus. |
+| Image | Debian 13, Ubuntu 26.04 LTS or Alpine 3.25. Alpine is offered as a container only. |
+| Size | 5 GiB of disk for a container. 10 GiB, 2 CPUs and 1 GiB of memory for a virtual machine. |
+| Space | How much is free in Macus. It must be at least the disk of the new instance. The image needs space as well, and the app does not know how much. |
+| Profile | The names of other devices and settings that your default profile adds. Shown only if there are any. |
+| Source | The server that the image comes from |
+| Project | Always `default` |
+
+- **Limits of your default profile come first.** If it sets `limits.cpu` or `limits.memory`, the new instance gets that value, and the form shows it.
+- **A disk can grow later.** Use `incus config device set NAME root size=20GiB`. `root` is the name of the disk in most default profiles. If yours has another one, use that. A smaller disk is not always possible.
+- **Enter in the form sends nothing**, and the button has no shortcut. **Cancel**, **Back to Instances**, Escape, Command-[ and opening another page leave the form and forget it.
+- The button is disabled with the reason while the list is not current, while another instance is being created, if there is too little space or if the profile has no root disk. If the app could not read all this, choose **Check again**.
+
+**Where images come from.** They come from [images.linuxcontainers.org](https://images.linuxcontainers.org/), the public image server for Incus and LXC. The server and the three images are part of the app, and nothing can change them. Your click approves one download for one instance. It approves nothing for agents or other clients. Macus fetches the image, and the app never connects to the server. Incus reads the list of images over HTTPS and accepts an image only if its checksum matches that list. It may fetch the files over plain HTTP, so others on the network can see which image it is, but cannot change it. **Whoever runs the server decides what is in the images.** The same choice can give a newer build next week.
+
+After the click the list comes back, with one line above it. The line shows the download with its percentage if Incus reports one, and then the creation. A download can take long, and the app follows it until the end. You can leave the page, hide the window and use other instances meanwhile. **Quitting does not stop Macus**, and there is no way to cancel here. The new instance offers no action and no shell until Incus is done.
+
+| Result | Meaning |
+| --- | --- |
+| Was created and started | **Open** goes to its page. A virtual machine may still be booting. |
+| Was created but did not start | It is there. **Start** is on its page. |
+| Was not created | There is no such instance, or another client made one with this name. The page shows the message from Incus. **Back to the form** has the same entries. |
+| Failed | Incus could not do it, and the app could not see whether the instance exists. The list shows it. |
+| Exists | The answer was lost, but the instance carries the mark of this request. |
+| Macus does not show it | The answer was lost and there is no such instance. The request may still arrive. If you try again, keep the name: Incus never makes two instances with one name. |
+| It is not known | The app could not read what became of the request. Look at the list once it is current. |
+
+**The app never sends a request again by itself.** If it says that nothing was sent or that Macus refused, the form is still there for another click.
+
+**To delete an instance** use `incus delete NAME`. The app cannot do it. A failed creation leaves no instance behind, except one that did not start.
+
+See [how it works and what the access history shows](macus.md#create-an-instance). This was checked with synthetic data only.
 
 ### One instance
 
@@ -307,9 +347,9 @@ The example uses GPUI's headless renderer and the bundled icons and fonts. It wr
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
-It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
+It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page. Another 184 show how an instance is created: the button, the form with each reason, each step and each result.
 
-It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 96 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. The last 122 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
+It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 96 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. The last 122 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

@@ -311,7 +311,7 @@ pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
             Tone::neutral(p),
             IconName::Info,
             "Not connected to workloads",
-            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, and to start, stop or restart one when you confirm.",
+            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, to create one, and to start, stop or restart one when you confirm.",
         ),
         InstanceState::Connecting => notice(
             p.live.into(),
@@ -341,7 +341,7 @@ pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
             p.current.into(),
             IconName::CircleCheck,
             "No instances",
-            "There are no containers or virtual machines in any project. Create them with the incus command.",
+            "There are no instances yet.",
         ),
         InstanceState::Current => notice(p.current.into(), IconName::CircleCheck, "Live list", ""),
         InstanceState::NotCurrent(why) if data.rows.is_empty() => {
@@ -397,6 +397,9 @@ impl Workspace {
         if let Some(view) = self.instance_view(status, window, cx) {
             return view;
         }
+        if let Some(view) = self.creation_view(window, cx) {
+            return view;
+        }
         let p = palette(cx);
         let connection = self.observation.connection();
         let data = self.instances.data.clone();
@@ -447,6 +450,10 @@ impl Workspace {
             self.instances.returning = None;
         }
         let action = self.action_line(None, None, cx);
+        let creation = self.creation_line(cx);
+        // The main button of the empty page.
+        let empty = reachable && state == Some(InstanceState::Current);
+        let create = self.create_button(empty, window, cx);
         // Without rows, the page still says how to make changes.
         let unlisted = reachable
             && matches!(
@@ -495,6 +502,7 @@ impl Workspace {
             .track_scroll(&self.scroll)
             .p(px(theme::GUTTER))
             .gap(px(theme::GAP))
+            .children(creation)
             .children(action)
             .child(
                 panel::group("instances-state", p).child(
@@ -507,7 +515,8 @@ impl Workspace {
                         .child(text("instances-reason", &notice.body, p))
                         .children(undo.map(|undo| text("instances-undo", undo, p)))
                         .when(unlisted, |s| s.child(text("instances-changes", CHANGES, p)))
-                        .children(button),
+                        .children(button)
+                        .children(create),
                 ),
             )
             .into_any_element()
@@ -523,6 +532,8 @@ impl Workspace {
         let p = palette(cx);
         let current = data.state == InstanceState::Current;
         let action = self.action_line(None, current.then_some(&data.rows), cx);
+        let creation = self.creation_line(cx);
+        let create = self.create_button(false, window, cx);
         let returning = self.instances.returning.take();
         // Going back put focus there. The owner may have moved it since.
         let waited = self.focus(Page::Instances).is_focused(window);
@@ -578,6 +589,7 @@ impl Workspace {
             .flex_col()
             .p(px(theme::GUTTER))
             .gap(px(theme::GAP))
+            .children(creation)
             .children(action)
             .child(
                 div()
@@ -591,7 +603,15 @@ impl Workspace {
                 s.child(text("instances-reason", &notice.body, p))
             })
             .children(more.map(|more| text("instances-more", &more, p)))
-            .child(text("instances-changes", CHANGES, p))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(text("instances-changes", CHANGES, p).flex_1())
+                    .children(create),
+            )
             .children(selected.map(|(row, selected, open)| {
                 div()
                     .flex()

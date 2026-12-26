@@ -21,7 +21,7 @@ use panel::Tone;
 use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 
 const STARTED: &str = "Started in the summary shows when it last started.";
-const ELSEWHERE: &str = "This was in the installation selected before.";
+pub(super) const ELSEWHERE: &str = "This was in the installation selected before.";
 
 /// The least width for the buttons with a reason.
 const REASON: f32 = 280.;
@@ -74,10 +74,32 @@ pub(super) struct Board {
     actions: [FocusHandle; 2],
     force: FocusHandle,
     dismiss: FocusHandle,
-    /// What the page and the action said last, and who spoke last.
-    page_said: String,
-    said: Option<String>,
+    speaker: Speaker,
+}
+
+/// Says each step of something under way once, between what the page says.
+#[derive(Default)]
+pub(super) struct Speaker {
+    page: String,
+    step: Option<String>,
+    /// The step spoke last.
     speaks: bool,
+}
+
+impl Speaker {
+    pub(super) fn say(&mut self, step: Option<String>, page: String) -> String {
+        if step.is_some() && self.step != step {
+            self.speaks = true;
+        } else if self.page != page || step.is_none() {
+            self.speaks = false;
+        }
+        self.step = step;
+        self.page = page;
+        match &self.step {
+            Some(step) if self.speaks => step.clone(),
+            _ => self.page.clone(),
+        }
+    }
 }
 
 // Words
@@ -113,7 +135,7 @@ fn forms(action: Action) -> [&'static str; 3] {
     }
 }
 
-fn sentences(parts: impl IntoIterator<Item = String>) -> String {
+pub(super) fn sentences(parts: impl IntoIterator<Item = String>) -> String {
     let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
     parts.join(" ")
 }
@@ -216,20 +238,62 @@ fn question(
     lines.join("\n")
 }
 
-/// What became of an action, in words. Icon and color repeat it.
-struct Line {
-    tone: Tone,
-    icon: IconName,
-    title: String,
-    body: String,
+/// What became of something the owner asked for, in words. Icon and color
+/// repeat it.
+pub(super) struct Line {
+    pub(super) tone: Tone,
+    pub(super) icon: IconName,
+    pub(super) title: String,
+    pub(super) body: String,
     /// From Incus, for the screen only.
-    message: Option<Message>,
+    pub(super) message: Option<Message>,
 }
 
 impl Line {
     /// For the live region, without the message from Incus.
-    fn words(&self) -> String {
+    pub(super) fn words(&self) -> String {
         sentences([format!("{}.", self.title), self.body.clone()])
+    }
+
+    /// The line, with `more` below its words and its buttons at the end.
+    pub(super) fn draw(
+        self,
+        [line, detail]: [&'static str; 2],
+        more: Option<AnyElement>,
+        buttons: impl IntoIterator<Item = AnyElement>,
+        p: Palette,
+    ) -> AnyElement {
+        let message = self.message.as_ref();
+        let message = message.map(|message| format!("Incus says: {}", message.text()));
+        let body = sentences([self.body, message.unwrap_or_default()]);
+        div()
+            .id(line)
+            .debug_selector(|| line.into())
+            .role(Role::Group)
+            .aria_label(self.title.clone())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded(px(theme::CONTROL_RADIUS))
+            .bg(rgb(self.tone.fill))
+            .border_1()
+            .border_color(rgb(self.tone.border))
+            .child(Icon::new(self.icon).text_color(rgb(self.tone.text)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.title))
+                    .when(!body.is_empty(), |s| {
+                        s.child(text(detail, &body, p).text_size(px(theme::SMALL)))
+                    })
+                    .children(more),
+            )
+            .children(buttons)
+            .into_any_element()
     }
 }
 
@@ -361,9 +425,7 @@ impl Board {
             actions: [handle(), handle()],
             force: handle(),
             dismiss: handle(),
-            page_said: String::new(),
-            said: None,
-            speaks: false,
+            speaker: Speaker::default(),
         }
     }
 
@@ -377,7 +439,11 @@ impl Board {
         &self,
         instance: &Instance,
         list: InstanceState,
+        making: bool,
     ) -> (&'static [Action], Option<String>) {
+        if making {
+            return (&[], Some(withheld(Withheld::Creating)));
+        }
         let offer = offered(instance, list);
         if self.state.is_running()
             && let Some(run) = &self.state.run
@@ -416,17 +482,7 @@ impl Board {
     /// Each step of an action once, between what the page says.
     pub(super) fn announce(&mut self, page: String, p: Palette) -> String {
         let step = self.run().map(|run| line(run, true, None, p).words());
-        if step.is_some() && self.said != step {
-            self.speaks = true;
-        } else if self.page_said != page || step.is_none() {
-            self.speaks = false;
-        }
-        self.said = step;
-        self.page_said = page;
-        match &self.said {
-            Some(step) if self.speaks => step.clone(),
-            _ => self.page_said.clone(),
-        }
+        self.speaker.say(step, page)
     }
 }
 
@@ -440,6 +496,19 @@ impl Workspace {
         Some((opened.listed(), state))
     }
 
+    /// Whether Macus is still creating the open instance for this app.
+    pub(super) fn is_making(&self, instance: &Instance) -> bool {
+        let list = self.instances.data.as_ref();
+        list.is_some_and(|list| list.is_making(instance))
+    }
+
+    /// The buttons for the open instance, and why they cannot be used.
+    fn opened_choices(&self) -> Option<(&'static [Action], Option<String>)> {
+        let (instance, list) = self.opened_instance()?;
+        let making = self.is_making(instance);
+        Some(self.board.choices(instance, list, making))
+    }
+
     /// What can have focus here, in the order of the page.
     pub(super) fn action_handles(&self) -> Vec<FocusHandle> {
         let board = &self.board;
@@ -447,9 +516,8 @@ impl Workspace {
             return Vec::new();
         }
         let mut handles = Vec::new();
-        if let Some((instance, list)) = self.opened_instance() {
-            let count = board.choices(instance, list).0.len();
-            handles.extend(board.actions[..count].iter().cloned());
+        if let Some((actions, _)) = self.opened_choices() {
+            handles.extend(board.actions[..actions.len()].iter().cloned());
         }
         let opened = self.instances.opened.as_ref().map(|open| open.key());
         if let Some(run) = board.run_on(opened) {
@@ -472,10 +540,8 @@ impl Workspace {
             return None;
         }
         let opened = self.instances.opened.as_ref()?;
-        let usable = self.opened_instance().is_some_and(|(instance, list)| {
-            let (actions, why) = board.choices(instance, list);
-            !actions.is_empty() && why.is_none()
-        });
+        let choices = self.opened_choices();
+        let usable = choices.is_some_and(|(actions, why)| !actions.is_empty() && why.is_none());
         let handle = if usable {
             &board.actions[0]
         } else {
@@ -706,7 +772,8 @@ impl Workspace {
     ) -> Option<AnyElement> {
         self.board.control.as_ref()?;
         let p = palette(cx);
-        let (actions, why) = self.board.choices(instance, list);
+        let making = self.is_making(instance);
+        let (actions, why) = self.board.choices(instance, list, making);
         let key = instance.key();
         // Restart comes first, so that Stop stays at the edge.
         let shown = actions.iter().rev().zip(&self.board.actions);
@@ -773,9 +840,7 @@ impl Workspace {
         };
         let key = run.key.clone();
         // Without a current list nothing can be confirmed.
-        let why = self
-            .opened_instance()
-            .and_then(|(instance, list)| self.board.choices(instance, list).1);
+        let why = self.opened_choices().and_then(|(_, why)| why);
         let force = force.map(|action| {
             let label = format!("{} {}", verb(action), who(&key, true));
             div()
@@ -794,6 +859,7 @@ impl Workspace {
                             this.ask_action(key.clone(), action, window, cx)
                         })),
                 )
+                .into_any_element()
         });
         let dismiss = run.outcome.is_some().then(|| {
             div()
@@ -811,43 +877,10 @@ impl Workspace {
                             cx.notify();
                         })),
                 )
+                .into_any_element()
         });
-        let body = sentences([
-            line.body.clone(),
-            line.message.as_ref().map_or_else(String::new, |message| {
-                format!("Incus says: {}", message.text())
-            }),
-        ]);
-        Some(
-            div()
-                .id("action-line")
-                .debug_selector(|| "action-line".into())
-                .role(Role::Group)
-                .aria_label(line.title.clone())
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded(px(theme::CONTROL_RADIUS))
-                .bg(rgb(line.tone.fill))
-                .border_1()
-                .border_color(rgb(line.tone.border))
-                .child(Icon::new(line.icon).text_color(rgb(line.tone.text)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(line.title))
-                        .when(!body.is_empty(), |s| {
-                            s.child(text("action-detail", &body, p).text_size(px(theme::SMALL)))
-                        }),
-                )
-                .children(force)
-                .children(dismiss)
-                .into_any_element(),
-        )
+        let buttons = force.into_iter().chain(dismiss);
+        Some(line.draw(["action-line", "action-detail"], None, buttons, p))
     }
 }
 

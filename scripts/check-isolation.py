@@ -110,11 +110,29 @@ for marker in (b"snapshot_too_large", b"agent_unavailable"):
 for marker in (b'","timeout":', b',"force":', b',"stateful":'):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"State request in wrong binary: {marker!r}")
+root = Path(workspace["workspace_root"])
+# Only the Mac desktop can create an instance: the mark of a request, the text
+# around its image and the answer that it follows.
+for marker in (b"user.macus.request", b"simplestreams", b"create_instance_from_image_unpack"):
+    if marker in review or (marker in production) != mac:
+        raise SystemExit(f"Creation request in wrong binary: {marker!r}")
+# Incus fetches the image. The app names the server, and only the crate that
+# writes the request for Incus makes an address of it.
+for source in (root / "crates").glob("*/src/**/*.rs"):
+    crate = source.relative_to(root / "crates").parts[0]
+    text = source.read_text()
+    if source.name.endswith("_tests.rs"):
+        continue
+    if "linuxcontainers.org" in text and crate != "observation":
+        raise SystemExit(f"Image server named in {source}")
+    if "IMAGE_SERVER" in text and source.relative_to(root / "crates").as_posix() not in (
+            "observation/src/creation.rs",
+            "macus/src/creation.rs", "workspace-ui/src/creation.rs"):
+        raise SystemExit(f"Image server used in {source}")
 # Only the Mac desktop can open a shell: what it runs, and the two connections.
 for marker in (b"exec su -l", b"wait-for-websocket", b"/websocket?secret="):
     if marker in review or (marker in production) != mac:
         raise SystemExit(f"Shell request in wrong binary: {marker!r}")
-root = Path(workspace["workspace_root"])
 # Only design review opens a shell without the owner, and its shell is invented.
 # Only there does Connect show without a setup before it.
 for source in (root / "crates/desktop/src").rglob("*.rs"):
