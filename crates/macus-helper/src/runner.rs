@@ -1,5 +1,6 @@
-use crate::{Failure, Outcome, Request, Token, protocol};
+use crate::{AgentRequest, Failure, Outcome, Request, Token, agents, protocol};
 use async_channel::{Receiver, Sender, bounded};
+use observation::pairing::Agent;
 use std::{
     env,
     ffi::{CStr, CString, OsStr, OsString},
@@ -67,6 +68,7 @@ type Result<T> = std::result::Result<T, Error>;
 enum Job {
     Fixed(Request, Option<PathBuf>),
     Token(Token, PathBuf),
+    Agent(AgentRequest, PathBuf),
 }
 
 impl Job {
@@ -74,7 +76,14 @@ impl Job {
         match self {
             Self::Fixed(request, _) => request.timeout(),
             Self::Token(token, _) => token.timeout(),
+            Self::Agent(request, _) => request.timeout(),
         }
+    }
+
+    /// Macus replaces an agent's token in steps. Once begun, it must finish
+    /// even if nobody waits for the answer.
+    fn finishes(&self) -> bool {
+        matches!(self, Self::Agent(request, _) if request.changes())
     }
 
     /// Tokens touch no service, and revoking one must not fail because an
@@ -110,6 +119,15 @@ impl Operation {
         Self::spawn(Job::Token(token, state.to_owned()), app)
     }
 
+    /// Read or change what the owner's agents may do with `state`, the one
+    /// being observed. Call it only when the owner asks. An `Add` or `Remove`
+    /// that was started goes on to its end, also if this handle is cancelled
+    /// or dropped. Only its answer is then lost.
+    pub fn agent(request: AgentRequest, state: &Path) -> Result<Self> {
+        let app = env::current_exe().map_err(|_| Error::Refused)?;
+        Self::spawn(Job::Agent(request, state.to_owned()), app)
+    }
+
     fn begin(request: Request, selected: Option<PathBuf>) -> Result<Self> {
         let app = env::current_exe().map_err(|_| Error::Refused)?;
         Self::dispatch(request, selected, app)
@@ -124,7 +142,11 @@ impl Operation {
         let (send, result) = bounded(1);
         let (updates, progress) = bounded(1);
         let cancel = Arc::new(AtomicBool::new(false));
-        let stopped = cancel.clone();
+        let stopped = if job.finishes() {
+            Arc::default()
+        } else {
+            cancel.clone()
+        };
         let deadline = Instant::now() + job.timeout();
         thread::Builder::new()
             .name("macus-helper".into())
@@ -191,6 +213,7 @@ fn run(
             .as_ref()
             .is_none_or(|path| path == &home.join(DEFAULT_STATE)),
         Job::Token(token, state) => token.is_valid(state),
+        Job::Agent(_, state) => protocol::plain(state),
     };
     if !allowed {
         return Err(Error::Refused);
@@ -205,7 +228,28 @@ fn run(
                 .decode(&state, done.exit, &done.stdout, &done.stderr)
                 .map_err(Error::Helper)
         }
+        Job::Agent(request, state) => {
+            let standard = home.join(DEFAULT_STATE);
+            let done = helper.launch(request.args(&state), &home, cancel, progress, deadline)?;
+            request
+                .decode(&state, &standard, done.exit, &done.stdout, &done.stderr)
+                .map_err(Error::Helper)
+        }
     }
+}
+
+/// The command that connects `agent` to `state`, for the owner to paste. It
+/// names the helper of this app by its full path, so give it out only while
+/// the app is where it can stay. This runs nothing.
+pub fn agent_command(agent: Agent, state: &Path) -> Result<String> {
+    let app = env::current_exe().map_err(|_| Error::Refused)?;
+    command_of(&app, agent, state)
+}
+
+fn command_of(app: &Path, agent: Agent, state: &Path) -> Result<String> {
+    let helper = Helper::resolve(app)?;
+    let standard = default_state()?;
+    agents::command(agent, &helper.path, state, &standard).ok_or(Error::Refused)
 }
 
 pub(crate) const DEFAULT_STATE: &str = ".tama/incus-mac";

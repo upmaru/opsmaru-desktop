@@ -572,3 +572,144 @@ fn a_token_needs_the_packaged_helper() {
     let op = Operation::token(token, Path::new("/private/tmp/example")).unwrap();
     assert_eq!(block_on(op.finish()), Err(Error::Refused));
 }
+
+/// Replies about agents, for the state that the test uses.
+fn about(state: &Path, body: &str) -> String {
+    let body = body.replace("\\/", "/");
+    let body = body.replace("/Users/example/.tama/incus-mac", state.to_str().unwrap());
+    let mut body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    if let Some(bridge) = body.pointer_mut("/client/bridge") {
+        let words = bridge.as_array_mut().unwrap();
+        words.splice(
+            2..2,
+            ["--state-dir", state.to_str().unwrap()].map(Into::into),
+        );
+    }
+    body.to_string()
+}
+
+#[test]
+fn agents_get_access_to_the_observed_state_beside_service_work() {
+    use observation::pairing::Access;
+    let _serial = DISPATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let b = Bundle::new();
+    let state = b.dir.parent().unwrap().join("other state");
+    let calls = b.dir.join("calls");
+    let agent = Agent::Codex;
+    let add = AgentRequest::Add {
+        agent,
+        access: Access::Changes,
+    };
+    let start = |request, state: &Path| {
+        Operation::spawn(Job::Agent(request, state.into()), b.app.clone()).unwrap()
+    };
+
+    // A state that the helper could read as another one starts nothing.
+    for other in ["relative", "/a/../b", "/a\nb"] {
+        let op = start(add, Path::new(other));
+        assert_eq!(block_on(op.finish()), Err(Error::Refused), "{other:?}");
+    }
+    assert!(!calls.exists());
+
+    // Service work of this app does not hold up the owner.
+    b.configure("stall", "");
+    let default = account_home().unwrap().join(DEFAULT_STATE);
+    let inspection = Operation::dispatch(Request::Inspect, Some(default), b.app.clone()).unwrap();
+    wait_until(|| inspection.progress_lines().is_some(), 10);
+    fs::remove_file(&calls).unwrap();
+    let codex = include_str!("../../tests/fixtures/agent-added-codex.json");
+    b.configure("reply", &about(&state, codex));
+    let added = block_on(start(add, &state).finish());
+    assert!(
+        matches!(added, Ok(Outcome::Added { agent: Agent::Codex, grant })
+            if grant.access == Access::Changes),
+        "{added:?}"
+    );
+    let listed = include_str!("../../tests/fixtures/agents-listed.json");
+    b.configure("reply", &about(&state, listed));
+    let listed = block_on(start(AgentRequest::List, &state).finish());
+    assert!(matches!(listed, Ok(Outcome::Agents(_))), "{listed:?}");
+    b.configure("reply", r#"{"removed":"codex"}"#);
+    let removed = block_on(start(AgentRequest::Remove { agent }, &state).finish());
+    assert_eq!(removed, Ok(Outcome::Withdrawn { agent }));
+    let prefix = format!("--state-dir {} mcp client", state.display());
+    assert_eq!(
+        fs::read_to_string(&calls).unwrap(),
+        format!(
+            "{prefix} add codex --allow-changes --json\n{prefix} list --json\n{prefix} remove codex --json\n"
+        )
+    );
+    inspection.cancel();
+    assert_eq!(block_on(inspection.finish()), Err(Error::Cancelled));
+}
+
+/// Stopping Macus halfway can leave two tokens that work.
+#[test]
+fn a_change_for_an_agent_reaches_its_end_without_a_reader() {
+    use observation::pairing::Access;
+    let agent = Agent::ClaudeCode;
+    let access = Access::LookOnly;
+    let state = Path::new("/private/tmp/example");
+    for request in [
+        AgentRequest::Add { agent, access },
+        AgentRequest::Remove { agent },
+    ] {
+        for dropped in [true, false] {
+            let b = Bundle::new();
+            b.configure("change", "{}");
+            let op = Operation::spawn(Job::Agent(request, state.into()), b.app.clone()).unwrap();
+            wait_until(|| b.dir.join("begun").exists(), 10);
+            let waiting = if dropped {
+                drop(op);
+                None
+            } else {
+                op.cancel();
+                Some(op)
+            };
+            // A stopped helper would be gone before this.
+            thread::sleep(Duration::from_millis(300));
+            fs::write(b.dir.join("release"), []).unwrap();
+            wait_until(|| b.dir.join("finished").exists(), 10);
+            if let Some(op) = waiting {
+                assert_eq!(block_on(op.finish()), Err(Error::Cancelled));
+            }
+        }
+    }
+    // Reading changes nothing, so it stops.
+    let b = Bundle::new();
+    b.configure("change", "{}");
+    let op = Operation::spawn(Job::Agent(AgentRequest::List, state.into()), b.app.clone()).unwrap();
+    wait_until(|| b.dir.join("begun").exists(), 10);
+    op.cancel();
+    assert_eq!(block_on(op.finish()), Err(Error::Cancelled));
+    fs::write(b.dir.join("release"), []).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    assert!(!b.dir.join("finished").exists());
+}
+
+#[test]
+fn the_command_names_the_helper_of_this_app() {
+    let b = Bundle::new();
+    let state = default_state().unwrap();
+    let command = command_of(&b.app, Agent::Other, &state).unwrap();
+    let helper = b.dir.join("macus");
+    let file = state.join("clients/other.token");
+    // The folder of this app has a space in its name.
+    let expected = format!("'{}' mcp --token-file {}", helper.display(), file.display());
+    assert_eq!(command, expected);
+    assert!(!b.dir.join("calls").exists());
+    fs::remove_file(helper).unwrap();
+    assert_eq!(
+        command_of(&b.app, Agent::Other, &state),
+        Err(Error::Refused)
+    );
+}
+
+/// This test binary is not in a bundle, so it has no helper for an agent.
+#[test]
+fn agents_need_the_packaged_helper() {
+    let state = Path::new("/private/tmp/example");
+    let op = Operation::agent(AgentRequest::List, state).unwrap();
+    assert_eq!(block_on(op.finish()), Err(Error::Refused));
+    assert_eq!(agent_command(Agent::Codex, state), Err(Error::Refused));
+}
