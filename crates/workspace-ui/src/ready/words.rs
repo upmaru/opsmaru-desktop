@@ -10,7 +10,7 @@ pub(super) const LOOK_ONLY: &str = "While this is off, the agent can look at eve
 pub(super) const REQUEST: &str = "List my Macus instances";
 pub(super) const NO_COMMAND: &str = "The path of Macus or of its folder has characters that cannot be shown, so there is no command to copy.";
 
-pub(super) fn tab(agent: Agent) -> &'static str {
+pub(crate) fn tab(agent: Agent) -> &'static str {
     match agent {
         Agent::ClaudeCode => "Claude Code",
         Agent::Codex => "Codex",
@@ -49,7 +49,7 @@ pub(super) fn paste(agent: Agent) -> &'static str {
 }
 
 /// The standing in a few words.
-pub(super) fn title(standing: Standing) -> &'static str {
+pub(crate) fn title(standing: Standing) -> &'static str {
     match standing {
         Standing::NoAccess => "No access yet",
         Standing::HasAccess {
@@ -94,21 +94,29 @@ pub(super) fn status(agent: Agent, standing: Standing) -> String {
     }
 }
 
-/// A token that should not work any more.
+/// A token that should not work any more, and how to end it.
 pub(super) fn warning(standing: Standing) -> Option<String> {
-    let (access, end) = match standing {
-        Standing::HasAccess {
-            earlier: Some(access),
-            ..
-        } => (access, "Try Again ends it."),
-        Standing::Elsewhere(access) => (access, "Copy and Remove Access both end it."),
-        _ => return None,
+    let end = match standing {
+        Standing::HasAccess { .. } => "Try Again ends it.",
+        _ => "Copy and Remove Access both end it.",
     };
-    let allows = match access {
-        Access::LookOnly => "It can only look.",
-        Access::Changes => "It allows changes.",
+    earlier(standing).map(|works| format!("{works} {end}"))
+}
+
+/// A token that should not work any more, and what it allows.
+pub(crate) fn earlier(standing: Standing) -> Option<&'static str> {
+    let (Standing::HasAccess {
+        earlier: Some(access),
+        ..
+    }
+    | Standing::Elsewhere(access)) = standing
+    else {
+        return None;
     };
-    Some(format!("An earlier token still works. {allows} {end}"))
+    Some(match access {
+        Access::LookOnly => "An earlier token still works. It can only look.",
+        Access::Changes => "An earlier token still works. It allows changes.",
+    })
 }
 
 pub(super) fn trouble(why: Trouble) -> &'static str {
@@ -168,7 +176,7 @@ pub(super) fn news(agent: Agent, news: News) -> String {
     }
 }
 
-pub(super) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
+pub(crate) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
     let at = jiff::Timestamp::try_from(at).ok()?;
     let at = at.to_zoned_datetime(zone);
     Some(at.strftime("%-d %B %Y").to_string())

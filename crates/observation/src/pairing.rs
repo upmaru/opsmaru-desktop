@@ -4,7 +4,7 @@
 use std::time::SystemTime;
 
 /// The agents that the app can connect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Agent {
     ClaudeCode,
     Codex,
