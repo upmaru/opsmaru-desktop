@@ -1,6 +1,9 @@
 //! Typed operations on the helper packaged with the Macus desktop.
 //! No caller can select a program or pass raw arguments. Only the app's own
-//! enrollment token can target a state other than the default.
+//! enrollment token and the access of agents can target a state other than the
+//! default.
+#[cfg(any(target_os = "macos", test))]
+mod agents;
 #[cfg(target_os = "macos")]
 mod detach;
 #[cfg(target_os = "macos")]
@@ -15,6 +18,8 @@ mod progress;
 mod protocol;
 #[cfg(any(target_os = "macos", test))]
 mod status;
+#[cfg(any(target_os = "macos", test))]
+pub use agents::AgentRequest;
 #[cfg(any(target_os = "macos", test))]
 pub use location::{Folder, Location, Refusal};
 #[cfg(any(target_os = "macos", test))]
@@ -32,6 +37,6 @@ mod state;
 #[cfg(target_os = "macos")]
 pub use detach::{Begun, Start};
 #[cfg(target_os = "macos")]
-pub use runner::{Error, Operation, Stream, check, default_state};
+pub use runner::{Error, Operation, Stream, agent_command, check, default_state};
 #[cfg(target_os = "macos")]
 pub use state::Setup;
