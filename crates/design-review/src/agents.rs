@@ -1,0 +1,244 @@
+//! Every state of Connect and Ready, which follow the pages of `setup`, with
+//! invented facts. No agent gets access
+//! here, and nothing looks at this computer.
+use crate::sample::clock;
+use gpui_kit::{Context, Window};
+use observation::{
+    ConnectFailure, Connection, Event, Health, InstanceState, Instances, Observation, PROTOCOL,
+    Product, Snapshot, Update,
+    pairing::{Access, Agent, Grant, Grants},
+};
+use std::{
+    cell::Cell,
+    future::{pending, ready},
+    rc::Rc,
+    time::Duration,
+};
+use workspace_ui::{
+    Location, Workspace,
+    ready::{Host, Trouble},
+};
+
+/// Connect, and what the gateway says about this app in each scene.
+pub const CONNECT: [(&str, Option<InstanceState>); 8] = [
+    ("ConnectNotConnected", Some(InstanceState::NotConnected)),
+    ("ConnectConnecting", Some(InstanceState::Connecting)),
+    (
+        "ConnectFailed",
+        Some(InstanceState::Failed(ConnectFailure::Refused)),
+    ),
+    (
+        "ConnectHelperOutdated",
+        Some(InstanceState::Failed(ConnectFailure::HelperOutdated)),
+    ),
+    ("ConnectRemoved", Some(InstanceState::Removed)),
+    ("ConnectWaiting", Some(InstanceState::Waiting)),
+    ("ConnectConnected", Some(InstanceState::Current)),
+    // No gateway answers.
+    ("ConnectOffline", None),
+];
+
+pub fn update(state: Option<InstanceState>) -> Update {
+    let mut observation = Observation::new(Product::Macus, "Sample installation");
+    let generation = observation.begin();
+    let event = match state {
+        Some(_) => Event::Authenticated(Snapshot {
+            principal: "sample-owner".into(),
+            target: "sample-host".into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: true,
+        }),
+        None => Event::Offline,
+    };
+    observation.apply(&generation, event);
+    debug_assert_eq!(
+        observation.connection() == Connection::Live,
+        state.is_some()
+    );
+    Update {
+        observation,
+        detail: String::new(),
+        access: None,
+        instances: state.map(|state| Instances {
+            state,
+            rows: Default::default(),
+            more: false,
+        }),
+        opened: None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    /// The end of the first run.
+    First,
+    Reading,
+    NoAccess,
+    Chosen,
+    Issuing,
+    Copied,
+    LookOnly,
+    Changes,
+    Changing,
+    Changed,
+    ChangeFailed,
+    Earlier,
+    Elsewhere,
+    Ended,
+    Removed,
+    Codex,
+    Other,
+    NotRunning,
+    ServerOutdated,
+    Moved,
+    LongPath,
+}
+
+/// The name of a scene and the keys that reach it, Connect first.
+pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
+    match index.checked_sub(CONNECT.len()) {
+        None => Some((CONNECT[index].0, "")),
+        Some(index) => SCENES.get(index).map(|&(name, _, keys)| (name, keys)),
+    }
+}
+
+/// Show a scene in a new workspace that has its pages.
+pub fn show(index: usize, view: &mut Workspace, w: &mut Window, cx: &mut Context<Workspace>) {
+    let after = index.checked_sub(CONNECT.len());
+    let scene = after.map_or(Scene::First, |index| SCENES[index].1);
+    view.use_clock(clock);
+    view.offer_agents(host(scene), w, cx);
+    let state = match after {
+        None => CONNECT[index].1,
+        Some(_) => Some(InstanceState::Current),
+    };
+    if scene == Scene::First {
+        view.rehearse_connect(w, cx);
+        view.receive(update(state), cx);
+    } else {
+        view.receive(update(state), cx);
+        view.connect_agent(w, cx);
+    }
+}
+
+/// Each scene, its name and the keys that reach it. Tab goes to the tabs, the
+/// switch, the buttons for the access and then Copy.
+pub const SCENES: [(&str, Scene, &str); 21] = [
+    ("ReadyFirst", Scene::First, "tab enter"),
+    ("ReadyReading", Scene::Reading, ""),
+    ("ReadyNoAccess", Scene::NoAccess, ""),
+    ("ReadyChosen", Scene::Chosen, "tab tab space"),
+    ("ReadyIssuing", Scene::Issuing, "tab tab tab enter"),
+    ("ReadyCopied", Scene::Copied, "tab tab tab enter"),
+    ("ReadyLookOnly", Scene::LookOnly, ""),
+    ("ReadyChanges", Scene::Changes, ""),
+    ("ReadyChanging", Scene::Changing, "tab tab space"),
+    ("ReadyChanged", Scene::Changed, "tab tab space"),
+    ("ReadyChangeFailed", Scene::ChangeFailed, "tab tab space"),
+    ("ReadyEarlierToken", Scene::Earlier, ""),
+    ("ReadyElsewhere", Scene::Elsewhere, ""),
+    ("ReadyEnded", Scene::Ended, ""),
+    ("ReadyRemoved", Scene::Removed, "tab tab tab enter"),
+    ("ReadyCodex", Scene::Codex, "tab right enter"),
+    ("ReadyOther", Scene::Other, "tab right right enter"),
+    ("ReadyNotRunning", Scene::NotRunning, ""),
+    ("ReadyServerOutdated", Scene::ServerOutdated, ""),
+    ("ReadyMoved", Scene::Moved, ""),
+    ("ReadyLongPath", Scene::LongPath, ""),
+];
+
+fn token(access: Access) -> Grant {
+    Grant {
+        access,
+        expires: clock() + Duration::from_secs(80 * 86_400),
+        active: true,
+        in_file: true,
+    }
+}
+
+fn grants(scene: Scene) -> Result<Grants, Trouble> {
+    use Access::*;
+    let loose = |access| Grant {
+        in_file: false,
+        ..token(access)
+    };
+    let claude = |grant| vec![(Agent::ClaudeCode, grant)];
+    Ok(match scene {
+        Scene::NotRunning => return Err(Trouble::NotRunning),
+        Scene::ServerOutdated => return Err(Trouble::ServerOutdated),
+        Scene::LookOnly
+        | Scene::Changing
+        | Scene::Changed
+        | Scene::ChangeFailed
+        | Scene::Removed
+        | Scene::LongPath => claude(token(LookOnly)),
+        Scene::Changes => claude(token(Changes)),
+        Scene::Earlier => vec![
+            (Agent::ClaudeCode, token(LookOnly)),
+            (Agent::ClaudeCode, loose(Changes)),
+        ],
+        Scene::Elsewhere => claude(loose(Changes)),
+        Scene::Ended => claude(Grant {
+            active: false,
+            ..token(Changes)
+        }),
+        Scene::Codex => vec![(Agent::Codex, token(LookOnly))],
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .collect())
+}
+
+/// The commands that Macus documents, with sample paths.
+fn command(scene: Scene, agent: Agent) -> String {
+    let (helper, state) = match scene {
+        Scene::LongPath => (
+            "'/Users/sample/Applications/Macus.app/Contents/Helpers/macus'",
+            "'/Volumes/Sample drive with a long name/workshops/second floor/a state directory that is not the default'",
+        ),
+        _ => (
+            "/Applications/Macus.app/Contents/Helpers/macus",
+            "/Users/sample/.tama/incus-mac",
+        ),
+    };
+    let (start, name) = match agent {
+        Agent::ClaudeCode => ("claude mcp add --scope user macus -- ", "claude"),
+        Agent::Codex => ("codex mcp add macus -- ", "codex"),
+        Agent::Other => ("", "other"),
+    };
+    let own = match scene {
+        Scene::LongPath => format!(" --state-dir {state}"),
+        _ => String::new(),
+    };
+    let file = match state.strip_suffix('\'') {
+        Some(open) => format!("{open}/clients/{name}.token'"),
+        None => format!("{state}/clients/{name}.token"),
+    };
+    format!("{start}{helper} mcp{own} --token-file {file}")
+}
+
+/// What the adapter would supply.
+pub fn host(scene: Scene) -> Host {
+    let failed = Rc::new(Cell::new(false));
+    let fails = failed.clone();
+    Host {
+        location: Rc::new(move || match scene {
+            Scene::Moved => Location::OutsideApplications,
+            _ => Location::System,
+        }),
+        command: Rc::new(move |agent| Some(command(scene, agent))),
+        list: Rc::new(move || match scene {
+            Scene::Reading => Box::pin(pending()),
+            _ => Box::pin(ready(grants(scene))),
+        }),
+        add: Rc::new(move |_, access| match scene {
+            Scene::Issuing | Scene::Changing => Box::pin(pending()),
+            Scene::ChangeFailed if !fails.replace(true) => {
+                Box::pin(ready(Err(Trouble::NotRunning)))
+            }
+            _ => Box::pin(ready(Ok(token(access)))),
+        }),
+        remove: Rc::new(|_| Box::pin(ready(Ok(())))),
+    }
+}

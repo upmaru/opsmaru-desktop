@@ -58,6 +58,8 @@ type Opener =
 pub(super) enum Leave {
     Back,
     Page(Page),
+    /// The page that connects an agent. The instance stays open below it.
+    Agent,
     Quit,
 }
 
@@ -249,6 +251,14 @@ impl Shell {
             self.state,
             Some(ShellState::Opening | ShellState::Open { .. })
         )
+    }
+
+    /// End a shell that runs. The text of one that has ended stays.
+    pub(super) fn end(&mut self) {
+        if self.runs() {
+            (self.console, self.state) = (None, None);
+            (self.marked, self.refused) = (false, false);
+        }
     }
 
     /// Leaving it now would end what the owner may be doing.
@@ -624,6 +634,7 @@ impl Workspace {
         match question.to {
             Leave::Back => self.close_instance(window, cx),
             Leave::Page(page) => self.select(page, window, cx),
+            Leave::Agent => self.open_ready(window, cx),
             Leave::Quit => cx.quit(),
         }
     }

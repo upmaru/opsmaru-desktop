@@ -238,14 +238,17 @@ pub fn palette(cx: &App) -> Palette {
 /// the control, where a container can clip it. Like Kit's, this one shows for
 /// keyboard focus only.
 pub(crate) fn focus_ring(handle: &FocusHandle, window: &Window, cx: &App) -> Option<Div> {
-    (handle.is_focused(window) && window.last_input_was_keyboard()).then(|| {
-        div()
-            .absolute()
-            .inset_0()
-            .rounded(px(CONTROL_RADIUS))
-            .border_2()
-            .border_color(rgb(palette(cx).focus))
-    })
+    (handle.is_focused(window) && window.last_input_was_keyboard()).then(|| ring(cx))
+}
+
+/// The ring itself, for a control that keeps its focus handle to itself.
+pub(crate) fn ring(cx: &App) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(CONTROL_RADIUS))
+        .border_2()
+        .border_color(rgb(palette(cx).focus))
 }
 
 fn luminance(rgb: u32) -> f64 {

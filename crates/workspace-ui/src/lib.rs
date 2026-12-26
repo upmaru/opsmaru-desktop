@@ -3,6 +3,7 @@ mod actions;
 mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod assets;
+mod connect;
 pub mod fonts;
 mod history;
 mod installation;
@@ -13,8 +14,10 @@ pub use installation::{Inspect, Installation, Location, Registration, Reply, Una
 mod navigation;
 mod now;
 mod panel;
+pub mod ready;
 pub mod setup;
 mod shell;
+mod step;
 pub use shell::{Console, ShellNews};
 pub mod theme;
 use gpui_kit::{
@@ -214,6 +217,10 @@ pub struct Workspace {
     clock: fn() -> std::time::SystemTime,
     /// The first run, which takes the whole window while there is one.
     setup: Option<Entity<setup::Setup>>,
+    /// The page that connects an agent, if the host offers it.
+    ready: Option<Entity<ready::Ready>>,
+    /// What takes the whole window after setup.
+    cover: Option<connect::Cover>,
 }
 
 impl Workspace {
@@ -256,6 +263,8 @@ impl Workspace {
             check_focus,
             clock: std::time::SystemTime::now,
             setup: None,
+            ready: None,
+            cover: None,
         }
     }
 
@@ -328,14 +337,12 @@ impl Workspace {
         let setup = cx.new(|cx| setup::Setup::new(host, self.clock, window, cx));
         cx.subscribe_in(&setup, window, |this, _, leave, window, cx| {
             this.setup = None;
-            // Instances has the button that connects the app.
-            let page = match leave {
+            match leave {
                 setup::Leave::Continue if this.pages().contains(&Page::Instances) => {
-                    Page::Instances
+                    this.open_connect(window, cx)
                 }
-                _ => home(this.observation.product()),
-            };
-            this.select(page, window, cx);
+                _ => this.select(home(this.observation.product()), window, cx),
+            }
         })
         .detach();
         self.setup = Some(setup);
@@ -563,6 +570,14 @@ impl Render for Workspace {
                 .child(setup.clone())
                 .into_any_element();
         }
+        if let Some(cover) = self.cover_view(window, cx) {
+            return div()
+                .size_full()
+                .bg(rgb(p.canvas))
+                .text_color(rgb(p.text))
+                .child(cover)
+                .into_any_element();
+        }
         self.keep_focus(window, cx);
         self.follow_question(window, cx);
         self.follow_now(cx);
@@ -605,6 +620,12 @@ impl Render for Workspace {
             .flex()
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
+            // Without it, the item in the menu is disabled.
+            .when(self.can_connect_agent(), |s| {
+                s.on_action(cx.listener(|this, _: &ready::ConnectAgent, window, cx| {
+                    this.connect_agent(window, cx)
+                }))
+            })
             // A focused Kit table dispatches Cancel before raw key events.
             // Use the same two-step Escape behavior as the search field.
             .capture_action(

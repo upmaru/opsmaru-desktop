@@ -78,6 +78,7 @@ fn main() {
             let installation = installation::present(client.selection());
             let initial = client.observation();
             let setup = setup::host(&client);
+            let agents = agents::host(&client);
             let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
                 .then(|| std::rc::Rc::new(menu::Status::new()));
             client.menu(menu.is_some());
@@ -96,10 +97,13 @@ fn main() {
                         .update(cx, |view, cx| view.may_quit(window, cx))
                         .unwrap_or(true)
                 });
+                let (this, handle) = (cx.weak_entity(), window.to_async(cx));
+                let leave = std::rc::Rc::new(move || quit(&this, &handle));
                 if let Some(menu) = &menu {
-                    let (view, window) = (cx.weak_entity(), window.to_async(cx));
-                    menu.on_quit(move || quit(&view, &window));
+                    let leave = leave.clone();
+                    menu.on_quit(move || leave());
                 }
+                menus::install(cx, move || leave());
                 let status = menu.clone();
                 let open = move |open| {
                     if let Some(status) = &status {
@@ -138,6 +142,9 @@ fn main() {
                     }
                 })
                 .detach();
+                if let Some(agents) = agents {
+                    view.offer_agents(agents, window, cx);
+                }
                 view.bind(window, cx, move |visible, page| {
                     client.window(visible, page)
                 });
@@ -188,11 +195,15 @@ fn quit(
 }
 
 #[cfg(target_os = "macos")]
+mod agents;
+#[cfg(target_os = "macos")]
 mod enrollment;
 #[cfg(target_os = "macos")]
 mod installation;
 #[cfg(target_os = "macos")]
 mod menu;
+#[cfg(target_os = "macos")]
+mod menus;
 #[cfg(target_os = "macos")]
 mod setup;
 #[cfg(target_os = "macos")]

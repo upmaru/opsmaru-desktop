@@ -996,6 +996,10 @@ fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
     page.click("continue");
     assert!(page.w.debug_bounds("setup").is_none());
     page.show();
+    // Connect, which is done already.
+    page.click("continue");
+    page.act(|view, w, cx| view.select(Page::Instances, w, cx));
+    page.show();
     page.act(|view, w, cx| view.open_instance(0, w, cx));
     page.show();
     page.click("tab-Terminal");
@@ -1006,4 +1010,120 @@ fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
     page.host.used.set(true);
     assert!(!may_quit(&mut page));
     assert!(asked(&page.settle()));
+}
+
+/// The page that connects an agent. Counts how often it reads the access.
+fn agents(reads: &Rc<Cell<usize>>) -> crate::ready::Host {
+    use std::future::{pending, ready};
+    let reads = reads.clone();
+    crate::ready::Host {
+        location: Rc::new(|| crate::Location::System),
+        command: Rc::new(|_| Some("sample".into())),
+        list: Rc::new(move || {
+            reads.set(reads.get() + 1);
+            Box::pin(ready(Ok(Default::default())))
+        }),
+        add: Rc::new(|_, _| Box::pin(pending())),
+        remove: Rc::new(|_| Box::pin(pending())),
+    }
+}
+
+/// Choose **Connect an Agent…** in the menu. False if it is disabled.
+fn choose(page: &mut Fixture) -> bool {
+    tree(page.w);
+    let offered = page
+        .w
+        .update(|w, cx| w.is_action_available(&crate::ready::ConnectAgent, cx));
+    page.w.dispatch_action(crate::ready::ConnectAgent);
+    page.settle();
+    offered
+}
+
+fn shows_ready(page: &mut Fixture) -> bool {
+    page.settle();
+    page.w.debug_bounds("ready").is_some()
+}
+
+#[gpui_kit::test]
+fn connecting_an_agent_ends_an_unused_shell(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    let reads = Rc::<Cell<usize>>::default();
+    page.act(|view, w, cx| view.offer_agents(agents(&reads), w, cx));
+    assert!(page.terminal_focused());
+    assert!(choose(&mut page));
+    assert!(shows_ready(&mut page));
+    assert_eq!((reads.get(), page.host.alive.get()), (1, 0));
+    // Nothing more comes from it, and nothing is left to ask about.
+    page.tell(ended(ShellEnd::Lost));
+    assert!(may_quit(&mut page));
+
+    // Back on the page of the same instance.
+    let tree = page.click("ready-done");
+    assert!(!shows_ready(&mut page));
+    assert_eq!(page.page(), (Page::Instances, true));
+    assert_eq!(page.host.left.get(), 0);
+    assert_eq!(tabs(&tree), on(true));
+    assert_eq!(state(&tree), ["No shell open"]);
+    assert!(page.focused(|shell, _| shell.open.clone()));
+    page.key("enter");
+    assert_eq!(page.host.opened.borrow().len(), 2);
+}
+
+#[gpui_kit::test]
+fn connecting_an_agent_asks_about_a_used_shell(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    let reads = Rc::<Cell<usize>>::default();
+    page.act(|view, w, cx| view.offer_agents(agents(&reads), w, cx));
+    page.host.used.set(true);
+    for keep in ["enter", "escape"] {
+        assert!(choose(&mut page), "{keep}");
+        assert!(asked(&page.settle()), "{keep}");
+        // The menu waits for the answer.
+        assert!(!choose(&mut page), "{keep}");
+        let tree = page.key(keep);
+        assert!(!asked(&tree), "{keep}");
+        assert_eq!(state(&tree), ["Shell open as root"]);
+        assert!(page.terminal_focused(), "{keep}");
+        assert!(!shows_ready(&mut page), "{keep}");
+        assert_eq!((reads.get(), page.host.alive.get()), (0, 1), "{keep}");
+    }
+    choose(&mut page);
+    page.click("shell-end");
+    assert!(shows_ready(&mut page));
+    assert_eq!((reads.get(), page.host.alive.get()), (1, 0));
+    let tree = page.click("ready-done");
+    assert_eq!(page.page(), (Page::Instances, true));
+    assert_eq!(state(&tree), ["No shell open"]);
+    assert!(page.focused(|shell, _| shell.open.clone()));
+}
+
+#[gpui_kit::test]
+fn the_text_of_an_ended_shell_stays_below_the_page(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    let reads = Rc::<Cell<usize>>::default();
+    page.act(|view, w, cx| view.offer_agents(agents(&reads), w, cx));
+    page.host.used.set(true);
+    page.tell(ended(ShellEnd::Exited(Some(0))));
+    assert!(choose(&mut page));
+    assert!(shows_ready(&mut page));
+    assert_eq!(page.host.alive.get(), 1);
+    let tree = page.click("ready-done");
+    assert_eq!(state(&tree), ["Shell ended"]);
+    assert!(page.terminal_focused());
+}
+
+#[gpui_kit::test]
+fn an_instance_can_go_while_the_page_covers_it(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
+    assert!(choose(&mut page));
+    page.distrust();
+    assert!(shows_ready(&mut page));
+    page.click("ready-done");
+    assert_eq!(page.page(), (Page::Instances, false));
+    let view = page.view.clone();
+    let focused = page
+        .w
+        .update(|w, cx| view.read(cx).focus(Page::Instances).is_focused(w));
+    assert!(focused);
 }

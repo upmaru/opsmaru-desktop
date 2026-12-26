@@ -1,0 +1,407 @@
+//! Every fact here is invented. Nothing connects anywhere.
+use super::*;
+use crate::{
+    ready::{ConnectAgent, Trouble},
+    tests::{activate, observe, tree},
+};
+use gpui_kit::{TestAppContext, VisualTestContext, size};
+use observation::{
+    ConnectFailure, Event, Instances, Outdated, PROTOCOL, Snapshot, Update,
+    pairing::{Access, Grants},
+};
+use std::{
+    cell::{Cell, RefCell},
+    future::{pending, ready},
+    rc::Rc,
+};
+
+struct App<'a> {
+    view: Entity<Workspace>,
+    connects: Rc<Cell<usize>>,
+    /// How often the page for agents read the access.
+    reads: Rc<Cell<usize>>,
+    /// How often the first run looked at this Mac.
+    looks: Rc<Cell<usize>>,
+    w: &'a mut VisualTestContext,
+}
+
+fn agents(reads: &Rc<Cell<usize>>) -> ready::Host {
+    let reads = reads.clone();
+    ready::Host {
+        location: Rc::new(|| Location::System),
+        command: Rc::new(|_| Some("sample".into())),
+        list: Rc::new(move || {
+            reads.set(reads.get() + 1);
+            Box::pin(ready(Ok(Grants::default())))
+        }),
+        add: Rc::new(|_, _: Access| Box::pin(pending())),
+        remove: Rc::new(|_| Box::pin(ready(Err(Trouble::Unclear)))),
+    }
+}
+
+/// A Mac on which Homebrew has set Macus up.
+fn homebrew(looks: &Rc<Cell<usize>>) -> setup::Host {
+    let looks = looks.clone();
+    setup::Host {
+        location: Location::System,
+        standing: Default::default(),
+        follow: Rc::new(|| Box::pin(pending())),
+        check: Rc::new(move || {
+            looks.set(looks.get() + 1);
+            Box::pin(ready(setup::Answer::Homebrew("/sample".into())))
+        }),
+        start: Rc::new(|_| panic!("nobody asked for setup")),
+        diagnostics: Rc::new(|| panic!("nobody asked for a copy")),
+        enrolled: Rc::new(|| false),
+    }
+}
+
+impl<'a> App<'a> {
+    /// The app after launch, with Macus running.
+    fn launch(cx: &'a mut TestAppContext, offers_agents: bool) -> Self {
+        cx.update(crate::initialize);
+        let connects = Rc::<Cell<usize>>::default();
+        let reads = Rc::<Cell<usize>>::default();
+        let (counted, read) = (connects.clone(), reads.clone());
+        let slot = Rc::new(RefCell::new(None));
+        let made = slot.clone();
+        let (_, w) = cx.add_window_view(move |w, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::new(live(), w, cx);
+                view.bind(w, cx, |_, _| {});
+                view.offer_instances(move || counted.set(counted.get() + 1), |_| {}, cx);
+                if offers_agents {
+                    view.offer_agents(agents(&read), w, cx);
+                }
+                view
+            });
+            *made.borrow_mut() = Some(view.clone());
+            crate::window_root(view, WindowLayout::Sidebar, w, cx)
+        });
+        w.simulate_resize(size(px(800.), px(540.)));
+        w.simulate_accessibility_activation();
+        w.update(|w, _| w.activate_window());
+        let view = slot.borrow_mut().take().unwrap();
+        tree(w);
+        Self {
+            view,
+            connects,
+            reads,
+            looks: Default::default(),
+            w,
+        }
+    }
+
+    /// Through the first run, up to Connect.
+    fn new(cx: &'a mut TestAppContext) -> Self {
+        let mut app = Self::launch(cx, true);
+        app.first_run();
+        app
+    }
+
+    fn first_run(&mut self) {
+        let looks = self.looks.clone();
+        self.act(|view, w, cx| view.offer_setup(homebrew(&looks), w, cx));
+        self.click("get-started");
+        self.click("continue");
+        assert!(self.shows("connect"));
+    }
+
+    fn act(&mut self, act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
+        let view = self.view.clone();
+        self.w
+            .update(|w, cx| view.update(cx, |view, cx| act(view, w, cx)));
+        self.w.run_until_parked();
+    }
+
+    fn receive(&mut self, observation: Observation, state: Option<InstanceState>) -> String {
+        let update = Update {
+            observation,
+            detail: String::new(),
+            access: None,
+            instances: state.map(|state| Instances {
+                state,
+                rows: Default::default(),
+                more: false,
+            }),
+            opened: None,
+        };
+        self.act(|view, _, cx| view.receive(update, cx));
+        tree(self.w)
+    }
+
+    /// What the gateway says about this app.
+    fn tell(&mut self, state: InstanceState) -> String {
+        self.receive(live(), Some(state))
+    }
+
+    fn click(&mut self, id: &'static str) -> String {
+        tree(self.w);
+        let bounds = self.w.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+        self.w.simulate_click(bounds.center(), Default::default());
+        self.w.run_until_parked();
+        tree(self.w)
+    }
+
+    fn key(&mut self, key: &str) -> String {
+        activate(self.w, key);
+        tree(self.w)
+    }
+
+    fn shows(&mut self, id: &'static str) -> bool {
+        tree(self.w);
+        self.w.debug_bounds(id).is_some()
+    }
+
+    fn page(&mut self) -> Page {
+        self.view.read_with(self.w, |view, _| view.page)
+    }
+
+    fn focused(&mut self, pick: impl FnOnce(&Workspace) -> FocusHandle) -> bool {
+        tree(self.w);
+        let view = self.view.clone();
+        self.w.update(|w, cx| pick(view.read(cx)).is_focused(w))
+    }
+
+    fn on(&mut self, pick: impl FnOnce(&Connect) -> &FocusHandle) -> bool {
+        self.focused(|view| match &view.cover {
+            Some(Cover::Connect(connect)) => pick(connect).clone(),
+            _ => panic!("Connect does not show"),
+        })
+    }
+
+    /// Whether the item in the menu can be chosen now, and choose it.
+    fn menu(&mut self) -> bool {
+        tree(self.w);
+        let offered = self
+            .w
+            .update(|w, cx| w.is_action_available(&ConnectAgent, cx));
+        self.w.dispatch_action(ConnectAgent);
+        self.w.run_until_parked();
+        tree(self.w);
+        offered
+    }
+}
+
+fn live() -> Observation {
+    observe(Event::Authenticated(Snapshot {
+        principal: "owner".into(),
+        target: "Host A".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: true,
+    }))
+}
+
+fn nodes(tree: &str) -> Vec<serde_json::Value> {
+    let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+    let nodes = dump["nodes"].as_object().unwrap();
+    nodes.values().map(|node| node["aria"].clone()).collect()
+}
+
+/// Whether the button can be pressed, if it is there.
+fn button(tree: &str, label: &str) -> Option<bool> {
+    let nodes = nodes(tree);
+    let ours = |node: &&serde_json::Value| node["role"] == "Button" && node["label"] == label;
+    let found = nodes.iter().find(ours)?;
+    let actions = found["on_action"].as_array();
+    Some(actions.is_some_and(|all| all.iter().any(|action| action == "Click")))
+}
+
+fn said(tree: &str) -> String {
+    let live = nodes(tree)
+        .into_iter()
+        .filter(|node| node["role"] == "Status");
+    let live: Vec<_> = live
+        .filter_map(|node| Some(node["label"].as_str()?.to_owned()))
+        .filter(|text| !text.is_empty())
+        .collect();
+    live.join(" | ")
+}
+
+const CONNECT: &str = "Connect to workloads";
+
+#[gpui_kit::test]
+fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    assert_eq!(app.page(), Page::Instances);
+    assert!(app.on(|connect| &connect.page));
+    let tree = app.tell(InstanceState::NotConnected);
+    assert!(tree.contains(r#""Connect this app""#) && tree.contains(SENTENCE));
+    assert!(tree.contains(instances::UNDO));
+    assert_eq!(button(&tree, CONNECT), Some(true));
+    // Continue needs the connection.
+    assert_eq!(button(&tree, "Continue"), Some(false));
+    app.click("continue");
+    assert!(app.shows("connect"));
+    assert_eq!(app.connects.get(), 0);
+
+    app.key("tab");
+    assert!(app.on(|connect| &connect.connect));
+    app.key("enter");
+    assert_eq!(app.connects.get(), 1);
+    let tree = app.tell(InstanceState::Connecting);
+    // The second press of a double press.
+    app.key("enter");
+    app.click("connect-workloads");
+    assert_eq!(app.connects.get(), 1);
+    assert_eq!(button(&tree, CONNECT), Some(false));
+
+    let tree = app.tell(InstanceState::Current);
+    assert_eq!(button(&tree, CONNECT), None);
+    assert_eq!(button(&tree, "Not Now"), None);
+    assert!(said(&tree).starts_with("Connected to workloads."));
+    // The next key does the next thing.
+    assert!(app.on(|connect| &connect.go_on));
+    assert_eq!(app.reads.get(), 0);
+    app.key("enter");
+    assert!(app.shows("ready") && !app.shows("connect"));
+    assert_eq!(app.reads.get(), 1);
+
+    app.click("ready-done");
+    assert!(!app.shows("ready"));
+    assert_eq!(app.page(), Page::Overview);
+    assert!(app.focused(|view| view.focus(Page::Overview).clone()));
+    assert_eq!((app.connects.get(), app.looks.get()), (1, 1));
+}
+
+#[gpui_kit::test]
+fn an_app_that_is_connected_goes_straight_on(cx: &mut TestAppContext) {
+    for state in [
+        InstanceState::Current,
+        InstanceState::NotCurrent(Outdated::Interrupted),
+    ] {
+        let mut app = App::new(cx);
+        let tree = app.tell(state);
+        assert_eq!(button(&tree, CONNECT), None);
+        assert_eq!(button(&tree, "Continue"), Some(true));
+        app.click("continue");
+        assert!(app.shows("ready"));
+        assert_eq!(app.connects.get(), 0);
+    }
+}
+
+#[gpui_kit::test]
+fn every_failure_is_explained_and_can_be_tried_again(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let mut seen = std::collections::BTreeSet::new();
+    let states =
+        [ConnectFailure::Refused, ConnectFailure::HelperOutdated].map(InstanceState::Failed);
+    for state in states.into_iter().chain([InstanceState::Removed]) {
+        let tree = app.tell(state);
+        let announced = said(&tree);
+        assert!(seen.insert(announced.clone()), "{announced}");
+        assert_eq!(button(&tree, "Continue"), Some(false), "{state:?}");
+        assert_eq!(button(&tree, "Not Now"), Some(true), "{state:?}");
+        let before = app.connects.get();
+        assert_eq!(button(&tree, CONNECT), Some(true), "{state:?}");
+        app.click("connect-workloads");
+        assert_eq!(app.connects.get(), before + 1, "{state:?}");
+    }
+    // Trust that ends after it was given takes Continue back.
+    app.tell(InstanceState::Current);
+    app.act(|view, w, cx| {
+        if let Some(Cover::Connect(connect)) = &view.cover {
+            w.focus(&connect.go_on, cx);
+        }
+    });
+    let tree = app.tell(InstanceState::Removed);
+    assert_eq!(button(&tree, "Continue"), Some(false));
+    assert!(app.on(|connect| &connect.page));
+}
+
+#[gpui_kit::test]
+fn an_outage_offers_no_connection(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    app.tell(InstanceState::NotConnected);
+    app.key("tab");
+    assert!(app.on(|connect| &connect.connect));
+    let tree = app.receive(observe(Event::Offline), None);
+    assert_eq!(button(&tree, CONNECT), None);
+    assert_eq!(button(&tree, "Continue"), Some(false));
+    assert!(!said(&tree).is_empty());
+    assert!(app.on(|connect| &connect.page));
+    // It comes back by itself.
+    let tree = app.tell(InstanceState::NotConnected);
+    assert_eq!(button(&tree, CONNECT), Some(true));
+}
+
+#[gpui_kit::test]
+fn the_owner_can_connect_later(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    app.tell(InstanceState::NotConnected);
+    app.click("not-now");
+    assert!(!app.shows("connect") && !app.shows("ready"));
+    assert_eq!(app.page(), Page::Overview);
+    assert_eq!((app.connects.get(), app.reads.get()), (0, 0));
+}
+
+#[gpui_kit::test]
+fn without_agents_the_first_run_ends_after_connect(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, false);
+    assert!(!app.menu());
+    app.first_run();
+    app.tell(InstanceState::Current);
+    app.click("continue");
+    assert!(!app.shows("ready"));
+    assert_eq!(app.page(), Page::Overview);
+    assert!(!app.menu());
+}
+
+/// Only the owner's own steps count. An answer for the page behind it must not
+/// move them on.
+#[gpui_kit::test]
+fn the_keys_of_the_pages_do_nothing_behind_it(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    app.tell(InstanceState::NotConnected);
+    for key in ["down", "up", "escape", "cmd-[", "pagedown", "end", "home"] {
+        app.key(key);
+        assert_eq!(app.page(), Page::Instances, "{key}");
+        assert!(app.shows("connect"), "{key}");
+    }
+    assert_eq!(app.connects.get(), 0);
+}
+
+#[gpui_kit::test]
+fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let pages = app.view.read_with(app.w, |view, _| view.pages());
+    assert!(pages.len() > 3);
+    for (times, page) in pages.into_iter().enumerate() {
+        app.act(|view, w, cx| view.select(page, w, cx));
+        app.tell(InstanceState::Current);
+        assert!(app.menu(), "{page:?}");
+        assert!(app.shows("ready"), "{page:?}");
+        assert_eq!(app.reads.get(), times + 1, "{page:?}");
+        // Once is enough.
+        assert!(!app.menu(), "{page:?}");
+        assert_eq!(app.reads.get(), times + 1, "{page:?}");
+        app.click("ready-done");
+        assert!(!app.shows("ready"), "{page:?}");
+        assert_eq!(app.page(), page);
+        assert!(app.focused(|view| view.focus(page).clone()), "{page:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_waits_for_the_first_run(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let looks = app.looks.clone();
+    app.act(|view, w, cx| view.offer_setup(homebrew(&looks), w, cx));
+    assert!(!app.menu());
+    assert!(app.shows("setup"));
+    app.click("get-started");
+    assert!(!app.menu());
+    app.click("continue");
+    assert!(!app.menu());
+    assert!(app.shows("connect"));
+    app.tell(InstanceState::Current);
+    app.click("continue");
+    assert!(!app.menu());
+    app.click("ready-done");
+    // Opening it again starts no part of the first run.
+    assert!(app.menu());
+    assert!(app.shows("ready") && !app.shows("setup"));
+    app.click("ready-done");
+    assert_eq!((app.looks.get(), app.connects.get()), (1, 0));
+}
