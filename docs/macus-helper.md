@@ -136,7 +136,7 @@ Not covered here: pixel-level review of the focus ring (the Kit theme enables it
 
 - The decoders use the examples recorded by Macus at `a370089`. The setup run uses temporary folders and a small program in place of the helper. One test ends the process that started it and finds setup still running.
 - The window tests supply every fact and reply themselves. They cover each answer, each end of a run, double presses, late replies, earlier runs, focus, tab order, names, roles and announcements.
-- Important safeguards of the run and the screens were undone one at a time, 58 in all. A test failed for each, except for a second guard against ending setup if the app's own thread fails.
+- Important safeguards of the run and the screens were undone one at a time, 67 in all. A test failed for each, except for a second guard against ending setup if the app's own thread fails.
 - All 96 pictures of the first run were looked at.
 
 Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured durations. They are sections 5 and 6 of `add-macus-first-run`.

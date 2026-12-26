@@ -748,6 +748,124 @@ fn an_earlier_run_does_not_come_back(cx: &mut TestAppContext) {
     }
 }
 
+/// A setup from a terminal can end between two looks at the files.
+#[gpui_kit::test]
+fn a_run_that_ended_unseen_is_shown(cx: &mut TestAppContext) {
+    let interrupted = |id| {
+        let mut run = run(id, Stage::Services, 9);
+        run.progress = Progress::Interrupted(None);
+        with(run)
+    };
+    let ended = [
+        (with(failed("b", Stage::Services)), "Setup failed"),
+        (interrupted("b"), "Setup was interrupted"),
+    ];
+    for (standing, heading) in ended {
+        for page in 0..6 {
+            let mut app = App::open(cx, Standing::default());
+            let answer = match page {
+                0 => None,
+                // The answer to this comes too late.
+                1 => {
+                    app.click("get-started");
+                    None
+                }
+                2 => Some(Answer::Review(plan())),
+                3 => Some(Answer::Homebrew("/sample".into())),
+                4 => Some(Answer::Unclear),
+                _ => {
+                    app.review();
+                    app.click("set-up");
+                    app.started(Started::Silent);
+                    None
+                }
+            };
+            if let Some(answer) = answer {
+                app.click("get-started");
+                app.answer(answer);
+            }
+            app.change(standing.clone());
+            assert_eq!(app.heading().as_deref(), Some(heading), "page {page}");
+            assert_eq!(app.buttons(), ["Copy Diagnostics", "Try Again"]);
+            app.answer(Answer::Review(plan()));
+            assert_eq!(app.heading().as_deref(), Some(heading), "page {page}");
+
+            // From here on the owner knows of it.
+            app.click("try-again");
+            app.started(Started::Changed(Answer::Unclear));
+            app.change(standing.clone());
+            assert_eq!(
+                app.heading().as_deref(),
+                Some("This Mac could not be checked")
+            );
+        }
+    }
+}
+
+/// One that ended well is no news, whether or not the owner knows of it.
+#[gpui_kit::test]
+fn a_run_that_ended_well_unseen_changes_nothing(cx: &mut TestAppContext) {
+    let ready = |id| {
+        let mut run = run(id, Stage::Readiness, 60);
+        run.progress = Progress::Ready;
+        with(run)
+    };
+    let mut app = App::open(cx, ready("a"));
+    for id in ["a", "b"] {
+        app.change(ready(id));
+        assert_eq!(app.heading().as_deref(), Some("Welcome to Macus"));
+    }
+    app.change(Standing {
+        published: true,
+        ..ready("b")
+    });
+    assert_eq!(app.page(), Some(Page::Overview));
+}
+
+/// Setup was asked for, and another run failed before the answer.
+fn pressed(cx: &mut TestAppContext, again: bool) -> App<'_> {
+    let mut app;
+    if again {
+        app = App::open(cx, with(failed("a", Stage::Download)));
+        app.click("try-again");
+    } else {
+        app = App::open(cx, Standing::default());
+        app.review();
+        app.click("set-up");
+    }
+    let heading = app.heading();
+    app.change(with(failed("b", Stage::Services)));
+    assert_eq!(app.announced(), "Starting setup");
+    assert_eq!(app.heading(), heading);
+    app
+}
+
+/// The owner's own press goes on. Unless it starts setup, the other run shows.
+#[gpui_kit::test]
+fn a_run_that_ended_meanwhile_does_not_cancel_a_press(cx: &mut TestAppContext) {
+    for again in [false, true] {
+        let mut app = pressed(cx, again);
+        let own = with(run("c", Stage::Checks, 1));
+        app.started(Started::Going(Box::new(own)));
+        assert_eq!(app.heading().as_deref(), Some("Setting up Macus"));
+
+        for result in [
+            Started::Changed(Answer::Review(plan())),
+            Started::Refused(None),
+            Started::Silent,
+        ] {
+            let mut app = pressed(cx, again);
+            app.started(result);
+            assert_eq!(app.heading().as_deref(), Some("Setup failed"));
+            assert!(app.step("Start the Macus").ends_with("not finished"));
+            // It is known now.
+            app.click("try-again");
+            app.started(Started::Refused(None));
+            assert_eq!(app.heading().as_deref(), Some("Setup could not start"));
+        }
+    }
+}
+
 /// The owner reads these, so they do not go away by themselves.
 #[gpui_kit::test]
 fn an_answer_stays_when_a_server_appears(cx: &mut TestAppContext) {

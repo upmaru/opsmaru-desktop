@@ -120,6 +120,9 @@ pub(crate) struct Setup {
     screen: Screen,
     asked: Option<(Asked, Task<()>)>,
     copying: Copying,
+    /// The last run that the owner knows of. Once its page is left, its end is
+    /// no news. The files hold one run, so one is enough.
+    known: Option<String>,
     /// The download from the last plan, for the first estimate.
     size: Option<u64>,
     /// The furthest that the bar of a run was, so that it never moves back.
@@ -156,6 +159,7 @@ impl Setup {
             Some(run) => Screen::Run(Box::new(run.clone())),
             None => Screen::Welcome,
         };
+        let known = host.standing.run.as_ref().map(|run| run.id.clone());
         let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         let setup = Self {
             host,
@@ -163,6 +167,7 @@ impl Setup {
             screen,
             asked: None,
             copying: Copying::No,
+            known,
             size: None,
             furthest: Default::default(),
             tick: None,
@@ -197,6 +202,7 @@ impl Setup {
     fn receive(&mut self, standing: Standing, window: &mut Window, cx: &mut Context<Self>) {
         self.host.standing = standing;
         let run = self.host.standing.run.clone();
+        let starting = self.is_starting();
         if let Screen::Run(shown) = &mut self.screen {
             match run {
                 Some(run) if run.id == shown.id => {
@@ -210,6 +216,8 @@ impl Setup {
                     }
                     cx.notify();
                 }
+                // The press gets its answer first.
+                Some(run) if ended_badly(&run) && starting => cx.notify(),
                 Some(run) => self.follow(run, window, cx),
                 // Its file is gone, so nobody can tell how it stands.
                 None => {
@@ -219,9 +227,7 @@ impl Setup {
             }
             return;
         }
-        // The owner is past the run that ended earlier. Another one counts.
-        let going = run.filter(|run| run.progress == Progress::Going);
-        if let Some(run) = going {
+        if let Some(run) = self.news() {
             self.follow(run, window, cx);
         } else if self.host.standing.published
             && self.host.standing.unfinished().is_none()
@@ -233,8 +239,22 @@ impl Setup {
         }
     }
 
+    /// The run to show in place of a page without one: one that goes on, or
+    /// one that did not succeed and that the owner has not seen.
+    fn news(&self) -> Option<Run> {
+        let run = self.host.standing.run.as_ref()?;
+        let unseen =
+            ended_badly(run) && self.known.as_ref() != Some(&run.id) && !self.is_starting();
+        (run.progress == Progress::Going || unseen).then(|| run.clone())
+    }
+
+    fn is_starting(&self) -> bool {
+        matches!(self.asked, Some((Asked::Start, _)))
+    }
+
     fn follow(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
         self.asked = None;
+        self.known = Some(run.id.clone());
         self.show(Screen::Run(Box::new(run)), window, cx);
     }
 
@@ -242,7 +262,7 @@ impl Setup {
     /// then history.
     pub(crate) fn connected(&mut self, cx: &mut Context<Self>) {
         if let Screen::Run(run) = &self.screen
-            && matches!(run.progress, Progress::Failed(_) | Progress::Interrupted(_))
+            && ended_badly(run)
             && self.asked.is_none()
             && (self.host.enrolled)()
         {
@@ -281,6 +301,12 @@ impl Setup {
             let result = result.await;
             let _ = this.update_in(cx, |this, w, cx| {
                 this.finish(cx);
+                // Another run can have failed while the press was answered.
+                if !matches!(result, Started::Going(_))
+                    && let Some(run) = this.news()
+                {
+                    return this.follow(run, w, cx);
+                }
                 match result {
                     Started::Going(standing) => {
                         this.host.standing = *standing;
@@ -399,6 +425,10 @@ impl Setup {
         cx.notify();
         cx.stop_propagation();
     }
+}
+
+fn ended_badly(run: &Run) -> bool {
+    matches!(run.progress, Progress::Failed(_) | Progress::Interrupted(_))
 }
 
 impl Render for Setup {
