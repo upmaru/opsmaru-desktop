@@ -431,3 +431,34 @@ fn a_path_that_does_not_show_as_it_is_gives_no_command() {
         assert_eq!(command(Agent::Codex, bad, plain, plain), None, "{bad:?}");
     }
 }
+
+/// Two states must not count as one because their paths end alike.
+#[test]
+fn only_the_links_of_macos_are_the_same_path() {
+    for (path, expected) in [
+        ("/tmp/a", "/private/tmp/a"),
+        ("/private/var/a", "/var/a"),
+        ("/etc", "/private/etc"),
+    ] {
+        assert!(same(path, expected), "{path}");
+    }
+    for (path, expected) in [
+        ("/Users/example/a", "/private/Users/example/a"),
+        ("/tmpfiles/a", "/private/tmpfiles/a"),
+        ("tmp/a", "/privatetmp/a"),
+        ("/a", "/private/a"),
+        ("", "/private"),
+    ] {
+        assert!(!same(path, expected), "{path}");
+        assert!(!same(expected, path), "{path}");
+    }
+    let state = "/private/Users/example/.tama/incus-mac";
+    let listed = AgentRequest::List.decode(
+        Path::new(state),
+        Path::new(STATE),
+        Some(0),
+        LISTED.as_bytes(),
+        b"",
+    );
+    assert_eq!(listed, Err(Failure::Protocol));
+}

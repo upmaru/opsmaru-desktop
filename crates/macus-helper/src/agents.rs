@@ -187,9 +187,14 @@ fn same(path: &str, expected: &str) -> bool {
     short(path) == short(expected)
 }
 
-/// Foundation, which the helper uses, writes `/private/tmp` as `/tmp`.
+/// Foundation, which the helper uses, writes `/private/tmp` as `/tmp`. macOS
+/// has such a link for three folders. Any other path below `/private` is its
+/// own.
 fn short(path: &str) -> &str {
-    path.strip_prefix("/private").unwrap_or(path)
+    match path.strip_prefix("/private") {
+        Some(rest) if matches!(rest.split('/').nth(1), Some("tmp" | "var" | "etc")) => rest,
+        _ => path,
+    }
 }
 
 /// The words of the command that an agent runs to reach Macus.
