@@ -90,6 +90,8 @@ pub struct Map {
     /// Fit the map when it is drawn. Not after every change, because then the
     /// items would move.
     fit_due: bool,
+    /// Bring the cursor into view when the map is drawn, after fitting it.
+    show_due: bool,
     size: Size<Pixels>,
     header: Pixels,
     focus: FocusHandle,
@@ -138,6 +140,7 @@ impl Map {
             camera: Camera::default(),
             moved: false,
             fit_due: true,
+            show_due: false,
             size: Size::default(),
             header: px(0.),
             focus,
@@ -171,6 +174,8 @@ impl Map {
     /// Arrange everything anew and show all of it. For when the owner comes
     /// back to the map, because items keep their places while it is open.
     pub fn tidy(&mut self, cx: &mut Context<Self>) {
+        // Facts that still wait would be added below the older ones.
+        self.settle();
         self.layout = Layout::default();
         self.moved = false;
         self.drag = None;
@@ -343,6 +348,10 @@ impl Map {
     }
 
     fn show_cursor(&mut self) {
+        if self.fit_due {
+            self.show_due = true;
+            return;
+        }
         let Some(place) = self.index(&self.cursor).map(|i| self.places[i]) else {
             return;
         };
@@ -586,6 +595,9 @@ impl Map {
         if self.fit_due || (resized && !self.moved) {
             self.fit_view();
         }
+        if std::mem::take(&mut self.show_due) {
+            self.show_cursor();
+        }
         let p = palette(cx);
         let window_a11y = window.is_a11y_active();
         let seen = Bounds::new(Point::default(), view);
@@ -778,7 +790,7 @@ impl Map {
             .hover(|s| s.border_color(rgb(tone)))
             .shadow(lifted(on.then_some((tone, scaled(1.5))), scaled(1.)))
             .child(
-                Icon::new(item.icon.clone())
+                Icon::new(item.icon)
                     .size(scaled(18.))
                     .flex_shrink_0()
                     .text_color(rgb(tone)),
@@ -957,7 +969,7 @@ impl Map {
             .text_color(rgb(badge.tone.text(p)))
             .text_size(px(theme::SMALL))
             .font_weight(FontWeight::MEDIUM)
-            .child(Icon::new(badge.icon.clone()).size(px(14.)).flex_shrink_0())
+            .child(Icon::new(badge.icon).size(px(14.)).flex_shrink_0())
             .child(div().truncate().child(badge.text.clone()));
         let button = div()
             .debug_selector(|| "map-open".into())

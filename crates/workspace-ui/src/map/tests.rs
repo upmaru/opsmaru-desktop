@@ -762,6 +762,38 @@ fn changes_do_not_move_what_is_in_view(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_item_can_be_selected_before_the_map_is_drawn(cx: &mut TestAppContext) {
+    let mut page = Page::open(cx, facts(&[]), 800., 540.);
+    let id = of("e", 99);
+    page.map.update(page.window, |map, cx| {
+        let projects = ["a", "b", "c", "d", "e"].map(|name| (name, 100));
+        map.receive(facts(&projects), cx);
+        map.tidy(cx);
+        map.select(Some(id.clone()), cx);
+    });
+    page.draw();
+    let (place, open) = (page.place(&id), page.bounds("map-facts"));
+    let view = Bounds::new(Point::default(), size(px(800.), px(540.)));
+    assert_eq!(view.union(&place), view);
+    assert!(!place.intersects(&open));
+}
+
+#[gpui_kit::test]
+fn coming_back_arranges_the_newest_list(cx: &mut TestAppContext) {
+    let next = facts(&[("a", 3), ("b", 12), ("c", 1)]);
+    let ids = [of("a", 0), of("b", 11), of("c", 0), ItemId::Host];
+    let mut fresh = Page::open(cx, next.clone(), 960., 640.);
+    let places = ids.clone().map(|id| fresh.place(&id));
+    let mut back = Page::open(cx, facts(&[("b", 2), ("old", 5)]), 960., 640.);
+    back.map.update(back.window, |map, cx| {
+        map.receive(next, cx);
+        map.tidy(cx);
+    });
+    back.draw();
+    assert_eq!(ids.map(|id| back.place(&id)), places);
+}
+
+#[gpui_kit::test]
 fn an_open_card_does_not_pull_the_map_back(cx: &mut TestAppContext) {
     let mut page = Page::open(cx, small(), 960., 640.);
     let id = of("shop", 1);

@@ -502,7 +502,7 @@ fn member(
         kind: "instance",
         of: format!("in {project}"),
         icon: match failed || making {
-            true => state.clone(),
+            true => state,
             false => icon(IconName::Box, current),
         },
         tone: if failed || making { tone } else { Tone::Quiet },
