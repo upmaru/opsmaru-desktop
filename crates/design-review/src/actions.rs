@@ -1,15 +1,19 @@
 //! Starting, stopping and restarting an instance, rehearsed with invented
 //! answers. The page asks and confirms as it does in the app. Nothing here
 //! can reach a product.
+use gpui_kit::{Context, Entity, Window};
 use observation::{
     Action, Actions, Blocked, Instance, InstanceKey, InstanceState, Message, Outcome, Outdated,
     Roster, Subject, Update,
 };
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    rc::Rc,
     sync::Arc,
     time::{Duration, UNIX_EPOCH},
 };
+use workspace_ui::Workspace;
 
 /// Statuses without an action. The review shows them after its other scenes.
 pub const STATUSES: [(&str, &str); 4] = [
@@ -74,6 +78,32 @@ pub fn subject(instance: &Instance) -> Result<Subject, Blocked> {
         saved_memory: name == "sample-build",
     })
 }
+
+/// Give the page its buttons. What they ask for goes to the rehearsal.
+pub fn offer(actions: &Shared, view: &mut Workspace, cx: &mut Context<Workspace>) {
+    let [ask, confirm, dismiss] = std::array::from_fn(|_| actions.clone());
+    view.offer_actions(
+        move |instance, action| ask.borrow_mut().ask(instance, action),
+        move |id| confirm.borrow_mut().confirm(id),
+        move || dismiss.borrow_mut().dismiss(),
+        cx,
+    );
+}
+
+/// Tell the page what has changed since the last time.
+pub fn pass<T: 'static>(
+    actions: &Shared,
+    view: &Entity<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    let changed = actions.borrow_mut().take();
+    if let Some(actions) = changed {
+        view.update(cx, |view, cx| view.receive_actions(actions, window, cx));
+    }
+}
+
+pub type Shared = Rc<RefCell<Rehearsal>>;
 
 /// The product, as the page sees it.
 #[derive(Default)]

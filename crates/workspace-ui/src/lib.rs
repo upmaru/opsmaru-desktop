@@ -13,6 +13,8 @@ pub use installation::{Inspect, Installation, Location, Registration, Reply, Una
 mod navigation;
 mod now;
 mod panel;
+mod shell;
+pub use shell::{Console, ShellNews};
 pub mod theme;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
@@ -185,6 +187,8 @@ pub struct Workspace {
     instances: instances::List,
     /// The confirmation and the result of an action on an instance.
     board: actions::Board,
+    /// The host's shells, if it offers any.
+    shells: shell::Shells,
     /// The adapter, and the one product it observes.
     observe: Option<(Product, Observe)>,
     visible: bool,
@@ -237,6 +241,7 @@ impl Workspace {
             history: history::History::default(),
             instances: instances::List::new(cx),
             board: actions::Board::new(cx),
+            shells: Default::default(),
             observe: None,
             visible: true,
             removed: None,
@@ -427,6 +432,9 @@ impl Workspace {
             self.close_instance(window, cx);
             return;
         }
+        if self.asks_to_leave(shell::Leave::Page(page), window, cx) {
+            return;
+        }
         self.removed = None;
         self.scroll.set_offset(Default::default());
         self.page = page;
@@ -469,7 +477,8 @@ impl Workspace {
     /// Move focus to the open page if the control that had it is gone. Focus
     /// anywhere else is the owner's choice, so leave it there.
     fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focused = |handles: &[FocusHandle]| handles.iter().any(|h| h.is_focused(window));
+        let focused =
+            |handles: &[FocusHandle]| handles.iter().any(|h| h.contains_focused(window, cx));
         let content_gone = focused(&self.page_focus) && !focused(&self.page_handles(window, cx));
         let pages = self.pages();
         use Page::*;
@@ -506,6 +515,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_focus(window, cx);
+        self.follow_question(window, cx);
         self.follow_now(cx);
         let p = palette(cx);
         let status = panel::Status::new(&self.observation, p);
@@ -606,8 +616,10 @@ impl Render for Workspace {
                     cx.stop_propagation();
                     return;
                 }
-                // A table scrolls itself.
-                if this.page != Page::History && !this.instances.shows_rows() {
+                // A table scrolls itself, and so does a terminal.
+                let terminal = this.instances.opened.as_ref();
+                let terminal = terminal.is_some_and(|open| open.shell.shown());
+                if this.page != Page::History && !this.instances.shows_rows() && !terminal {
                     let scroll = &this.scroll;
                     let offset = scroll.offset();
                     let height = scroll.bounds().size.height;

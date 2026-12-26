@@ -155,6 +155,8 @@ impl Stage {
                     view.offer_instances(|| {}, |_| {}, cx);
                     // One confirmation at a time, and always the first.
                     view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
+                    // The tabs. `shells` shows the second one.
+                    view.offer_shell(|_, _, _| None, cx);
                     view.use_clock(sample::clock);
                     if let Some(installation) = installation {
                         view.present(installation, cx);
@@ -284,9 +286,9 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.save(out, &format!("Instance-{name}-{width}"));
         }
         stage.receive(update(Some(sample::opened(Scene::Live, &key))));
-        // Past the two actions to the table, then the process with the longest
+        // Past the tabs and the two actions to the table, then the process with the longest
         // command line.
-        stage.press("tab tab tab down down down down down down down");
+        stage.press("tab tab tab tab down down down down down down down");
         stage.save(out, &format!("Instance-details-{width}"));
         stage.press("tab enter");
         stage.save(out, &format!("Instance-values-{width}"));
@@ -298,7 +300,7 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // GPUI reports a change of focus, which scrolls the page, only in an
         // active window.
         stage.activate();
-        stage.press("tab tab tab down down");
+        stage.press("tab tab tab tab down down");
         stage.save(out, &format!("Instance-agent-selected-{width}"));
         stage.press("end");
         stage.save(out, &format!("Instance-agent-last-{width}"));
@@ -395,37 +397,55 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let engine = find("macus-containers", "sample-engine");
         save(&mut open(engine), "Docker");
 
-        // Tab reaches Restart and then Stop.
+        // Tab reaches the tabs, Restart and then Stop.
         let ready = |row: usize| AskState::Ready(actions::subject(&rows[row]).ok().unwrap());
         for (name, row, keys, action, state) in [
             (
                 "ask-checking",
                 web,
-                "tab tab enter",
+                "tab tab tab enter",
                 Action::Stop,
                 AskState::Checking,
             ),
-            ("ask-stop", web, "tab tab enter", Action::Stop, ready(web)),
-            ("ask-restart", web, "tab enter", Action::Restart, ready(web)),
-            ("ask-saved", build, "tab enter", Action::Start, ready(build)),
+            (
+                "ask-stop",
+                web,
+                "tab tab tab enter",
+                Action::Stop,
+                ready(web),
+            ),
+            (
+                "ask-restart",
+                web,
+                "tab tab enter",
+                Action::Restart,
+                ready(web),
+            ),
+            (
+                "ask-saved",
+                build,
+                "tab tab enter",
+                Action::Start,
+                ready(build),
+            ),
             (
                 "ask-temporary",
                 desktop,
-                "tab enter",
+                "tab tab enter",
                 Action::Start,
                 ready(desktop),
             ),
             (
                 "ask-refused",
                 web,
-                "tab tab enter",
+                "tab tab tab enter",
                 Action::Stop,
                 AskState::Blocked(Blocked::Temporary),
             ),
             (
                 "ask-replaced",
                 web,
-                "tab enter",
+                "tab tab enter",
                 Action::Restart,
                 AskState::Blocked(Blocked::Replaced),
             ),
@@ -450,7 +470,7 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             let mut stage = open(web);
             let late = Outcome::OutOfTime { force: true };
             stage.act(run(web, action, Some(late.clone())));
-            stage.press("tab tab tab enter");
+            stage.press("tab tab tab tab enter");
             stage.act(Actions {
                 run: run(web, action, Some(late)).run,
                 ..ask(web, action.forced().unwrap(), ready(web))
@@ -474,31 +494,8 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
-/// The Terminal page in the space that the review gives it.
-struct ShellPreview(Entity<shell::Shell>);
-
-impl Render for ShellPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = theme::palette(cx);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(p.canvas))
-            .text_color(rgb(p.text))
-            .child(
-                div()
-                    .px_4()
-                    .py_3()
-                    .bg(rgb(p.sidebar))
-                    .text_size(px(12.))
-                    .child(format!("SAMPLE DATA · {}", self.0.read(cx).scene())),
-            )
-            .child(div().flex_1().min_h_0().child(self.0.clone()))
-    }
-}
-
-/// Every state of a shell, then the question before pasting lines.
+/// Every state of a shell, then the questions before pasting lines and before
+/// leaving.
 fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let mut app = HeadlessAppContext::with_platform(
@@ -509,16 +506,19 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         app.update(|cx| {
             workspace_ui::initialize(cx);
             terminal::init(cx);
+            // The clock stands still here, and a dialog would never fade in.
+            cx.set_reduce_motion(true);
         });
         let mut views = None;
         let window: AnyWindowHandle = app
             .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
-                let shell = cx.new(|cx| shell::Shell::new(window, cx));
-                let preview = cx.new(|_| ShellPreview(shell.clone()));
-                let layout = WindowLayout::Toolbar;
-                let desktop = cx.new(|cx| Desktop::new(preview, layout, window, cx));
+                let shell = cx.new(|cx| shell::Shell::new(false, window, cx));
+                let workspace = shell.read(cx).workspace.clone();
+                let desktop =
+                    cx.new(|cx| Desktop::new(workspace, WindowLayout::Sidebar, window, cx));
                 views = Some((shell, desktop.clone()));
-                cx.new(|cx| gpui_kit::base::Root::new(desktop, window, cx))
+                let preview = cx.new(|_| Preview(desktop, Product::Macus));
+                cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
             })
             .expect("Headless window")
             .into();
@@ -554,6 +554,14 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             .unwrap();
             draw(app);
         };
+        let press = |app: &mut HeadlessAppContext, key: &'static str| {
+            let key = Keystroke::parse(key).unwrap();
+            app.update_window(window, move |_, w, cx| {
+                w.dispatch_keystroke(key, cx);
+            })
+            .unwrap();
+            draw(app);
+        };
         for (name, _) in shell::SCENES {
             save(&mut app, name);
             next(&mut app);
@@ -565,10 +573,14 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(lines.into()));
             shell.update(cx, |shell, cx| shell.focus_terminal(w, cx));
             w.draw(cx).clear(cx);
-            w.dispatch_keystroke(Keystroke::parse("cmd-v").unwrap(), cx);
         })
         .unwrap();
+        press(&mut app, "cmd-v");
         save(&mut app, "ShellPaste");
+        press(&mut app, "escape");
+        press(&mut app, "a");
+        press(&mut app, "cmd-[");
+        save(&mut app, "ShellLeave");
     }
 }
 

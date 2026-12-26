@@ -36,9 +36,10 @@ static int matches_image(pid_t pid, const char *path, const struct stat *pinned)
 }
 
 // Return a suspended child pid, -1 on spawn failure, or -2 on identity refusal.
-// Rust keeps the verified file and both pipe writers open through this call.
+// Rust keeps the verified file and both outputs open through this call. A
+// detached child leads a session of its own, so it outlives the app.
 int macus_spawn(const char *path, int file, char *const argv[], char *const env[],
-                int out, int err) {
+                int out, int err, int detached) {
     struct stat pinned;
     if (fstat(file, &pinned) != 0 || !S_ISREG(pinned.st_mode) || pinned.st_nlink != 1 ||
         !(pinned.st_mode & 0111) || (pinned.st_mode & (S_ISUID | S_ISGID | 0022)) ||
@@ -59,9 +60,15 @@ int macus_spawn(const char *path, int file, char *const argv[], char *const env[
     sigemptyset(&defaults);
     sigaddset(&defaults, SIGTERM);
     sigaddset(&defaults, SIGINT);
+    short flags = POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_CLOEXEC_DEFAULT |
+        POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+    if (detached) {
+        flags |= POSIX_SPAWN_SETSID;
+        sigaddset(&defaults, SIGHUP);
+        sigaddset(&defaults, SIGPIPE);
+    }
     int failed = out < 3 || err < 3 ||
-        posix_spawnattr_setflags(&attr, POSIX_SPAWN_START_SUSPENDED |
-            POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF) ||
+        posix_spawnattr_setflags(&attr, flags) ||
         posix_spawnattr_setsigmask(&attr, &mask) ||
         posix_spawnattr_setsigdefault(&attr, &defaults) ||
         posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) ||

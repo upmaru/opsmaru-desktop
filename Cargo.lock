@@ -4386,7 +4386,10 @@ dependencies = [
  "async-channel",
  "cc",
  "futures-lite",
+ "jiff 1.1.1",
  "libc",
+ "observation",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -5297,6 +5300,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 name = "opsmaru-desktop"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui-kit",
  "macus-helper",
  "macus-observer",
@@ -5306,6 +5310,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "observation",
  "omacus-observer",
+ "terminal",
  "workspace-ui",
 ]
 
