@@ -5,6 +5,9 @@
 //! A machine without a GPU says that it skips the pixels and still checks what
 //! assistive technology reads. macOS creates the text system only on the main
 //! thread, so this test has its own `main`.
+#[allow(dead_code)] // These too.
+#[path = "../../design-review/src/agents.rs"]
+mod agents;
 mod ring;
 #[allow(dead_code)] // The scenarios are for the review and its example.
 #[path = "../../design-review/src/sample.rs"]
@@ -398,6 +401,15 @@ impl Rig {
             "Command line: sample-web --port 8080 --password hidden value" => {
                 (self.bounds("process-command"), own([8.; 4]))
             }
+            "Continue" => (self.bounds("continue"), own([8.; 4])),
+            "Not Now" => (self.bounds("not-now"), BORDER),
+            "Open Macus" | "Done" => (self.bounds("ready-done"), own([8.; 4])),
+            "Claude Code" => (self.bounds("agent-0"), own([8.; 4])),
+            "Allow changes" => (self.bounds("allow-changes"), own([8.; 4])),
+            "Codex" => (self.bounds("agent-1"), own([8.; 4])),
+            "Remove Access" => (self.bounds("remove-access"), BORDER),
+            "Try Again" => (self.bounds("repeat-access"), BORDER),
+            "Copy the command for Claude Code" => (self.bounds("copy-command"), BORDER),
             _ => panic!("{name} is new. Give it a ring here."),
         }
     }
@@ -526,6 +538,67 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
     }
 }
 
+/// The same for the pages after setup, which take the whole window.
+fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
+    let (focus, _) = tokens.color("focus", appearance);
+    let scenes: [(&str, &[&str]); 3] = [
+        ("ConnectNotConnected", &["Connect to workloads", "Not Now"]),
+        ("ConnectConnected", &["Continue"]),
+        (
+            "ReadyEarlierToken",
+            &[
+                "Claude Code",
+                "Allow changes",
+                "Try Again",
+                "Remove Access",
+                "Copy the command for Claude Code",
+                "Done",
+            ],
+        ),
+    ];
+    for (scene, controls) in scenes {
+        let index = (0..).map_while(agents::scene).position(|s| s.0 == scene);
+        rig.both(|views, w, cx| {
+            views.workspace.update(cx, |view, cx| {
+                agents::show(index.unwrap(), view, w, cx);
+            });
+        });
+        let mut seen = BTreeSet::new();
+        // The page itself has the focus first, so go around until a name repeats.
+        loop {
+            rig.key("tab");
+            let name = rig.focused();
+            let short = name
+                .split_once(". ")
+                .map_or(name.as_str(), |(first, _)| first);
+            if !seen.insert(short.to_owned()) {
+                break;
+            }
+            let at = format!("{appearance} · {scene} · {short}");
+            if let Some(frame) = rig.frame() {
+                let (area, ring) = rig.control(short, focus);
+                match frame.measure(area, ring, focus) {
+                    Ok(ratio) => println!("{at}: {ratio:.2}"),
+                    Err(wrong) => panic!("{at}: {wrong}"),
+                }
+            }
+        }
+        let expected = controls.iter().chain(&OPTIONS).map(|c| c.to_string());
+        assert_eq!(seen, expected.collect(), "{appearance} {scene}");
+        // Back to the pages.
+        let leave: &[&'static str] = match scene {
+            "ConnectNotConnected" => &["not-now"],
+            "ConnectConnected" => &["continue", "ready-done"],
+            _ => &["ready-done"],
+        };
+        for button in leave.iter().copied() {
+            let button = rig.bounds(button);
+            rig.click(button.center());
+            rig.exposed();
+        }
+    }
+}
+
 fn shown_on(page: &str) -> Sample {
     match page {
         "Access history" => history_update,
@@ -620,6 +693,7 @@ fn main() {
         rig.choose(choice);
         opening_a_page_moves_its_mark(&mut rig, &tokens, appearance);
         every_control_shows_a_whole_ring(&mut rig, &tokens, appearance);
+        connect_and_ready_show_whole_rings(&mut rig, &tokens, appearance);
     }
     println!("open_page_and_focus_rings ... ok");
 }

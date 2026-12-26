@@ -17,6 +17,7 @@ use workspace_ui::{
 const TITLE: &str = "Opsmaru Design Review · Synthetic data";
 const LABEL: &str = "SAMPLE DATA";
 mod actions;
+mod agents;
 mod omacus;
 mod sample;
 mod setup;
@@ -107,15 +108,38 @@ fn button(
     )
 }
 
+/// The name of a scene of the first run: `setup` first, then `agents`.
+fn first_scene(scene: usize) -> Option<&'static str> {
+    match scene.checked_sub(setup::SCENES.len()) {
+        None => Some(setup::SCENES[scene].0),
+        Some(scene) => agents::scene(scene).map(|(name, _)| name),
+    }
+}
+
 /// A workspace that shows one scene of the first run.
 fn first_run(scene: usize, window: &mut Window, cx: &mut Context<Review>) -> Entity<Workspace> {
-    cx.new(|cx| {
+    let connecting = Rc::new(std::cell::Cell::new(false));
+    let connect = connecting.clone();
+    let view = cx.new(|cx| {
         let mut view = Workspace::new(sample(Scenario::Missing).observation, window, cx);
         view.embed();
         view.use_clock(sample::clock);
-        view.offer_setup(setup::host(setup::SCENES[scene].1), window, cx);
+        view.bind(window, cx, |_, _| {});
+        view.offer_instances(move || connect.set(true), |_| {}, cx);
+        match scene.checked_sub(setup::SCENES.len()) {
+            None => view.offer_setup(setup::host(setup::SCENES[scene].1), window, cx),
+            Some(scene) => agents::show(scene, &mut view, window, cx),
+        }
         view
+    });
+    cx.observe(&view, move |_, view, cx| {
+        if connecting.take() {
+            let update = agents::update(Some(observation::InstanceState::Connecting));
+            view.update(cx, |view, cx| view.receive(update, cx));
+        }
     })
+    .detach();
+    view
 }
 
 impl Review {
@@ -241,7 +265,8 @@ impl Review {
             let update = omacus::sample(omacus::SCENARIOS[self.situation].1);
             self.omacus.update(cx, |view, cx| view.receive(update, cx));
         } else if self.page == Page::Setup {
-            self.first_scene = (self.first_scene + 1) % setup::SCENES.len();
+            let next = self.first_scene + 1;
+            self.first_scene = first_scene(next).map_or(0, |_| next);
             self.first_run = first_run(self.first_scene, window, cx);
         } else {
             // An action under way ends first.
@@ -518,7 +543,7 @@ impl Render for Review {
             Page::Status if self.instance.is_some() => Some(scene_name(self.scene)),
             Page::Status => Some(SCENARIOS[self.scenario].0),
             Page::Omacus => Some(omacus::SCENARIOS[self.situation].0),
-            Page::Setup => Some(setup::SCENES[self.first_scene].0),
+            Page::Setup => first_scene(self.first_scene),
             Page::Terminal => Some(self.shell.read(cx).scene()),
             _ => None,
         };
@@ -1297,8 +1322,8 @@ mod interactions {
     fn every_setup_scene_can_be_reached(cx: &mut TestAppContext) {
         use super::setup::{SCENES, Scene::*};
         use gpui_kit::{px, size};
-        let window = open_review(cx);
         for (width, height) in [(960., 640.), (800., 540.)] {
+            let window = open_review(cx);
             window.simulate_resize(size(px(width), px(height)));
             labels(window);
             click(window, "Setup");
@@ -1347,11 +1372,76 @@ mod interactions {
                 assert!(page.size.height > px(300.), "{at}: {page:?}");
                 click(window, "Next scenario");
             }
-            // Around to the first one. The other pages keep their own scenes.
-            assert!(labels(window).contains("SetupWelcome"));
+            // Connect is next. The other pages keep their own scenes.
+            assert!(labels(window).contains("ConnectNotConnected"));
             assert!(click(window, "Status").contains("Healthy"));
             assert!(click(window, "Terminal").contains("No shell open"));
         }
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_connect_and_ready_can_be_reached(cx: &mut TestAppContext) {
+        use super::{agents, setup};
+        use gpui_kit::{px, size};
+        for (width, height) in [(960., 640.), (800., 540.)] {
+            let window = open_review(cx);
+            window.simulate_resize(size(px(width), px(height)));
+            labels(window);
+            click(window, "Setup");
+            for _ in setup::SCENES {
+                click(window, "Next scenario");
+            }
+            let mut pages = std::collections::BTreeSet::new();
+            let mut scenes = 0;
+            while let Some((name, keys)) = agents::scene(scenes) {
+                let at = format!("{name} at {width}");
+                let (page, heading) = match name {
+                    "ReadyFirst" => ("ready", "Macus is ready"),
+                    _ if name.starts_with("Ready") => ("ready", "Connect an agent"),
+                    _ => ("connect", "Connect this app"),
+                };
+                for key in keys.split_whitespace() {
+                    press(window, key);
+                }
+                for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                    let tree = appearance(window, mode);
+                    for text in [name, heading] {
+                        let label = format!(r#""label": "{text}""#);
+                        assert!(tree.contains(&label), "{at}: {text}: {tree}");
+                    }
+                    for other in ["Overview", "Access history", "Cedar Lab"] {
+                        assert!(!tree.contains(other), "{at}: {other}");
+                    }
+                    if mode == ThemeMode::Light {
+                        let said = tree.lines().filter(|line| line.contains(r#""label""#));
+                        let said: String = said.filter(|line| !line.contains(name)).collect();
+                        assert!(pages.insert(said), "{at} is shown twice");
+                    }
+                }
+                let next = window.debug_bounds("Next scenario").unwrap();
+                assert!(next.right() <= px(width), "{at}");
+                let banner = window.debug_bounds("sample-banner").unwrap();
+                let page = window.debug_bounds(page).unwrap();
+                assert!(banner.bottom() <= page.top(), "{at}");
+                assert!(page.size.height > px(300.), "{at}: {page:?}");
+                click(window, "Next scenario");
+                scenes += 1;
+            }
+            assert_eq!(scenes, agents::CONNECT.len() + agents::SCENES.len());
+            // Around to the first one.
+            assert!(labels(window).contains("SetupWelcome"));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn connect_and_ready_follow_each_other(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        click(window, "Setup");
+        for _ in super::setup::SCENES {
+            click(window, "Next scenario");
+        }
+        press(window, "tab");
+        assert!(press(window, "enter").contains("Connecting"));
     }
 
     #[gpui_kit::test]

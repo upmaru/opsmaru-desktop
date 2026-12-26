@@ -279,3 +279,137 @@ fn an_adapter_that_stops_is_an_end(cx: &mut TestAppContext) {
     page.until("The connection was lost.");
     assert_eq!(*page.menu.borrow(), [true, false]);
 }
+
+impl Page<'_> {
+    /// Open the page that connects an agent over the shell.
+    fn cover(&mut self) {
+        use std::future::{pending, ready};
+        let host = workspace_ui::ready::Host {
+            location: Rc::new(|| workspace_ui::Location::System),
+            command: Rc::new(|_| Some("sample".into())),
+            list: Rc::new(|| Box::pin(ready(Ok(Default::default())))),
+            add: Rc::new(|_, _| Box::pin(pending())),
+            remove: Rc::new(|_| Box::pin(pending())),
+        };
+        self.w.update(|w, cx| {
+            self.view.update(cx, |view, cx| {
+                view.offer_agents(host, w, cx);
+                view.connect_agent(w, cx);
+            })
+        });
+        self.until("Allow changes");
+        assert!(!self.tree().contains("Terminal, web"));
+    }
+
+    fn done(&mut self) {
+        let done = self.w.debug_bounds("ready-done").unwrap();
+        self.w.simulate_click(done.center(), Default::default());
+        self.until("Terminal, web");
+    }
+
+    /// Every way to type, on whatever has the focus.
+    fn type_everything(&mut self) {
+        self.w.simulate_input("private words");
+        for keys in ["ctrl-c", "cmd-v", "cmd-c", "cmd-a", "enter", "escape", "up"] {
+            self.w.simulate_keystrokes(keys);
+            self.tree();
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn output_goes_on_below_the_page_that_connects_an_agent(cx: &mut TestAppContext) {
+    let mut page = Page::open(cx);
+    for used in [false, true] {
+        if used {
+            page.w.simulate_input("ls");
+            assert_eq!(page.input(), b"ls");
+        }
+        page.cover();
+        // More than the adapter keeps for a terminal that does not read.
+        for line in 1..=40 {
+            page.print(&format!("{used} line {line}\r\n"));
+        }
+        page.wait("the output", |page, _| {
+            page.ends.borrow().as_ref().unwrap().0.is_empty()
+        });
+        // The terminal answers a program, also while nobody sees it.
+        page.print("\x1b[5n");
+        page.wait("an answer", |page, _| {
+            !page.seen.input.lock().unwrap().is_empty()
+        });
+        assert_eq!(page.input(), b"\x1b[0n");
+        assert!(!page.tree().contains("line 40"));
+        page.done();
+        page.until(&format!("{used} line 40"));
+        // Typing goes to the shell again at once.
+        page.w.simulate_input("x");
+        assert_eq!(page.input(), b"x");
+    }
+    assert_eq!(*page.menu.borrow(), [true]);
+}
+
+#[gpui_kit::test]
+fn keys_on_the_page_that_connects_an_agent_never_reach_the_shell(cx: &mut TestAppContext) {
+    let mut page = Page::open(cx);
+    for used in [false, true] {
+        if used {
+            page.w.simulate_input("ls");
+            assert_eq!(page.input(), b"ls");
+        }
+        for text in ["one line", "two\nlines\n"] {
+            page.cover();
+            page.w.update(|_, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()))
+            });
+            // From the title, then from each control.
+            for _ in 0..6 {
+                page.type_everything();
+                page.w.simulate_keystrokes("tab");
+            }
+            assert!(!page.tree().contains("Terminal, web"));
+            page.done();
+            // No question about lines waits there either.
+            assert!(!page.tree().contains("Paste"));
+            assert!(page.input().is_empty(), "{used} {text}");
+        }
+    }
+}
+
+/// The question about pasted lines belongs to the terminal and gives the focus
+/// back to it.
+#[gpui_kit::test]
+fn a_shell_that_ends_does_not_take_the_focus_from_the_page_on_top(cx: &mut TestAppContext) {
+    for (why, kept) in [(ShellEnd::Lost, true), (ShellEnd::Withdrawn, false)] {
+        let mut page = Page::open(cx);
+        let terminal = page.w.update(|w, cx| w.focused(cx));
+        page.w.update(|_, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("two\nlines\n".into()))
+        });
+        page.w.simulate_keystrokes("cmd-v");
+        page.until("Paste");
+        page.cover();
+        let top = page.w.update(|w, cx| w.focused(cx));
+        page.tell(ShellState::Ended(why));
+        page.wait("the end", |page, _| *page.menu.borrow() == [true, false]);
+        assert_eq!(page.w.update(|w, cx| w.focused(cx)), top, "{why:?}");
+        assert!(page.input().is_empty());
+        let done = page.w.debug_bounds("ready-done").unwrap();
+        page.w.simulate_click(done.center(), Default::default());
+        page.tree();
+        let focused = page.w.update(|w, cx| w.focused(cx));
+        if kept {
+            assert_eq!(focused, terminal);
+        } else {
+            // On **Open shell**.
+            let keystroke = gpui_kit::Keystroke::parse("enter").unwrap();
+            page.w.simulate_event(gpui_kit::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            page.w.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+            page.until("Opening a shell");
+        }
+    }
+}

@@ -2,6 +2,8 @@
 #[path = "../src/actions.rs"]
 #[allow(dead_code)] // The rehearsal itself needs the review.
 mod actions;
+#[path = "../src/agents.rs"]
+mod agents;
 #[path = "../src/omacus.rs"]
 mod omacus;
 #[path = "../src/sample.rs"]
@@ -496,8 +498,8 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
-/// Every state of a shell, then the questions before pasting lines and before
-/// leaving.
+/// Every state of a shell, then the questions before pasting lines, before
+/// leaving and before quitting from Ready.
 fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let mut app = HeadlessAppContext::with_platform(
@@ -583,6 +585,23 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         press(&mut app, "a");
         press(&mut app, "cmd-[");
         save(&mut app, "ShellLeave");
+        // The same question, asked over the page that connects an agent.
+        press(&mut app, "escape");
+        app.update_window(window, |_, w, cx| {
+            let workspace = shell.read(cx).workspace.clone();
+            workspace.update(cx, |view, cx| {
+                view.offer_agents(agents::host(agents::Scene::LookOnly), w, cx);
+                view.connect_agent(w, cx);
+            });
+        })
+        .unwrap();
+        draw(&mut app);
+        app.update_window(window, |_, w, cx| {
+            let workspace = shell.read(cx).workspace.clone();
+            assert!(!workspace.update(cx, |view, cx| view.may_quit(w, cx)));
+        })
+        .unwrap();
+        save(&mut app, "ShellQuitOverReady");
     }
 }
 
@@ -604,6 +623,29 @@ fn first_run(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.press(keys);
             stage.save(out, &format!("{name}-{width}"));
             if width == 800 && matches!(scene, Scene::Review | Scene::BootFailed) {
+                stage.press("end");
+                stage.save(out, &format!("{name}-end-{width}"));
+            }
+        }
+    }
+}
+
+/// Every state of Connect and Ready, then the end of the longest ones.
+fn after_setup(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    for (width, height) in SIZES {
+        for (index, (name, keys)) in (0..).map_while(agents::scene).enumerate() {
+            let first = sample::sample(sample::Scenario::Missing);
+            let mut stage = Stage::open(text.clone(), (width, height), first, None);
+            let workspace = stage.workspace.clone();
+            stage
+                .app
+                .update_window(stage.window, |_, w, cx| {
+                    workspace.update(cx, |view, cx| agents::show(index, view, w, cx))
+                })
+                .unwrap();
+            stage.press(keys);
+            stage.save(out, &format!("{name}-{width}"));
+            if width == 800 && matches!(name, "ReadyLookOnly" | "ReadyCopied" | "ReadyLongPath") {
                 stage.press("end");
                 stage.save(out, &format!("{name}-end-{width}"));
             }
@@ -635,7 +677,8 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Action`, `Shell`, `Setup` or a scenario of Macus.
+    // `Omacus`, `Instance`, `Action`, `Shell`, `Setup`, `Agents` or a scenario of
+    // Macus.
     // Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
@@ -654,6 +697,9 @@ fn main() {
     }
     if wanted("Setup") {
         first_run(&out, &text);
+    }
+    if wanted("Agents") {
+        after_setup(&out, &text);
     }
     use sample::Scenario::*;
     let states = sample::SCENARIOS

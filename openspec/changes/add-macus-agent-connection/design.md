@@ -135,7 +135,7 @@ Every **Continue** of the setup flow leads here: after setup, after a failed set
 | --- | --- |
 | Tabs | Claude Code, Codex, Other MCP client |
 | Switch | **Allow changes.** This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step. |
-| Switch off | This agent can look at everything and change nothing. It also sees the settings of your instances, with any password stored there. |
+| Switch off | While this is off, the agent can look at everything and change nothing. That includes the settings of your instances, with any password stored there. |
 | First request | List my Macus instances |
 | Claude Code | For Claude Code 2.1.292 or later. An older version may not connect. |
 | Codex | For Codex 0.173.0 or later. An older version does not connect with its default settings. |
@@ -145,15 +145,19 @@ The versions come from Macus's documentation, which took them from Claude Code's
 
 At the end of the first run **Open Macus** opens Overview. From the menu the button is **Done**, and it returns to the page that was open. A shell in an instance stays open meanwhile.
 
+The page below goes on as if it were still shown, with two differences. Nothing there can take the focus or a key, and what would have moved the focus decides where it goes after **Done**. Quitting or closing the window asks about a used shell as usual, over Ready. If the shell, the instance or the access goes meanwhile, Ready stays, and the page after **Done** says what happened.
+
 ### 8. The menu bar
 
-The app has no menu bar of its own today. It gets two menus: **Macus** with Quit Macus, because macOS uses the first menu for the app, and **Help** with **Connect an Agent…**. Quit does what the menu item in the status bar does, with its question about an open shell. **Connect an Agent…** is disabled while the setup flow shows.
+The app has no menu bar of its own today. It gets two menus: **Macus** with Quit Macus, because macOS uses the first menu for the app, and **Help** with **Connect an Agent…**. Quit does what the menu item in the status bar does, with its question about an open shell. **Connect an Agent…** is disabled while the setup flow or Ready shows and while a question is open.
 
 ### 9. Accessibility
 
-The page's title has the focus when a step opens. The tabs, the switch and the buttons have names and roles, and the switch has its state. The explanation belongs to the switch's description. After Remove Access the button is gone, so the focus goes to Copy.
+The page's title has the focus when a step opens. The tabs, the switch and the buttons have names and roles, and the switch has its state. The explanation is part of the switch's name, because Kit's switch has no description. After Remove Access the button is gone, so the focus goes to Copy.
 
-One live region says what came of a press: copied, the new access, removed, or the reason for a failure. It says nothing that the owner did not ask for.
+The page scrolls to a control that gets the focus from the keyboard. A message can push the pressed control out of a small window, so the page then scrolls to it too.
+
+One live region says that a request started and what came of it: copied, the new access, removed, or the reason for a failure. It says nothing that the owner did not ask for.
 
 ## Risks
 

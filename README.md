@@ -2,7 +2,7 @@
 
 The shared Rust and [GPUI Kit](https://gpui-kit.com/) application for [Macus](https://github.com/upmaru/macus) and [Omacus](https://github.com/upmaru/omacus). Both products run locally without an Opsmaru account.
 
-**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) observes, and it can start, stop or restart an instance when you confirm. That part has been checked with synthetic data only. On a Mac without Macus, the app starts with [the first run](docs/overview.md#first-run), which can set it up. No real setup has been run from the app yet. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
+**Development build.** The local workspace and offline design review are available from source. The [Macus adapter](docs/macus.md) observes, and it can start, stop or restart an instance when you confirm. That part has been checked with synthetic data only. On a Mac without Macus, the app starts with [the first run](docs/overview.md#first-run), which can set it up, connect the app to workloads and [connect an agent](docs/overview.md#connect-an-agent) such as Claude Code. No real setup has been run from the app yet, and no agent has been connected with it. On Linux the app reads the target and health from the [Omacus owner socket](docs/omacus.md), which has not been checked against an installed service yet. Installable bundles are pending.
 
 Start with the [first proposal](openspec/changes/add-shared-desktop/proposal.md), [design](openspec/changes/add-shared-desktop/design.md) and [verification tasks](openspec/changes/add-shared-desktop/tasks.md). The initial scope is read-only local status on both products and owner-authorized access history on Macus.
 
@@ -26,7 +26,7 @@ Use Rust 1.100.0 through rustup. The workspace pins GPUI Kit 1.0.0 on the standa
 cargo run --locked -p opsmaru-desktop
 ```
 
-The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux it reads the local Omacus service and says **Omacus isn't set up** if there is none. See [the checks and states](docs/omacus.md). The [workspace guide](docs/overview.md) explains [Now on Omacus](docs/overview.md#now-on-omacus), the Overview readings on Macus, Inspect shortcuts, history access and synthetic screen comparisons. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu to quit. Without a menu, closing the window quits.
+The production entry point opens Macus on macOS and Omacus on Linux. On macOS the client reads the selected local publication. See [selection, menu and access history](docs/macus.md). On Linux it reads the local Omacus service and says **Omacus isn't set up** if there is none. See [the checks and states](docs/omacus.md). The [workspace guide](docs/overview.md) explains [Now on Omacus](docs/overview.md#now-on-omacus), the Overview readings on Macus, Inspect shortcuts, history access and synthetic screen comparisons. Use Up and Down to switch views, or Tab and Enter to choose a control. On macOS choose **Quit Macus** in the status menu or the app's menu, or press Command-Q, to quit. Without a menu, closing the window quits.
 
 ### Appearance
 
@@ -57,7 +57,7 @@ Compare the same workspace in both appearances without a running service.
 
 Open **Omacus** in the toolbar for [Now](docs/overview.md#now-on-omacus), the only page of Omacus. **Next scenario** goes through every situation, from **Ready** to **NotChecked**, and ends with a long host ID. The hosts are invented and nothing on this computer is read. Make the window narrower than 640 px to fold the sidebar, if your window manager allows it. **Status** returns to Macus and its own scenario.
 
-Open **Setup** in the toolbar for [the first run](docs/overview.md#first-run). **Next scenario** goes through 23 situations, from **SetupWelcome** to **SetupReady**. The buttons work, but nothing is checked, downloaded or started. Some situations start on Welcome: choose **Get Started**, then **Set Up** if there is one.
+Open **Setup** in the toolbar for [the first run](docs/overview.md#first-run). **Next scenario** goes through 52 situations: 23 of setup, from **SetupWelcome** to **SetupReady**, 8 of Connect and 21 of Ready, up to **ReadyLongPath**. The buttons work, but nothing is checked, downloaded or started, and no agent gets access. **Copy** puts an invented command on the clipboard. Some situations start on Welcome: choose **Get Started**, then **Set Up** if there is one.
 
 From **Status** in **Healthy**, open **Access history** for 50,000 synthetic requests in the shared table. Select a row, scroll down and type `sample` in the filter. Switch appearances and check that the selection, filter and visible rows stay in place. Try `POST` for 5,000 matches. **Next scenario** advances through catch-up, saved and live history. **Missing** simulates an unsafe history source and clears the table. See the [source labels and keyboard controls](docs/macus.md).
 

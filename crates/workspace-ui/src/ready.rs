@@ -1,0 +1,516 @@
+//! Ready: connect an agent to a Macus that runs, and see and change what it
+//! may do. The product supplies the requests and the command to paste. This
+//! crate knows no program and no token, and shows only access that the product
+//! reported. Nothing is asked for before the owner opens the page or presses
+//! something on it.
+use crate::{Location, setup::Later, step, theme::palette};
+use gpui_kit::{
+    ClipboardItem, Context, EventEmitter, FocusHandle, ScrollHandle, Task, WeakFocusHandle, Window,
+    component::WindowExt, prelude::*,
+};
+use observation::pairing::{Access, Agent, Grant, Grants, Standing};
+use std::{rc::Rc, time::SystemTime};
+
+mod view;
+mod words;
+
+// In the app's Help menu.
+gpui_kit::actions!(macus, [ConnectAgent]);
+
+/// Why a request had no result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// This is not the packaged app.
+    NotPackaged,
+    /// The bundled helper does not know the request.
+    HelperOutdated,
+    /// The service that runs does not know the request.
+    ServerOutdated,
+    NotRunning,
+    /// There was no answer to rely on.
+    Unclear,
+}
+
+/// What the product answers, later.
+pub type Reply<T> = Later<Result<T, Trouble>>;
+
+/// What the product supplies. No function may do anything before its result is
+/// first polled. Dropping the result of `add` or `remove` after that must not
+/// stop the change.
+#[derive(Clone)]
+pub struct Host {
+    /// Where this copy is now. An agent keeps its path.
+    pub location: Rc<dyn Fn() -> Location>,
+    /// The command that connects this agent, without any secret. None if a
+    /// path in it cannot be shown as it is.
+    pub command: Rc<dyn Fn(Agent) -> Option<String>>,
+    pub list: Rc<dyn Fn() -> Reply<Grants>>,
+    /// Issues a token with exactly this access in place of every earlier one.
+    pub add: Rc<dyn Fn(Agent, Access) -> Reply<Grant>>,
+    pub remove: Rc<dyn Fn(Agent) -> Reply<()>>,
+}
+
+/// The owner is done with the page.
+pub(crate) struct Done;
+
+/// What the owner pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    /// Opening the page, or **Try Again** after the access could not be read.
+    Read {
+        again: bool,
+    },
+    Copy,
+    /// The switch, while the agent has a token.
+    Change(Access),
+    /// **Try Again** while an earlier token still works.
+    Repeat(Access),
+    Remove,
+}
+
+/// The one request under way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sent {
+    List {
+        /// The change before it failed for this reason.
+        after: Option<Trouble>,
+    },
+    Add(Access),
+    Remove,
+}
+
+enum Answer {
+    List(Result<Grants, Trouble>),
+    Add(Result<Grant, Trouble>),
+    Remove(Result<(), Trouble>),
+}
+
+struct Asked {
+    press: Press,
+    agent: Agent,
+    sent: Sent,
+    task: Task<()>,
+}
+
+/// What is known of all agents.
+#[derive(Debug, PartialEq, Eq)]
+enum Known {
+    Reading,
+    Grants(Grants),
+    Not(Trouble),
+}
+
+/// What came of the last press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum News {
+    /// `issued` if the agent got this access for it.
+    Copied {
+        access: Access,
+        issued: bool,
+    },
+    Changed(Access),
+    Removed,
+    /// The product did not confirm the change.
+    Failed(Trouble),
+}
+
+pub(crate) struct Ready {
+    host: Host,
+    clock: fn() -> SystemTime,
+    /// Whether this is the end of the first run.
+    first: bool,
+    open: bool,
+    /// Tells an answer for an earlier visit from one for this visit.
+    visit: u64,
+    location: Location,
+    agent: Agent,
+    known: Known,
+    /// The access for the next token of each agent that has none.
+    choice: [Access; 3],
+    asked: Option<Asked>,
+    news: Option<(Agent, News)>,
+    /// What the live region says.
+    said: String,
+    page: FocusHandle,
+    tabs: FocusHandle,
+    /// Around the switch, which has its own handle.
+    switch: FocusHandle,
+    copy: FocusHandle,
+    repeat: FocusHandle,
+    remove: FocusHandle,
+    again: FocusHandle,
+    done: FocusHandle,
+    scroll: ScrollHandle,
+    /// What had the focus when the page was last drawn.
+    focused: Option<WeakFocusHandle>,
+    /// The controls of the access went away.
+    lost: bool,
+    /// The control that this or the next drawing scrolls to.
+    reveal: Option<FocusHandle>,
+}
+
+impl EventEmitter<Done> for Ready {}
+
+impl Ready {
+    /// Asks for nothing until it is opened.
+    pub(crate) fn new(host: Host, clock: fn() -> SystemTime, cx: &mut Context<Self>) -> Self {
+        let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
+        Self {
+            host,
+            clock,
+            first: false,
+            open: false,
+            visit: 0,
+            location: Location::Uncertain,
+            agent: Agent::ClaudeCode,
+            known: Known::Reading,
+            choice: Default::default(),
+            asked: None,
+            news: None,
+            said: String::new(),
+            page: cx.focus_handle(),
+            // Kit makes the open tab the stop for the Tab key.
+            tabs: cx.focus_handle(),
+            switch: cx.focus_handle(),
+            copy: handle(cx),
+            repeat: handle(cx),
+            remove: handle(cx),
+            again: handle(cx),
+            done: handle(cx),
+            scroll: Default::default(),
+            focused: None,
+            lost: false,
+            reveal: None,
+        }
+    }
+
+    pub(crate) fn open(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget();
+        self.first = first;
+        self.open = true;
+        self.agent = Agent::ClaudeCode;
+        self.location = (self.host.location)();
+        self.scroll.set_offset(Default::default());
+        window.focus(&self.page, cx);
+        // A change from the last visit may still be under way. Its answer
+        // then asks for the list.
+        self.press(Press::Read { again: false }, window, cx);
+        cx.notify();
+    }
+
+    /// Nobody sees the page any more. A change that was sent goes on.
+    pub(crate) fn leave(&mut self) {
+        self.forget();
+        self.open = false;
+        if self.asked.as_ref().is_some_and(|asked| !asked.changes()) {
+            self.asked = None;
+        }
+    }
+
+    fn forget(&mut self) {
+        self.visit += 1;
+        self.known = Known::Reading;
+        self.choice = Default::default();
+        self.news = None;
+        self.lost = false;
+        self.said.clear();
+    }
+
+    fn standing(&self, agent: Agent) -> Option<Standing> {
+        match &self.known {
+            Known::Grants(grants) => Some(grants.standing(agent, (self.clock)())),
+            _ => None,
+        }
+    }
+
+    /// What the switch shows: the access of the token in the agent's file, or
+    /// the owner's choice for the next one.
+    fn access(&self, agent: Agent) -> Access {
+        match self.standing(agent) {
+            Some(Standing::HasAccess { access, .. }) => access,
+            _ => self.choice[agent as usize],
+        }
+    }
+
+    fn select(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        self.agent = agent;
+        cx.notify();
+    }
+
+    fn switch(&mut self, to: Access, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asked.is_some() {
+            return;
+        }
+        match self.standing(self.agent) {
+            Some(Standing::HasAccess { access, .. }) if access != to => {
+                self.press(Press::Change(to), window, cx)
+            }
+            Some(Standing::HasAccess { .. }) | None => {}
+            Some(_) => {
+                self.choice[self.agent as usize] = to;
+                cx.notify();
+            }
+        }
+    }
+
+    /// Replace both tokens of an unfinished change.
+    fn repeat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Standing::HasAccess { access, .. }) = self.standing(self.agent) {
+            self.press(Press::Repeat(access), window, cx);
+        }
+    }
+
+    fn press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asked.is_some() || !self.open || !self.location.stable() {
+            return;
+        }
+        self.news = None;
+        // The result can be the same words as the last one. These are said
+        // in between, so that it is news again.
+        self.said = words::started(press).into();
+        let sent = match press {
+            Press::Read { .. } | Press::Copy => Sent::List { after: None },
+            Press::Change(access) | Press::Repeat(access) => Sent::Add(access),
+            Press::Remove => Sent::Remove,
+        };
+        self.send(press, self.agent, sent, window, cx);
+    }
+
+    fn send(
+        &mut self,
+        press: Press,
+        agent: Agent,
+        sent: Sent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (host, visit) = (self.host.clone(), self.visit);
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let answer = match sent {
+                Sent::List { .. } => Answer::List((host.list)().await),
+                Sent::Add(access) => Answer::Add((host.add)(agent, access).await),
+                Sent::Remove => Answer::Remove((host.remove)(agent).await),
+            };
+            let _ = this.update_in(cx, |this, w, cx| this.receive(visit, answer, w, cx));
+        });
+        self.asked = Some(Asked {
+            press,
+            agent,
+            sent,
+            task,
+        });
+        cx.notify();
+    }
+
+    fn receive(&mut self, visit: u64, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asked) = self.asked.take() else {
+            return;
+        };
+        let (press, agent, sent) = (asked.press, asked.agent, asked.sent);
+        // This runs inside the task. Let it finish rather than cancel it.
+        asked.task.detach();
+        cx.notify();
+        if visit != self.visit {
+            // The owner has left since. If they are back, they see what holds.
+            return self.press(Press::Read { again: false }, window, cx);
+        }
+        match answer {
+            Answer::List(Ok(grants)) => {
+                self.learn(grants);
+                match (sent, press) {
+                    (Sent::List { after: Some(why) }, _) => self.failed(press, agent, why),
+                    (_, Press::Copy) => match self.standing(agent) {
+                        Some(Standing::HasAccess { access, .. }) => {
+                            self.copy(agent, access, false, cx)
+                        }
+                        _ => {
+                            let access = self.choice[agent as usize];
+                            self.send(press, agent, Sent::Add(access), window, cx);
+                        }
+                    },
+                    (_, Press::Read { again: true }) => {
+                        if let Some(standing) = self.standing(self.agent) {
+                            self.said = words::status(self.agent, standing);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Answer::List(Err(why)) => {
+                self.known = Known::Not(why);
+                self.said = words::trouble(why).into();
+                self.lost = true;
+            }
+            Answer::Add(Ok(grant)) => {
+                if let Known::Grants(grants) = &mut self.known {
+                    grants.replace(agent, grant);
+                }
+                self.choice[agent as usize] = Access::default();
+                if press == Press::Copy {
+                    self.copy(agent, grant.access, true, cx);
+                } else {
+                    self.tell(agent, News::Changed(grant.access));
+                }
+            }
+            Answer::Remove(Ok(())) => {
+                if let Known::Grants(grants) = &mut self.known {
+                    grants.remove(agent);
+                }
+                self.tell(agent, News::Removed);
+            }
+            // Only the list tells what holds after a failure.
+            Answer::Add(Err(why)) | Answer::Remove(Err(why)) => {
+                let list = Sent::List { after: Some(why) };
+                self.send(press, agent, list, window, cx);
+            }
+        }
+    }
+
+    fn learn(&mut self, grants: Grants) {
+        self.known = Known::Grants(grants);
+        for agent in Agent::ALL {
+            // A choice ends with the token that it was for, so that a later
+            // renewal never keeps the wider access unnoticed.
+            if matches!(self.standing(agent), Some(Standing::HasAccess { .. })) {
+                self.choice[agent as usize] = Access::default();
+            }
+        }
+    }
+
+    fn failed(&mut self, press: Press, agent: Agent, why: Trouble) {
+        let pressed = match press {
+            Press::Change(_) => &self.switch,
+            Press::Repeat(_) => &self.repeat,
+            Press::Remove => &self.remove,
+            Press::Copy | Press::Read { .. } => &self.copy,
+        };
+        let pressed = pressed.clone();
+        // Someone else has removed it already.
+        let gone = self.standing(agent) == Some(Standing::NoAccess);
+        self.tell(
+            agent,
+            match press {
+                Press::Remove if gone => News::Removed,
+                _ => News::Failed(why),
+            },
+        );
+        self.reveal = Some(pressed);
+    }
+
+    fn copy(&mut self, agent: Agent, access: Access, issued: bool, cx: &mut Context<Self>) {
+        let Some(command) = (self.host.command)(agent) else {
+            self.said.clear();
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(command));
+        self.tell(agent, News::Copied { access, issued });
+    }
+
+    fn tell(&mut self, agent: Agent, news: News) {
+        self.news = Some((agent, news));
+        self.said = words::news(agent, news);
+        // The message moves what is below it. A press of the mouse gives a
+        // button no focus, so name the control.
+        self.reveal = Some(match news {
+            News::Changed(_) => self.switch.clone(),
+            _ => self.copy.clone(),
+        });
+    }
+
+    /// The controls of the access are gone, and Kit keeps the switch's own
+    /// focus. The tabs and the button at the end stay. A question over the
+    /// page keeps the focus until it is answered.
+    fn focus_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.lost || window.has_active_dialog(cx) {
+            return;
+        }
+        self.lost = false;
+        let stays = [&self.page, &self.tabs, &self.done];
+        if !stays
+            .iter()
+            .any(|handle| handle.contains_focused(window, cx))
+        {
+            window.focus(&self.again, cx);
+        }
+    }
+
+    /// Move the focus on if the control that had it is gone.
+    fn keep_focus(&self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        let gone = [
+            (&self.copy, shown.copy),
+            (&self.repeat, shown.repeat),
+            (&self.remove, shown.remove),
+            (&self.again, shown.again),
+        ]
+        .into_iter()
+        .any(|(handle, shown)| !shown && handle.is_focused(window));
+        if gone {
+            let next = match shown {
+                Shown { copy: true, .. } => &self.copy,
+                Shown { again: true, .. } => &self.again,
+                _ => &self.page,
+            };
+            window.focus(next, cx);
+        }
+    }
+
+    /// Whatever the keyboard gives the focus comes into view, and stays there
+    /// when news moves the page. A press of the mouse can also move the focus,
+    /// but must not move the page under the pointer.
+    fn follow_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let focused = window.focused(cx);
+        let now = focused.as_ref().map(FocusHandle::downgrade);
+        let moved = now != self.focused;
+        self.focused = now;
+        if window.last_input_was_keyboard() && (moved || self.reveal.is_some()) {
+            self.reveal = focused;
+        }
+    }
+
+    /// A child for the positioned element around the control of `handle`.
+    fn in_view(&self, handle: &FocusHandle, window: &Window) -> Option<impl IntoElement + use<>> {
+        let wanted = self.reveal.as_ref()?;
+        // Kit's switch and tabs have handles of their own inside.
+        handle
+            .contains(wanted, window)
+            .then(|| step::bring_into_view(&self.scroll))
+    }
+
+    fn is_asking(&self, press: impl Fn(Press) -> bool) -> bool {
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|asked| asked.agent == self.agent && press(asked.press))
+    }
+}
+
+/// The controls that can go away.
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    copy: bool,
+    repeat: bool,
+    remove: bool,
+    again: bool,
+}
+
+impl Asked {
+    /// Whether the product must finish it.
+    fn changes(&self) -> bool {
+        !matches!(self.sent, Sent::List { .. })
+    }
+}
+
+impl Render for Ready {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        self.draw(p, window, cx)
+            .on_key_down(cx.listener(|this, event, _, cx| {
+                if step::scroll_by_key(&this.scroll, event) {
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+            }))
+    }
+}
+
+#[cfg(test)]
+#[path = "ready/tests.rs"]
+mod tests;

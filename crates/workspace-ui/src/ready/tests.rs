@@ -1,0 +1,915 @@
+use super::*;
+use crate::tests::{activate, tree};
+use gpui_kit::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, base::Root, px, size};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    future::poll_fn,
+    task::{Poll, Waker},
+    time::{Duration, UNIX_EPOCH},
+};
+
+const DAY: u64 = 86_400;
+
+thread_local! {
+    static NOW: Cell<u64> = const { Cell::new(0) };
+}
+
+fn clock() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(NOW.get())
+}
+
+/// Replies that arrive when the test sends them.
+struct Line<T>(Rc<RefCell<(VecDeque<T>, Option<Waker>)>>);
+
+impl<T> Clone for Line<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: 'static> Line<T> {
+    fn new() -> Self {
+        Self(Rc::new(RefCell::new((VecDeque::new(), None))))
+    }
+
+    fn send(&self, value: T) {
+        let mut line = self.0.borrow_mut();
+        line.0.push_back(value);
+        if let Some(waker) = line.1.take() {
+            waker.wake();
+        }
+    }
+
+    fn next(&self) -> Later<T> {
+        let line = self.clone();
+        Box::pin(poll_fn(move |cx| {
+            let mut line = line.0.borrow_mut();
+            line.1 = Some(cx.waker().clone());
+            line.0.pop_front().map_or(Poll::Pending, Poll::Ready)
+        }))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Call {
+    List,
+    Add(Agent, Access),
+    Remove(Agent),
+}
+use Access::*;
+use Agent::*;
+use Call::*;
+
+/// The product's side, with what the page asked of it.
+struct Product {
+    lists: Line<Result<Grants, Trouble>>,
+    adds: Line<Result<Grant, Trouble>>,
+    removes: Line<Result<(), Trouble>>,
+    calls: Rc<RefCell<Vec<Call>>>,
+    location: Rc<Cell<Location>>,
+    command: Rc<Cell<bool>>,
+}
+
+impl Product {
+    fn new() -> Self {
+        Self {
+            lists: Line::new(),
+            adds: Line::new(),
+            removes: Line::new(),
+            calls: Default::default(),
+            location: Rc::new(Cell::new(Location::System)),
+            command: Rc::new(Cell::new(true)),
+        }
+    }
+
+    fn host(&self) -> Host {
+        let record = |calls: &Rc<RefCell<Vec<Call>>>| {
+            let calls = calls.clone();
+            move |call| calls.borrow_mut().push(call)
+        };
+        let [listed, added, removed] = [(); 3].map(|_| Rc::new(record(&self.calls)));
+        let (lists, adds, removes) = (self.lists.clone(), self.adds.clone(), self.removes.clone());
+        let (location, command) = (self.location.clone(), self.command.clone());
+        Host {
+            location: Rc::new(move || location.get()),
+            command: Rc::new(move |agent| command.get().then(|| text(agent))),
+            list: Rc::new(move || {
+                let (record, next) = (listed.clone(), lists.next());
+                Box::pin(async move {
+                    record(List);
+                    next.await
+                })
+            }),
+            add: Rc::new(move |agent, access| {
+                let (record, next) = (added.clone(), adds.next());
+                Box::pin(async move {
+                    record(Add(agent, access));
+                    next.await
+                })
+            }),
+            remove: Rc::new(move |agent| {
+                let (record, next) = (removed.clone(), removes.next());
+                Box::pin(async move {
+                    record(Remove(agent));
+                    next.await
+                })
+            }),
+        }
+    }
+}
+
+fn text(agent: Agent) -> String {
+    format!("connect '{agent:?} here'")
+}
+
+struct App<'a> {
+    product: Product,
+    ready: Entity<Ready>,
+    done: Rc<Cell<usize>>,
+    w: &'a mut VisualTestContext,
+}
+
+fn token(access: Access) -> Grant {
+    Grant {
+        access,
+        expires: UNIX_EPOCH + Duration::from_secs(90 * DAY),
+        active: true,
+        in_file: true,
+    }
+}
+
+fn loose(access: Access) -> Grant {
+    Grant {
+        in_file: false,
+        ..token(access)
+    }
+}
+
+fn grants(grants: &[(Agent, Grant)]) -> Result<Grants, Trouble> {
+    Ok(grants.iter().copied().collect())
+}
+
+impl<'a> App<'a> {
+    /// The page, still waiting for the first list.
+    fn asking(cx: &'a mut TestAppContext, product: Product) -> Self {
+        NOW.set(0);
+        cx.update(crate::initialize);
+        let host = product.host();
+        let done = Rc::new(Cell::new(0));
+        let mut view = None;
+        let finished = done.clone();
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let ready = cx.new(|cx| Ready::new(host, clock, cx));
+            cx.subscribe(&ready, move |_, _, _: &Done, _| {
+                finished.set(finished.get() + 1)
+            })
+            .detach();
+            view = Some(ready.clone());
+            Root::new(ready, w, cx)
+        });
+        w.simulate_accessibility_activation();
+        w.update(|w, _| w.activate_window());
+        w.simulate_resize(size(px(800.), px(900.)));
+        w.run_until_parked();
+        // Nothing runs before the page opens.
+        assert!(product.calls.borrow().is_empty());
+        let mut app = Self {
+            product,
+            ready: view.unwrap(),
+            done,
+            w,
+        };
+        app.open(false);
+        app
+    }
+
+    fn with(cx: &'a mut TestAppContext, tokens: &[(Agent, Grant)]) -> Self {
+        let mut app = Self::asking(cx, Product::new());
+        app.list(grants(tokens));
+        assert_eq!(app.calls(), [List]);
+        app
+    }
+
+    fn open(&mut self, first: bool) {
+        let ready = self.ready.clone();
+        self.w
+            .update(|w, cx| ready.update(cx, |ready, cx| ready.open(first, w, cx)));
+        self.w.run_until_parked();
+    }
+
+    fn leave(&mut self) {
+        self.ready.update(self.w, |ready, _| ready.leave());
+        self.w.run_until_parked();
+    }
+
+    /// What was asked since the last look.
+    fn calls(&mut self) -> Vec<Call> {
+        self.w.run_until_parked();
+        std::mem::take(&mut *self.product.calls.borrow_mut())
+    }
+
+    fn list(&mut self, result: Result<Grants, Trouble>) {
+        self.product.lists.send(result);
+        self.w.run_until_parked();
+    }
+
+    fn added(&mut self, result: Result<Grant, Trouble>) {
+        self.product.adds.send(result);
+        self.w.run_until_parked();
+    }
+
+    fn removed(&mut self, result: Result<(), Trouble>) {
+        self.product.removes.send(result);
+        self.w.run_until_parked();
+    }
+
+    fn nodes(&mut self) -> Vec<serde_json::Value> {
+        let dump: serde_json::Value = serde_json::from_str(&tree(self.w)).unwrap();
+        let nodes = dump["nodes"].as_object().unwrap();
+        nodes.values().map(|node| node["aria"].clone()).collect()
+    }
+
+    /// Labels of everything with this role.
+    fn all(&mut self, role: &str) -> Vec<String> {
+        let nodes = self.nodes().into_iter();
+        let nodes = nodes.filter(|node| node["role"] == role);
+        let mut labels: Vec<_> = nodes
+            .map(|node| node["label"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        labels.sort();
+        labels
+    }
+
+    fn says(&mut self, text: &str) -> bool {
+        self.nodes()
+            .iter()
+            .any(|node| node["label"].as_str().is_some_and(|l| l.contains(text)))
+    }
+
+    fn standing(&mut self) -> String {
+        let headings = self.all("Heading");
+        let titles = [
+            "No access yet",
+            "Can only look",
+            "Can make changes",
+            "Cannot connect",
+            "Access has ended",
+            "Access not known",
+        ];
+        let mut found = titles.iter().filter(|t| headings.contains(&t.to_string()));
+        let standing = found.next().expect("a standing").to_string();
+        assert_eq!(found.next(), None);
+        standing
+    }
+
+    fn announced(&mut self) -> String {
+        let live = self.all("Status");
+        assert_eq!(live.len(), 1, "{live:?}");
+        live[0].clone()
+    }
+
+    /// Whether the switch is on, by its state for assistive technology.
+    fn on(&mut self) -> bool {
+        let nodes = self.nodes().into_iter();
+        let switches: Vec<_> = nodes.filter(|node| node["role"] == "Switch").collect();
+        assert_eq!(switches.len(), 1);
+        match switches[0]["toggled"].as_str() {
+            Some("True") => true,
+            Some("False") => false,
+            _ => panic!("{}", switches[0]),
+        }
+    }
+
+    fn click(&mut self, id: &'static str) {
+        tree(self.w);
+        let bounds = self.w.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+        let at = gpui_kit::point(bounds.left() + px(8.), bounds.center().y);
+        self.w.simulate_click(at, Default::default());
+        self.w.run_until_parked();
+    }
+
+    fn shows(&mut self, id: &'static str) -> bool {
+        tree(self.w);
+        self.w.debug_bounds(id).is_some()
+    }
+
+    fn choose(&mut self, agent: Agent) {
+        self.click(["agent-0", "agent-1", "agent-2"][agent as usize]);
+    }
+
+    fn focused(&mut self, pick: fn(&Ready) -> &FocusHandle) -> bool {
+        tree(self.w);
+        let ready = self.ready.clone();
+        self.w
+            .update(|w, cx| pick(ready.read(cx)).contains_focused(w, cx))
+    }
+
+    fn focus(&mut self, pick: fn(&Ready) -> &FocusHandle) {
+        let ready = self.ready.clone();
+        self.w.update(|w, cx| {
+            let handle = pick(ready.read(cx)).clone();
+            w.focus(&handle, cx)
+        });
+        tree(self.w);
+    }
+
+    fn clipboard(&mut self) -> Option<String> {
+        self.w
+            .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    }
+}
+
+#[gpui_kit::test]
+fn the_first_copy_issues_one_token_that_can_only_look(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    assert_eq!(app.standing(), "No access yet");
+    assert!(!app.on());
+    // A double press is one press, at each step.
+    app.click("copy-command");
+    app.click("copy-command");
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[]));
+    app.click("copy-command");
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, LookOnly)]);
+    // Not before the product reported the token.
+    assert_eq!(app.clipboard(), None);
+    assert_eq!(app.standing(), "No access yet");
+    assert_eq!(app.announced(), "Checking the access.");
+    app.added(Ok(token(LookOnly)));
+    assert_eq!(app.clipboard(), Some(text(ClaudeCode)));
+    assert_eq!(app.standing(), "Can only look");
+    assert_eq!(
+        app.announced(),
+        "Command copied. Claude Code now has access and can only look."
+    );
+    assert!(app.calls().is_empty());
+
+    // Copying again issues nothing.
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert_eq!(app.calls(), [List]);
+    assert_eq!(
+        app.announced(),
+        "Command copied. Claude Code already had access and can only look."
+    );
+}
+
+#[gpui_kit::test]
+fn the_switch_chooses_the_first_access_of_one_agent(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("allow-changes");
+    assert!(app.on());
+    assert!(app.calls().is_empty());
+    for other in [Codex, Other] {
+        app.choose(other);
+        assert!(!app.on(), "{other:?}");
+    }
+    app.choose(ClaudeCode);
+    assert!(app.on());
+    app.click("copy-command");
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, Changes)]);
+    app.added(Ok(token(Changes)));
+    assert_eq!(app.standing(), "Can make changes");
+
+    // The choice was for that token. The next one can only look again.
+    app.click("remove-access");
+    app.removed(Ok(()));
+    assert_eq!(app.calls(), [Remove(ClaudeCode)]);
+    assert_eq!(app.standing(), "No access yet");
+    assert!(!app.on());
+}
+
+#[gpui_kit::test]
+fn the_switch_shows_only_access_that_was_issued(cx: &mut TestAppContext) {
+    let both = [(ClaudeCode, token(LookOnly)), (Codex, token(LookOnly))];
+    let mut app = App::with(cx, &both);
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    // Still the access that holds.
+    assert!(!app.on());
+    assert_eq!(app.standing(), "Can only look");
+    app.click("allow-changes");
+    app.click("copy-command");
+    app.click("remove-access");
+    assert!(app.calls().is_empty());
+    app.added(Ok(token(Changes)));
+    assert!(app.on());
+    assert_eq!(app.standing(), "Can make changes");
+    assert_eq!(
+        app.announced(),
+        "Claude Code can make changes from its next request on."
+    );
+    // Changing access copies nothing and leaves the others alone.
+    assert_eq!(app.clipboard(), None);
+    app.choose(Codex);
+    assert!(!app.on());
+    assert_eq!(app.standing(), "Can only look");
+    app.choose(ClaudeCode);
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, LookOnly)]);
+    app.added(Ok(token(LookOnly)));
+    assert!(!app.on());
+}
+
+#[gpui_kit::test]
+fn a_change_that_fails_shows_what_holds(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("allow-changes");
+    app.added(Err(Trouble::Unclear));
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes), List]);
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert!(!app.on());
+    let said = app.announced();
+    assert!(
+        said.starts_with("Macus did not confirm the change."),
+        "{said}"
+    );
+    assert!(app.shows("agent-news"));
+
+    // The new token is there, and the earlier one was not revoked.
+    app.click("allow-changes");
+    app.added(Err(Trouble::NotRunning));
+    app.list(grants(&[
+        (ClaudeCode, loose(LookOnly)),
+        (ClaudeCode, token(Changes)),
+    ]));
+    app.calls();
+    assert!(app.on());
+    assert!(app.says("An earlier token still works. It can only look. Try Again ends it."));
+    app.focus(|ready| &ready.repeat);
+    activate(app.w, "enter");
+    activate(app.w, "enter");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    app.added(Ok(token(Changes)));
+    assert!(!app.shows("earlier-token"));
+    assert!(app.focused(|ready| &ready.copy));
+}
+
+#[gpui_kit::test]
+fn a_failed_copy_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("allow-changes");
+    app.click("copy-command");
+    app.list(grants(&[]));
+    app.added(Err(Trouble::Unclear));
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, Changes), List]);
+    assert_eq!(app.clipboard(), None);
+    assert_eq!(app.standing(), "No access yet");
+    // The owner's choice stays for the next try.
+    assert!(app.on());
+
+    // Even the token can be there. Copy then only copies.
+    app.click("copy-command");
+    app.list(grants(&[]));
+    app.added(Err(Trouble::Unclear));
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    app.calls();
+    assert_eq!(app.clipboard(), None);
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert_eq!(app.calls(), [List]);
+    assert_eq!(app.clipboard(), Some(text(ClaudeCode)));
+}
+
+#[gpui_kit::test]
+fn copy_shows_access_that_was_changed_elsewhere(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(Codex, token(LookOnly))]);
+    app.choose(Codex);
+    app.click("copy-command");
+    app.list(grants(&[(Codex, token(Changes))]));
+    assert_eq!(app.calls(), [List]);
+    assert!(app.on());
+    assert_eq!(app.clipboard(), Some(text(Codex)));
+    assert_eq!(
+        app.announced(),
+        "Command copied. Codex already had access and can make changes."
+    );
+    // Its wide access was removed elsewhere. Nobody asked for it again.
+    app.click("copy-command");
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, Add(Codex, LookOnly)]);
+}
+
+#[gpui_kit::test]
+fn ended_access_can_only_look_again(cx: &mut TestAppContext) {
+    let revoked = Grant {
+        active: false,
+        ..token(Changes)
+    };
+    let mut app = App::with(cx, &[(ClaudeCode, token(Changes)), (Codex, revoked)]);
+    app.choose(Codex);
+    assert_eq!(app.standing(), "Access has ended");
+    assert!(!app.on() && !app.shows("remove-access"));
+    app.choose(ClaudeCode);
+    assert!(app.on());
+    // Its time comes while the page is open.
+    NOW.set(90 * DAY);
+    app.ready.update(app.w, |_, cx| cx.notify());
+    assert_eq!(app.standing(), "Access has ended");
+    assert!(!app.on());
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, LookOnly)]);
+}
+
+#[gpui_kit::test]
+fn a_choice_is_for_the_next_token_only(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("allow-changes");
+    assert!(app.on());
+    // Meanwhile the owner gave access in a terminal.
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert_eq!(app.calls(), [List]);
+    assert!(!app.on());
+    // The next token must not get what was chosen for that one.
+    NOW.set(90 * DAY);
+    app.ready.update(app.w, |_, cx| cx.notify());
+    assert_eq!(app.standing(), "Access has ended");
+    assert!(!app.on());
+}
+
+#[gpui_kit::test]
+fn a_token_outside_the_file_is_shown_and_can_be_ended(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, loose(Changes))]);
+    assert_eq!(app.standing(), "Cannot connect");
+    assert!(app.says("An earlier token still works. It allows changes."));
+    assert!(!app.on());
+    app.click("remove-access");
+    app.removed(Ok(()));
+    assert_eq!(app.standing(), "No access yet");
+
+    let mut app = app;
+    app.leave();
+    app.open(false);
+    app.list(grants(&[(ClaudeCode, loose(Changes))]));
+    app.calls();
+    app.click("copy-command");
+    app.list(grants(&[(ClaudeCode, loose(Changes))]));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, LookOnly)]);
+}
+
+#[gpui_kit::test]
+fn remove_ends_the_access_of_one_agent(cx: &mut TestAppContext) {
+    let both = [(ClaudeCode, token(LookOnly)), (Codex, token(Changes))];
+    let mut app = App::with(cx, &both);
+    app.choose(Codex);
+    app.focus(|ready| &ready.remove);
+    activate(app.w, "enter");
+    activate(app.w, "enter");
+    assert_eq!(app.calls(), [Remove(Codex)]);
+    assert_eq!(app.standing(), "Can make changes");
+    app.removed(Ok(()));
+    assert_eq!(app.standing(), "No access yet");
+    assert_eq!(app.announced(), "Codex has no access any more.");
+    assert!(app.focused(|ready| &ready.copy));
+    app.choose(ClaudeCode);
+    assert_eq!(app.standing(), "Can only look");
+
+    // It was removed in a terminal, which is what the owner wanted.
+    app.click("remove-access");
+    app.removed(Err(Trouble::ServerOutdated));
+    app.list(grants(&[]));
+    assert_eq!(app.announced(), "Claude Code has no access any more.");
+}
+
+#[gpui_kit::test]
+fn a_failed_removal_says_so(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(Changes))]);
+    app.click("remove-access");
+    app.removed(Err(Trouble::NotRunning));
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert_eq!(app.standing(), "Can make changes");
+    assert!(
+        app.announced()
+            .starts_with("Macus did not confirm the change.")
+    );
+}
+
+#[gpui_kit::test]
+fn unknown_access_shows_no_access_and_no_command(cx: &mut TestAppContext) {
+    for (why, part) in [
+        (Trouble::NotPackaged, "packaged Macus app"),
+        (
+            Trouble::HelperOutdated,
+            "macus command in this app is too old",
+        ),
+        (
+            Trouble::ServerOutdated,
+            "Macus that runs on this Mac is too old",
+        ),
+        (Trouble::NotRunning, "Check that it is running"),
+        (Trouble::Unclear, "no clear answer"),
+    ] {
+        let mut app = App::asking(cx, Product::new());
+        app.list(Err(why));
+        assert_eq!(app.standing(), "Access not known");
+        assert!(app.announced().contains(part), "{why:?}");
+        for id in [
+            "copy-command",
+            "agent-command",
+            "allow-changes",
+            "remove-access",
+        ] {
+            assert!(!app.shows(id), "{id}");
+        }
+        app.calls();
+        app.focus(|ready| &ready.again);
+        activate(app.w, "enter");
+        activate(app.w, "enter");
+        assert_eq!(app.calls(), [List]);
+        app.list(grants(&[]));
+        assert_eq!(app.standing(), "No access yet");
+        assert!(app.announced().starts_with("Claude Code: No access yet."));
+        assert!(app.focused(|ready| &ready.copy));
+    }
+}
+
+#[gpui_kit::test]
+fn access_that_cannot_be_read_after_a_change_is_not_guessed(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("allow-changes");
+    app.added(Err(Trouble::NotRunning));
+    app.list(Err(Trouble::NotRunning));
+    assert_eq!(app.standing(), "Access not known");
+    assert!(!app.shows("allow-changes"));
+    // The switch had the focus.
+    assert!(app.focused(|ready| &ready.again));
+}
+
+#[gpui_kit::test]
+fn another_tab_can_open_while_a_request_runs(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("copy-command");
+    app.choose(Codex);
+    app.click("copy-command");
+    app.click("allow-changes");
+    app.list(grants(&[]));
+    app.added(Ok(token(LookOnly)));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, LookOnly)]);
+    // The press was for Claude Code, and the words say so.
+    assert_eq!(app.clipboard(), Some(text(ClaudeCode)));
+    assert!(app.announced().contains("Claude Code now has access"));
+    assert_eq!(app.standing(), "No access yet");
+    assert!(!app.shows("agent-news") && !app.on());
+    app.choose(ClaudeCode);
+    assert_eq!(app.standing(), "Can only look");
+    assert!(app.shows("agent-news"));
+}
+
+#[gpui_kit::test]
+fn a_late_answer_changes_nothing_after_the_page_is_left(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    // Left before anything was issued, so nothing is.
+    app.click("copy-command");
+    app.leave();
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List]);
+
+    // The list that nobody took is still in the line.
+    app.product.lists.0.borrow_mut().0.clear();
+    app.open(false);
+    app.list(grants(&[]));
+    app.click("copy-command");
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, List, Add(ClaudeCode, LookOnly)]);
+    app.leave();
+    // Back before the answer. The page waits for it and then asks.
+    app.open(false);
+    assert!(app.calls().is_empty());
+    assert!(app.shows("agent-reading-text"));
+    app.added(Ok(token(LookOnly)));
+    assert_eq!(app.calls(), [List]);
+    assert!(app.shows("agent-reading-text"));
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert_eq!(app.standing(), "Can only look");
+    assert_eq!(app.clipboard(), None);
+    assert_eq!(app.announced(), "");
+
+    // And away when it comes.
+    app.click("allow-changes");
+    app.leave();
+    app.calls();
+    app.added(Ok(token(Changes)));
+    assert!(app.calls().is_empty());
+    assert_eq!(app.clipboard(), None);
+
+    // A list changes nothing, so the next visit does not wait for the last one.
+    app.open(false);
+    app.leave();
+    app.open(false);
+    assert_eq!(app.calls(), [List, List]);
+}
+
+#[gpui_kit::test]
+fn a_copy_that_cannot_stay_gives_no_command(cx: &mut TestAppContext) {
+    for location in [Location::OutsideApplications, Location::Translocated] {
+        let product = Product::new();
+        product.location.set(location);
+        let mut app = App::asking(cx, product);
+        assert!(app.calls().is_empty());
+        assert!(app.says("Move Macus to the Applications folder"));
+        for id in ["agents", "copy-command", "agent-command", "allow-changes"] {
+            assert!(!app.shows(id), "{id}");
+        }
+        app.click("ready-done");
+        assert_eq!(app.done.get(), 1);
+    }
+}
+
+#[gpui_kit::test]
+fn a_path_that_cannot_be_shown_gives_no_command(cx: &mut TestAppContext) {
+    let product = Product::new();
+    product.command.set(false);
+    let mut app = App::asking(cx, product);
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    assert!(app.shows("agent-no-command") && !app.shows("copy-command"));
+    assert!(app.shows("remove-access"));
+}
+
+#[gpui_kit::test]
+fn every_control_has_a_name_a_role_and_a_place(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    // A screen reader starts at the title.
+    assert!(app.focused(|ready| &ready.page));
+    assert!(app.all("Heading").contains(&"Connect an agent".to_owned()));
+    assert_eq!(app.all("TabList"), ["Agent"]);
+    assert_eq!(app.all("Tab"), ["Claude Code", "Codex", "Other MCP client"]);
+    // The words of the owner's decision, as one name.
+    assert_eq!(
+        app.all("Switch"),
+        [
+            "Allow changes. This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."
+        ]
+    );
+    assert_eq!(
+        app.all("Button"),
+        ["Copy the command for Claude Code", "Done", "Remove Access"]
+    );
+    assert!(app.says("Until "));
+    assert!(app.says("List my Macus instances"));
+    assert!(app.says("Claude Code 2.1.292 or later"));
+
+    // The tabs, the switch, both buttons and Done, in the order of the page.
+    let mut order = Vec::new();
+    for _ in 0..5 {
+        app.w.update(|w, cx| w.focus_next(cx));
+        let at = [
+            app.focused(|ready| &ready.tabs),
+            app.focused(|ready| &ready.remove),
+            app.focused(|ready| &ready.copy),
+            app.focused(|ready| &ready.done),
+        ];
+        order.push(at.iter().position(|focused| *focused));
+    }
+    assert_eq!(order, [Some(0), None, Some(1), Some(2), Some(3)]);
+
+    // The arrow keys open the tabs, and the space bar turns the switch.
+    app.w.update(|w, cx| w.focus_next(cx));
+    tree(app.w);
+    assert!(app.focused(|ready| &ready.tabs));
+    activate(app.w, "right");
+    activate(app.w, "enter");
+    assert!(app.says("Codex 0.173.0 or later"));
+    app.w.update(|w, cx| w.focus_next(cx));
+    activate(app.w, "space");
+    assert!(app.on());
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_end_of_the_first_run_opens_the_app(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.leave();
+    app.open(true);
+    assert!(app.all("Heading").contains(&"Macus is ready".to_owned()));
+    assert!(app.all("Button").contains(&"Open Macus".to_owned()));
+    app.click("ready-done");
+    assert_eq!(app.done.get(), 1);
+}
+
+#[test]
+fn texts_name_the_day_and_never_more_than_is_known() {
+    use jiff::tz::TimeZone;
+    let day = words::day(UNIX_EPOCH + Duration::from_secs(90 * DAY), TimeZone::UTC);
+    assert_eq!(day.as_deref(), Some("1 April 1970"));
+    let far = UNIX_EPOCH + Duration::from_secs(u64::MAX / 4);
+    assert_eq!(words::day(far, TimeZone::UTC), None);
+}
+
+/// Whether the control and its ring are whole between the strip and the bar.
+fn is_whole(app: &mut App, control: &'static str) -> bool {
+    let page = app.ready.read_with(app.w, |ready, _| ready.scroll.bounds());
+    let control = app.w.debug_bounds(control).unwrap();
+    let ring = px(step::RING_GAP);
+    control.top() - ring >= page.top() && control.bottom() + ring <= page.bottom()
+}
+
+#[gpui_kit::test]
+fn what_has_the_focus_is_in_view(cx: &mut TestAppContext) {
+    // An earlier token makes the page longer.
+    let mut app = App::with(
+        cx,
+        &[(ClaudeCode, token(LookOnly)), (ClaudeCode, loose(Changes))],
+    );
+    app.w.simulate_resize(size(px(800.), px(540.)));
+    app.w.run_until_parked();
+    assert!(!is_whole(&mut app, "copy-command"));
+    let order = [
+        "agents",
+        "allow-changes",
+        "repeat-access",
+        "remove-access",
+        "copy-command",
+    ];
+    for control in order {
+        app.w.simulate_keystrokes("tab");
+        app.w.run_until_parked();
+        assert!(is_whole(&mut app, control), "{control}");
+    }
+    // Back up, which scrolls the other way.
+    app.w.simulate_keystrokes("end");
+    for control in order.iter().rev().skip(1) {
+        app.w.simulate_keystrokes("shift-tab");
+        app.w.run_until_parked();
+        assert!(is_whole(&mut app, control), "{control}");
+    }
+}
+
+/// Make the window so low that only the upper half of the control shows.
+fn cut_through(app: &mut App, control: &'static str) -> Bounds<Pixels> {
+    let page = app.ready.read_with(app.w, |ready, _| ready.scroll.bounds());
+    let at = app.w.debug_bounds(control).unwrap();
+    let bar = px(900.) - page.bottom();
+    app.w.simulate_resize(size(px(800.), at.center().y + bar));
+    app.w.run_until_parked();
+    assert_eq!(app.w.debug_bounds(control), Some(at));
+    assert!(!is_whole(app, control));
+    at
+}
+
+#[gpui_kit::test]
+fn a_message_does_not_push_the_pressed_control_out_of_view(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    let copy = cut_through(&mut app, "copy-command");
+    // With the mouse, so that no key moved the page before.
+    let at = gpui_kit::point(copy.center().x, copy.top() + px(4.));
+    app.w.simulate_click(at, Default::default());
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[]));
+    app.added(Ok(token(LookOnly)));
+    assert!(app.shows("agent-news"));
+    assert!(is_whole(&mut app, "copy-command"));
+    // The owner can still scroll away. Nothing pulls the page back.
+    app.w.simulate_keystrokes("home");
+    app.w.run_until_parked();
+    let offset = app
+        .ready
+        .read_with(app.w, |ready, _| ready.scroll.offset().y);
+    assert_eq!(offset, px(0.));
+}
+
+#[gpui_kit::test]
+fn a_press_of_the_mouse_does_not_move_the_page(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    let switch = cut_through(&mut app, "allow-changes");
+    let at = gpui_kit::point(switch.left() + px(12.), switch.top() + px(10.));
+    app.w
+        .simulate_mouse_down(at, gpui_kit::MouseButton::Left, Default::default());
+    app.w.run_until_parked();
+    assert!(app.focused(|ready| &ready.switch));
+    assert_eq!(app.w.debug_bounds("allow-changes"), Some(switch));
+}
+
+/// Quitting can ask about a shell while the page shows.
+#[gpui_kit::test]
+fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
+    use gpui_kit::component::{WindowExt, button::Button};
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("remove-access");
+    app.focus(|ready| &ready.remove);
+    let keep = app.w.update(|w, cx| {
+        let keep = cx.focus_handle().tab_stop(true);
+        let button = keep.clone();
+        w.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .title("A question")
+                .footer(Button::new("keep").label("Keep").track_focus(&button))
+        });
+        w.focus(&keep, cx);
+        keep
+    });
+    tree(app.w);
+    app.removed(Err(Trouble::NotRunning));
+    app.list(Err(Trouble::NotRunning));
+    assert!(app.says("Access not known"));
+    assert!(app.w.update(|w, _| keep.is_focused(w)));
+    // Then it goes where it would have gone without the question.
+    app.w.update(|w, cx| w.close_dialog(cx));
+    app.w.run_until_parked();
+    assert!(app.focused(|ready| &ready.again));
+}

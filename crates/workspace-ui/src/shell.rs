@@ -371,8 +371,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Show what became of the shell.
+    /// Show what became of the shell. The page can be below the one that
+    /// connects an agent.
     pub fn receive_shell(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
+        match news {
+            // Only a new state moves the focus.
+            ShellNews::State(_) => {
+                self.below(window, cx, |this, w, cx| this.take_shell_news(news, w, cx))
+            }
+            _ => self.take_shell_news(news, window, cx),
+        }
+    }
+
+    fn take_shell_news(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
         let Some(opened) = &mut self.instances.opened else {
             return;
         };
@@ -401,6 +412,8 @@ impl Workspace {
         match state {
             ShellState::Opening => {}
             ShellState::Ended(why) if never_ran(why) => {
+                // It takes the focus back from a question of its own.
+                console.set_state(state, format!("Terminal, {title}, shell ended"), window, cx);
                 let terminal = console.focus_handle(cx);
                 let focused =
                     terminal.contains_focused(window, cx) || shell.panel.is_focused(window);

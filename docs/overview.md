@@ -43,13 +43,15 @@ The first run takes the whole window. It is there when no Macus has published it
 2. **Set up Macus** shows the size of the download, the processors, memory and disk of the virtual machine, the folder, and the eight steps. Steps without work say **Already done**.
 3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
 4. **Setting up Macus** shows a bar for the whole setup, about how long it still takes, and each step with its time. The step under way has an explanation. The download has its own bar with size and speed. You can quit the app: setup goes on, and the page is there when you open the app again.
-5. **Macus is running** ends it. **Continue** opens [Instances](#instances), where you can connect the app.
+5. **Macus is running** ends it. **Continue** goes on.
+6. **Connect this app** lets the app show your instances, and start and stop them when you confirm. **Connect to workloads** does the same as on [Instances](#instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Overview, and you can connect later on Instances.
+7. **Macus is ready** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
 
 The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
 
 | Get Started finds | The page says |
 | --- | --- |
-| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on. |
+| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Connect this app**. |
 | Services of a copy that is gone | Where it was, and the command that removes them |
 | A Mac or folder that cannot be used | The reason from Macus |
 | A helper that does not know the request | Download Macus again |
@@ -60,6 +62,36 @@ The last four have **Check Again**. If Macus can be reached, they also have **Co
 After a failure, the page names the step, gives the message from Macus and says what was kept. **Try Again** looks at this Mac again and starts setup. It never happens without a press. An unfinished download starts from the beginning. **Copy Diagnostics** puts the status of Macus and the end of its setup log on the clipboard, without your home folder and without values that look like secrets. Read it before you share it. If setup starts and reports nothing, the app says so and offers **Check Again**, because it may still be running. The page goes away by itself when the app is connected to workloads and Macus is ready.
 
 Tab reaches every button, and Page Up, Page Down, Home and End scroll. When a page opens, the focus is on its title, so a second Enter starts nothing. On Welcome it is on **Get Started**.
+
+## Connect an agent
+
+An agent on this Mac, such as Claude Code, can use your containers and virtual machines through Macus. The page is the last step of the first run. **Connect an Agent…** in the Help menu opens it again, and **Done** returns to the page you came from. A shell in the Terminal tab stays open meanwhile, and its output goes on. What you type on this page never reaches it.
+
+1. Choose **Claude Code**, **Codex** or **Other MCP client**.
+2. Leave **Allow changes** off if the agent should only look. That includes the settings of your instances, with any password stored there. With the switch on, the agent can create, change and stop your containers and virtual machines and run commands in them, and Macus does not ask you before each step.
+3. Press **Copy**. If the agent has no access, Macus gives it the access that you chose. Then the command is on the clipboard.
+4. Paste the command in a terminal, start the agent and ask it: List my Macus instances.
+
+The command names a file on this Mac that holds the agent's token. The token itself is never on the clipboard, on the screen or in a log. The app changes no settings of an agent and never starts one, so it cannot tell whether an agent has connected.
+
+| The page says | Meaning |
+| --- | --- |
+| No access yet | **Copy** gives access and copies the command. |
+| Can only look, Can make changes | What Macus reports for the agent's token, and until when. **Copy** copies the command and changes nothing. |
+| An earlier token still works | Macus could not end the token before this one. **Try Again** replaces both. |
+| Cannot connect | The agent's file has no token that works, but another token does. **Copy** gives a new token and ends the other one. **Remove Access** only ends it. |
+| Access has ended | The token has expired or was revoked. **Copy** gives access again, look only unless you turn the switch on. |
+| Access not known | Macus did not answer or is too old. The page shows neither access nor command until **Try Again** succeeds. |
+
+**Allow changes** and **Remove Access** apply to one agent. A change gives that agent a new token, and the switch moves after Macus has reported it. The agent needs no new setup. After **Remove Access** the agent's requests fail, and **Copy** gives access again. All clients that use the command under **Other MCP client** share one access.
+
+The app asks Macus only when you open the page or press something on it. If you leave while a change is under way, it still finishes, and the page shows the result the next time you open it.
+
+**Keep the app where it is.** The command names the `macus` command inside the app, so the page gives none until the app is in an Applications folder. If you move the app later, run the new command. The app does not install `macus` as a command line tool.
+
+The page names the oldest versions of Claude Code and Codex that should connect. They come from the documentation of Macus. Neither was tried with this app.
+
+Tab reaches the tabs, the switch and the buttons, and arrows change the tab. The page scrolls to what has the focus. The result of each press is announced.
 
 ## Overview
 
@@ -241,13 +273,13 @@ No other key with Command is sent. The wheel scrolls through the last 5,000 line
 
 | You | The shell |
 | --- | --- |
-| Change to **Processes** | Continues |
+| Change to **Processes** or choose **Connect an Agent…** | Continues |
 | Close the window with Macus in the menu bar | Continues. The menu says **Shell open in 1 instance**. |
 | Go back or open another page | Ends |
 | Choose **Quit Macus**, or close the window without the menu | Ends |
 | Quit from the Dock, log out or shut down | Ends without a question |
 
-Where a shell ends, the app first asks if you have typed or pasted into it. **Keep shell** has focus, and Escape keeps it too. **Programs running in a shell end with it.** It cannot be opened again. Use `tmux` in the instance for work that must go on.
+Where a shell ends, the app first asks if you have typed or pasted into it, also when you quit from the page that connects an agent. **Keep shell** has focus, and Escape keeps it too. **Programs running in a shell end with it.** It cannot be opened again. Use `tmux` in the instance for work that must go on.
 
 | State | Meaning |
 | --- | --- |
@@ -271,13 +303,13 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 348 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 96 show the Terminal tab: each state of an invented shell, the question before pasting several lines and the one before a shell ends. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 352 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 100 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
 It writes 112 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page.
 
-It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 96 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Shell`, `Setup` or the name of a Macus scenario after the directory to render only that part.
+It also writes 102 PNGs of Omacus: every situation at 960 × 640, 800 × 540 and 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 96 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. The last 122 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

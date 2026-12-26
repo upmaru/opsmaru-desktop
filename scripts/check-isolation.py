@@ -116,11 +116,12 @@ for marker in (b"exec su -l", b"wait-for-websocket", b"/websocket?secret="):
         raise SystemExit(f"Shell request in wrong binary: {marker!r}")
 root = Path(workspace["workspace_root"])
 # Only design review opens a shell without the owner, and its shell is invented.
+# Only there does Connect show without a setup before it.
 for source in (root / "crates/desktop/src").rglob("*.rs"):
     if source.name.endswith("_tests.rs"):
         continue
-    if any(name in source.read_text() for name in ("rehearse_shell", "Session::written")):
-        raise SystemExit(f"Invented shell in production: {source}")
+    if any(name in source.read_text() for name in ("rehearse_shell", "rehearse_connect", "Session::written")):
+        raise SystemExit(f"Rehearsal in production: {source}")
 for crate in ("observation", "workspace-ui", "design-review"):
     for source in (root / "crates" / crate / "src").rglob("*.rs"):
         if "/1.0/" in source.read_text():

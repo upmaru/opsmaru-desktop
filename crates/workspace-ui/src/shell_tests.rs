@@ -996,6 +996,10 @@ fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
     page.click("continue");
     assert!(page.w.debug_bounds("setup").is_none());
     page.show();
+    // Connect, which is done already.
+    page.click("continue");
+    page.act(|view, w, cx| view.select(Page::Instances, w, cx));
+    page.show();
     page.act(|view, w, cx| view.open_instance(0, w, cx));
     page.show();
     page.click("tab-Terminal");
@@ -1006,4 +1010,304 @@ fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
     page.host.used.set(true);
     assert!(!may_quit(&mut page));
     assert!(asked(&page.settle()));
+}
+
+/// The page that connects an agent. Counts how often it reads the access.
+fn agents(reads: &Rc<Cell<usize>>) -> crate::ready::Host {
+    use std::future::{pending, ready};
+    let reads = reads.clone();
+    crate::ready::Host {
+        location: Rc::new(|| crate::Location::System),
+        command: Rc::new(|_| Some("sample".into())),
+        list: Rc::new(move || {
+            reads.set(reads.get() + 1);
+            Box::pin(ready(Ok(Default::default())))
+        }),
+        add: Rc::new(|_, _| Box::pin(pending())),
+        remove: Rc::new(|_| Box::pin(pending())),
+    }
+}
+
+/// Choose **Connect an Agent…** in the menu. False if it is disabled. Then
+/// asking for the page in another way must do nothing either.
+fn choose(page: &mut Fixture) -> bool {
+    tree(page.w);
+    let offered = page
+        .w
+        .update(|w, cx| w.is_action_available(&crate::ready::ConnectAgent, cx));
+    page.w.dispatch_action(crate::ready::ConnectAgent);
+    page.settle();
+    if !offered {
+        page.act(|view, w, cx| view.connect_agent(w, cx));
+    }
+    offered
+}
+
+fn shows_ready(page: &mut Fixture) -> bool {
+    page.settle();
+    page.w.debug_bounds("ready").is_some()
+}
+
+/// An open shell below the page that connects an agent.
+fn below(cx: &mut TestAppContext, used: bool) -> Fixture<'_> {
+    let mut page = Fixture::open(cx);
+    page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
+    page.host.used.set(used);
+    assert!(page.terminal_focused());
+    assert!(choose(&mut page));
+    assert!(shows_ready(&mut page));
+    page
+}
+
+/// What has the focus, as assistive technology is told.
+fn focused(page: &mut Fixture) -> String {
+    let dump: serde_json::Value = serde_json::from_str(&page.settle()).unwrap();
+    let node = dump["gpui_focus"].as_str().unwrap_or_default();
+    let label = dump["nodes"][node]["aria"]["label"].as_str();
+    label.unwrap_or_default().to_owned()
+}
+
+fn to_done(page: &mut Fixture) {
+    for _ in 0..12 {
+        page.key("tab");
+        if focused(page) == "Done" {
+            return;
+        }
+    }
+    panic!("no way to Done");
+}
+
+fn on_page(page: &mut Fixture, which: Page) -> bool {
+    let view = page.view.clone();
+    page.w
+        .update(|w, cx| view.read(cx).focus(which).is_focused(w))
+}
+
+#[gpui_kit::test]
+fn a_shell_stays_open_below_the_page_that_connects_an_agent(cx: &mut TestAppContext) {
+    for used in [false, true] {
+        let mut page = Fixture::open(cx);
+        let reads = Rc::<Cell<usize>>::default();
+        page.act(|view, w, cx| view.offer_agents(agents(&reads), w, cx));
+        page.host.used.set(used);
+        assert!(choose(&mut page));
+        let tree = page.settle();
+        assert!(!asked(&tree) && shows_ready(&mut page), "{used}");
+        assert_eq!((reads.get(), page.host.alive.get()), (1, 1), "{used}");
+        // Nothing of the instance is there to press or read.
+        assert!(!page.terminal_focused(), "{used}");
+        assert!(page.w.debug_bounds("shell-terminal").is_none());
+        assert!(!tree.contains("private-output"));
+        // It is open already.
+        assert!(!choose(&mut page), "{used}");
+        assert_eq!(reads.get(), 1, "{used}");
+        // The app goes on reading the instance.
+        page.show();
+        assert!(shows_ready(&mut page), "{used}");
+
+        let tree = page.click("ready-done");
+        assert!(!shows_ready(&mut page));
+        assert_eq!(page.page(), (Page::Instances, true));
+        assert_eq!(tabs(&tree), on(true));
+        assert_eq!(state(&tree), ["Shell open as root"]);
+        assert!(page.terminal_focused(), "{used}");
+        // The same shell, about which leaving still asks.
+        assert_eq!(page.host.opened.borrow().len(), 1);
+        assert_eq!((page.host.alive.get(), page.host.left.get()), (1, 0));
+        assert_eq!(asked(&page.click("back-to-instances")), used);
+    }
+}
+
+#[gpui_kit::test]
+fn quitting_over_an_unused_shell_asks_nothing(cx: &mut TestAppContext) {
+    let mut page = below(cx, false);
+    assert!(may_quit(&mut page));
+    assert!(!asked(&page.settle()));
+}
+
+#[gpui_kit::test]
+fn quitting_over_a_used_shell_asks_on_top(cx: &mut TestAppContext) {
+    let mut page = below(cx, true);
+    // So that it is clear where the focus returns to.
+    to_done(&mut page);
+    for keep in ["enter", "escape"] {
+        assert!(!may_quit(&mut page), "{keep}");
+        assert!(asked(&page.settle()), "{keep}");
+        assert!(shows_ready(&mut page), "{keep}");
+        let within = page.w.debug_bounds("ready").unwrap();
+        for answer in ["shell-keep", "shell-end"] {
+            let button = page.w.debug_bounds(answer).unwrap();
+            assert!(within.contains(&button.center()), "{answer}");
+        }
+        // The menu waits, and a second try does not ask twice.
+        assert!(!choose(&mut page), "{keep}");
+        assert!(!may_quit(&mut page), "{keep}");
+        assert!(!asked(&page.key(keep)), "{keep}");
+        assert_eq!(focused(&mut page), "Done", "{keep}");
+        assert_eq!(page.host.alive.get(), 1, "{keep}");
+    }
+    // With the pointer.
+    assert!(!may_quit(&mut page));
+    page.settle();
+    page.click("shell-keep");
+    assert!(shows_ready(&mut page));
+    assert_eq!(page.host.alive.get(), 1);
+    page.click("ready-done");
+    assert!(page.terminal_focused());
+
+    assert!(choose(&mut page));
+    assert!(!may_quit(&mut page));
+    page.settle();
+    page.click("shell-end");
+    assert_eq!(page.host.alive.get(), 0);
+}
+
+#[gpui_kit::test]
+fn the_question_over_the_page_goes_with_the_shell(cx: &mut TestAppContext) {
+    let mut page = below(cx, true);
+    assert!(!may_quit(&mut page));
+    assert!(asked(&page.settle()));
+    page.tell(ended(ShellEnd::Exited(Some(0))));
+    assert!(!asked(&page.settle()));
+    assert!(shows_ready(&mut page));
+    assert!(may_quit(&mut page));
+    let tree = page.click("ready-done");
+    assert_eq!(state(&tree), ["Shell ended"]);
+    assert!(page.terminal_focused());
+}
+
+#[gpui_kit::test]
+fn a_shell_can_end_below_the_page(cx: &mut TestAppContext) {
+    // Whether its last output is still there.
+    let ends = [
+        (ShellEnd::Exited(Some(0)), "Shell ended", true),
+        (ShellEnd::Stopped, "The instance stopped.", true),
+        (ShellEnd::Lost, "The connection was lost.", true),
+        (ShellEnd::Gone, "The instance no longer exists.", true),
+        (ShellEnd::Withdrawn, "No shell open", false),
+    ];
+    for used in [false, true] {
+        for (why, words, kept) in ends {
+            let at = format!("{why:?} {used}");
+            let mut page = below(cx, used);
+            // The page on top keeps the focus.
+            to_done(&mut page);
+            page.tell(ended(why));
+            assert!(shows_ready(&mut page), "{at}");
+            assert_eq!(page.host.alive.get(), usize::from(kept), "{at}");
+            let tree = page.key("enter");
+            assert!(!shows_ready(&mut page), "{at}: still on top");
+            assert_eq!(page.page(), (Page::Instances, true), "{at}");
+            assert!(said(&tree).contains(words), "{at}: {}", said(&tree));
+            if kept {
+                assert!(page.terminal_focused(), "{at}");
+            } else {
+                assert!(page.focused(|shell, _| shell.open.clone()), "{at}");
+            }
+        }
+    }
+}
+
+/// The other tab says it too, as it would without the page on top.
+#[gpui_kit::test]
+fn a_shell_can_end_behind_the_other_tab_and_the_page(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
+    page.click("tab-Processes");
+    assert!(choose(&mut page));
+    page.tell(ended(ShellEnd::Lost));
+    let tree = page.click("ready-done");
+    assert_eq!(tabs(&tree), on(false));
+    assert!(said(&tree).contains("The connection was lost."));
+}
+
+#[gpui_kit::test]
+fn a_shell_can_open_below_the_page(cx: &mut TestAppContext) {
+    for (news, words) in [
+        (OPEN, "Shell open as root"),
+        (ended(ShellEnd::Busy), "The shell did not open"),
+    ] {
+        let mut page = Fixture::terminal(cx);
+        page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
+        page.click("open-shell");
+        assert!(choose(&mut page));
+        page.tell(news);
+        assert!(shows_ready(&mut page));
+        to_done(&mut page);
+        let tree = page.key("enter");
+        assert_eq!(state(&tree), [words]);
+        if news == OPEN {
+            assert!(page.terminal_focused());
+        } else {
+            assert!(page.focused(|shell, _| shell.open.clone()));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn an_instance_can_go_below_the_page(cx: &mut TestAppContext) {
+    for used in [false, true] {
+        let mut page = below(cx, used);
+        page.roster.complete(Vec::new());
+        page.show();
+        page.tell(ended(ShellEnd::Gone));
+        assert!(shows_ready(&mut page), "{used}");
+        let tree = page.click("ready-done");
+        assert_eq!(page.page(), (Page::Instances, true), "{used}");
+        let words = "The instance no longer exists.";
+        assert!(said(&tree).contains(words), "{used}: {}", said(&tree));
+        assert!(page.terminal_focused(), "{used}");
+    }
+}
+
+#[gpui_kit::test]
+fn access_can_go_below_the_page(cx: &mut TestAppContext) {
+    for used in [false, true] {
+        let mut page = below(cx, used);
+        page.distrust();
+        assert!(shows_ready(&mut page), "{used}");
+        // Nothing is left to ask about.
+        assert_eq!(page.host.alive.get(), 0, "{used}");
+        assert!(may_quit(&mut page), "{used}");
+        let tree = page.click("ready-done");
+        assert_eq!(page.page(), (Page::Instances, false), "{used}");
+        assert!(on_page(&mut page, Page::Instances), "{used}");
+        assert!(said(&tree).contains("no longer trusts"), "{}", said(&tree));
+
+        // Macus does not let the app in at all.
+        let mut page = below(cx, used);
+        let update = Update {
+            observation: observe(Event::Denied),
+            detail: String::new(),
+            access: None,
+            instances: None,
+            opened: None,
+        };
+        page.act(|view, _, cx| view.receive(update, cx));
+        assert!(shows_ready(&mut page), "{used}");
+        assert_eq!(page.host.alive.get(), 0, "{used}");
+        let tree = page.click("ready-done");
+        assert!(!page.page().1, "{used}");
+        let which = page.page().0;
+        assert!(on_page(&mut page, which), "{used}: {which:?}");
+        assert!(said(&tree).contains("denied"), "{}", said(&tree));
+    }
+}
+
+/// The page does not know what is inside the terminal, such as its question
+/// about pasted lines.
+#[gpui_kit::test]
+fn focus_from_inside_the_terminal_is_not_lost_with_its_instance(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
+    let inside = page.w.update(|w, cx| {
+        let inside = cx.focus_handle();
+        w.focus(&inside, cx);
+        inside
+    });
+    page.act(|view, w, cx| view.connect_agent(w, cx));
+    page.distrust();
+    page.click("ready-done");
+    assert!(on_page(&mut page, Page::Instances));
+    drop(inside);
 }

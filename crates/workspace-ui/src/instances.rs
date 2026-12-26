@@ -80,6 +80,9 @@ impl TableDelegate for Rows {
     }
 }
 
+/// How to take the access of this app back.
+pub(super) const UNDO: &str = "To undo it later, find Macus.app with incus config trust list and remove its fingerprint with incus config trust remove.";
+
 /// What the page shows of a list on this connection. Without the gateway only
 /// last known rows are worth showing, and nothing is current.
 pub(super) fn known(connection: Connection, mut data: Instances) -> Option<Instances> {
@@ -249,7 +252,7 @@ impl List {
         handles
     }
 
-    fn can_connect(&self) -> bool {
+    pub(super) fn can_connect(&self) -> bool {
         self.data.as_ref().is_some_and(|data| {
             matches!(
                 data.state,
@@ -301,7 +304,7 @@ pub(super) fn notice(tone: Tone, icon: IconName, title: &'static str, body: &str
     }
 }
 
-fn describe(data: &Instances, p: Palette) -> Notice {
+pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
     let stale: Tone = p.stale.into();
     match data.state {
         InstanceState::NotConnected => notice(
@@ -480,9 +483,7 @@ impl Workspace {
                         })),
                 )
         });
-        let undo = (reachable && state == Some(InstanceState::NotConnected)).then_some(
-            "To undo it later, find Macus.app with incus config trust list and remove its fingerprint with incus config trust remove.",
-        );
+        let undo = (reachable && state == Some(InstanceState::NotConnected)).then_some(UNDO);
         div()
             .id("workspace-panel")
             .flex()
