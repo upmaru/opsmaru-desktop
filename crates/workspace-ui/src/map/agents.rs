@@ -1,0 +1,571 @@
+//! The Agents map: who may use this computer's instances, and which coding
+//! agents were found inside them. It says only what the app has been told.
+//! Nothing reports what an agent does, asks for or last used, so no line and
+//! no word here suggests it.
+use super::graph::{Badge, Graph, Item, ItemId, Line, Link, Note, Place, Tone};
+use crate::{instances, ready};
+use gpui_kit::assets::IconName;
+use jiff::tz::TimeZone;
+use observation::{
+    Agent, Connection, Health, INSTANCE_LIMIT, Instance, InstanceKey, InstanceState, Instances,
+    Masked, Opened, Outdated, ProcessKey, Reading, ReadingState,
+    pairing::{self, Access, Standing},
+    visible,
+};
+use std::collections::HashMap;
+
+/// What the app knows. Every part is what a page already has.
+#[derive(Clone, Debug)]
+pub struct Facts {
+    pub connection: Connection,
+    /// As last verified. None before the first answer.
+    pub health: Option<Health>,
+    /// The agents that can be connected, as the product last reported them.
+    /// Empty if nobody asked. Those without access are left out.
+    pub agents: Vec<(pairing::Agent, Standing)>,
+    pub instances: Option<Instances>,
+    /// The agents inside instances that were looked into. Without any, the map
+    /// ends at the instances. The product reads only the open instance, so
+    /// the map cannot say anything about the others.
+    pub found: Vec<Found>,
+}
+
+/// The coding agents in one instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub instance: InstanceKey,
+    /// False if this is from a reading that is not current.
+    pub current: bool,
+    pub agents: Vec<FoundAgent>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundAgent {
+    pub process: ProcessKey,
+    pub agent: Agent,
+    pub folder: Option<Masked>,
+}
+
+impl Found {
+    /// None without a reading.
+    pub fn of(opened: &Opened) -> Option<Self> {
+        let reading: &Reading = opened.reading.as_deref()?;
+        let agents = reading.agents().iter().map(|row| FoundAgent {
+            process: reading.rows()[row.row].process.key(),
+            agent: row.agent,
+            folder: row.folder.clone(),
+        });
+        Some(Self {
+            instance: opened.key.clone(),
+            current: opened.state == ReadingState::Live,
+            agents: agents.collect(),
+        })
+    }
+}
+
+const OPEN: &str = "Open instance";
+const OPEN_PROJECT: &str = "Open project";
+/// A project shows this many instances, then how many more there are.
+const SHOWN: usize = 100;
+const CANNOT_TELL: &str = "The app cannot tell whether it is working or waiting.";
+
+impl Facts {
+    pub(super) fn graph(&self) -> Graph {
+        let mut graph = Graph::default();
+        let known = self
+            .instances
+            .clone()
+            .and_then(|data| instances::known(self.connection, data));
+        graph.note = self.note(known.as_ref());
+        let shown = known.filter(|data| {
+            matches!(
+                data.state,
+                InstanceState::Current | InstanceState::NotCurrent(_)
+            )
+        });
+        let rows: &[_] = shown.as_ref().map_or(&[], |data| &data.rows);
+        let current = matches!(&shown, Some(data) if data.state == InstanceState::Current);
+
+        let mut projects: Vec<(&str, Vec<&Instance>)> = vec![];
+        let mut index = HashMap::new();
+        for row in rows {
+            let at = *index.entry(row.project.as_str()).or_insert_with(|| {
+                projects.push((&row.project, vec![]));
+                projects.len() - 1
+            });
+            projects[at].1.push(row);
+        }
+
+        let host = self.host(shown.as_ref().map(|_| (rows.len(), projects.len())));
+        let host_name = host.name.clone();
+        for (agent, standing) in &self.agents {
+            if let Some((item, link)) = self.agent(*agent, *standing, &host_name) {
+                graph.items.push(item);
+                graph.links.push(link);
+            }
+        }
+        graph.items.push(host);
+        let found: HashMap<_, _> = self.found.iter().map(|f| (&f.instance, f)).collect();
+        let (mut members, mut inside) = (vec![], vec![]);
+        for (project, instances) in projects {
+            let (item, link) = group(project, &instances, current, &host_name);
+            let name = item.name.clone();
+            graph.items.push(item);
+            graph.links.push(link);
+            for instance in instances.iter().take(SHOWN) {
+                let making = shown.as_ref().is_some_and(|data| data.is_making(instance));
+                let looked = found.get(&instance.key()).copied();
+                let (item, link) = member(instance, &name, making, current, looked);
+                for agent in looked.iter().flat_map(|found| &found.agents) {
+                    let live = current && looked.is_some_and(|found| found.current);
+                    inside.push(coding_agent(agent, instance, &item.name, live));
+                }
+                members.push((item, link));
+            }
+            if let Some(rest) = instances.len().checked_sub(SHOWN).filter(|n| *n > 0) {
+                members.push(more(project, &name, rest, current));
+            }
+        }
+        for (item, link) in members.into_iter().chain(inside) {
+            graph.items.push(item);
+            graph.links.push(link);
+        }
+        graph
+    }
+
+    /// `counts` are the instances and projects on the map, if there is a list.
+    fn host(&self, counts: Option<(usize, usize)>) -> Item {
+        let (name, icon) = if cfg!(target_os = "macos") {
+            ("This Mac", IconName::Laptop)
+        } else {
+            ("This device", IconName::Monitor)
+        };
+        let live = self.connection == Connection::Live;
+        let (tone, state_icon, word) = match (self.connection, self.health) {
+            (Connection::Live, Some(Health::Ready)) => (Tone::Good, IconName::Check, "Ready"),
+            (Connection::Live, Some(Health::Starting)) => (Tone::Live, IconName::Info, "Starting"),
+            (Connection::Live, Some(Health::Stopped)) => (Tone::Quiet, IconName::Info, "Stopped"),
+            (Connection::Live, Some(Health::Failed)) => (Tone::Bad, IconName::CircleX, "Failed"),
+            (Connection::Live, None) => (Tone::Quiet, IconName::Info, "Connected"),
+            (Connection::Connecting, _) => (Tone::Live, IconName::Info, "Connecting"),
+            (Connection::Stale, _) => (Tone::Warn, IconName::ClockAlert, "Connection lost"),
+            (Connection::Missing | Connection::Unsupported, _) => (
+                Tone::Quiet,
+                IconName::Info,
+                crate::diagnostic(self.connection).0,
+            ),
+            _ => (
+                Tone::Bad,
+                IconName::CircleX,
+                crate::diagnostic(self.connection).0,
+            ),
+        };
+        let wrong = matches!(tone, Tone::Warn | Tone::Bad);
+        let mut detail = match live {
+            true => String::new(),
+            false => crate::diagnostic(self.connection).1.to_owned(),
+        };
+        if let Some((instances, projects)) = counts {
+            let has = if live { "Has" } else { "Had" };
+            let of = count(instances, "instance");
+            let sentence = match instances {
+                0 => format!("{has} no instances."),
+                _ => format!("{has} {of} in {}.", count(projects, "project")),
+            };
+            detail = format!("{detail} {sentence}").trim().to_owned();
+        }
+        if detail.is_empty() {
+            detail = "The service on this computer answers.".into();
+        }
+        Item {
+            id: ItemId::Host,
+            place: Place::Host,
+            kind: "computer",
+            of: String::new(),
+            icon: if wrong { state_icon } else { icon },
+            tone: if wrong { tone } else { Tone::Quiet },
+            dashed: wrong,
+            old: false,
+            name: name.into(),
+            line: word.into(),
+            badge: badge(tone, state_icon, word),
+            detail,
+            action: "Open settings",
+        }
+    }
+
+    fn agent(&self, agent: pairing::Agent, standing: Standing, host: &str) -> Option<(Item, Link)> {
+        let name = ready::agent_name(agent);
+        let line = match standing {
+            Standing::NoAccess | Standing::Ended => return None,
+            Standing::HasAccess { .. } => match self.connection {
+                Connection::Live => Line::Allowed,
+                _ => Line::LastKnown,
+            },
+            Standing::Elsewhere(_) => Line::NotWorking,
+        };
+        let word = ready::standing(standing);
+        let mut detail = match standing {
+            Standing::HasAccess {
+                access, expires, ..
+            } => {
+                let may = match access {
+                    Access::LookOnly => "It can look at every instance and change nothing.",
+                    Access::Changes => {
+                        "It can create, change and stop every instance and run commands in them."
+                    }
+                };
+                match ready::day(expires, TimeZone::system()) {
+                    Some(day) => format!("{may} Access ends {day}."),
+                    None => may.into(),
+                }
+            }
+            _ => "It has no token that works.".into(),
+        };
+        if let Standing::HasAccess {
+            earlier: Some(_), ..
+        }
+        | Standing::Elsewhere(_) = standing
+        {
+            detail.push_str(" An earlier token still works.");
+        }
+        let works = line != Line::NotWorking;
+        let old = line == Line::LastKnown;
+        let (tone, icon) = match line {
+            Line::Allowed => (Tone::Good, IconName::Check),
+            Line::NotWorking => (Tone::Bad, IconName::CircleX),
+            _ => (Tone::Warn, IconName::ClockAlert),
+        };
+        let spoken = match line {
+            Line::Allowed => format!("{name} has access to the instances on {host}."),
+            Line::NotWorking => format!("{name} has no working access to {host}."),
+            _ => format!("{name} was last known to have access to {host}."),
+        };
+        let id = ItemId::Agent(agent);
+        let item = Item {
+            id: id.clone(),
+            place: Place::Source,
+            kind: "agent with access",
+            of: format!("on {host}"),
+            icon: if works && !old { IconName::Bot } else { icon },
+            tone: if works { Tone::Quiet } else { tone },
+            dashed: !works,
+            old,
+            name: name.into(),
+            line: if old { "Last known access" } else { word }.into(),
+            badge: badge(tone, icon, word),
+            detail,
+            action: "Manage access",
+        };
+        let link = Link {
+            from: id,
+            to: ItemId::Host,
+            line,
+            spoken,
+        };
+        Some((item, link))
+    }
+
+    /// Why the instances are not there, or not current.
+    fn note(&self, known: Option<&Instances>) -> Option<Note> {
+        use InstanceState::*;
+        let note = |tone, icon, text: &str| {
+            Some(Note {
+                tone,
+                icon,
+                text: text.into(),
+            })
+        };
+        let Some(data) = known else {
+            // The computer itself says what is wrong.
+            return match self.connection {
+                Connection::Live => note(Tone::Quiet, IconName::Info, "No list of instances"),
+                _ => None,
+            };
+        };
+        match data.state {
+            NotConnected | Removed => note(
+                Tone::Quiet,
+                IconName::Info,
+                "Connect to workloads to see instances",
+            ),
+            Failed(_) => note(
+                Tone::Bad,
+                IconName::CircleX,
+                "This app could not get access to instances",
+            ),
+            Connecting | Waiting => note(
+                Tone::Live,
+                IconName::Info,
+                "Waiting for the list of instances",
+            ),
+            Current if data.rows.is_empty() => {
+                note(Tone::Quiet, IconName::Info, "No instances yet")
+            }
+            Current if data.more => note(
+                Tone::Quiet,
+                IconName::Info,
+                &format!("Only the first {INSTANCE_LIMIT} instances are here"),
+            ),
+            Current => None,
+            NotCurrent(why) => note(
+                Tone::Warn,
+                IconName::ClockAlert,
+                match why {
+                    Outdated::Closed => "Last known. Incus is closed to clients",
+                    Outdated::Unavailable => "Last known. Macus cannot read the instances",
+                    Outdated::Interrupted => "Last known. The connection was lost",
+                    Outdated::Incompatible => "Last known. The app cannot read the new list",
+                    Outdated::TooLarge => "Last known. The new list is too large",
+                },
+            ),
+        }
+    }
+}
+
+fn badge(tone: Tone, icon: IconName, text: impl Into<String>) -> Badge {
+    Badge {
+        tone,
+        icon,
+        text: text.into(),
+    }
+}
+
+/// Text that someone else wrote.
+fn shown(text: &str) -> String {
+    match visible(text) {
+        text if text.trim().is_empty() => "Unnamed".into(),
+        text => text,
+    }
+}
+
+fn count(n: usize, what: &str) -> String {
+    match n {
+        1 => format!("1 {what}"),
+        n => format!("{n} {what}s"),
+    }
+}
+
+fn group(name: &str, instances: &[&Instance], current: bool, host: &str) -> (Item, Link) {
+    let id = ItemId::Project(name.to_owned());
+    let name = shown(name);
+    let total = count(instances.len(), "instance");
+    let running = instances.iter().filter(|i| i.status == "Running").count();
+    let detail = match (running, current) {
+        (0, true) => format!("Has {total}. None is running."),
+        (n, true) => format!("Has {total}, {n} running."),
+        (0, false) => format!("Had {total}. None was running."),
+        (n, false) => format!("Had {total}, {n} running."),
+    };
+    let badge = match current {
+        true => badge(Tone::Quiet, IconName::Folder, "Project"),
+        false => badge(Tone::Warn, IconName::ClockAlert, "Last known"),
+    };
+    let link = Link {
+        from: ItemId::Host,
+        to: id.clone(),
+        line: known(current),
+        spoken: format!("{host} contains the project {name}."),
+    };
+    let item = Item {
+        id,
+        place: Place::Group,
+        kind: "project",
+        of: format!("on {host}"),
+        icon: icon(IconName::Folder, current),
+        tone: Tone::Quiet,
+        dashed: false,
+        old: !current,
+        name,
+        line: match current {
+            true => total,
+            false => aged(&instances.len().to_string(), false),
+        },
+        badge,
+        detail,
+        action: OPEN_PROJECT,
+    };
+    (item, link)
+}
+
+/// The instances that have no card.
+fn more(project: &str, name: &str, rest: usize, current: bool) -> (Item, Link) {
+    let id = ItemId::More(project.to_owned());
+    let link = Link {
+        from: ItemId::Project(project.to_owned()),
+        to: id.clone(),
+        line: known(current),
+        spoken: format!("{name} contains {rest} more."),
+    };
+    let item = Item {
+        id,
+        place: Place::Member(link.from.clone()),
+        kind: "instances",
+        of: format!("in {name}"),
+        icon: icon(IconName::Boxes, current),
+        tone: Tone::Quiet,
+        dashed: false,
+        old: !current,
+        name: format!("{rest} more"),
+        line: format!("In {name}"),
+        badge: badge(Tone::Quiet, IconName::Boxes, "Not shown"),
+        detail: format!("The map shows the first {SHOWN} instances of {name}."),
+        action: OPEN_PROJECT,
+    };
+    (item, link)
+}
+
+fn icon(icon: IconName, current: bool) -> IconName {
+    match current {
+        true => icon,
+        false => IconName::ClockAlert,
+    }
+}
+
+fn aged(line: &str, current: bool) -> String {
+    match current {
+        true => line.to_owned(),
+        false => format!("Last known: {line}"),
+    }
+}
+
+fn known(current: bool) -> Line {
+    if current {
+        Line::Contains
+    } else {
+        Line::LastKnown
+    }
+}
+
+fn member(
+    instance: &Instance,
+    project: &str,
+    making: bool,
+    current: bool,
+    found: Option<&Found>,
+) -> (Item, Link) {
+    let id = ItemId::Instance(instance.key());
+    let name = shown(&instance.name);
+    let failed = instance.status == "Error";
+    let status = match visible(&instance.status) {
+        _ if making => "Being created".into(),
+        text if text.trim().is_empty() => "Status not known".into(),
+        text => text,
+    };
+    let (tone, state) = match status.as_str() {
+        _ if making => (Tone::Live, IconName::Info),
+        _ if failed => (Tone::Bad, IconName::CircleX),
+        _ if !current => (Tone::Warn, IconName::ClockAlert),
+        "Running" => (Tone::Good, IconName::Check),
+        _ => (Tone::Quiet, IconName::Info),
+    };
+    let line = aged(&status, current);
+    let kind = match instance.kind.as_str() {
+        "container" => "Container".to_owned(),
+        "virtual-machine" => "Virtual machine".to_owned(),
+        other => shown(other),
+    };
+    let mut detail = format!("{kind} in {project}");
+    if let Some(image) = instance.image.as_deref().map(visible)
+        && !image.trim().is_empty()
+    {
+        detail.push_str(&format!(", from {image}"));
+    }
+    detail.push('.');
+    match found {
+        Some(found) => {
+            let agents = match found.agents.len() {
+                0 => "no known agents".into(),
+                n => count(n, "agent"),
+            };
+            let was = if current && found.current {
+                "has"
+            } else {
+                "had"
+            };
+            detail.push_str(&format!(" It {was} {agents} inside."));
+        }
+        None if current && status == "Running" => {
+            detail.push_str(" Open it to look for agents inside.");
+        }
+        None => {}
+    }
+    let link = Link {
+        from: ItemId::Project(instance.project.clone()),
+        to: id.clone(),
+        line: if making { Line::Making } else { known(current) },
+        spoken: format!("{project} contains {name}."),
+    };
+    let item = Item {
+        id,
+        place: Place::Member(link.from.clone()),
+        kind: "instance",
+        of: format!("in {project}"),
+        icon: match failed || making {
+            true => state.clone(),
+            false => icon(IconName::Box, current),
+        },
+        tone: if failed || making { tone } else { Tone::Quiet },
+        dashed: failed,
+        old: !current,
+        name,
+        badge: badge(tone, state, line.clone()),
+        line,
+        detail,
+        action: OPEN,
+    };
+    (item, link)
+}
+
+fn coding_agent(
+    found: &FoundAgent,
+    instance: &Instance,
+    inside: &str,
+    current: bool,
+) -> (Item, Link) {
+    let key = instance.key();
+    let id = ItemId::Found(key.clone(), found.process);
+    let name = found.agent.name();
+    // The spoken form has words in place of what is masked.
+    let folder = found.folder.as_ref().map(Masked::spoken);
+    let folder = folder.filter(|folder| !folder.trim().is_empty());
+    // The end of a folder names the project.
+    let last = folder.map(|folder| {
+        let text = folder.trim_end_matches('/');
+        text.rsplit('/').next().unwrap_or(text).to_owned()
+    });
+    let line = match last {
+        Some(last) if !last.is_empty() => format!("In {last}"),
+        _ => "Folder not known".into(),
+    };
+    let place = match folder {
+        Some(folder) => format!("In {inside}, in {folder}."),
+        None => format!("In {inside}."),
+    };
+    let badge = match current {
+        true => badge(Tone::Quiet, IconName::Bot, "Found"),
+        false => badge(Tone::Warn, IconName::ClockAlert, "Last known"),
+    };
+    let item = Item {
+        id: id.clone(),
+        place: Place::Inside(ItemId::Instance(key.clone())),
+        kind: "agent",
+        of: format!("in {inside}"),
+        icon: icon(IconName::Bot, current),
+        tone: Tone::Quiet,
+        dashed: false,
+        old: !current,
+        name: name.into(),
+        line,
+        badge,
+        detail: format!("{place} Found by program name. {CANNOT_TELL}"),
+        action: OPEN,
+    };
+    let link = Link {
+        from: ItemId::Instance(key),
+        to: id,
+        line: known(current),
+        spoken: format!("{inside} contains {name}."),
+    };
+    (item, link)
+}

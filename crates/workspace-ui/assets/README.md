@@ -34,6 +34,7 @@ The icons are Lucide 1.43.0 SVGs bundled with the `gpui-kit-assets` 1.0.0 crate,
 | Icon | Use |
 | --- | --- |
 | `boxes` | Instances |
+| `box` | Instance on the map |
 | `rotate-ccw-clock` | Access history |
 | `laptop` / `monitor` | This Mac / this Linux device |
 | `clock-alert` | Stale connection |

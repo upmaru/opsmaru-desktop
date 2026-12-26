@@ -27,6 +27,8 @@ macro_rules! extra {
 extra!(
     // Instances
     Boxes,
+    // One instance on the map
+    Box,
     // Access history
     RotateCcwClock,
     // This Mac / this Linux device

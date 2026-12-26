@@ -10,6 +10,7 @@ mod history;
 mod installation;
 mod instance;
 mod instances;
+pub mod map;
 mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;

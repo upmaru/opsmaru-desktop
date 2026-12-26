@@ -10,7 +10,7 @@ pub(super) const LOOK_ONLY: &str = "While this is off, the agent can look at eve
 pub(super) const REQUEST: &str = "List my Macus instances";
 pub(super) const NO_COMMAND: &str = "The path of Macus or of its folder has characters that cannot be shown, so there is no command to copy.";
 
-pub(super) fn tab(agent: Agent) -> &'static str {
+pub(crate) fn tab(agent: Agent) -> &'static str {
     match agent {
         Agent::ClaudeCode => "Claude Code",
         Agent::Codex => "Codex",
@@ -49,7 +49,7 @@ pub(super) fn paste(agent: Agent) -> &'static str {
 }
 
 /// The standing in a few words.
-pub(super) fn title(standing: Standing) -> &'static str {
+pub(crate) fn title(standing: Standing) -> &'static str {
     match standing {
         Standing::NoAccess => "No access yet",
         Standing::HasAccess {
@@ -168,7 +168,7 @@ pub(super) fn news(agent: Agent, news: News) -> String {
     }
 }
 
-pub(super) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
+pub(crate) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
     let at = jiff::Timestamp::try_from(at).ok()?;
     let at = at.to_zoned_datetime(zone);
     Some(at.strftime("%-d %B %Y").to_string())

@@ -8,6 +8,12 @@
       "source": "assets/icons/activity.svg",
       "use": "Now"
     },
+    "icons/box.svg": {
+      "license": "ISC",
+      "sha256": "511862693d914d2bf1947c9ccc513595f2a256541f5dd4f6f9ac8383cd41ac4f",
+      "source": "assets/icons/box.svg",
+      "use": "Instance on the map"
+    },
     "icons/boxes.svg": {
       "license": "ISC",
       "sha256": "7e301f6c38337389f5a96675d14cb9d8ef8a613329e99c3dfcf7c635bdd1faae",
