@@ -166,7 +166,7 @@ impl<'a> Fixture<'a> {
     fn focus_list(&mut self) {
         let view = &self.view;
         self.w.update(|w, cx| {
-            let handle = view.read(cx).instances.focus_handles(cx)[0].clone();
+            let handle = view.read(cx).projects.read(cx).instances.focus_handles(cx)[0].clone();
             w.focus(&handle, cx)
         });
         tree(self.w);
@@ -175,7 +175,7 @@ impl<'a> Fixture<'a> {
     pub(super) fn opened<T>(&mut self, f: impl FnOnce(&Open, &Window, &App) -> T) -> Option<T> {
         let view = &self.view;
         self.w.update(|w, cx| {
-            let open = view.read(cx).instances.opened.as_ref()?;
+            let open = view.read(cx).projects.read(cx).instances.opened.as_ref()?;
             Some(f(open, w, cx))
         })
     }
@@ -205,7 +205,7 @@ impl<'a> Fixture<'a> {
     pub(super) fn on_list(&mut self) -> bool {
         let view = &self.view;
         self.w.update(|w, cx| {
-            let list = &view.read(cx).instances;
+            let list = &view.read(cx).projects.read(cx).instances;
             list.shows_rows() && list.focus_handles(cx)[0].is_focused(w)
         })
     }
@@ -378,7 +378,7 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     for press in ["enter", "space"] {
         let view = page.view.clone();
         page.w.update(|w, cx| {
-            let handles = view.read(cx).instances.focus_handles(cx);
+            let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);
             w.focus(&handles[1], cx)
         });
         tree(page.w);

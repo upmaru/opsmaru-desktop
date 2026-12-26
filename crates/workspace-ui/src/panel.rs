@@ -225,7 +225,7 @@ impl Workspace {
     /// The title and context of the open page, on the page's own surface. It
     /// stays outside the scrolled content, and `Desktop` places the appearance
     /// selector in the space kept at its right.
-    pub(super) fn header(&self, status: &Status, p: Palette) -> gpui_kit::AnyElement {
+    pub(super) fn header(&self, status: &Status, p: Palette, cx: &App) -> gpui_kit::AnyElement {
         // Now shows its heading with its content, which has the full width.
         if self.page == Page::Now {
             return div()
@@ -234,7 +234,7 @@ impl Workspace {
                 .h(px(theme::HEADER))
                 .into_any_element();
         }
-        let title = self.title();
+        let title = self.title(cx);
         let selector = if self.embedded {
             0.
         } else {
@@ -474,3 +474,7 @@ impl Workspace {
         .children(self.installation_section(p, cx))
     }
 }
+
+#[cfg(test)]
+#[path = "panel_tests.rs"]
+mod tests;

@@ -268,7 +268,8 @@ impl Stage {
     }
 }
 
-const SIZES: [(u32, u32); 2] = [(800, 540), (960, 640)];
+/// The smallest window, the default one, and the size of the approved design.
+const SIZES: [(u32, u32); 3] = [(800, 540), (960, 640), (1280, 820)];
 
 /// Open an instance as the owner does, by keyboard, and show each scene. The
 /// container and the virtual machine also show the details of a process.
@@ -867,7 +868,7 @@ fn after_setup(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
 /// Now in every situation, also in a narrow tile. The last keys show what does
 /// not fit there at first.
 fn now(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
-    for (width, height) in [SIZES[0], SIZES[1], (480, 320)] {
+    for (width, height) in SIZES.into_iter().chain([(480, 320)]) {
         for (name, scenario) in omacus::SCENARIOS {
             let first = omacus::sample(scenario);
             let mut stage = Stage::open(text.clone(), (width, height), first, None);

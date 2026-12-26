@@ -148,7 +148,7 @@ struct Device {
 impl Workspace {
     fn device(&self, status: &panel::Status, p: Palette) -> Device {
         if self.observation.product() == Product::Omacus {
-            let situation = now::Situation::of(&self.observation);
+            let situation = omacus::Situation::of(&self.observation);
             let (tone, state_icon) = situation.look(p);
             let (name, state) = ("This computer", situation.word());
             return Device {

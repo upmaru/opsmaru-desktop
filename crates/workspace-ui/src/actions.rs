@@ -12,12 +12,13 @@ use gpui_kit::{
         dialog::{AlertDialog, DialogFooter, DialogId},
     },
 };
-use instances::text;
 use observation::{
     Action, Actions, AskState, Blocked, Instance, InstanceKey, InstanceRows, InstanceState,
     Message, Outcome, Run, Subject, Withheld, offered, visible,
 };
 use panel::Tone;
+use parts::text;
+use project::Projects;
 use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 
 const STARTED: &str = "Started in the summary shows when it last started.";
@@ -170,7 +171,7 @@ fn withheld(why: Withheld) -> String {
         }
         Withheld::UnknownKind => "This app does not know this type of instance.",
         Withheld::NotCurrent(Some(why)) => {
-            return format!("Not available. {}", instances::reason(why));
+            return format!("Not available. {}", access::reason(why));
         }
         Withheld::NotCurrent(None) => "Not available until the list is current.",
         Withheld::Paused => "The instance is paused. Use incus resume first.",
@@ -414,7 +415,7 @@ fn result(run: &Run, with_project: bool, status: Option<&str>, p: Palette) -> Li
 }
 
 impl Board {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
         Self {
             control: None,
@@ -486,12 +487,12 @@ impl Board {
     }
 }
 
-impl Workspace {
+impl Projects {
     /// The open instance with the state of the list, unless it is gone.
     pub(super) fn opened_instance(&self) -> Option<(&Instance, InstanceState)> {
         let opened = self.instances.opened.as_ref().filter(|o| !o.is_gone())?;
         let list = self.instances.data.clone();
-        let list = list.and_then(|list| instances::known(self.observation.connection(), list));
+        let list = list.and_then(|list| access::known(self.connection, list));
         let state = list.map_or(InstanceState::Waiting, |list| list.state);
         Some((opened.listed(), state))
     }
@@ -564,34 +565,15 @@ impl Workspace {
             .as_ref()
             .map(|open| open.key().clone());
         let list = self.instances.data.as_ref();
-        let live = self.observation.connection() == Connection::Live;
+        let live = self.connection == Connection::Live;
         let list = list.filter(|list| live && list.state == InstanceState::Current);
         let rows = list.map(|list| &list.rows);
         let line = key.and_then(|key| self.action_line(Some(&key), rows, cx));
         (buttons, line)
     }
 
-    /// Offer to start, stop and restart an instance. `ask` reads it for a
-    /// confirmation and returns the number of that. `confirm` runs once, when
-    /// the owner confirms. `dismiss` runs when they do not. Without this call
-    /// nothing can be changed.
-    pub fn offer_actions(
-        &mut self,
-        ask: impl Fn(InstanceKey, Action) -> u64 + 'static,
-        confirm: impl Fn(u64) + 'static,
-        dismiss: impl Fn() + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self.board.control = Some(Control {
-            ask: Rc::new(ask),
-            confirm: Rc::new(confirm),
-            dismiss: Rc::new(dismiss),
-        });
-        cx.notify();
-    }
-
     /// Show what the product says about the confirmation and the action.
-    pub fn receive_actions(
+    pub(super) fn receive_actions(
         &mut self,
         mut actions: Actions,
         window: &mut Window,
@@ -749,14 +731,13 @@ impl Workspace {
         let dialog = self.board.dialog.take()?;
         window.close_dialog_by_id(dialog.window, cx);
         // Kit gives focus back to the button. It may be gone by now.
-        let handles = self.page_handles(window, cx);
+        let handles = self.focus_handles(cx);
         if !handles.iter().any(|handle| handle.is_focused(window)) {
-            let target = match self.page {
-                Page::Instances => self.instances.fallback(cx),
-                _ => None,
-            };
-            let target = target.unwrap_or_else(|| self.focus(self.page).clone());
-            window.focus(&target, cx);
+            match self.instances.fallback(cx) {
+                Some(target) => window.focus(&target, cx),
+                // The page can have changed below the dialog.
+                None => cx.emit(project::Ask::Focus),
+            }
         }
         cx.notify();
         Some(dialog)
@@ -889,7 +870,7 @@ fn confirmation(
     id: u64,
     shown: &Shown,
     [cancel, accept]: &[FocusHandle; 2],
-    view: &Entity<Workspace>,
+    view: &Entity<Projects>,
 ) -> AlertDialog {
     let answer = |yes| {
         let view = view.clone();

@@ -3,7 +3,7 @@
 //! Nothing reports what an agent does, asks for or last used, so no line and
 //! no word here suggests it.
 use super::graph::{Badge, Graph, Item, ItemId, Line, Link, Note, Place, Tone};
-use crate::{instances, ready};
+use crate::{access, ready};
 use gpui_kit::assets::IconName;
 use jiff::tz::TimeZone;
 use observation::{
@@ -75,7 +75,7 @@ impl Facts {
         let known = self
             .instances
             .clone()
-            .and_then(|data| instances::known(self.connection, data));
+            .and_then(|data| access::known(self.connection, data));
         graph.note = self.note(known.as_ref());
         let shown = known.filter(|data| {
             matches!(

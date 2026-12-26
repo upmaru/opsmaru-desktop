@@ -445,9 +445,9 @@ fn when(at: SystemTime, now: &ZonedDateTime) -> String {
 }
 
 #[cfg(test)]
-#[path = "now_tests.rs"]
+#[path = "omacus_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "now_view_tests.rs"]
+#[path = "omacus_view_tests.rs"]
 mod view_tests;

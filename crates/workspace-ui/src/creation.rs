@@ -2,6 +2,7 @@
 //! it is and what became of it. The product reads, sends and follows. Nothing
 //! here reaches it except through [`Control`].
 use super::*;
+use access::known;
 use actions::{ELSEWHERE, Line, Speaker, sentences};
 use gpui_kit::{
     AnyElement, Subscription,
@@ -14,13 +15,14 @@ use gpui_kit::{
         radio::{Radio, RadioGroup},
     },
 };
-use instances::{known, text};
 use observation::{
     Creation, CreationOutcome, CreationStage, Creations, Facts, FormFacts, IMAGE_SERVER, Image,
     InstanceKind, InstanceName, InstanceState, Instances, NAME_LIMIT, NameProblem, Obstacle, Order,
     Unsent, visible,
 };
 use panel::Tone;
+use parts::text;
+use project::Projects;
 use std::rc::Rc;
 
 const CHECK: &str = "Check that this Mac is online and that Macus has free space.";
@@ -33,11 +35,11 @@ const KINDS: [InstanceKind; 2] = [InstanceKind::Container, InstanceKind::Machine
 /// How the page reaches the product.
 pub(super) struct Control {
     /// Read what the form has to show, and return the number of the form.
-    open: Rc<dyn Fn() -> u64>,
-    check: Rc<dyn Fn()>,
-    close: Rc<dyn Fn()>,
+    pub(super) open: Rc<dyn Fn() -> u64>,
+    pub(super) check: Rc<dyn Fn()>,
+    pub(super) close: Rc<dyn Fn()>,
     /// Send this with the ticket of the form.
-    create: Rc<dyn Fn(u64, Order)>,
+    pub(super) create: Rc<dyn Fn(u64, Order)>,
 }
 
 /// What the owner chooses. It goes when they leave the form.
@@ -389,7 +391,7 @@ impl Form {
 }
 
 impl Board {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
         Self {
             control: None,
@@ -481,31 +483,9 @@ impl Board {
     }
 }
 
-impl Workspace {
-    /// Offer to create an instance. `open` reads what the form has to show
-    /// and returns the number of the form. `check` reads it again. `close`
-    /// runs when the owner leaves the form. `create` runs once, when the
-    /// owner chooses **Create and start**, with the ticket of the form.
-    /// Without this call nothing can be created.
-    pub fn offer_creation(
-        &mut self,
-        open: impl Fn() -> u64 + 'static,
-        check: impl Fn() + 'static,
-        close: impl Fn() + 'static,
-        create: impl Fn(u64, Order) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self.creation.control = Some(Control {
-            open: Rc::new(open),
-            check: Rc::new(check),
-            close: Rc::new(close),
-            create: Rc::new(create),
-        });
-        cx.notify();
-    }
-
+impl Projects {
     /// Show what the product says about the form and the creation.
-    pub fn receive_creations(
+    pub(super) fn receive_creations(
         &mut self,
         mut state: Creations,
         window: &mut Window,
@@ -551,7 +531,7 @@ impl Workspace {
     fn focus_list(&self, window: &mut Window, cx: &mut Context<Self>) {
         let target = match self.can_create() {
             true => &self.creation.create,
-            false => self.focus(self.page),
+            false => &self.entry,
         };
         window.focus(target, cx);
     }
@@ -559,7 +539,7 @@ impl Workspace {
     /// The list as the page may show it.
     fn creation_list(&self) -> Instances {
         let list = self.instances.data.clone();
-        let list = list.and_then(|list| known(self.observation.connection(), list));
+        let list = list.and_then(|list| known(self.connection, list));
         list.unwrap_or(Instances {
             state: InstanceState::Waiting,
             rows: Default::default(),

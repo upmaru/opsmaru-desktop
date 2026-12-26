@@ -1,20 +1,20 @@
 //! The Instances page. The product supplies the list, the connect request and
 //! the reading of an open instance. Only `actions` can change an instance.
 use super::*;
+use access::{UNDO, describe, known};
 use gpui_kit::{
     Focusable, SharedString, Subscription,
-    assets::IconName,
     component::{
-        Disableable, FocusableExt, Icon, Sizable,
+        Disableable, FocusableExt, Sizable,
         button::{Button, ButtonVariants},
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
 use observation::{
-    ConnectFailure, INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState, Instances,
-    Outdated, visible,
+    INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState, Instances, visible,
 };
-use panel::Tone;
+use parts::{Notice, heading, notice, text};
+use project::Projects;
 use std::{rc::Rc, sync::Arc};
 
 const COLUMNS: [(&str, f32); 5] = [
@@ -80,23 +80,6 @@ impl TableDelegate for Rows {
     }
 }
 
-/// How to take the access of this app back.
-pub(super) const UNDO: &str = "To undo it later, find Macus.app with incus config trust list and remove its fingerprint with incus config trust remove.";
-
-/// What the page shows of a list on this connection. Without the gateway only
-/// last known rows are worth showing, and nothing is current.
-pub(super) fn known(connection: Connection, mut data: Instances) -> Option<Instances> {
-    match (connection, data.state) {
-        (Connection::Live, _) | (Connection::Stale, InstanceState::NotCurrent(_)) => Some(data),
-        // The runtime reports an outage before the list does.
-        (Connection::Stale, InstanceState::Current) => {
-            data.state = InstanceState::NotCurrent(Outdated::Interrupted);
-            Some(data)
-        }
-        _ => None,
-    }
-}
-
 /// What the product does when the owner asks.
 #[derive(Clone)]
 pub(super) struct Actions {
@@ -120,7 +103,7 @@ pub(super) struct List {
 }
 
 impl List {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         Self {
             actions: None,
             data: None,
@@ -161,7 +144,7 @@ impl List {
         Some(opened)
     }
 
-    pub(super) fn come_back(&mut self, from: &instance::Open, cx: &mut Context<Workspace>) {
+    pub(super) fn come_back(&mut self, from: &instance::Open, cx: &mut Context<Projects>) {
         // A new instance can have the name of one that is gone.
         let same = (!from.is_gone()).then(|| from.key().clone());
         if same.is_none()
@@ -189,7 +172,7 @@ impl List {
         &mut self,
         list: Option<InstanceState>,
         opened: Option<observation::Opened>,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) {
         if let Some(open) = &mut self.opened
             && !open.follow(list, opened, cx)
@@ -198,7 +181,7 @@ impl List {
         }
     }
 
-    pub(super) fn update(&mut self, data: Option<Instances>, cx: &mut Context<Workspace>) {
+    pub(super) fn update(&mut self, data: Option<Instances>, cx: &mut Context<Projects>) {
         self.data = data;
         let rows = match &self.data {
             Some(data)
@@ -279,134 +262,29 @@ fn publish(state: &mut TableState<Rows>, rows: InstanceRows, cx: &mut Context<Ta
     cx.notify();
 }
 
-/// A state in words. The icon and color repeat it.
-pub(super) struct Notice {
-    tone: Tone,
-    icon: IconName,
-    title: &'static str,
-    pub(super) body: String,
-}
-
-impl Notice {
-    /// For the live region.
-    pub(super) fn words(&self) -> String {
-        format!("{}. {}", self.title, self.body).trim().to_owned()
-    }
-}
-
-pub(super) fn notice(tone: Tone, icon: IconName, title: &'static str, body: &str) -> Notice {
-    let body = body.to_owned();
-    Notice {
-        tone,
-        icon,
-        title,
-        body,
-    }
-}
-
-pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
-    let stale: Tone = p.stale.into();
-    match data.state {
-        InstanceState::NotConnected => notice(
-            Tone::neutral(p),
-            IconName::Info,
-            "Not connected to workloads",
-            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, to create one, and to start, stop or restart one when you confirm.",
-        ),
-        InstanceState::Connecting => notice(
-            p.live.into(),
-            IconName::Info,
-            "Connecting to workloads",
-            "Asking Macus to trust this app.",
-        ),
-        InstanceState::Failed(why) => notice(
-            p.denied.into(),
-            IconName::CircleX,
-            "Could not connect to workloads",
-            failure(why),
-        ),
-        InstanceState::Removed => notice(
-            p.denied.into(),
-            IconName::CircleX,
-            "Access to workloads was removed",
-            "Macus no longer trusts this app, so it cannot list instances. The other pages still work.",
-        ),
-        InstanceState::Waiting => notice(
-            p.live.into(),
-            IconName::Info,
-            "Waiting for the first list",
-            "Macus has not sent the instances yet.",
-        ),
-        InstanceState::Current if data.rows.is_empty() => notice(
-            p.current.into(),
-            IconName::CircleCheck,
-            "No instances",
-            "There are no instances yet.",
-        ),
-        InstanceState::Current => notice(p.current.into(), IconName::CircleCheck, "Live list", ""),
-        InstanceState::NotCurrent(why) if data.rows.is_empty() => {
-            notice(stale, IconName::ClockAlert, "No current list", reason(why))
-        }
-        InstanceState::NotCurrent(why) => {
-            notice(stale, IconName::ClockAlert, "Last known list", reason(why))
-        }
-    }
-}
-
-pub(super) fn reason(why: Outdated) -> &'static str {
-    match why {
-        Outdated::Closed => "Incus is closed to clients, for example during an upgrade.",
-        Outdated::Unavailable => "Macus cannot read the instances right now.",
-        Outdated::Interrupted => "The live list was interrupted.",
-        Outdated::TooLarge => "The list is larger than this app can read.",
-        Outdated::Incompatible => {
-            "This app cannot read the list Macus sent. Check the installed versions."
-        }
-    }
-}
-
-fn failure(why: ConnectFailure) -> &'static str {
-    match why {
-        ConnectFailure::NotPackaged => {
-            "Connecting needs the packaged Macus app. Open Macus from Applications and connect again."
-        }
-        ConnectFailure::HelperOutdated => {
-            "The macus command in this app is too old to connect it. Update Macus and connect again."
-        }
-        ConnectFailure::Identity => {
-            "This app's stored key or certificate cannot be used safely. It was not changed. Check the app-identity folder in Library/Application Support/Macus."
-        }
-        ConnectFailure::DockerOnly => {
-            "Macus already trusts this app's certificate, but for Docker only. Remove it with incus config trust remove, then connect again."
-        }
-        ConnectFailure::Refused => {
-            "Macus did not accept this app. Check that Macus is running, then connect again."
-        }
-    }
-}
-
-impl Workspace {
+impl Projects {
     /// The page for the current state, and what the live region says. Rows
     /// that change are never announced.
     pub(super) fn instances_panel(
         &mut self,
-        status: &panel::Status,
+        facts: project::Facts,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (gpui_kit::AnyElement, String) {
-        if let Some(view) = self.instance_view(status, window, cx) {
+        let status = facts.status;
+        if let Some(view) = self.instance_view(status, facts.clock, window, cx) {
             return view;
         }
         if let Some(view) = self.creation_view(window, cx) {
             return view;
         }
         let p = palette(cx);
-        let connection = self.observation.connection();
+        let connection = self.connection;
         let data = self.instances.data.clone();
         let data = data.and_then(|data| known(connection, data));
         let gone = data.is_none() && connection != Connection::Live;
         let notice = if gone {
-            let body = format!("{} {}", status.message, self.detail);
+            let body = format!("{} {}", status.message, facts.detail);
             notice(status.tone, status.icon, status.connection, body.trim())
         } else {
             let Some(data) = &data else {
@@ -480,14 +358,7 @@ impl Workspace {
                         .track_focus(&self.instances.connect_focus)
                         // A filled button has no border for Kit's ring to color.
                         .focus_ring(false)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.instances.can_connect()
-                                && let Some(actions) = this.instances.actions.clone()
-                            {
-                                (actions.connect)();
-                                cx.notify();
-                            }
-                        })),
+                        .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
                 )
         });
         let undo = (reachable && state == Some(InstanceState::NotConnected)).then_some(UNDO);
@@ -536,7 +407,7 @@ impl Workspace {
         let create = self.create_button(false, window, cx);
         let returning = self.instances.returning.take();
         // Going back put focus there. The owner may have moved it since.
-        let waited = self.focus(Page::Instances).is_focused(window);
+        let waited = self.entry.is_focused(window);
         let (table, _) = self.instances.table.get_or_insert_with(|| {
             let rows = data.rows.clone();
             let table = cx.new(|cx| {
@@ -666,38 +537,6 @@ impl Workspace {
             )
             .into_any_element()
     }
-}
-
-pub(super) fn heading(notice: &Notice) -> impl IntoElement + use<> {
-    div()
-        .id("instances-title")
-        .debug_selector(|| "instances-title".into())
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(notice.title)
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_2()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(theme::HEADING))
-        .child(
-            div()
-                .debug_selector(|| "instances-icon".into())
-                .child(Icon::new(notice.icon).text_color(rgb(notice.tone.text))),
-        )
-        .child(notice.title)
-}
-
-pub(super) fn text(id: &'static str, text: &str, p: Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .debug_selector(|| id.into())
-        .role(Role::Group)
-        .aria_label(text.to_owned())
-        .min_w_0()
-        .text_color(rgb(p.secondary))
-        .child(text.to_owned())
 }
 
 #[cfg(test)]

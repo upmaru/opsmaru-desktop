@@ -776,8 +776,10 @@ fn a_changed_list_moves_nothing_that_the_owner_reads_or_opens(cx: &mut TestAppCo
     page.product.report(Report::Reading(reading(with(2))));
     let update = page.product.update();
     page.view.update(page.w, |view, cx| {
-        let open = view.instances.opened.as_mut().unwrap();
-        open.show_focus(SECTION, &view.scroll);
+        view.projects.update(cx, |projects, _| {
+            let open = projects.instances.opened.as_mut().unwrap();
+            open.show_focus(SECTION, &projects.scroll);
+        });
         view.receive(update, cx);
     });
     assert!(page.area("agents-section").top() >= top);
@@ -787,7 +789,7 @@ fn a_changed_list_moves_nothing_that_the_owner_reads_or_opens(cx: &mut TestAppCo
     page.product.report(Report::Reading(reading(with(4))));
     let update = page.product.update();
     page.view.update(page.w, |view, cx| {
-        let open = view.instances.opened.as_ref().unwrap();
+        let open = view.projects.read(cx).instances.opened.as_ref().unwrap();
         let table = open.table.as_ref().unwrap().0.clone();
         table.update(cx, |table, cx| table.set_selected_row(3, cx));
         view.receive(update, cx);

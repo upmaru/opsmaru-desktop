@@ -13,9 +13,10 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
     },
 };
-use instances::text;
 use observation::{Instance, InstanceState, NoShell, ShellEnd, ShellState, ShellUser};
 use panel::Tone;
+use parts::text;
+use project::Projects;
 use std::{rc::Rc, sync::Arc, time::Duration};
 
 const NOTE: &str = "What you do in this shell can change the instance. Macus records that a shell was opened, not what you type.";
@@ -50,7 +51,7 @@ pub enum ShellNews {
     Refused,
 }
 
-type Opener =
+pub(super) type Opener =
     Rc<dyn Fn(ShellUser, &mut Window, &mut Context<Workspace>) -> Option<Box<dyn Console>>>;
 
 /// What the owner does that ends the shell.
@@ -67,10 +68,11 @@ struct Question {
     to: Leave,
 }
 
-/// The host's part, and the question while it is open.
+/// Whether there are shells, and the question while it is open.
 #[derive(Default)]
 pub(super) struct Shells {
-    opener: Option<Opener>,
+    /// The host can open one.
+    pub(super) offered: bool,
     question: Option<Question>,
 }
 
@@ -200,7 +202,7 @@ fn never_ran(why: ShellEnd) -> bool {
 }
 
 impl Shell {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Projects>) -> Self {
         let user = cx.new(|cx| InputState::new(window, cx).default_value("root"));
         let tabs = cx.focus_handle();
         let typed = cx.subscribe(&user, |this, user, event: &InputEvent, cx| {
@@ -361,32 +363,14 @@ impl Shell {
     }
 }
 
-impl Workspace {
-    /// Offer a shell in the open instance. `open` runs only when the owner
-    /// chooses **Open shell**, once for each time. The host then reports to
-    /// [`Self::receive_shell`]. Without this call there is no Terminal tab.
-    pub fn offer_shell(
+impl Projects {
+    /// What became of the shell.
+    pub(super) fn take_shell_news(
         &mut self,
-        open: impl Fn(ShellUser, &mut Window, &mut Context<Self>) -> Option<Box<dyn Console>> + 'static,
+        news: ShellNews,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.shells.opener = Some(Rc::new(open));
-        cx.notify();
-    }
-
-    /// Show what became of the shell. The page can be below the one that
-    /// connects an agent.
-    pub fn receive_shell(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
-        match news {
-            // Only a new state moves the focus.
-            ShellNews::State(_) => {
-                self.below(window, cx, |this, w, cx| this.take_shell_news(news, w, cx))
-            }
-            _ => self.take_shell_news(news, window, cx),
-        }
-    }
-
-    fn take_shell_news(&mut self, news: ShellNews, window: &mut Window, cx: &mut Context<Self>) {
         let Some(opened) = &mut self.instances.opened else {
             return;
         };
@@ -476,25 +460,18 @@ impl Workspace {
         }
     }
 
-    /// The owner chose **Open shell**.
-    fn open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(opener) = self.shells.opener.clone() else {
-            return;
-        };
-        if self.shell_closed().is_some() {
-            return;
+    /// The owner chose **Open shell**. The user of the shell to open, if one
+    /// can open now. The answer goes to [`Self::take_console`].
+    fn open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<ShellUser> {
+        if !self.shells.offered || self.shell_closed().is_some() {
+            return None;
         }
-        let Some(opened) = &mut self.instances.opened else {
-            return;
-        };
-        let shell = &mut opened.shell;
+        let shell = &mut self.instances.opened.as_mut()?.shell;
         // The second click of a double click.
         if shell.runs() {
-            return;
+            return None;
         }
-        let Some(user) = ShellUser::new(&shell.user.read(cx).value()) else {
-            return;
-        };
+        let user = ShellUser::new(&shell.user.read(cx).value())?;
         // The text of the last one goes before the next one opens.
         shell.console = None;
         (shell.marked, shell.refused) = (false, false);
@@ -502,7 +479,17 @@ impl Workspace {
         shell.state = Some(ShellState::Opening);
         window.focus(&shell.panel, cx);
         cx.notify();
-        let console = opener(user, window, cx);
+        Some(user)
+    }
+
+    /// The shell that the host has opened, or none if it could not.
+    pub(super) fn take_console(
+        &mut self,
+        console: Option<Box<dyn Console>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
         if let Some(opened) = &mut self.instances.opened {
             if console.is_none() {
                 opened.shell.state = Some(ShellState::Ended(ShellEnd::NotOpened));
@@ -512,36 +499,26 @@ impl Workspace {
         }
     }
 
-    /// Show the Terminal tab of this instance without a shell, or open one for
-    /// this user, as if the owner had chosen it. For design review only: in an
-    /// app, nothing but the owner opens a shell.
-    pub fn rehearse_shell(
+    /// See [`Workspace::rehearse_shell`]. The user, if a shell shall open.
+    pub(super) fn rehearse_shell(
         &mut self,
         instance: Arc<Instance>,
         user: &str,
         open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if self.page != Page::Instances {
-            self.select(Page::Instances, window, cx);
-        }
+    ) -> Option<ShellUser> {
         let opened = self.instances.opened.as_ref();
         if opened.is_none_or(|opened| *opened.key() != instance.key()) {
             self.open_listed(instance, window, cx);
         }
         self.show_tab(true, cx);
-        let Some(opened) = &mut self.instances.opened else {
-            return;
-        };
-        let shell = &mut opened.shell;
+        let shell = &mut self.instances.opened.as_mut()?.shell;
         (shell.console, shell.state) = (None, None);
         (shell.marked, shell.refused) = (false, false);
         let input = shell.user.clone();
         input.update(cx, |input, cx| input.set_value(user.to_owned(), window, cx));
-        if open {
-            self.open_shell(window, cx);
-        }
+        open.then(|| self.open_shell(window, cx)).flatten()
     }
 
     fn show_tab(&mut self, terminal: bool, cx: &mut Context<Self>) {
@@ -640,7 +617,7 @@ impl Workspace {
         }
         match question.to {
             Leave::Back => self.close_instance(window, cx),
-            Leave::Page(page) => self.select(page, window, cx),
+            Leave::Page(page) => cx.emit(project::Ask::Go(page)),
             Leave::Quit => cx.quit(),
         }
     }
@@ -656,12 +633,6 @@ impl Workspace {
         }
     }
 
-    /// Whether the window can close, which quits the app. If not, the owner is
-    /// asked and the app quits when they choose it.
-    pub fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        !self.asks_to_leave(Leave::Quit, window, cx)
-    }
-
     // The page
 
     /// The two tabs, if the host offers a shell.
@@ -670,7 +641,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.shells.opener.as_ref()?;
+        self.shells.offered.then_some(())?;
         let shell = &self.instances.opened.as_ref()?.shell;
         let p = palette(cx);
         let ring = window.last_input_was_keyboard();
@@ -881,7 +852,11 @@ impl Workspace {
                         .outline()
                         .disabled(closed || invalid)
                         .track_focus(&shell.open)
-                        .on_click(cx.listener(|this, _, window, cx| this.open_shell(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(user) = this.open_shell(window, cx) {
+                                cx.emit(project::Ask::Shell(user));
+                            }
+                        })),
                 ),
             )
     }

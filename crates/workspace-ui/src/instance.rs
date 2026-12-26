@@ -2,6 +2,7 @@
 //! processes and the details of the selected one. Nothing here changes a
 //! process.
 use super::*;
+use access::known;
 use gpui_kit::{
     Focusable, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription, Task,
     assets::IconName,
@@ -12,12 +13,13 @@ use gpui_kit::{
     },
     point,
 };
-use instances::{Notice, heading, known, notice, text};
 use observation::{
     Details, Instance, InstanceKey, InstanceState, Masked, Missing, Opened, Process, ProcessKey,
     Reading, ReadingState, visible,
 };
 use panel::Tone;
+use parts::{Notice, heading, notice, text};
+use project::Projects;
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -392,7 +394,7 @@ pub(super) struct Open {
 }
 
 impl Open {
-    fn new(listed: Arc<Instance>, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    fn new(listed: Arc<Instance>, window: &mut Window, cx: &mut Context<Projects>) -> Self {
         let [back, values, command] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
         // Focus must not go to a control that is scrolled out of view.
         cx.on_focus(&back, window, |this, _, cx| {
@@ -475,7 +477,7 @@ impl Open {
         &mut self,
         list: Option<InstanceState>,
         opened: Option<Opened>,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) -> bool {
         use InstanceState::{Connecting, Failed, NotConnected, Removed};
         if matches!(list, Some(NotConnected | Connecting | Failed(_) | Removed)) {
@@ -493,7 +495,7 @@ impl Open {
         }
     }
 
-    fn update(&mut self, opened: Opened, cx: &mut Context<Workspace>) {
+    fn update(&mut self, opened: Opened, cx: &mut Context<Projects>) {
         if let Some(instance) = &opened.instance {
             self.listed = instance.clone();
         }
@@ -515,12 +517,12 @@ impl Open {
 
     /// Show the details of the process that is selected now, and select it
     /// among the agents if it is one.
-    fn follow_selection(&mut self, cx: &mut Context<Workspace>) {
+    fn follow_selection(&mut self, cx: &mut Context<Projects>) {
         self.show_selected(cx);
         self.agents.agree(self.selected.as_ref().map(|s| s.key), cx);
     }
 
-    fn show_selected(&mut self, cx: &mut Context<Workspace>) {
+    fn show_selected(&mut self, cx: &mut Context<Projects>) {
         let process = self.table.as_ref().and_then(|(table, _)| {
             let table = table.read(cx);
             let row = table.delegate().0.rows().get(table.selected_row()?)?;
@@ -820,7 +822,7 @@ fn fact(label: &'static str, value: String, p: Palette) -> impl IntoElement {
         .aria_label(format!("{label}: {value}"))
 }
 
-impl Workspace {
+impl Projects {
     /// Open an instance of the list and read it from now on.
     pub(super) fn open_instance(
         &mut self,
@@ -860,19 +862,19 @@ impl Workspace {
         };
         self.scroll.set_offset(Default::default());
         self.instances.come_back(&opened, cx);
-        window.focus(self.focus(Page::Instances), cx);
+        window.focus(&self.entry, cx);
         cx.notify();
     }
 
     pub(super) fn instance_view(
         &mut self,
         status: &panel::Status,
+        clock: fn() -> SystemTime,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(gpui_kit::AnyElement, String)> {
         let p = palette(cx);
-        let connection = self.observation.connection();
-        let clock = self.clock;
+        let connection = self.connection;
         let current = self
             .instances
             .data
@@ -1039,7 +1041,7 @@ impl Open {
         &mut self,
         reading: Arc<Reading>,
         window: &mut Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) -> impl IntoElement + use<> {
         let (table, _) = self.table.get_or_insert_with(|| {
             let table = cx.new(|cx| {
@@ -1085,7 +1087,7 @@ impl Open {
         &self,
         window: &mut Window,
         p: Palette,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) -> Option<impl IntoElement + use<>> {
         let selected = self.selected.as_ref()?;
         let reading = self.data.as_ref()?.reading.as_ref()?;

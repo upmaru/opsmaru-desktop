@@ -1,7 +1,8 @@
 use super::*;
+use crate::panel::Tone;
 use crate::tests::{observe, tree};
-use gpui_kit::{TestAppContext, VisualTestContext, component::ThemeMode};
-use observation::{Event, PROTOCOL, Roster, Snapshot, Update};
+use gpui_kit::{TestAppContext, VisualTestContext, assets::IconName, component::ThemeMode};
+use observation::{ConnectFailure, Event, Outdated, PROTOCOL, Roster, Snapshot, Update};
 use std::cell::Cell;
 
 type Cx<'a> = &'a mut VisualTestContext;
@@ -85,7 +86,7 @@ fn announced(tree: &str) -> String {
 
 fn selected(view: &Entity<Workspace>, w: Cx) -> Option<String> {
     w.update(|_, cx| {
-        let list = &view.read(cx).instances;
+        let list = &view.read(cx).projects.read(cx).instances;
         let table = list.table.as_ref()?.0.read(cx);
         let row = &table.delegate().0[table.selected_row()?];
         Some(format!("{}/{}", row.project, row.name))
@@ -94,7 +95,7 @@ fn selected(view: &Entity<Workspace>, w: Cx) -> Option<String> {
 
 fn table_focused(view: &Entity<Workspace>, w: Cx) -> bool {
     w.update(|w, cx| {
-        let list = &view.read(cx).instances;
+        let list = &view.read(cx).projects.read(cx).instances;
         let table = list.table.as_ref().map(|t| t.0.focus_handle(cx));
         table.is_some_and(|t| t.is_focused(w))
     })
@@ -249,7 +250,15 @@ fn selection_and_focus_follow_an_instance(cx: &mut TestAppContext) {
     let before = announced(&show(&view, w, roster.snapshot()));
     // Tab leaves the sidebar for the table.
     w.update(|w, cx| {
-        let table = &view.read(cx).instances.table.as_ref().unwrap().0;
+        let table = &view
+            .read(cx)
+            .projects
+            .read(cx)
+            .instances
+            .table
+            .as_ref()
+            .unwrap()
+            .0;
         w.focus(&table.focus_handle(cx), cx)
     });
     tree(w);
@@ -299,7 +308,15 @@ fn escape_clears_the_selection_and_stays_on_the_page(cx: &mut TestAppContext) {
     roster.complete(vec![instance("default", "a", "Running")]);
     show(&view, w, roster.snapshot());
     w.update(|w, cx| {
-        let table = &view.read(cx).instances.table.as_ref().unwrap().0;
+        let table = &view
+            .read(cx)
+            .projects
+            .read(cx)
+            .instances
+            .table
+            .as_ref()
+            .unwrap()
+            .0;
         w.focus(&table.focus_handle(cx), cx)
     });
     tree(w);
@@ -314,7 +331,18 @@ fn escape_clears_the_selection_and_stays_on_the_page(cx: &mut TestAppContext) {
 fn only_a_click_asks_to_connect_and_only_once(cx: &mut TestAppContext) {
     let (view, calls, w) = open(cx);
     show(&view, w, only(InstanceState::NotConnected));
-    w.update(|w, cx| w.focus(&view.read(cx).instances.connect_focus.clone(), cx));
+    w.update(|w, cx| {
+        w.focus(
+            &view
+                .read(cx)
+                .projects
+                .read(cx)
+                .instances
+                .connect_focus
+                .clone(),
+            cx,
+        )
+    });
     tree(w);
     assert_eq!(calls.get(), 0);
     crate::tests::activate(w, "enter");
@@ -453,7 +481,7 @@ fn leaving_or_hiding_the_page_drops_its_rows(cx: &mut TestAppContext) {
     roster.complete(vec![instance("default", "web", "Running")]);
     let empty = |w: Cx| {
         w.update(|_, cx| {
-            let list = &view.read(cx).instances;
+            let list = &view.read(cx).projects.read(cx).instances;
             list.data.is_none() && list.table.is_none()
         })
     };
@@ -480,7 +508,7 @@ fn a_lost_gateway_does_not_take_focus_with_the_page(cx: &mut TestAppContext) {
     for data in [only(InstanceState::NotConnected), roster.snapshot()] {
         show(&view, w, data.clone());
         w.update(|w, cx| {
-            let handles = view.read(cx).instances.focus_handles(cx);
+            let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);
             assert_eq!(handles.len(), 1);
             w.focus(&handles[0], cx);
         });
@@ -539,7 +567,15 @@ fn an_outage_keeps_the_rows_selection_and_focus(cx: &mut TestAppContext) {
     ]);
     show(&view, w, roster.snapshot());
     w.update(|w, cx| {
-        let table = &view.read(cx).instances.table.as_ref().unwrap().0;
+        let table = &view
+            .read(cx)
+            .projects
+            .read(cx)
+            .instances
+            .table
+            .as_ref()
+            .unwrap()
+            .0;
         w.focus(&table.focus_handle(cx), cx)
     });
     tree(w);

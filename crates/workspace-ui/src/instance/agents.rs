@@ -168,7 +168,7 @@ impl Section {
         handle.is_some_and(|handle| handle.is_focused(window))
     }
 
-    pub(super) fn update(&mut self, reading: Option<&Arc<Reading>>, cx: &mut Context<Workspace>) {
+    pub(super) fn update(&mut self, reading: Option<&Arc<Reading>>, cx: &mut Context<Projects>) {
         match (&self.table, reading.filter(|r| !r.agents().is_empty())) {
             (Some((table, _)), Some(reading)) => {
                 if !Arc::ptr_eq(&table.read(cx).delegate().reading, reading) {
@@ -187,7 +187,7 @@ impl Section {
     }
 
     /// Select the process here too if it is an agent, or else nothing.
-    pub(super) fn agree(&mut self, process: Option<ProcessKey>, cx: &mut Context<Workspace>) {
+    pub(super) fn agree(&mut self, process: Option<ProcessKey>, cx: &mut Context<Projects>) {
         let Some((table, _)) = &self.table else {
             self.agreed = None;
             return;
@@ -214,7 +214,7 @@ impl Section {
         current: bool,
         since: Option<SystemTime>,
         clock: fn() -> SystemTime,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) {
         let time = if current { Some(clock()) } else { since };
         let seconds = |time: SystemTime| time.duration_since(UNIX_EPOCH).ok();
@@ -242,7 +242,7 @@ impl Section {
 impl Open {
     /// The owner changed the selection among the agents. The tree follows and
     /// shows the agent with its children below it.
-    fn follow_agents(&mut self, cx: &mut Context<Workspace>) {
+    fn follow_agents(&mut self, cx: &mut Context<Projects>) {
         let key = self.agents.selected(cx);
         if key == self.agents.agreed {
             return;
@@ -263,7 +263,7 @@ impl Open {
         self.show_in_tree(cx);
     }
 
-    fn show_in_tree(&self, cx: &mut Context<Workspace>) {
+    fn show_in_tree(&self, cx: &mut Context<Projects>) {
         if let Some((table, _)) = &self.table {
             table.update(cx, |state, cx| {
                 if let Some(row) = state.selected_row() {
@@ -274,7 +274,7 @@ impl Open {
     }
 
     /// Continue in the tree at the selected agent.
-    pub(crate) fn go_to_process(&self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(crate) fn go_to_process(&self, window: &mut Window, cx: &mut Context<Projects>) {
         if self.agents.agreed.is_some()
             && let Some((table, _)) = &self.table
         {
@@ -292,7 +292,7 @@ impl Open {
     pub(crate) fn clear_from_agents(
         &mut self,
         window: &Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) -> bool {
         let clears = self.selected.is_some() && self.agents.is_focused(window, cx);
         if clears && let Some((table, _)) = &self.table {
@@ -307,7 +307,7 @@ impl Open {
         current: bool,
         clock: fn() -> SystemTime,
         window: &mut Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) -> Option<impl IntoElement + use<>> {
         let data = self.data.as_ref();
         let since = data.and_then(|data| data.since);
@@ -404,7 +404,7 @@ impl Open {
         &mut self,
         reading: Arc<Reading>,
         window: &mut Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Projects>,
     ) {
         if self.agents.table.is_some() {
             return;
