@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Executable, Installation};
 use futures_lite::future::block_on;
+use observation::setup::Plan;
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
@@ -178,10 +179,25 @@ fn fixed_operations_reject_redirection_and_cancel_only_the_owned_child() {
             include_str!("../../tests/fixtures/removed.json"),
             Outcome::Removed { removed: true },
         ),
+        (
+            Request::Plan,
+            include_str!("../../tests/fixtures/plan-fresh.json"),
+            Outcome::Plan(Plan {
+                folder: state.to_str().unwrap().into(),
+                existing: false,
+                download: Some(1_000_000_000),
+                processors: 4,
+                memory_mib: 4096,
+                disk_gib: 32,
+                skipped: vec![],
+            }),
+        ),
     ] {
         b.configure(
             "reply",
-            &body.replace("/Users/example", home.to_str().unwrap()),
+            &body
+                .replace("\\/", "/")
+                .replace("/Users/example", home.to_str().unwrap()),
         );
         let op = start(request, &state).unwrap();
         assert_eq!(block_on(op.finish()), Ok(outcome));

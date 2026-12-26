@@ -4,7 +4,7 @@
 
 ### Requirement: Return typed command results
 
-The adapter SHALL use JSON mode and distinguish the start plan, installation inspection, runtime status, normal removal, stale removal and capability checks. It SHALL require exit status and result shape to agree, separate progress from the terminal result and reject incompatible replies. It MUST NOT publish raw child streams or execute instructions from a reply.
+The adapter SHALL use JSON mode and distinguish the start plan, installation inspection, runtime status, normal removal, stale removal and capability checks. It SHALL require exit status and result shape to agree, separate progress from the terminal result and reject incompatible replies. It MUST NOT publish raw child streams or execute instructions from a reply. When the start plan says that setup cannot work on this Mac, the adapter SHALL return the helper's reason as one short line of display text without control characters.
 
 #### Scenario: Start plan
 
@@ -16,6 +16,11 @@ The adapter SHALL use JSON mode and distinguish the start plan, installation ins
 - **WHEN** the helper does not know the plan or answers with another version number
 - **THEN** the adapter reports an incompatible helper before any change is possible
 
+#### Scenario: Setup cannot work
+
+- **WHEN** the plan fails because the Mac or the state is not usable
+- **THEN** the adapter returns the helper's reason for display, and nothing was changed
+
 #### Scenario: No services were registered
 
 - **WHEN** either removal operation succeeds for the selected state with `removed` false
@@ -24,7 +29,7 @@ The adapter SHALL use JSON mode and distinguish the start plan, installation ins
 #### Scenario: The helper reports a failure after progress
 
 - **WHEN** an operational, usage or interruption response follows progress on stderr
-- **THEN** the adapter preserves the distinction between `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io`, `invalid_request` and `interrupted` without exposing the raw message
+- **THEN** for every request except the plan, the adapter preserves the distinction between `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io`, `invalid_request` and `interrupted` without exposing the raw message
 
 #### Scenario: Contradictory output
 

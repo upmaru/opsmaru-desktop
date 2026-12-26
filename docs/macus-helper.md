@@ -10,7 +10,7 @@ The desktop handles this option before creating GPUI, the menu or the observer. 
 
 ## Internal operations
 
-The macOS desktop is the only consumer of `macus-helper`. There are no setup or removal buttons or CLI forwarding options. A future caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. Setup, removal and inspection require the account default `~/.tama/incus-mac`. The two [token requests](#enrollment-token) use `Operation::token` and take any absolute state directory.
+The macOS desktop is the only consumer of `macus-helper`. There are no setup or removal buttons or CLI forwarding options. A future caller must check installation location, ownership, eligibility and confirmation, pass the selected directory to `Operation::start` and discard the handle on identity change. Setup, removal, inspection and the plan require the account default `~/.tama/incus-mac`. The two [token requests](#enrollment-token) use `Operation::token` and take any absolute state directory.
 
 | Request | Fixed arguments | Deadline | Success |
 | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ The macOS desktop is the only consumer of `macus-helper`. There are no setup or 
 | Remove | `services remove --json` | 650 s | Removed or no-op |
 | Recover | `services remove --stale --json` | 650 s | Removed or no-op |
 | Inspect | `services inspect --json` | 15 s | Registered installation of the default state |
+| Plan | `start --plan --json --without-client` | 15 s | What setup would do, or why it cannot work on this Mac |
 | Issue | `--state-dir STATE server trust token issue --name Macus.app --client-fingerprint SHA256 --expires-in 5m --output FILE --json` | 15 s | The token's ID. The token itself is only in the file |
 | Revoke | `--state-dir STATE server trust token revoke ID --json` | 15 s | Revoked |
 
@@ -45,6 +46,14 @@ The child gets EOF on stdin, the account home from the password database, the ow
 
 `Request::Inspect` reads which installation registered the default state's services. The bundled helper interprets both launchd jobs and their saved property lists. Only an explicit owner request may start it, never launch, observation or reconnection. The reply must contain exactly `installation`, `state_directory` and, except for `none`, `executable`. `current` must name this app's helper path exactly, and the other kinds must name another executable consistent with their kind: a Homebrew `opt/macus` or `Cellar/macus/<version>` path for `homebrew`, any other path for `other`, and an `.app/Contents/Helpers/macus` path for `missing_bundle`. Paths must be absolute, end in `/macus`, have no empty, `.` or `..` components, stay within 1,024 bytes and contain no control, format or direction characters. `Executable` is display text only. Its debug form is redacted, and it is never run, linked, logged or used in a command. An error, including an older helper's `invalid_request`, is a typed failure. A result is a snapshot and never authorizes a change.
 
+## Setup plan and progress file
+
+Macus describes both formats, version 1, in [its documentation](https://github.com/upmaru/macus/blob/a3700893a4a1/docs/setup-progress.md). The decoders turn them into the types of `observation::setup`, which know nothing about Macus.
+
+`Request::Plan` changes nothing, but like an inspection it runs only when the owner asks. The plan must be for the default state and name the eight stages that the app shows, in order. Additional fields and stages are ignored, and `client_setup` is left out. A contradiction, such as a cached appliance that must be downloaded, is refused. When setup cannot work on this Mac, the reply is `Impossible` with the helper's reason: one line of at most 300 characters without control characters, for display only. An older helper that does not know the plan gives `InvalidRequest`.
+
+`Record::decode` reads the progress file. It needs a complete header of version 1, and otherwise returns nothing. It leaves out a last line that is not complete and ignores lines, stages and states that it does not know. The first result line ends the run. An unknown result counts as a failure. It does not check whether the process in the header still runs.
+
 ## Enrollment token
 
 `Token::Issue` and `Token::Revoke` serve [Connect to workloads](macus.md#connect-to-workloads). They do not touch launchd, so they accept the state directory that the observer selected and an app outside Applications. The state is an argument and never comes from the environment.
@@ -53,13 +62,13 @@ The state directory, fingerprint, token ID and output file are checked before la
 
 ## Results and cancellation
 
-Only a matching exit-0 object on stdout can succeed. After optional plain setup progress, a failure must have empty stdout and a terminal error envelope on stderr. Exit 1 accepts `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io` or `invalid_request`. Exit 2 accepts only `invalid_request` and exit 130 only `interrupted`. Unexpected signals, invalid UTF-8, repeated keys, mixed replies and state mismatches fail the protocol. The adapter returns typed facts. No raw message, path or suggested command is logged, displayed or run.
+Only a matching exit-0 object on stdout can succeed. After optional plain setup progress, a failure must have empty stdout and a terminal error envelope on stderr. Exit 1 accepts `conflict`, `invalid_configuration`, `not_found`, `unavailable`, `timeout`, `io` or `invalid_request`. Exit 2 accepts only `invalid_request` and exit 130 only `interrupted`. Unexpected signals, invalid UTF-8, repeated keys, mixed replies and state mismatches fail the protocol. The adapter returns typed facts. No raw message, path or suggested command is logged, displayed or run, except the reason of a plan as described above.
 
 A worker drains both streams fairly with 1 MiB per stream. Each handle has a single result and a one-slot progress queue with coalesced line counts. Await `finish` off the rendering path. Cancel or drop the handle when its context ends. Overlap returns Busy. Cancellation suppresses queued results and progress. Deadline, cancellation and stream overflow stop the direct child, with up to five seconds before forced termination and reaping. Descendants holding a pipe get at most five seconds of drain time after direct exit. Independent services receive no signals. Reobserve before offering another action. A cancellation cannot undo completed changes.
 
 ## Verification
 
-Run `cargo test --locked -p macus-helper` and, after a locked workspace build, `python3 -B scripts/check-isolation.py`. [Protocol fixtures](../crates/macus-helper/tests/fixtures/README.md) use synthetic identities. Native child tests cover image substitution, redirection, all eight argument vectors, a hostile PATH, flooding, stalled readers, cancellation, reaping and inherited pipes. The isolation check verifies dependency and binary boundaries and runs the production diagnostic with a recording test double on Apple Silicon. The observer and shared views have no dependency on the adapter. Location tests use a synthetic file system for every refusal and the real probes for a temporary account folder. Run `cargo test --locked -p macus-helper -- --ignored disk_images` to mount real read-only and writable disk images with `hdiutil`.
+Run `cargo test --locked -p macus-helper` and, after a locked workspace build, `python3 -B scripts/check-isolation.py`. [Protocol fixtures](../crates/macus-helper/tests/fixtures/README.md) use synthetic identities. Native child tests cover image substitution, redirection, all nine argument vectors, a hostile PATH, flooding, stalled readers, cancellation, reaping and inherited pipes. The isolation check verifies dependency and binary boundaries and runs the production diagnostic with a recording test double on Apple Silicon. The observer and shared views have no dependency on the adapter. Location tests use a synthetic file system for every refusal and the real probes for a temporary account folder. Run `cargo test --locked -p macus-helper -- --ignored disk_images` to mount real read-only and writable disk images with `hdiutil`.
 
 A real pair also requires independent [candidate verification](candidates.md) and Macus assembly checks. Keep service activation, installed hardware, signing for distribution and notarization separate.
 

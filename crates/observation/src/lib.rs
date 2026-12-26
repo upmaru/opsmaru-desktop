@@ -11,6 +11,7 @@ mod agents;
 mod instances;
 mod reading;
 mod redaction;
+pub mod setup;
 mod shell;
 pub use actions::*;
 pub use agents::{Agent, AgentRow};

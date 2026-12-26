@@ -4,9 +4,9 @@ This change covers tasks 4.1 to 4.3 of `add-first-run-onboarding` in Macus. Sect
 
 ## 1. Contract
 
-- [ ] 1.1 Add the plain types for the stages, the plan and a run to `crates/observation`. Test the times of a step, the order of steps, and that unknown stages do not appear.
-- [ ] 1.2 Decode the start plan. Use the examples recorded by Macus for a fresh Mac, a cached download and an existing runtime. Test another version, another state, missing and repeated fields, contradictions and additional fields.
-- [ ] 1.3 Decode the progress file. Use the recorded examples for running, ready, cached, failed and interrupted runs. Test a half-written last line, unknown lines and stages, a missing or newer header, a failure without a failed stage, an oversized file, and a message with control characters.
+- [x] 1.1 Add the plain types for the stages, the plan and a run to `crates/observation`. Test the times of a step, the order of steps, and that unknown stages do not appear.
+- [x] 1.2 Decode the start plan. Use the examples recorded by Macus for a fresh Mac, a cached download and an existing runtime. Test another version, another state, missing and repeated fields, contradictions and additional fields.
+- [x] 1.3 Decode the progress file. Use the recorded examples for running, ready, cached, failed and interrupted runs. Test a half-written last line, unknown lines and stages, a missing or newer header, a failure without a failed stage, an oversized file, and a message with control characters.
 
 ## 2. Setup run
 

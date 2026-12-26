@@ -4,9 +4,15 @@
 #[cfg(any(target_os = "macos", test))]
 mod location;
 #[cfg(any(target_os = "macos", test))]
+mod plan;
+#[cfg(any(target_os = "macos", test))]
+mod progress;
+#[cfg(any(target_os = "macos", test))]
 mod protocol;
 #[cfg(any(target_os = "macos", test))]
 pub use location::{Folder, Location, Refusal};
+#[cfg(any(target_os = "macos", test))]
+pub use progress::Record;
 #[cfg(any(target_os = "macos", test))]
 pub use protocol::{Executable, Failure, Installation, Outcome, Request, Token, decode};
 
