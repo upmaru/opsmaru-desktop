@@ -6,6 +6,7 @@
 //! holds every design file under its path.
 use crate::{
     fonts::BUNDLED,
+    scene::FILES,
     theme::{THEME_FILE, THEMES},
 };
 use gpui_kit::{
@@ -49,6 +50,7 @@ fn files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     [(MARK, MARK_SVG), (THEME_FILE, THEMES.as_bytes())]
         .into_iter()
         .chain(BUNDLED.iter().map(|font| (font.path, font.bytes)))
+        .chain(FILES.iter().copied())
 }
 
 /// Serves the committed design files and the extra icons, then everything in

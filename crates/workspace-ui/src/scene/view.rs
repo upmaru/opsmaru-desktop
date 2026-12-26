@@ -1,0 +1,536 @@
+//! Paints a plan, and puts its labels on top as text.
+use super::{
+    Agent, Instance, Kind, Places, Pose, State, images,
+    images::Images,
+    parts::{AGENTS, Part, Slot, project},
+    plan::{Placed, Plan},
+};
+use crate::theme::{self, palette};
+use gpui_kit::{
+    AnyElement, App, AvailableSpace, Bounds, Corners, ElementId, FontWeight, IntoElement, Pixels,
+    Point, Role, SharedString, Window, assets::IconName, canvas, component::Icon, div, point,
+    prelude::*, px, rgb, size,
+};
+
+/// How units become pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Fit {
+    /// The middle of the scene.
+    pub origin: Point<Pixels>,
+    pub scale: f32,
+}
+
+impl Fit {
+    fn at(&self, [x, y]: [f32; 2]) -> Point<Pixels> {
+        self.origin + point(px(x * self.scale), px(y * self.scale))
+    }
+}
+
+/// The orb is a drawing of its own only from this width. In a smaller scene it
+/// grows from its foot to keep it.
+pub(super) const SMALLEST_ORB: f32 = 96.;
+/// The ball inside its drawing, in units.
+pub(super) const BALL: f32 = 140.;
+
+fn paint(images: &Images, plan: Vec<Placed>, fit: Fit, window: &mut Window) {
+    for mut placed in plan {
+        if let Part::Orb(_) = placed.part {
+            let grown = (SMALLEST_ORB / (BALL * fit.scale)).max(placed.size);
+            placed.at[1] -= BALL / 2. * (grown - placed.size);
+            placed.size = grown;
+        }
+        paint_part(images, placed, fit, window);
+    }
+}
+
+fn paint_part(images: &Images, placed: Placed, fit: Fit, window: &mut Window) {
+    let Placed {
+        sheet,
+        part,
+        at,
+        size: grown,
+    } = placed;
+    let image = images.iter().find(|(s, _)| *s == sheet);
+    let (Some((_, image)), Some(([x, y], file))) = (image, images::place(sheet, part)) else {
+        debug_assert!(false, "{part:?} is not in {sheet:?}");
+        return;
+    };
+    let [left, top, width, height] = part.area().map(|v| v as f32 * grown);
+    let bounds = Bounds::new(
+        fit.at([at[0] + left, at[1] + top]),
+        size(px(width * fit.scale), px(height * fit.scale)),
+    );
+    // The whole file lies so that this drawing is inside the bounds.
+    let pixel = grown * fit.scale / part.density();
+    let [x, y, w, h] = [x, y, file[0], file[1]].map(|v| px(v as f32 * pixel));
+    let whole = Bounds::new(bounds.origin - point(x, y), size(w, h));
+    // It fails only without room in graphics memory. The page has the text.
+    let _ = window.paint_image(bounds, whole, Corners::default(), image.clone(), 0, false);
+}
+
+/// A picture that fills its parent, as one image for a screen reader.
+fn frame(id: ElementId, about: String, picture: impl IntoElement) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Image)
+        .aria_label(about)
+        .size_full()
+        .overflow_hidden()
+        .child(picture)
+}
+
+/// Two lines of text and the space around them.
+pub(super) const LABEL: f32 = 42.;
+/// Below this width names no longer fit in the ring. The page has them.
+pub(super) const NAMES: f32 = 620.;
+/// How far the scene reaches up and right of its middle, in units.
+const UP: f32 = 232.;
+const RIGHT: f32 = 400.;
+
+/// How far it reaches left and down, and where the lowest label starts.
+fn reach(agents: usize) -> [f32; 3] {
+    match agents.min(AGENTS.len()) {
+        0 => [RIGHT, 250., 126.],
+        n => {
+            let [x, y] = AGENTS[n - 1];
+            let [_, lowest] = project(x, y, 0.);
+            // The first is the farthest left, and its label is wider.
+            [518., (lowest + 60.).max(250.), lowest + 40.]
+        }
+    }
+}
+
+/// The pixels below the middle.
+fn below(scale: f32, agents: usize, names: bool) -> f32 {
+    let [_, down, label] = reach(agents);
+    let text = if names { label * scale + LABEL } else { 0. };
+    (down * scale).max(text)
+}
+
+/// The largest scene that fits, up to the full size.
+pub(super) fn fit(bounds: Bounds<Pixels>, agents: usize) -> Fit {
+    let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
+    let [left, down, label] = reach(agents);
+    let names = width >= NAMES;
+    let mut scale = (width / (left + RIGHT)).min(height / (UP + down));
+    if names {
+        scale = scale.min((height - LABEL) / (UP + label));
+    }
+    let scale = scale.clamp(0.1, 1.);
+    // With agents outside the ring, the approved design keeps more room on
+    // the left, for the page's title.
+    let share = if agents > 0 { 0.72 } else { 0.5 };
+    let spare = (width - (left + RIGHT) * scale).max(0.);
+    let high = (height - UP * scale - below(scale, agents, names)).max(0.);
+    // The room above is for the header, up to what the design has there.
+    let top = high.min(50.) + (high - 50.).max(0.) / 2.;
+    Fit {
+        origin: bounds.origin + point(px(left * scale + spare * share), px(UP * scale + top)),
+        scale,
+    }
+}
+
+/// Text beside a drawing. Its size is in pixels and never changes, so only one
+/// edge and the room for it are given in units.
+pub(super) struct Label {
+    pub name: SharedString,
+    pub note: SharedString,
+    pub tone: Option<(IconName, u32)>,
+    /// The middle of the upper edge, or of the lower edge.
+    pub at: [f32; 2],
+    pub above: bool,
+    pub room: f32,
+}
+
+impl Label {
+    /// Around its text, or shortened to a width.
+    fn element(&self, width: Option<Pixels>, cx: &App) -> AnyElement {
+        let p = palette(cx);
+        let line = |text: &SharedString, height: f32| {
+            div()
+                .min_w_0()
+                .truncate()
+                .line_height(px(height))
+                .child(text.clone())
+        };
+        let color = self.tone.as_ref().map_or(p.text, |(_, color)| *color);
+        let icon = self.tone.as_ref().map(|(icon, _)| *icon);
+        let name = self.name.clone();
+        div()
+            .debug_selector(move || format!("label {name}"))
+            .when_some(width, |label, width| label.w(width))
+            .flex()
+            .flex_col()
+            .items_center()
+            .px(px(if width.is_some() { 6. } else { 10. }))
+            .py(px(4.))
+            .rounded(px(10.))
+            .bg(rgb(p.surface))
+            .text_color(rgb(p.text))
+            .text_size(px(theme::SMALL))
+            .font_weight(FontWeight::MEDIUM)
+            .child(
+                line(&self.name, 17.)
+                    .max_w_full()
+                    .text_size(px(theme::RECORD))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                div()
+                    .flex()
+                    .max_w_full()
+                    .items_center()
+                    .gap_1()
+                    .text_color(rgb(color))
+                    .children(icon.map(|icon| Icon::new(icon).size(px(12.)).flex_shrink_0()))
+                    .child(line(&self.note, 16.)),
+            )
+            .into_any_element()
+    }
+
+    /// Lays it out in its place, and shortens it only without the room.
+    fn hang(
+        self,
+        bounds: Bounds<Pixels>,
+        fit: Fit,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (AnyElement, Bounds<Pixels>) {
+        let room = px(self.room * fit.scale);
+        let free = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
+        let mut element = self.element(None, cx);
+        let mut area = element.layout_as_root(free, window, cx);
+        if area.width > room {
+            element = self.element(Some(room), cx);
+            area = element.layout_as_root(free, window, cx);
+        }
+        let at = fit.at(self.at);
+        let top = if self.above { at.y - area.height } else { at.y };
+        let left = (at.x - area.width / 2.).max(bounds.left());
+        let place = Bounds::new(point(left, top), area);
+        element.prepaint_at(place.origin, window, cx);
+        (element, place)
+    }
+}
+
+/// Where the count of the others is, in units. The page's list has them.
+const REST: [f32; 2] = [318., 205.];
+
+/// The instances and agents of this Mac. It fills its parent, shrinks to fit
+/// and never grows beyond its full size. See [`Scene::height`].
+#[derive(IntoElement)]
+pub struct Scene {
+    id: ElementId,
+    instances: Vec<Instance>,
+    agents: Vec<Agent>,
+    places: Option<Places>,
+    pose: Pose,
+    past: bool,
+    partial: bool,
+}
+
+impl Scene {
+    /// From lists in the order of the page. Five instances have a place, and a
+    /// count stands for the others. The app knows three kinds of agents, and
+    /// each has a place.
+    pub fn new(id: impl Into<ElementId>, instances: Vec<Instance>, agents: Vec<Agent>) -> Self {
+        Self {
+            id: id.into(),
+            instances,
+            agents,
+            places: None,
+            pose: Pose::default(),
+            past: false,
+            partial: false,
+        }
+    }
+
+    /// The places from before, updated with the same list.
+    pub fn places(mut self, places: &Places) -> Self {
+        self.places = Some(places.clone());
+        self
+    }
+
+    pub fn pose(mut self, pose: Pose) -> Self {
+        self.pose = pose;
+        self
+    }
+
+    /// Everything is what was last known. The picture is gray and at rest, and
+    /// every note about an instance has the mark of old information.
+    pub fn last_known(mut self, past: bool) -> Self {
+        self.past = past;
+        self
+    }
+
+    /// The list is not complete, so the count of the others is a minimum.
+    pub fn partial(mut self, partial: bool) -> Self {
+        self.partial = partial;
+        self
+    }
+
+    /// The height at which it takes all of this width.
+    pub fn height(width: f32, agents: usize) -> f32 {
+        let [left, ..] = reach(agents);
+        let scale = (width / (left + RIGHT)).min(1.);
+        (UP * scale + below(scale, agents, width >= NAMES)).ceil()
+    }
+
+    /// What it shows, for a screen reader.
+    pub(super) fn describe(&self) -> String {
+        let count = |n: usize, one: &str, many: &str| match n {
+            0 => format!("no {many}"),
+            1 => format!("1 {one}"),
+            n => format!("{n} {many}"),
+        };
+        let start = match self.past {
+            true => "Last known picture of",
+            false => "Picture of",
+        };
+        let least = if self.partial { " at least" } else { "" };
+        let mut text = format!(
+            "{start}{least} {} and {}.",
+            count(self.instances.len(), "instance", "instances"),
+            count(self.agents.len(), "agent with access", "agents with access"),
+        );
+        let taken = self.taken();
+        for (_, instance) in &taken {
+            text += &format!(" {}: {}.", name(instance), instance.note);
+        }
+        text.extend(self.rest(taken.len()).map(|rest| format!(" {rest}.")));
+        for agent in &self.agents {
+            text += &format!(" {}: {}.", agent.name, agent.note);
+        }
+        text
+    }
+
+    fn taken(&self) -> Vec<(Slot, &Instance)> {
+        match &self.places {
+            Some(places) => places.taken(&self.instances),
+            None => {
+                let mut places = Places::default();
+                places.update(&self.instances);
+                places.taken(&self.instances)
+            }
+        }
+    }
+
+    /// The count of the instances without a place.
+    fn rest(&self, taken: usize) -> Option<String> {
+        let rest = self.instances.len().checked_sub(taken).filter(|n| *n > 0)?;
+        let least = if self.partial { "At least " } else { "" };
+        Some(format!("{least}{rest} more"))
+    }
+
+    pub(super) fn labels(&self, cx: &App) -> Vec<Label> {
+        let p = palette(cx);
+        let instances = self.taken().into_iter().map(|(slot, instance)| {
+            let [x, y] = slot.at();
+            let [x, y] = project(x, y, 0.);
+            // The gate is below the place on the left.
+            let above = slot == Slot::Left;
+            Label {
+                name: name(instance),
+                note: instance.note.clone(),
+                tone: match instance.state {
+                    _ if self.past => Some((IconName::ClockAlert, p.stale.text)),
+                    State::Working => Some((IconName::Loader, p.live.text)),
+                    State::Unconfirmed => Some((IconName::ClockAlert, p.stale.text)),
+                    _ => None,
+                },
+                at: [x, if above { y - 86. } else { y + 44. }],
+                above,
+                room: match slot {
+                    Slot::BackLeft => 148.,
+                    Slot::BackRight => 138.,
+                    Slot::Left => 146.,
+                    Slot::Right => 158.,
+                    Slot::FrontRight => 150.,
+                },
+            }
+        });
+        let agents = self.agents.iter().zip(AGENTS).map(|(agent, [x, y])| {
+            let [x, y] = project(x, y, 0.);
+            Label {
+                name: agent.name.clone(),
+                note: agent.note.clone(),
+                tone: None,
+                at: [x, y + 40.],
+                above: false,
+                room: 136.,
+            }
+        });
+        instances.chain(agents).collect()
+    }
+}
+
+/// The name is other people's input.
+fn name(instance: &Instance) -> SharedString {
+    observation::visible(&instance.key.1).into()
+}
+
+impl RenderOnce for Scene {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let taken = self.taken();
+        let rest = self.rest(taken.len());
+        let taken: Vec<_> = (taken.into_iter())
+            .map(|(slot, instance)| (slot, instance.kind, instance.state))
+            .collect();
+        let agents = self.agents.len();
+        let plan = Plan::scene(&taken, agents, self.pose, self.past);
+        let images = images::load(&plan.sheets(), window, cx);
+        let labels = self.labels(cx);
+        let ink = palette(cx).text;
+        let about = self.describe();
+        let picture = canvas(
+            move |bounds, window, cx| {
+                let fit = fit(bounds, agents);
+                // The labels wait for the picture that they explain.
+                let Some(images) = images else {
+                    return (fit, None, Vec::new());
+                };
+                let names = bounds.size.width >= px(NAMES);
+                let mut labels: Vec<_> = (labels.into_iter().filter(|_| names))
+                    .map(|label| label.hang(bounds, fit, window, cx).0)
+                    .collect();
+                if let Some(rest) = rest {
+                    let mut rest = div()
+                        .line_height(px(16.))
+                        .text_size(px(theme::SMALL))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(ink))
+                        .whitespace_nowrap()
+                        .child(rest)
+                        .into_any_element();
+                    let free = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
+                    let area = rest.layout_as_root(free, window, cx);
+                    let left = (fit.at(REST).x - area.width / 2.).min(bounds.right() - area.width);
+                    rest.prepaint_at(point(left, fit.at(REST).y), window, cx);
+                    labels.push(rest);
+                }
+                (fit, Some(images), labels)
+            },
+            move |_, (fit, images, labels), window, cx| {
+                if let Some(images) = images {
+                    paint(&images, plan.0, fit, window);
+                }
+                for mut label in labels {
+                    label.paint(window, cx);
+                }
+            },
+        );
+        frame(self.id, about, picture.size_full())
+    }
+}
+
+/// The three pictures of setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The empty ring.
+    Welcome,
+    /// What will be there is outlined.
+    SettingUp,
+    /// Empty places, and the gate.
+    Ready,
+}
+
+/// The picture of a setup screen. It fills its parent like [`Scene`].
+#[derive(IntoElement)]
+pub struct Setup {
+    id: ElementId,
+    step: Step,
+}
+
+impl Setup {
+    /// The full size.
+    pub const SIZE: [f32; 2] = [560., 350.];
+    /// The units it shows at that size.
+    const UNITS: [f32; 2] = [640., 400.];
+    /// Its middle, from the top.
+    const DOWN: f32 = 210.;
+
+    pub fn new(id: impl Into<ElementId>, step: Step) -> Self {
+        Self {
+            id: id.into(),
+            step,
+        }
+    }
+
+    pub(super) fn describe(&self) -> &'static str {
+        match self.step {
+            Step::Welcome => "Picture of an empty ring with the Upmaru orb.",
+            Step::SettingUp => "Picture of the ring with three places in outline.",
+            Step::Ready => "Picture of the ring with three empty places and a gate.",
+        }
+    }
+}
+
+impl RenderOnce for Setup {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let plan = Plan::setup(self.step);
+        let images = images::load(&plan.sheets(), window, cx);
+        let about = self.describe().to_owned();
+        let picture = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let Some(images) = images else { return };
+                let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
+                let [w, h] = Self::UNITS;
+                let scale = (width / w).min(height / h).min(Self::SIZE[0] / w);
+                let top = px((height - h * scale) / 2. + Self::DOWN * scale);
+                let origin = bounds.origin + point(px(width / 2.), top);
+                paint(&images, plan.0, Fit { origin, scale }, window);
+            },
+        );
+        frame(self.id, about, picture.size_full())
+    }
+}
+
+/// The width and height of a [`Tile`].
+pub const TILE: [f32; 2] = [136., 156.];
+
+/// One instance in its place. The name and the state are text beside it, so it
+/// has no description of its own.
+#[derive(IntoElement)]
+pub struct Tile {
+    kind: Kind,
+    state: State,
+    past: bool,
+}
+
+impl Tile {
+    pub fn new(kind: Kind, state: State) -> Self {
+        Self {
+            kind,
+            state,
+            past: false,
+        }
+    }
+
+    /// In gray, for what was last known.
+    pub fn last_known(mut self, past: bool) -> Self {
+        self.past = past;
+        self
+    }
+}
+
+impl RenderOnce for Tile {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let plan = Plan::tile(self.kind, self.state, self.past);
+        let images = images::load(&plan.sheets(), window, cx);
+        let picture = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let Some(images) = images else { return };
+                let origin = bounds.origin + point(px(TILE[0] / 2.), px(99.));
+                paint(&images, plan.0, Fit { origin, scale: 1. }, window);
+            },
+        );
+        div()
+            .w(px(TILE[0]))
+            .h(px(TILE[1]))
+            .flex_shrink_0()
+            .overflow_hidden()
+            .child(picture.size_full())
+    }
+}

@@ -64,6 +64,8 @@ From **Status** in **Healthy**, open **Access history** for 50,000 synthetic req
 
 Open **Terminal** in the toolbar for an invented shell in the Terminal tab of an instance. **Next scenario** goes through 22 states: ready, opening, open, paused, unavailable, behind, a user name that is not valid and each way a shell can end. **Open shell** shows an open one with the focus in it. Nothing runs behind it, so what you type goes nowhere. Try selecting text, Command-C, scrolling and a paste of several lines, which asks first. Control-Tab leaves the terminal. After typing, choose **Back to Instances** to see the question before a shell ends. See [the Terminal tab](docs/overview.md#terminal).
 
+Open **Artwork** in the toolbar for the pictures of the ring, of setup and of instance tiles, which no page uses yet. **Next scenario** goes through 16 of them with invented instances and agents. See [how a page uses them](docs/pictures.md).
+
 Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
 
 Both executables use the same views and observation model. Keep all fixture producers in `design-review`. Future service and credential readers belong in separate adapter crates reachable only from the production entry point. The observation schema version is internal to this workspace. It makes no assumption about a product wire version.

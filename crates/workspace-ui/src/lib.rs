@@ -16,6 +16,7 @@ mod navigation;
 mod now;
 mod panel;
 pub mod ready;
+pub mod scene;
 pub mod setup;
 mod shell;
 mod step;

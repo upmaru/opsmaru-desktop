@@ -81,7 +81,12 @@ fn extra_icons_match_their_record() {
 /// `IconName::X` in the views of this crate and of design review.
 fn icons_named_by_views() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for dir in ["src", "../design-review/src", "../design-review/examples"] {
+    for dir in [
+        "src",
+        "src/scene",
+        "../design-review/src",
+        "../design-review/examples",
+    ] {
         for entry in std::fs::read_dir(Path::new(CRATE).join(dir)).unwrap() {
             let path = entry.unwrap().path();
             let file = path.file_name().unwrap().to_str().unwrap();
@@ -147,8 +152,8 @@ fn every_icon_named_by_the_views_loads_and_draws() {
         IconName::ClockAlert,
     ]);
     icons.extend(EXTRA);
-    // Kit's controls draw these: the filter's clear button and a loading button.
-    icons.extend([IconName::Close, IconName::Loader]);
+    // Kit's control draws this: the filter's clear button.
+    icons.push(IconName::Close);
     let renderer = SvgRenderer::new(Arc::new(Source));
     for icon in icons {
         let path = icon.path();
@@ -199,6 +204,12 @@ fn committed_design_files_are_served_by_path() {
         let name = font.path.strip_prefix("fonts/").unwrap();
         assert_eq!(served(font.path, &fonts[name]), font.bytes.as_ptr());
     }
+    let pictures = record("pictures/pictures.json");
+    let files = pictures["files"].as_object().unwrap();
+    for (path, entry) in files {
+        served(path, entry);
+    }
+    assert_eq!(Source.list("pictures/").unwrap().len(), files.len());
     assert!(!Source.list("icons/").unwrap().contains(&MARK.into()));
     assert_eq!(Source.list("fonts/").unwrap().len(), BUNDLED.len());
 }

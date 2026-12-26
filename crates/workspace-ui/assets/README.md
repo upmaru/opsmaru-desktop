@@ -4,7 +4,7 @@ The desktop embeds these committed files. Builds and running apps never fetch th
 
 ## Design files
 
-`upmaru.json`, `tokens.json` and `mark.svg` come from a version tag of the private `upmaru/design` repository. [`design.json`](design.json) records the tag, its commit, the source path of each file and its SHA-256. Someone with access updates them, and nothing else, with:
+`upmaru.json`, `tokens.json`, `mark.svg` and the three orbs in [`pictures/source`](pictures/source) come from a version tag of the private `upmaru/design` repository. [`design.json`](design.json) records the tag, its commit, the source path of each file and its SHA-256. Someone with access updates them, and nothing else, with:
 
 ```sh
 python3 scripts/copy-design.py v0.5.0
@@ -12,9 +12,29 @@ python3 scripts/copy-design.py v0.5.0
 
 The script fetches and checks every file before writing any. An unknown tag leaves the files alone, and a second run with the same tag changes nothing.
 
-`workspace_ui::assets::Source` serves the themes, the mark and the fonts by their paths in this directory, such as `upmaru.json`, `mark.svg` and `fonts/HostGrotesk-Regular.ttf`. The executable holds one copy of each, and the [candidate manifest](../../../docs/candidates.md#embedded-design-files) lists them by the same paths. `tokens.json` is not embedded. The tests compare the palette with it.
+`workspace_ui::assets::Source` serves the themes, the mark, the pictures and the fonts by their paths in this directory, such as `upmaru.json`, `mark.svg` and `fonts/HostGrotesk-Regular.ttf`. The executable holds one copy of each, and the [candidate manifest](../../../docs/candidates.md#embedded-design-files) lists them by the same paths. `tokens.json` and the orb sources are not embedded. The tests compare the palette with the tokens.
 
 The sidebar draws the mark unaltered beside the product name in both appearances.
+
+## Pictures
+
+`pictures/` holds the drawings of `workspace_ui::scene`: the ring, the orb, instances, laptops and the ring of setup. Each file is a sheet with several drawings at 2x. The scene places them, so a page needs no picture of its own for another number of instances.
+
+| File | Drawings | Used by |
+| --- | --- | --- |
+| `orb.png` | The orb at rest, awake and thinking. It looks the same in both appearances | Every scene that is current |
+| `ring-light.png`, `ring-dark.png` | Floor and ring | `Scene` |
+| `parts-light.png`, `parts-dark.png` | Containers and virtual machines in each state, plinths, laptops, roads and the gate | `Scene` and `Tile` |
+| `past-light.png`, `past-dark.png` | All of these in gray | `Scene` and `Tile` with what was last known |
+| `setup-light.png`, `setup-dark.png` | The ring of setup and what stands in it | `Setup` |
+
+The shapes are code, in [`examples/artwork.rs`](../examples/artwork.rs) and [`src/scene/parts.rs`](../src/scene/parts.rs). They began as the drawings of the public [`upmaru/upmaru-web`](https://github.com/upmaru/upmaru-web). The virtual machine is new. The colors come from `tokens.json`. After a change to any of them, draw everything again:
+
+```sh
+python3 scripts/artwork.py
+```
+
+[`pictures/pictures.json`](pictures/pictures.json) records the SHA-256 of every source and picture, and a test fails when they do not belong together. `--check` draws again and compares without writing. It is not part of CI, because the last bit of a pixel can depend on the platform. The pictures must stay below 4 MB together. No picture shows the logo of another company.
 
 ## Fonts
 

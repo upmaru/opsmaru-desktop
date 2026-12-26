@@ -22,15 +22,20 @@ PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}},
              **dict.fromkeys(ELF, {"omacus-owner": {"min": 1, "max": 1}})}
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
-# Drawn by Kit's own controls: the filter's clear button and a loading button.
-CONTROL_ICONS = ("close", "loader")
+# Drawn by Kit's own control: the filter's clear button.
+CONTROL_ICONS = ("close",)
 # The icons the production views name. test_candidate.py keeps the two the same.
 ICONS = ("activity", "arrow-left", "boxes", "check", "circle", "circle-check", "circle-x", "clock-alert", "copy",
-         "globe", "info", "laptop", "layout-dashboard", "monitor", "refresh-cw", "rotate-ccw-clock", "triangle-alert")
+         "globe", "info", "laptop", "layout-dashboard", "loader", "monitor", "refresh-cw", "rotate-ccw-clock",
+         "triangle-alert")
 FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",
          "JetBrainsMono-Regular")
+# Drawn by artwork.py, each in both themes but for the orb.
+PICTURES = ("orb", *(f"{sheet}-{theme}" for sheet in ("parts", "past", "ring", "setup")
+                     for theme in ("dark", "light")))
 RESOURCES = [*(f"icons/{name}.svg" for name in (*ICONS, *CONTROL_ICONS)),
-             *(f"fonts/{name}.ttf" for name in FONTS), "upmaru.json", "mark.svg"]
+             *(f"fonts/{name}.ttf" for name in FONTS), "upmaru.json", "mark.svg",
+             *(f"pictures/{name}.png" for name in PICTURES)]
 
 
 def require(condition, message):
@@ -145,6 +150,7 @@ def design_files(kit, assets):
     def record(path):
         return json.loads((assets / path).read_bytes())
     recorded = {**record("icons.json")["icons"], **record("design.json")["files"],
+                **record("pictures/pictures.json")["files"],
                 **{f"fonts/{name}": entry for name, entry in record("fonts/fonts.json").items()}}
     files = {}
     for name in RESOURCES:

@@ -29,11 +29,11 @@ Manifest schema 1 records the version, full source revision, target, minimum pla
 
 For ARM64 Linux, CI runs the same build, tests and candidate checks as for x86-64, on an ARM64 virtual machine with Ubuntu 24.04. In [run 51835851155](https://github.com/upmaru/opsmaru-desktop/actions/runs/51835851155) at `bcce9bb`, both ran the same tests with the same results, and the ARM64 candidate passed its checks. CI opens no window on a real display and uses no graphics driver. Real ARM64 hardware, Omarchy on ARM64 and its graphics drivers have not been tried. Tasks [5.3 and 5.4](../openspec/changes/add-shared-desktop/tasks.md#5-opt-in-platform-qualification) cover each architecture on its own.
 
-The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. Its icons, fonts, themes and mark are embedded and listed in the manifest. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
+The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. Its icons, fonts, themes, mark and pictures are embedded and listed in the manifest. Packaging checks the production binary for review markers and never copies adjacent files, installers, updaters or services.
 
 ## Embedded design files
 
-`resources` in the manifest has exactly these 23 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
+`resources` in the manifest has exactly these 34 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
 
 | Kind | Paths | Source |
 | --- | --- | --- |
@@ -41,10 +41,11 @@ The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. 
 | Fonts | `fonts/` with `HostGrotesk-Regular.ttf`, `HostGrotesk-Medium.ttf`, `HostGrotesk-SemiBold.ttf` and `JetBrainsMono-Regular.ttf` | [Committed design files](../crates/workspace-ui/assets/README.md) |
 | Themes | `upmaru.json` | Committed design files |
 | Mark | `mark.svg` | Committed design files |
+| Pictures | `pictures/` with `orb.png`, and `parts`, `past`, `ring` and `setup`, each with `-dark.png` and `-light.png` | Committed design files |
 
 The builder reads each file from its source, checks it against its committed record where there is one, and finds the same bytes in the executable. The verifier rejects a missing, damaged or unlisted file and names it.
 
-The icons are the ones the workspace draws. Its views name 17 of them. GPUI Kit's own controls draw `close`, which clears the history filter, and `loader`, shown while a check, setup or request runs. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
+The icons are the ones the workspace draws. Its views name 18 of them. GPUI Kit's own control draws `close`, which clears the history filter. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
 
 ### Licenses the product must ship
 
