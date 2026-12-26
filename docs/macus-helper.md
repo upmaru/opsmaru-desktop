@@ -138,6 +138,7 @@ Not covered here: pixel-level review of the focus ring (the Kit theme enables it
 - The window tests supply every fact and reply themselves. They cover each answer, each end of a run, double presses, late replies, earlier runs, focus, tab order, names, roles and announcements.
 - Important safeguards of the run and the screens were undone one at a time, 67 in all. A test failed for each, except for a second guard against ending setup if the app's own thread fails.
 - All 96 pictures of the first run were looked at.
+- The first run and [the Terminal tab](overview.md#terminal) were tested together. The first run never covers an open instance, so an open shell stays visible and quitting still asks about it. On the pages of the first run, the terminal's shortcuts do nothing and no key changes the page behind. Undoing each of 4 safeguards made a test fail. Design review goes through all 23 scenes in both sizes and themes.
 
 Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured durations. They are sections 5 and 6 of `add-macus-first-run`.
 

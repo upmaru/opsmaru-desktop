@@ -16,6 +16,16 @@ notify = "9"
 [target.'cfg(target_os = "macos")'.dependencies]
 macus-observer = { path = "../macus" }
 macus-helper = { path = "../macus-helper" }
+terminal.workspace = true
+async-channel = "2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSThread"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSStatusItem", "NSStatusBar", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSMenu", "NSMenuItem"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSStatusItem", "NSStatusBar", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSMenu", "NSMenuItem"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+# AppKit has menus only on the main thread.
+[[test]]
+name = "menu"
+harness = false

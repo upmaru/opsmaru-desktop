@@ -202,3 +202,55 @@ fn only_silence_leaves_the_outcome_open() {
         assert!(matches!(start(Err(error)), Started::Refused(Some(_))));
     }
 }
+
+/// The terminal binds its keys when the app starts. They belong to it alone.
+#[gpui_kit::test]
+fn the_keys_of_the_terminal_do_nothing_here(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{ClipboardItem, base::Root, prelude::*};
+    use observation::{Observation, Product};
+    cx.update(|cx| {
+        workspace_ui::initialize(cx);
+        terminal::init(cx);
+        cx.write_to_clipboard(ClipboardItem::new_string("mine".into()));
+    });
+    let looks = Rc::new(std::cell::Cell::new(0));
+    let count = looks.clone();
+    let host = Host {
+        location: workspace_ui::Location::System,
+        standing: Standing::default(),
+        follow: Rc::new(|| Box::pin(std::future::pending())),
+        check: Rc::new(move || {
+            count.set(count.get() + 1);
+            Box::pin(std::future::pending())
+        }),
+        start: Rc::new(|_| panic!("nobody asked for setup")),
+        diagnostics: Rc::new(|| panic!("nobody asked for a copy")),
+        enrolled: Rc::new(|| false),
+    };
+    let (_, w) = cx.add_window_view(move |w, cx| {
+        let view = cx.new(|cx| {
+            let observation = Observation::new(Product::Macus, "Test");
+            let mut view = workspace_ui::Workspace::new(observation, w, cx);
+            view.offer_shell(|_, _, _| panic!("nobody asked for a shell"), cx);
+            view.offer_setup(host, w, cx);
+            view
+        });
+        Root::new(view, w, cx)
+    });
+    w.update(|w, _| w.activate_window());
+    w.run_until_parked();
+    w.simulate_keystrokes("ctrl-tab ctrl-shift-tab cmd-a cmd-c cmd-v cmd-k ctrl-c a escape");
+    let kept = w.update(|_, cx| cx.read_from_clipboard().unwrap().text());
+    assert_eq!(kept.as_deref(), Some("mine"));
+    assert_eq!(looks.get(), 0);
+    // The focus never left Get Started.
+    let key = gpui_kit::Keystroke::parse("enter").unwrap();
+    w.simulate_event(gpui_kit::KeyDownEvent {
+        keystroke: key.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    w.simulate_event(gpui_kit::KeyUpEvent { keystroke: key });
+    w.run_until_parked();
+    assert_eq!(looks.get(), 1);
+}

@@ -135,7 +135,7 @@ The page itself changes nothing. Open an instance to [start, stop or restart it]
 
 Select an instance and choose **Open**, press Enter in the table or double-click the row. The view shows what runs inside that instance. **Back to Instances**, Escape, Command-[ or Instances in the sidebar returns to the list with the same row selected.
 
-**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Reading changes nothing in the instance, and nothing in the view changes a process.
+**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
 
 | Part | What it shows |
 | --- | --- |
@@ -191,7 +191,7 @@ The rules follow packages, source code and documentation, and were not checked o
 
 #### Start, stop and restart
 
-The buttons are at the right of **Back to Instances**. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
+The buttons are at the right of **Back to Instances** and the tabs. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
 
 | Status or place | What the view offers |
 | --- | --- |
@@ -219,6 +219,50 @@ After you select another installation, the last result shows on the Instances pa
 
 See [how it works and what the access history shows](macus.md#start-stop-and-restart). This was checked with synthetic data only.
 
+#### Terminal
+
+**Terminal** opens a shell in the instance, on the Mac only. **What you do in it can change or break the instance, like a shell opened with the `incus` command.** Macus records that a shell was opened, not what you type.
+
+1. Choose **Terminal** beside **Processes**. With the keyboard, Tab to the tabs, then use the arrow keys and Enter.
+2. Leave **User** at `root` or type another user of the instance. Every image without `su` has only root.
+3. Choose **Open shell**. The user's own login shell starts, and focus moves into it.
+
+Nothing else opens a shell, and one is open at a time. **Open shell** is disabled while the instance is not running, is paused or the list is not current. The tab says why.
+
+| Key in the terminal | Does |
+| --- | --- |
+| Tab, Escape, arrows, Page Up, Page Down, Home, End and Control with a letter | Go to the shell. Control-C stops a program as usual. |
+| Control-Tab, Control-Shift-Tab | Leave the terminal, forward and back |
+| Command-C, Command-V, Command-A | Copy the selection, paste, select all |
+| Command-K | Clears the lines above the screen |
+| Command-[ | Goes back to Instances, after a question if you have used the shell |
+
+No other key with Command is sent. The wheel scrolls through the last 5,000 lines. A paste of several lines asks first and shows the first ones, unless the shell takes a paste as one block. Characters that cannot be seen or change the order of text show there as `�`. The mark that gives an emoji its color is left alone. Programs in the shell cannot use the clipboard, open links or make a sound. A bell marks the line above the terminal for a moment.
+
+| You | The shell |
+| --- | --- |
+| Change to **Processes** | Continues |
+| Close the window with Macus in the menu bar | Continues. The menu says **Shell open in 1 instance**. |
+| Go back or open another page | Ends |
+| Choose **Quit Macus**, or close the window without the menu | Ends |
+| Quit from the Dock, log out or shut down | Ends without a question |
+
+Where a shell ends, the app first asks if you have typed or pasted into it. **Keep shell** has focus, and Escape keeps it too. **Programs running in a shell end with it.** It cannot be opened again. Use `tmux` in the instance for work that must go on.
+
+| State | Meaning |
+| --- | --- |
+| No shell open | Ready. **Open shell** opens one. |
+| No shell can open now | The reason is below it. |
+| Opening a shell | Macus has been asked, once. |
+| Shell open | The user is beside it. |
+| The instance is paused | The shell is still there. What you type meanwhile is not kept. |
+| The shell did not open | Macus is busy or did not confirm it, the image has no `sh` or no `su`, or the agent of a virtual machine does not answer |
+| Shell ended | It ended by itself, the instance stopped or no longer exists, Macus reached its time limit or ended the connection, or the connection was lost. The last output stays, dimmed, and can be copied. |
+
+Each state is announced once. What the terminal shows is never announced, logged or saved, and it is gone when you go back or open another shell. A screen reader can read the visible lines in the terminal.
+
+**Macus ends every shell after a time limit**, also a busy one. See [how a shell works](macus.md#shell-connection). This was checked with invented shells only.
+
 ## Compare synthetic screens
 
 Run the [interactive offline review](../README.md#offline-design-review) for the sample controls. To render just the shared workspace with a sample marker, run the following from the repository root with a fresh output directory.
@@ -227,7 +271,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 328 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 76 show each state of an [invented shell](macus.md#terminal-component) and the question before pasting several lines. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 348 PNGs at both sizes in Light and Dark. Healthy, Interrupted, Missing, Denied and a scenario with long names each show Overview, the end of Overview, Instances, Connection and Access history. The seven scenarios for the instance list show Instances. The other seven review scenarios and Connecting show Overview. Another 92 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 96 show the Terminal tab: each state of an invented shell, the question before pasting several lines and the one before a shell ends. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances. The end of Overview shows the stacked cards at 800 × 540. The long names also show the App installation section.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 

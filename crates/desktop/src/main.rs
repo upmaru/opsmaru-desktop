@@ -71,6 +71,7 @@ fn main() {
         "Macus",
         workspace_ui::WindowLayout::Sidebar,
         |window, cx| {
+            terminal::init(cx);
             let (client, updates) = macus_observer::start(enrollment::tokens());
             // Location is local and passive. Inspection is only bound here,
             // to the observer's own selection, and runs on explicit request.
@@ -79,20 +80,33 @@ fn main() {
             let setup = setup::host(&client);
             let menu = (!std::env::args_os().any(|arg| arg == "--no-menu"))
                 .then(|| std::rc::Rc::new(menu::Status::new()));
-            if let Some(status) = menu.clone() {
-                client.menu(true);
-                // The observer may end on a bad launch argument. Keep the menu
-                // alive with the window so a hidden app can always be reopened.
-                window.on_window_should_close(cx, move |_, cx| {
-                    if !status.visible() {
-                        return true;
-                    }
-                    cx.hide();
-                    false
-                });
-            }
+            client.menu(menu.is_some());
             cx.new(|cx| {
                 let mut view = Workspace::new(initial, window, cx);
+                let (status, workspace) = (menu.clone(), cx.weak_entity());
+                // The observer may end on a bad launch argument. Keep the menu
+                // alive with the window so a hidden app can always be reopened.
+                window.on_window_should_close(cx, move |window, cx| {
+                    if status.as_ref().is_some_and(|status| status.visible()) {
+                        cx.hide();
+                        return false;
+                    }
+                    // This quits, which ends an open shell.
+                    workspace
+                        .update(cx, |view, cx| view.may_quit(window, cx))
+                        .unwrap_or(true)
+                });
+                if let Some(menu) = &menu {
+                    let (view, window) = (cx.weak_entity(), window.to_async(cx));
+                    menu.on_quit(move || quit(&view, &window));
+                }
+                let status = menu.clone();
+                let open = move |open| {
+                    if let Some(status) = &status {
+                        status.shell(open);
+                    }
+                };
+                shell::offer(client.clone(), std::rc::Rc::new(open), &mut view, cx);
                 view.present(installation, cx);
                 if let Some(setup) = setup {
                     view.offer_setup(setup, window, cx);
@@ -147,85 +161,39 @@ fn main() {
     );
 }
 
+/// The owner chose to quit in the menu. The window comes forward if it has to
+/// ask about an open shell.
+#[cfg(target_os = "macos")]
+fn quit(
+    view: &gpui_kit::WeakEntity<workspace_ui::Workspace>,
+    window: &gpui_kit::AsyncWindowContext,
+) {
+    let view = view.clone();
+    // The menu may still be closing, so not at once.
+    window
+        .spawn(async move |cx| {
+            let quits = view.update_in(cx, |view, window, cx| view.may_quit(window, cx));
+            // Also when the window is gone.
+            if quits.unwrap_or(true) {
+                return gpui_kit::AsyncApp::update(cx, |cx| cx.quit());
+            }
+            // AppKit calls back at once, so not while GPUI is in an update.
+            menu::unhide();
+            let _ = cx.update(|window, cx| {
+                cx.activate(true);
+                window.activate_window();
+            });
+        })
+        .detach();
+}
+
 #[cfg(target_os = "macos")]
 mod enrollment;
 #[cfg(target_os = "macos")]
 mod installation;
 #[cfg(target_os = "macos")]
-mod setup;
-
+mod menu;
 #[cfg(target_os = "macos")]
-mod menu {
-    use objc2::{MainThreadMarker, rc::Retained, sel};
-    use objc2_app_kit::{
-        NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
-    };
-    use objc2_foundation::NSString;
-    use observation::{Connection, Update};
-
-    pub struct Status {
-        item: Retained<NSStatusItem>,
-        summary: Retained<NSMenuItem>,
-        detail: Retained<NSMenuItem>,
-        main: MainThreadMarker,
-    }
-
-    impl Status {
-        pub fn new() -> Self {
-            let main = MainThreadMarker::new().expect("GPUI main thread");
-            let item =
-                NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-            let menu = NSMenu::new(main);
-            let summary = NSMenuItem::new(main);
-            let detail = NSMenuItem::new(main);
-            menu.addItem(&summary);
-            menu.addItem(&detail);
-            menu.addItem(&NSMenuItem::separatorItem(main));
-            // SAFETY: standard one-sender NSApplication actions, dispatched by
-            // AppKit through the responder chain on its main thread.
-            unsafe {
-                let empty = NSString::from_str("");
-                let _ = menu.addItemWithTitle_action_keyEquivalent(
-                    &NSString::from_str("Show Macus"),
-                    Some(sel!(unhide:)),
-                    &empty,
-                );
-                let _ = menu.addItemWithTitle_action_keyEquivalent(
-                    &NSString::from_str("Quit Macus"),
-                    Some(sel!(terminate:)),
-                    &NSString::from_str("q"),
-                );
-            }
-            item.setMenu(Some(&menu));
-            Self {
-                item,
-                summary,
-                detail,
-                main,
-            }
-        }
-        pub fn visible(&self) -> bool {
-            self.item.isVisible()
-        }
-
-        pub fn refresh(&self, update: &Update) {
-            let obs = &update.observation;
-            let label = match (obs.connection(), obs.snapshot()) {
-                (Connection::Live, Some(s)) => format!("{:?}", s.health),
-                (state, _) => format!("{state:?}"),
-            };
-            let title = NSString::from_str(&format!("Macus · {label}"));
-            if let Some(button) = self.item.button(self.main) {
-                button.setTitle(&title);
-            }
-            self.summary.setTitle(&title);
-            self.detail.setTitle(&NSString::from_str(&update.detail));
-        }
-    }
-
-    impl Drop for Status {
-        fn drop(&mut self) {
-            NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
-        }
-    }
-}
+mod setup;
+#[cfg(target_os = "macos")]
+mod shell;

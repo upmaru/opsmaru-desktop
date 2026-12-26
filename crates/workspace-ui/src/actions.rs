@@ -23,6 +23,9 @@ use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 const STARTED: &str = "Started in the summary shows when it last started.";
 const ELSEWHERE: &str = "This was in the installation selected before.";
 
+/// The least width for the buttons with a reason.
+const REASON: f32 = 280.;
+
 /// How the page reaches the product.
 #[derive(Clone)]
 pub(super) struct Control {
@@ -427,7 +430,7 @@ impl Board {
 
 impl Workspace {
     /// The open instance with the state of the list, unless it is gone.
-    fn opened_instance(&self) -> Option<(&Instance, InstanceState)> {
+    pub(super) fn opened_instance(&self) -> Option<(&Instance, InstanceState)> {
         let opened = self.instances.opened.as_ref().filter(|o| !o.is_gone())?;
         let list = self.instances.data.clone();
         let list = list.and_then(|list| instances::known(self.observation.connection(), list));
@@ -728,11 +731,14 @@ impl Workspace {
                 )
         });
         let buttons: Vec<_> = buttons.collect();
+        // Beside the tabs of a small window the reason would be a column of
+        // single words. The row wraps instead.
+        let least = if why.is_some() { REASON } else { 0. };
         Some(
             div()
                 .flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(least))
                 .items_center()
                 .justify_end()
                 .gap_2()
