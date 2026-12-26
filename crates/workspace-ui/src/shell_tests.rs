@@ -263,7 +263,7 @@ impl<'a> Fixture<'a> {
             let user = view.instances.opened.as_ref().unwrap().shell.user.clone();
             w.focus(&user.focus_handle(cx), cx);
         });
-        self.w.simulate_keystrokes("cmd-a backspace ctrl-a");
+        self.w.simulate_keystrokes("secondary-a backspace");
         self.w.simulate_input(&name);
         self.settle()
     }

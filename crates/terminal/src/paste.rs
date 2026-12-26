@@ -27,18 +27,24 @@ fn hidden(c: char) -> bool {
         | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// Whether `c` only chooses between the text and the color form of the symbol
-/// before it, which many emoji have. After anything else, also after another
-/// one, it is as hidden as the rest.
-fn chooses_form(before: Option<char>, c: char, after: Option<char>) -> bool {
-    let symbol = |c| {
-        matches!(c, '©' | '®' | '‼' | '⁉' | '™' | 'ℹ' | '〰' | '〽' | '㊗' | '㊙'
-            | '\u{2190}'..='\u{21ff}' | '\u{2300}'..='\u{27bf}' | '\u{2900}'..='\u{297f}'
-            | '\u{2b00}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')
-    };
+/// The symbols beyond ASCII that are plain text until a mark gives them color:
+/// Unicode's `Emoji` without `Emoji_Presentation`.
+const COLORED: &str = "\
+    ©®‼⁉™ℹ↔↕↖↗↘↙↩↪⌨⏏⏭⏮⏯⏱⏲⏸⏹⏺Ⓜ▪▫▶◀◻◼☀☁☂☃☄☎☑☘☝☠☢\
+    ☣☦☪☮☯☸☹☺♀♂♟♠♣♥♦♨♻♾⚒⚔⚕⚖⚗⚙⚛⚜⚠⚧⚰⚱⛈⛏⛑⛓⛩⛰⛱⛴⛷⛸⛹✂\
+    ✈✉✌✍✏✒✔✖✝✡✳✴❄❇❣❤➡⤴⤵⬅⬆⬇〰〽㊗㊙🅰🅱🅾🅿🈂🈷🌡🌤🌥🌦🌧🌨🌩🌪🌫🌬\
+    🌶🍽🎖🎗🎙🎚🎛🎞🎟🏋🏌🏍🏎🏔🏕🏖🏗🏘🏙🏚🏛🏜🏝🏞🏟🏳🏵🏷🐿👁📽🕉🕊🕯🕰🕳🕴🕵🕶🕷🕸🕹\
+    🖇🖊🖋🖌🖍🖐🖥🖨🖱🖲🖼🗂🗃🗄🗑🗒🗓🗜🗝🗞🗡🗣🗨🗯🗳🗺🛋🛍🛎🛏🛠🛡🛢🛣🛤🛥🛩🛰🛳\
+    ";
+
+/// Whether `c` gives the symbol before it its color, which can be seen. After
+/// anything else, also after another one, it is as hidden as the rest. So is
+/// the mark for plain text, which these symbols are without it.
+fn gives_color(before: Option<char>, c: char, after: Option<char>) -> bool {
     // A digit in a key, such as 1️⃣.
     let key = |c| matches!(c, '0'..='9' | '#' | '*') && after == Some('\u{20e3}');
-    matches!(c, '\u{fe0e}' | '\u{fe0f}') && before.is_some_and(|c| symbol(c) || key(c))
+    let symbol = |c| COLORED.contains(c) || key(c);
+    c == '\u{fe0f}' && before.is_some_and(symbol)
 }
 
 impl fmt::Debug for Paste {
@@ -85,7 +91,7 @@ impl Paste {
                 let before = at.checked_sub(1).map(|at| chars[at]);
                 match c {
                     '\t' => ' ',
-                    c if chooses_form(before, c, chars.get(at + 1).copied()) => c,
+                    c if gives_color(before, c, chars.get(at + 1).copied()) => c,
                     c if hidden(c) => char::REPLACEMENT_CHARACTER,
                     c => c,
                 }
