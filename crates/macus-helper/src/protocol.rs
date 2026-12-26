@@ -1,5 +1,8 @@
 //! Fixed requests and typed facts for the bundled Macus CLI. No helper-provided
-//! command, diagnostic text, path or credential escapes the decoder.
+//! command, path or credential escapes the decoder. Neither does its diagnostic
+//! text, except the reason why setup cannot work, which is display text.
+use crate::plan;
+use observation::{Message, setup::Plan};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::{
@@ -18,6 +21,8 @@ pub enum Request {
     Recover,
     /// Read-only: which installation registered the default state's services.
     Inspect,
+    /// Read-only: what setup would do for the default state.
+    Plan,
 }
 
 impl Request {
@@ -31,6 +36,7 @@ impl Request {
             Self::Remove => &["services", "remove", "--json"],
             Self::Recover => &["services", "remove", "--stale", "--json"],
             Self::Inspect => &["services", "inspect", "--json"],
+            Self::Plan => &["start", "--plan", "--json", "--without-client"],
         }
     }
 
@@ -38,7 +44,7 @@ impl Request {
         Duration::from_secs(match self {
             Self::Capabilities => 10,
             // Leave room for the helper to report its own 10-second timeout.
-            Self::Inspect => 15,
+            Self::Inspect | Self::Plan => 15,
             Self::Setup | Self::SetupWithoutClient => 1800,
             Self::Remove | Self::Recover => 650,
         })
@@ -176,6 +182,9 @@ pub enum Outcome {
         removed: bool,
     },
     Installation(Installation),
+    Plan(Plan),
+    /// Setup cannot work here, for the reason that the helper gives.
+    Impossible(Option<Message>),
     /// The token is in the requested file. The ID can revoke it.
     Issued {
         id: String,
@@ -268,12 +277,23 @@ pub fn decode(
     stderr: &[u8],
 ) -> Result<Outcome, Failure> {
     let progress = matches!(request, Request::Setup | Request::SetupWithoutClient);
-    let body = reply(progress, exit, stdout, stderr)?;
+    let body = match reply(progress, exit, stdout, stderr) {
+        // The owner needs to know why. Only the reason is passed on.
+        Err(failure) if request == Request::Plan && !UNFIT.contains(&failure) => {
+            let error = stderr.split(|b| *b == b'\n').rfind(|line| !line.is_empty());
+            let error = object(error.unwrap_or_default())?;
+            let message = error["error"]["message"].as_str().and_then(Message::new);
+            return Ok(Outcome::Impossible(message));
+        }
+        body => body?,
+    };
     let host = includes(&body, HOST);
     let setup = includes(&body, SETUP);
     let removal = body.get("removed").is_some();
     let inspection = includes(&body, INSPECTION);
-    if includes(&body, &["error", "trust_token"]) {
+    if includes(&body, &["error", "trust_token"])
+        || (request != Request::Plan && includes(&body, PLAN))
+    {
         return Err(Failure::Protocol);
     }
     if request == Request::Capabilities {
@@ -306,6 +326,9 @@ pub fn decode(
             setup_result(request, &body, state)
         }
         Request::Inspect => installation(&body, helper).map(Outcome::Installation),
+        Request::Plan if !setup && !removal && !inspection => {
+            plan::decode(&body, state).map(Outcome::Plan)
+        }
         _ => Err(Failure::Protocol),
     }
 }
@@ -352,6 +375,15 @@ const SETUP: &[&str] = &[
 ];
 
 const INSPECTION: &[&str] = &["installation", "executable"];
+const PLAN: &[&str] = &["plan", "appliance", "stages"];
+
+/// Failures that say something about the helper or the request, and nothing
+/// about this Mac.
+const UNFIT: &[Failure] = &[
+    Failure::Protocol,
+    Failure::InvalidRequest,
+    Failure::Interrupted,
+];
 
 fn includes(body: &Value, keys: &[&str]) -> bool {
     keys.iter().any(|key| body.get(key).is_some())
@@ -371,6 +403,7 @@ fn error_code(exit: Option<i32>, body: &Value) -> Failure {
     if includes(body, HOST)
         || includes(body, SETUP)
         || includes(body, INSPECTION)
+        || includes(body, PLAN)
         || includes(body, &["state_directory", "removed", "trust_token"])
         || !detail["message"].is_string()
     {
@@ -480,7 +513,7 @@ fn homebrew(path: &str) -> bool {
 
 // serde_json::Value normally keeps the last occurrence of a key. Reject
 // duplicates at every depth, including inside the error object and extensions.
-fn object(bytes: &[u8]) -> Result<Value, Failure> {
+pub(crate) fn object(bytes: &[u8]) -> Result<Value, Failure> {
     let Unique(value) = serde_json::from_slice(bytes).map_err(|_| Failure::Protocol)?;
     value.is_object().then_some(value).ok_or(Failure::Protocol)
 }

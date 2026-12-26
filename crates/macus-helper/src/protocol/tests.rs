@@ -31,6 +31,7 @@ fn fixed_requests_and_deadlines() {
         (Request::Remove, "services remove --json", 650),
         (Request::Recover, "services remove --stale --json", 650),
         (Request::Inspect, "services inspect --json", 15),
+        (Request::Plan, "start --plan --json --without-client", 15),
     ] {
         assert_eq!(op.args(), args.split_whitespace().collect::<Vec<_>>());
         assert_eq!(op.timeout(), Duration::from_secs(seconds));

@@ -61,6 +61,8 @@ A copy that is not in Applications gets the existing warning in place of the but
 | A copy that is missing | An explanation: open that copy again, or remove the leftover services with `macus services remove --stale`. No action here. |
 | Anything unclear | An explanation and **Check Again** |
 
+When the plan fails because this Mac or the state cannot be used, the page shows the helper's reason and **Check Again**. This is the only message of a request that the adapter passes on.
+
 An older or newer helper that does not know a request, or answers with another version number, stops the flow with "This version of Macus does not fit the app". Nothing is changed and no other copy is tried.
 
 ### 5. The review and Set Up
