@@ -1,8 +1,8 @@
 //! The parts that the pages of Macus share, with invented content. No page of
 //! the app uses them yet.
 use gpui_kit::{
-    ClickEvent, Context, Entity, FocusHandle, FontWeight, IntoElement, Render, Role, ScrollHandle,
-    SharedString, Window,
+    ClickEvent, Context, Entity, FocusHandle, FontWeight, IntoElement, KeyBinding, Render, Role,
+    ScrollHandle, SharedString, Window,
     assets::IconName,
     component::{
         Icon,
@@ -17,7 +17,7 @@ use workspace_ui::{
     parts::{Action, DetailsPanel, Fact, FactList, NoticeLine, SmallPanel, StateLabel},
     status::{Meaning, State},
     theme::{self, palette},
-    titlebar::{Control, Field, Group, TitleBar},
+    titlebar::{Control, Field, Find, Group, TitleBar},
 };
 
 /// Every state of Macus.
@@ -45,7 +45,7 @@ pub struct Parts {
     pressed: Option<SharedString>,
     filter: Entity<InputState>,
     scroll: ScrollHandle,
-    focus: [FocusHandle; 14],
+    focus: [FocusHandle; 15],
 }
 
 impl Parts {
@@ -53,6 +53,11 @@ impl Parts {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search history"));
         cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
+        let keys = match cfg!(target_os = "macos") {
+            true => "cmd-k",
+            false => "ctrl-k",
+        };
+        cx.bind_keys([KeyBinding::new(keys, Find, None)]);
         Self {
             list: false,
             requests: false,
@@ -62,6 +67,13 @@ impl Parts {
             scroll: ScrollHandle::new(),
             focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
         }
+    }
+
+    /// What the sample Find does, by its control and by its keys.
+    #[allow(dead_code)] // The example that draws the parts presses nothing.
+    pub fn find(&mut self, cx: &mut Context<Self>) {
+        self.pressed = Some("Find".into());
+        cx.notify();
     }
 
     /// Remembers what was pressed, for the line that says it.
@@ -103,9 +115,7 @@ impl Parts {
                     ])
                     .label("Show as"),
                 )
-                .child(Group::new([
-                    Control::find(&f[2]).on_press(self.press("Find", cx))
-                ])),
+                .child(Group::new([Control::find(&f[2])])),
             TitleBar::new("History")
                 .subtitle("From the gateway on This Mac")
                 .child(
@@ -144,11 +154,13 @@ impl Parts {
 
     fn panels(&self, cx: &Context<Self>) -> impl IntoElement {
         let f = &self.focus;
-        let small = SmallPanel::new(
-            "web-build",
-            &f[8],
-            self.choose(|this| this.panel = false, cx),
-        )
+        let parts = cx.entity();
+        let small = SmallPanel::new("web-build", &f[8], &f[14], move |_, cx| {
+            parts.update(cx, |this, cx| {
+                this.panel = false;
+                cx.notify();
+            });
+        })
         .child(FactList::new([
             Fact::new("Working", "On the checkout tests"),
             Fact::new("Uses", "12% of 2 CPUs, 1.2 GiB"),
@@ -184,6 +196,15 @@ impl Parts {
             .gap(px(32.))
             .when(self.panel, |s| s.child(div().h(px(420.)).child(small)))
             .child(div().h(px(420.)).child(details))
+            .child(
+                Action::new("open-panel", "Open small panel", &f[14]).on_press(cx.listener(
+                    |this, _, window, cx| {
+                        this.panel = true;
+                        this.focus[8].focus(window, cx);
+                        cx.notify();
+                    },
+                )),
+            )
     }
 
     fn notices(&self, cx: &Context<Self>) -> [NoticeLine; 5] {
@@ -373,7 +394,7 @@ mod tests {
             })
             .unwrap();
             let mut found = BTreeMap::new();
-            for _ in 0..15 {
+            for _ in 0..16 {
                 app.run_until_parked();
                 app.update_window(window, |_, w, cx| {
                     w.draw(cx).clear(cx);
@@ -416,8 +437,8 @@ mod tests {
                 found.insert(format!("{:?}", area.origin), radius);
             }
             // The eight controls and the filter of the title bars are round. The
-            // panels and the notice have five buttons and a way to close.
-            assert_eq!(found.len(), 15, "{choice:?}: {found:?}");
+            // panels and the notice have six buttons and a way to close.
+            assert_eq!(found.len(), 16, "{choice:?}: {found:?}");
             let round = found.values().filter(|radius| **radius >= 15.).count();
             assert_eq!(round, 9, "{choice:?}: {found:?}");
         }

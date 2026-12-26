@@ -161,6 +161,14 @@ impl Review {
         // The adapter would ask Macus here. The review shows that step.
         let connecting = Rc::new(std::cell::Cell::new(false));
         let connect = connecting.clone();
+        // Wherever the focus is, and on the page that shows Find only.
+        let review = cx.weak_entity();
+        gpui_kit::App::on_action(cx, move |_: &workspace_ui::titlebar::Find, cx| {
+            _ = review.update(cx, |this, cx| match this.page {
+                Page::Gallery => this.parts.update(cx, |parts, cx| parts.find(cx)),
+                _ => cx.propagate(),
+            });
+        });
         // The adapter would start or stop reading an instance here.
         let chosen = Rc::new(RefCell::new(None));
         let choose = chosen.clone();
@@ -687,6 +695,8 @@ mod interactions {
     #[gpui_kit::test]
     fn the_gallery_shows_the_shared_parts_of_macus(cx: &mut TestAppContext) {
         let window = open_review(cx);
+        // Nothing has the focus, and another page is open.
+        press(window, "secondary-k");
         // Tall enough for the whole gallery.
         window.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(2600.)));
         let gallery = click(window, "Gallery");
@@ -707,6 +717,29 @@ mod interactions {
         assert!(window.debug_bounds("small-panel").is_some());
         click(window, "panel-close");
         assert!(window.debug_bounds("small-panel").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn the_gallery_works_by_keyboard(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(2600.)));
+        let gallery = click(window, "Gallery");
+        let keys = if cfg!(target_os = "macos") {
+            "Meta+K"
+        } else {
+            "Control+K"
+        };
+        assert!(gallery.contains(keys), "{gallery}");
+        assert!(press(window, "secondary-k").contains("Pressed: Find"));
+
+        // The panel takes the focus when it opens, and gives it back.
+        click(window, "panel-close");
+        for leave in ["enter", "escape"] {
+            press(window, "enter");
+            assert!(window.debug_bounds("small-panel").is_some(), "{leave}");
+            press(window, leave);
+            assert!(window.debug_bounds("small-panel").is_none(), "{leave}");
+        }
     }
 
     #[gpui_kit::test]

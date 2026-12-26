@@ -15,6 +15,7 @@ use gpui_kit::{
     prelude::*,
     px, relative, rgb, rgba,
 };
+use std::rc::Rc;
 
 /// A state in words. The icon and color repeat it.
 pub(super) struct Notice {
@@ -87,6 +88,7 @@ fn raised(dark: bool) -> Vec<BoxShadow> {
 }
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A button of a panel or a notice, as tall as a row. The page keeps the focus
 /// handle.
@@ -474,26 +476,38 @@ fn panel_title(title: SharedString) -> impl IntoElement {
         .child(title)
 }
 
-/// A few facts that float over a page, beside what they are about. The page
-/// puts it in place, closes it with Escape and moves the focus. It is never
+/// A few facts that float over a page, beside what they are about. It is never
 /// taller than the place it gets, and its middle then scrolls.
+///
+/// The page puts it in place, and moves the focus into it when it opens. The
+/// panel gives the focus back when the owner closes it with its button, or with
+/// Escape while the focus is in it. A page that takes the panel away in another
+/// way moves the focus itself.
 #[derive(IntoElement)]
 pub struct SmallPanel {
     title: SharedString,
-    close: (FocusHandle, Press),
+    focus: FocusHandle,
+    opener: FocusHandle,
+    close: Close,
     content: Vec<AnyElement>,
     buttons: Vec<AnyElement>,
 }
 
 impl SmallPanel {
+    /// `focus` is for the close button. `opener` is what the owner opened the
+    /// panel from, or another control that stays. It has the focus again when
+    /// `close` runs, which can still move it.
     pub fn new(
         title: impl Into<SharedString>,
         focus: &FocusHandle,
-        close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        opener: &FocusHandle,
+        close: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             title: title.into(),
-            close: (focus.clone(), Box::new(close)),
+            focus: focus.clone(),
+            opener: opener.clone(),
+            close: Rc::new(close),
             content: Vec::new(),
             buttons: Vec::new(),
         }
@@ -515,8 +529,13 @@ impl RenderOnce for SmallPanel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
         let dark = Theme::global(cx).mode.is_dark();
-        let (focus, close) = self.close;
+        let focus = self.focus;
         let ring = theme::focus_ring(&focus, window, cx);
+        let leave = move |window: &mut Window, cx: &mut App| {
+            self.opener.focus(window, cx);
+            (self.close)(window, cx);
+        };
+        let escape = leave.clone();
         let close = div()
             .id("panel-close")
             .debug_selector(|| "panel-close".into())
@@ -533,7 +552,7 @@ impl RenderOnce for SmallPanel {
             .hover(|s| s.bg(rgb(p.hover)))
             .child(Icon::new(icons::CLOSE).size(px(16.)))
             .children(ring)
-            .on_click(close);
+            .on_click(move |_, window, cx| leave(window, cx));
         div()
             .id("small-panel")
             .debug_selector(|| "small-panel".into())
@@ -552,6 +571,13 @@ impl RenderOnce for SmallPanel {
             .text_color(rgb(p.text))
             .shadow(raised(dark))
             .occlude()
+            .on_key_down(move |event, window, cx| {
+                let key = &event.keystroke;
+                if key.key == "escape" && !key.modifiers.modified() {
+                    cx.stop_propagation();
+                    escape(window, cx);
+                }
+            })
             .child(
                 div()
                     .flex()

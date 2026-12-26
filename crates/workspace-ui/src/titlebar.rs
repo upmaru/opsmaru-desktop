@@ -1,6 +1,7 @@
 //! The bar above a page of Macus: the title at the left, and round groups of
 //! controls at the right. A page gives it what to show, and keeps the focus
-//! handles, so that it knows which control has the focus.
+//! handles, so that it knows which control has the focus. When it takes away a
+//! control that has the focus, it moves the focus to one that stays.
 use crate::{
     icons,
     parts::shadow,
@@ -8,13 +9,14 @@ use crate::{
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
-    RenderOnce, Role, SharedString, Window,
+    KeyContext, Keystroke, RenderOnce, Role, SharedString, Window,
     accesskit::Toggled,
     assets::IconName,
     base::A11yDisabledExt,
     component::{
         Icon, Sizable,
         input::{Input, InputState},
+        kbd::Kbd,
     },
     div,
     prelude::*,
@@ -31,6 +33,8 @@ const ICON: f32 = 16.;
 const FIELD: f32 = 148.;
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+gpui_kit::actions!(macus, [Find]);
 
 /// The bar itself. Its children are the groups at the right.
 #[derive(IntoElement)]
@@ -185,7 +189,8 @@ pub struct Control {
     icon: Option<IconName>,
     text: Option<SharedString>,
     name: Option<SharedString>,
-    shortcut: Option<(&'static str, &'static str)>,
+    /// It sends `Find`, and shows the keys that do so too.
+    find: bool,
     on: Option<bool>,
     disabled: bool,
     press: Option<Press>,
@@ -199,7 +204,7 @@ impl Control {
             icon: None,
             text: None,
             name: None,
-            shortcut: None,
+            find: false,
             on: None,
             disabled: false,
             press: None,
@@ -227,15 +232,17 @@ impl Control {
         }
     }
 
-    /// The way to Find, at the right of every page.
+    /// The way to Find, at the right of every page. A press sends the action
+    /// `Find`, as its keys do, so that both do the same. The app binds the
+    /// keys without a key context and handles the action with `App::on_action`,
+    /// so that they work wherever the focus is. The control shows the keys that
+    /// are bound, or none.
     pub fn find(focus: &FocusHandle) -> Self {
         Self {
-            shortcut: Some(match cfg!(target_os = "macos") {
-                true => ("⌘K", "Meta+K"),
-                false => ("Ctrl K", "Control+K"),
-            }),
+            find: true,
             ..Self::text("find", "Find", focus).with_icon(icons::FIND)
         }
+        .on_press(|_, window, cx| window.dispatch_action(Box::new(Find), cx))
     }
 
     pub fn with_icon(mut self, icon: IconName) -> Self {
@@ -264,6 +271,32 @@ impl Control {
     }
 }
 
+/// The keys that open Find wherever the focus is.
+fn find_keys(window: &Window) -> Option<Keystroke> {
+    let everywhere = KeyContext::default();
+    let binding = window.highest_precedence_binding_for_action_in_context(&Find, everywhere)?;
+    let [key] = binding.keystrokes() else {
+        return None;
+    };
+    Some(Keystroke {
+        modifiers: *key.modifiers(),
+        key: key.key().into(),
+        key_char: None,
+    })
+}
+
+/// Keys as assistive technology expects them, such as "Meta+K".
+fn spoken(keys: &Keystroke) -> String {
+    let held = [
+        (keys.modifiers.control, "Control+"),
+        (keys.modifiers.alt, "Alt+"),
+        (keys.modifiers.shift, "Shift+"),
+        (keys.modifiers.platform, "Meta+"),
+    ];
+    let held = held.into_iter().filter(|(held, _)| *held);
+    held.map(|(_, name)| name).collect::<String>() + &keys.key.to_uppercase()
+}
+
 impl RenderOnce for Control {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
@@ -275,6 +308,8 @@ impl RenderOnce for Control {
         let more = cx.try_global::<Material>() == Some(&Material::Contrast);
         let edge = on && more && ring.is_none();
         let square = self.text.is_none();
+        let keys = (self.find && !self.disabled).then(|| find_keys(window));
+        let keys = keys.flatten();
         let name = self.name.or_else(|| self.text.clone()).unwrap_or_default();
         div()
             .id(id)
@@ -301,17 +336,17 @@ impl RenderOnce for Control {
             .role(Role::Button)
             .aria_label(name)
             .when_some(self.on, |s, on| s.aria_toggled(Toggled::from(on)))
-            .when_some(self.shortcut, |s, (_, spoken)| s.aria_keyshortcuts(spoken))
+            .when_some(keys.as_ref(), |s, keys| s.aria_keyshortcuts(spoken(keys)))
             .track_focus(&self.focus)
             .when(on, |s| s.bg(rgb(p.selection)))
             .when(edge, |s| s.border_1().border_color(rgb(p.text)))
             .children(self.icon.map(|icon| Icon::new(icon).size(px(ICON))))
             .children(self.text)
-            .children(self.shortcut.map(|(shown, _)| {
+            .children(keys.map(|keys| {
                 div()
                     .text_size(px(theme::SMALL))
                     .text_color(rgb(p.secondary))
-                    .child(shown)
+                    .child(Kbd::format(&keys))
             }))
             .children(ring)
             .when_some(self.press.filter(|_| !self.disabled), |s, press| {

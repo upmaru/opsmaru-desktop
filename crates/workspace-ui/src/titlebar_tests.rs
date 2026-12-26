@@ -1,12 +1,12 @@
-use super::{Control, Field, Group, TitleBar};
+use super::{Control, Field, Find, Group, TitleBar};
 use crate::{
     icons,
     tests::{activate, tree},
     theme::{self, Material, palette},
 };
 use gpui_kit::{
-    Bounds, Context, Entity, FocusHandle, IntoElement, Pixels, Render, SharedString,
-    TestAppContext, VisualTestContext, Window,
+    App, Bounds, Context, Entity, FocusHandle, IntoElement, KeyBinding, Pixels, Render,
+    SharedString, TestAppContext, VisualTestContext, Window,
     component::{ThemeMode, input::InputState},
     div,
     prelude::*,
@@ -25,6 +25,10 @@ struct Page {
 
 impl Page {
     fn new(title: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let page = cx.weak_entity();
+        App::on_action(cx, move |_: &Find, cx| {
+            _ = page.update(cx, |page, _| page.presses.push("find"));
+        });
         Self {
             title: title.into(),
             width: 800.,
@@ -42,9 +46,7 @@ impl Render for Page {
         let press = |name: &'static str| {
             cx.listener(move |this: &mut Self, _: &gpui_kit::ClickEvent, _, cx| {
                 this.presses.push(name);
-                if name != "find" {
-                    this.list = name == "list";
-                }
+                this.list = name == "list";
                 cx.notify();
             })
         };
@@ -71,7 +73,7 @@ impl Render for Page {
                 )
                 .child(Field::new(&self.filter, "Search history"))
                 .child(Group::new([
-                    Control::find(find).on_press(press("find")),
+                    Control::find(find),
                     Control::text("stop", "Stop", stop)
                         .disabled(true)
                         .on_press(press("stop")),
@@ -157,6 +159,39 @@ fn the_controls_work_by_pointer_and_by_keyboard(cx: &mut TestAppContext) {
     window.update(|w, cx| focus[4].focus(w, cx));
     activate(window, "enter");
     assert!(presses(window).is_empty());
+}
+
+#[gpui_kit::test]
+fn find_shows_only_keys_that_open_it(cx: &mut TestAppContext) {
+    let (page, window) = open("shop", cx);
+    let presses = |window: &mut VisualTestContext| {
+        page.update(window, |page, _| std::mem::take(&mut page.presses))
+    };
+    let plain = bounds(window, "find").size.width;
+    assert!(!tree(window).contains("+K"));
+    activate(window, "secondary-k");
+    assert!(presses(window).is_empty());
+
+    let mac = cfg!(target_os = "macos");
+    // The last one that is bound holds.
+    let bound = match mac {
+        true => [("cmd-k", "Meta+K"), ("shift-cmd-f", "Shift+Meta+F")],
+        false => [("ctrl-k", "Control+K"), ("ctrl-shift-f", "Control+Shift+F")],
+    };
+    for (keys, name) in bound {
+        window.update(|_, cx| cx.bind_keys([KeyBinding::new(keys, Find, None)]));
+        page.update(window, |_, cx| cx.notify());
+        let labels = tree(window);
+        assert!(labels.contains(name), "{name} in {labels}");
+        assert!(bounds(window, "find").size.width > plain);
+        // From nowhere, and from another control.
+        window.update(|w, cx| w.blur(cx));
+        activate(window, keys);
+        let list = page.update(window, |page, _| page.focus[2].clone());
+        window.update(|w, cx| list.focus(w, cx));
+        activate(window, keys);
+        assert_eq!(presses(window), ["find", "find"], "{keys}");
+    }
 }
 
 #[gpui_kit::test]

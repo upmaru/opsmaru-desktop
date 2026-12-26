@@ -5,7 +5,7 @@ use crate::{
     theme::{self, Material, palette},
 };
 use gpui_kit::{
-    Bounds, Context, Entity, FocusHandle, IntoElement, Pixels, Render, ScrollHandle,
+    App, Bounds, Context, Entity, FocusHandle, IntoElement, Pixels, Render, ScrollHandle,
     TestAppContext, VisualTestContext, Window, component::ThemeMode, div, prelude::*, px,
 };
 
@@ -37,13 +37,21 @@ impl Render for Page {
                 at => Fact::new(NAMES[at], "Something"),
             }))
         };
+        let page = cx.entity();
+        let leave = move |window: &mut Window, cx: &mut App| {
+            page.update(cx, |this, _| {
+                // It has the focus back by now.
+                assert!(this.focus[3].is_focused(window));
+                this.presses.push("close");
+            });
+        };
         div()
             .flex()
             .w(px(800.))
             .h(px(self.height))
             .child(
                 div().h_full().child(
-                    SmallPanel::new("web-build", close, press("close"))
+                    SmallPanel::new("web-build", close, again, leave)
                         .child(facts())
                         .button(Action::new("open", "Open", open).on_press(press("open"))),
                 ),
@@ -163,14 +171,21 @@ fn the_buttons_work_by_pointer_and_by_keyboard(cx: &mut TestAppContext) {
     // The disabled one does nothing.
     assert_eq!(presses(window), ["close", "open", "again"]);
     let focus = page.update(window, |page, _| page.focus.clone());
-    for (at, names) in [vec!["close"], vec!["open"], vec![], vec!["again"]]
-        .into_iter()
-        .enumerate()
-    {
-        window.update(|w, cx| focus[at].focus(w, cx));
-        activate(window, "enter");
-        assert_eq!(presses(window), names);
-        window.update(|w, _| assert!(focus[at].is_focused(w)));
+    // From the control with the focus, to the one that has it after the key.
+    for (from, key, names, to) in [
+        (0, "enter", vec!["close"], 3),
+        (0, "escape", vec!["close"], 3),
+        (1, "escape", vec!["close"], 3),
+        (1, "enter", vec!["open"], 1),
+        (2, "enter", vec![], 2),
+        (3, "enter", vec!["again"], 3),
+        // The page decides, as the focus is not in the panel.
+        (3, "escape", vec![], 3),
+    ] {
+        window.update(|w, cx| focus[from].focus(w, cx));
+        activate(window, key);
+        assert_eq!(presses(window), names, "{from} {key}");
+        window.update(|w, _| assert!(focus[to].is_focused(w), "{from} {key}"));
     }
 }
 
