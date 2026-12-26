@@ -163,3 +163,11 @@ fn a_run_without_success_comes_before_an_endpoint() {
         }
     }
 }
+
+#[test]
+fn a_first_report_beyond_the_total_has_no_speed() {
+    let mut bytes = Bytes::new(110, 100, 0);
+    assert_eq!((bytes.done, bytes.speed(1)), (100, None));
+    bytes.report(120, 100, 5);
+    assert_eq!((bytes.done, bytes.speed(5)), (100, None));
+}
