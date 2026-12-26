@@ -143,16 +143,31 @@ The app SHALL run its helper for Ready only when the owner opens Ready or presse
 
 ### Requirement: Open Ready again
 
-The app SHALL offer **Connect an Agent…** in its Help menu, which opens Ready with the current access. Leaving it SHALL return to the page that was open, and a shell in an instance SHALL stay open. It SHALL be disabled while the setup flow shows.
+The app SHALL offer **Connect an Agent…** in its Help menu, which opens Ready with the current access. Leaving it SHALL return to the page that was open. It MUST NOT cover a shell that runs: an open shell SHALL end first, and the app SHALL ask before if the owner has used it. It MUST NOT start, repeat or change a setup, and SHALL be disabled while the setup flow shows.
 
-#### Scenario: From an instance
+#### Scenario: Unused shell
 
-- **WHEN** the owner opens Ready while a shell is open and then presses **Done**
-- **THEN** the instance is shown again with the same shell
+- **WHEN** the owner opens Ready while a shell is open in which they have typed nothing
+- **THEN** the shell ends and Ready opens without a question
+
+#### Scenario: Used shell
+
+- **WHEN** the owner has typed in the open shell and chooses **Connect an Agent…**
+- **THEN** the app asks before the shell ends, and Ready opens only after the owner agrees
+
+#### Scenario: Keep the shell
+
+- **WHEN** the owner cancels that question
+- **THEN** the shell stays open with the focus in it, and Ready does not open
+
+#### Scenario: Back to the instance
+
+- **WHEN** the owner opened Ready from an instance and presses **Done**
+- **THEN** the same instance is shown again
 
 ### Requirement: Keyboard and assistive technology
 
-Every control of Connect and Ready SHALL be usable with the keyboard and have a name, a role and, for the tabs and the switch, a state. When a step opens, focus SHALL be on its title. When a control with focus goes away, focus SHALL move to one that is there. The result of each press SHALL be announced once.
+Every control of Connect and Ready SHALL be usable with the keyboard and have a name, a role and, for the tabs and the switch, a state. When a step opens, focus SHALL be on its title. When a control with focus goes away, focus SHALL move to one that is there. A control that gets focus from the keyboard SHALL be in view. The result of each press SHALL be announced once.
 
 #### Scenario: Screen reader
 

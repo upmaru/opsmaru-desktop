@@ -88,7 +88,7 @@ The state directory, fingerprint, token ID and output file are checked before la
 
 ## Access for agents
 
-`AgentRequest` lists, adds and removes the access of the owner's own agents, such as Claude Code. Macus calls them [agent clients](https://github.com/upmaru/macus/blob/952cd0a/docs/mcp.md#with-the-bridge). No screen uses these requests yet.
+`AgentRequest` lists, adds and removes the access of the owner's own agents, such as Claude Code. Macus calls them [agent clients](https://github.com/upmaru/macus/blob/952cd0a/docs/mcp.md#with-the-bridge). The page that [connects an agent](overview.md#connect-an-agent) uses these requests, one at a time and only after a press.
 
 **What can be asked for.** There are three agents with fixed names: `claude`, `codex` and `other`. There are two accesses: look only, with the scopes `runtime.read` and `incus.read`, and changes, with `incus.write` and `incus.exec` as well. A caller chooses one of each and cannot pass a name, scope, expiry or path as text.
 
@@ -162,6 +162,18 @@ Not covered here: pixel-level review of the focus ring (the Kit theme enables it
 - The first run and [the Terminal tab](overview.md#terminal) were tested together. The first run never covers an open instance, so an open shell stays visible and quitting still asks about it. On the pages of the first run, the terminal's shortcuts do nothing and no key changes the page behind. Undoing each of 4 safeguards made a test fail. Design review goes through all 23 scenes in both sizes and themes.
 
 Not done: a setup with a real Macus, the packaged app, VoiceOver, and measured durations. They are sections 5 and 6 of `add-macus-first-run`.
+
+### Connect and Ready verification
+
+**Fixtures and invented data only.** On 26 December 2026 the checks in the README passed on Apple Silicon for the change that added Connect and the page that [connects an agent](overview.md#connect-an-agent).
+
+- The requests were checked against the source of Macus at `952cd0a`, with written replies, temporary folders and a small program in place of the helper. A shell read the same words from the commands, also with spaces, quotes and `$` in a path.
+- The window tests supply every fact and reply themselves. They cover access that is missing, look only, with changes, ended, removed or changed elsewhere, both tokens of an unfinished change, each failure, double presses, late replies, leaving, the clipboard, the Help menu with an unused and a used shell, focus, tab order, names, roles and announcements.
+- 25 safeguards of the two pages were undone one at a time. A test failed for each. Six had no test at first, among them the one that keeps a late answer off the clipboard after leaving, and got one.
+- All 122 pictures were looked at. In a window of 800 × 540 the message after **Copy** pushed the button out of view. The page now scrolls to it.
+- The focus ring of the new controls has a contrast of at least 5.4:1 in Light and 6.2:1 in Dark.
+
+Not done: a request to a real Macus, the packaged app, VoiceOver, and a connection from Claude Code or Codex. They are sections 4 and 5 of `add-macus-agent-connection`.
 
 ### Packaged app check
 
