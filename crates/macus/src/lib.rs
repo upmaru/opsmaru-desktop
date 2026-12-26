@@ -3,6 +3,7 @@
 //! last handle cancels it.
 mod actions;
 mod channels;
+mod creation;
 mod discovery;
 mod enrollment;
 mod history;
@@ -17,6 +18,7 @@ mod watch;
 
 use actions::{Desk, Wish};
 use channels::{Channels, Event as Frame, Topic};
+use creation::Maker;
 use discovery::{Endpoint, Error};
 use enrollment::{Answer, Attempt};
 pub use enrollment::{Reply, TokenRequest, Tokens};
@@ -25,9 +27,9 @@ use history::History;
 use identity::{Identity, Refusal, Store};
 use instances::Change;
 use observation::{
-    Access, AccessSource, Action, Actions, Blocked, ConnectFailure, Event, InstanceKey,
-    InstanceState, Instances, Observation, Outdated, Page, Product, Report, Roster, ShellSize,
-    ShellUser, Update, Visit,
+    Access, AccessSource, Action, Actions, Blocked, ConnectFailure, Creations, Event, InstanceKey,
+    InstanceState, Instances, Observation, Order, Outdated, Page, Product, Report, Roster,
+    ShellSize, ShellUser, Update, Visit,
 };
 use shell::Shells;
 pub use shell::{Content, INPUT_LIMIT, Shell, Untaken};
@@ -65,6 +67,7 @@ struct Interest {
     /// one that lasts only a moment.
     hides: u64,
     wish: Wish,
+    creation: creation::Wish,
     /// The shell of the open page, and how many there were.
     shell: Option<shell::Request>,
     shells: u64,
@@ -89,9 +92,10 @@ impl Interest {
             self.hides += 1;
             self.wish.dismiss();
         }
-        // A hidden window keeps the shell. Another page does not.
+        // A hidden window keeps the shell and the form. Another page does not.
         if page != Page::Instances {
             self.shell = None;
+            self.creation.close();
         }
         old != (visible, page)
     }
@@ -103,6 +107,7 @@ pub struct Client(
     Option<PathBuf>,
     async_channel::Receiver<Actions>,
     Arc<AtomicBool>,
+    async_channel::Receiver<Creations>,
 );
 impl Client {
     /// The state directory this observer selected, if the selection is
@@ -139,6 +144,7 @@ impl Client {
                 v.opened = instance;
                 v.visits += 1;
                 v.wish.dismiss();
+                v.creation.close();
                 v.shell = None;
             }
             changes
@@ -165,6 +171,32 @@ impl Client {
     /// Only one receiver gets each state.
     pub fn actions(&self) -> async_channel::Receiver<Actions> {
         self.2.clone()
+    }
+    /// Open the form for a new instance, or an empty one in its place. This
+    /// only reads what the form has to show. Returns the number of the form.
+    pub fn open_form(&self) -> u64 {
+        let mut id = 0;
+        self.0.send_modify(|v| id = v.creation.open());
+        id
+    }
+    /// Read again what the form has to show, after that failed.
+    pub fn check_form(&self) {
+        self.0.send_modify(|v| v.creation.check());
+    }
+    /// The owner left the form. A creation that was sent goes on.
+    pub fn close_form(&self) {
+        self.0.send_if_modified(|v| v.creation.close());
+    }
+    /// Create this instance. Call this only when the owner chooses **Create
+    /// and start** in the open form, with the form's ticket. Each ticket sends
+    /// one request at most, and nothing sends it again.
+    pub fn create(&self, ticket: u64, order: Order) {
+        self.0.send_if_modified(|v| v.creation.send(ticket, order));
+    }
+    /// The open form and the last creation, each time they change. Only one
+    /// receiver gets each state.
+    pub fn creations(&self) -> async_channel::Receiver<Creations> {
+        self.4.clone()
     }
     /// Open a shell in the open instance. Call this only when the owner
     /// chooses it: it sends one request, and never again. An earlier shell
@@ -230,6 +262,7 @@ fn launch(
     let (tx, rx) = signal::channel(Interest::default());
     let (out, updates) = async_channel::bounded(1);
     let (acted, actions) = async_channel::bounded(1);
+    let (made, creations) = async_channel::bounded(1);
     let selected = selection.as_ref().ok().cloned();
     let enrolled = Arc::new(AtomicBool::new(false));
     let known = enrolled.clone();
@@ -247,7 +280,7 @@ fn launch(
             });
             return;
         };
-        let mut driver = Driver::new(state, out, acted, store, tokens);
+        let mut driver = Driver::new(state, out, (acted, made), store, tokens);
         driver.enrolled = known;
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -261,11 +294,12 @@ fn launch(
             // Cancel an attempt, but let it revoke its token.
             driver.attempt = None;
             driver.desk.quit();
+            driver.maker.quit();
             driver.shells.quit();
             while driver.tasks.join_next().await.is_some() {}
         });
     });
-    (Client(tx, selected, actions, enrolled), updates)
+    (Client(tx, selected, actions, enrolled, creations), updates)
 }
 
 struct Driver {
@@ -292,10 +326,12 @@ struct Driver {
     attempt: Option<Attempt>,
     /// The owner's confirmation and action.
     desk: Desk,
+    /// The form for a new instance and its creation.
+    maker: Maker,
     /// The shell of the open instance.
     shells: Shells,
     /// Attempts, including cancelled ones that still clean up, and the work
-    /// of the desk and the shell.
+    /// of the desk, the maker and the shell.
     tasks: JoinSet<()>,
     /// An attempt ended and the next join decides. If it is refused, this is
     /// what the owner reads.
@@ -326,7 +362,10 @@ impl Driver {
     fn new(
         state: PathBuf,
         out: async_channel::Sender<Update>,
-        acted: async_channel::Sender<Actions>,
+        (acted, made): (
+            async_channel::Sender<Actions>,
+            async_channel::Sender<Creations>,
+        ),
         store: Store,
         tokens: Tokens,
     ) -> Self {
@@ -350,6 +389,7 @@ impl Driver {
             asked: 0,
             attempt: None,
             desk: Desk::new(acted),
+            maker: Maker::new(made),
             shells: Shells::new(),
             tasks: JoinSet::new(),
             verifying: None,
@@ -369,6 +409,14 @@ impl Driver {
     fn follow(&mut self, interest: Interest) {
         self.interest = interest;
         self.desk.confirm(&self.interest.wish, &mut self.tasks);
+        self.maker.send(
+            &self.interest.creation,
+            &self.list(),
+            self.endpoint.as_ref(),
+            &self.store,
+            &mut self.tasks,
+        );
+        self.roster.making(self.maker.making());
         if self.interest.visits != self.visits {
             self.visits = self.interest.visits;
             self.desk.leave();
@@ -402,11 +450,18 @@ impl Driver {
             &self.store,
             &mut self.tasks,
         );
+        self.maker.follow(
+            &self.interest.creation,
+            self.endpoint.as_ref(),
+            &self.store,
+            &mut self.tasks,
+        );
     }
     /// The server does not trust this app, or the server cannot be trusted.
     fn lose_access(&mut self) {
         self.visit = None;
         self.desk.end(Blocked::AccessRemoved);
+        self.maker.lose_access();
         self.shells.withdraw();
     }
     /// What to watch now, if anything. It differs after each opening and each
@@ -509,6 +564,10 @@ impl Driver {
         }
     }
     fn publish(&mut self) {
+        self.roster.making(self.maker.making());
+        // Out of sight there is no list that could speak against a request.
+        let current = self.list().state == InstanceState::Current;
+        self.maker.publish(current || !self.interest.instances());
         // Every change of the list passes here, so no removal is missed.
         if let Some(visit) = &mut self.visit {
             visit.follow(&self.roster, SystemTime::now());
@@ -630,9 +689,11 @@ impl Driver {
                     if before.is_some_and(|before| before != endpoint.fingerprint) {
                         self.visit = None;
                         self.desk.end(Blocked::OtherInstallation);
+                        self.maker.move_away();
                         self.shells.withdraw();
                     }
                     self.desk.place(endpoint);
+                    self.maker.place(endpoint);
                 }
                 self.history = History::default();
                 self.joined = false;
@@ -714,6 +775,7 @@ impl Driver {
                         }
                         // Shown above, also while the window is hidden.
                         step = self.desk.next() => self.desk.take(step),
+                        step = self.maker.next() => self.maker.take(step),
                         step = self.shells.next() => self.shells.take(step),
                     }
                     continue;
@@ -758,6 +820,10 @@ impl Driver {
                     }
                     step = self.desk.next() => {
                         self.desk.take(step);
+                        self.publish();
+                    }
+                    step = self.maker.next() => {
+                        self.maker.take(step);
                         self.publish();
                     }
                     step = self.shells.next() => {
@@ -1092,6 +1158,10 @@ impl Driver {
                 }
                 step = self.desk.next() => {
                     self.desk.take(step);
+                    self.publish();
+                }
+                step = self.maker.next() => {
+                    self.maker.take(step);
                     self.publish();
                 }
                 step = self.shells.next() => {

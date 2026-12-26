@@ -133,6 +133,7 @@ fn blocked(why: Blocked, name: &str) -> String {
         Blocked::Unreadable => format!("The app could not check {name}."),
         Blocked::NoConnection => "The app could not reach Macus.".into(),
         Blocked::Busy => "Another action is still under way.".into(),
+        Blocked::Creating => "Macus is still creating this instance.".into(),
         Blocked::NotOffered => format!("This action is no longer offered for {name}."),
         Blocked::AccessRemoved => "Macus no longer trusts this app with workloads.".into(),
         Blocked::OtherInstallation => "Another installation was selected.".into(),
@@ -153,6 +154,7 @@ fn withheld(why: Withheld) -> String {
         Withheld::Paused => "The instance is paused. Use incus resume first.",
         Withheld::Failed => "Incus reports an error. Use incus info to see it.",
         Withheld::Changing => "The instance is changing.",
+        Withheld::Creating => "Macus is still creating this instance.",
         Withheld::UnknownStatus => "This app does not know this status.",
     }
     .into()

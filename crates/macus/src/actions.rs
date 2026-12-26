@@ -62,8 +62,8 @@ const PACE: Pace = Pace {
 };
 
 /// The most a reply may hold. An instance comes with its configuration.
-const INSTANCE_LIMIT: usize = 4 << 20;
-const OPERATION_LIMIT: usize = 256 << 10;
+pub(crate) const INSTANCE_LIMIT: usize = 4 << 20;
+pub(crate) const OPERATION_LIMIT: usize = 256 << 10;
 
 // Requests
 
@@ -77,7 +77,7 @@ pub(crate) fn path((project, name): &InstanceKey, rest: &str) -> Option<String> 
 }
 
 /// Percent-encode everything that is not unreserved in a URL.
-fn encoded(text: &str) -> String {
+pub(crate) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
@@ -193,7 +193,7 @@ struct Operation {
 }
 
 /// The ID of the operation that Incus started.
-fn accepted(body: &[u8]) -> Option<String> {
+pub(crate) fn accepted(body: &[u8]) -> Option<String> {
     let operation: Operation = metadata("async", body)?;
     is_uuid(&operation.id).then_some(operation.id)
 }
@@ -201,7 +201,7 @@ fn accepted(body: &[u8]) -> Option<String> {
 /// The error is raw here, so only tests can print it.
 #[derive(PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
-enum Progress {
+pub(crate) enum Progress {
     Running,
     Success,
     Failure(String),
@@ -217,7 +217,7 @@ fn progress(body: &[u8], id: &str) -> Option<Progress> {
     })
 }
 
-fn refusal(body: &[u8]) -> Option<Message> {
+pub(crate) fn refusal(body: &[u8]) -> Option<Message> {
     #[derive(Deserialize)]
     struct Refusal {
         error: String,
@@ -234,6 +234,75 @@ fn out_of_time(action: Action, took: Duration, clean: Duration, error: &str) -> 
         && took >= clean
         && error.starts_with("Failed shutting down instance")
         && error.ends_with("context deadline exceeded")
+}
+
+// Following
+
+/// How an operation is followed.
+#[derive(Clone, Copy)]
+pub(crate) struct Patience {
+    /// One held wait.
+    pub held: Duration,
+    /// The first and the longest pause before a lost wait is repeated.
+    pub retry: (Duration, Duration),
+    pub until: Instant,
+    /// Each answer that it still runs allows this much more.
+    pub renewed: Option<Duration>,
+}
+
+/// Wait until the operation has ended. `None` if that cannot be known. Asking
+/// changes nothing, so it can be repeated.
+pub(crate) async fn follow(
+    place: &mut signal::Receiver<Endpoint>,
+    identity: &Identity,
+    project: &str,
+    id: &str,
+    patience: Patience,
+) -> Option<Progress> {
+    let project = encoded(project);
+    let path = format!("/1.0/operations/{id}/wait?project={project}&timeout=30");
+    let Patience {
+        held,
+        retry: (first, longest),
+        mut until,
+        renewed,
+    } = patience;
+    let mut pause = first;
+    while Instant::now() < until {
+        let asked = Instant::now();
+        let deadline = until.min(asked + held);
+        let endpoint = place.borrow_and_update().clone();
+        match get(&endpoint, identity, &path, OPERATION_LIMIT, deadline).await {
+            // Incus forgets an operation soon after its end.
+            Some(Reply { status: 404, .. }) => return None,
+            Some(Reply {
+                status: 200,
+                body: Some(body),
+            }) => match progress(&body, id) {
+                Some(Progress::Running) => {
+                    if let Some(more) = renewed {
+                        until = Instant::now() + more;
+                    }
+                    // The answer was held, so ask again at once.
+                    if asked.elapsed() >= first {
+                        pause = first;
+                        continue;
+                    }
+                }
+                None => {}
+                ended => return ended,
+            },
+            _ => {}
+        }
+        // Go on sooner if the server is published anew.
+        let wake = until.min(Instant::now() + pause);
+        tokio::select! {
+            changed = place.changed() => changed.ok()?,
+            () = sleep_until(wake) => {}
+        }
+        pause = longest.min(pause * 2);
+    }
+    None
 }
 
 // The work
@@ -331,7 +400,14 @@ impl Work {
             return self.unknown(false).await;
         };
         self.report(Step::Accepted);
-        match self.follow(&id, sent + self.pace.follow).await {
+        let patience = Patience {
+            held: self.pace.held,
+            retry: self.pace.retry,
+            until: sent + self.pace.follow,
+            renewed: None,
+        };
+        let project = &self.run.key.0;
+        match follow(&mut self.place, &self.identity, project, &id, patience).await {
             Some(Progress::Success) => Outcome::Done,
             // Incus does not say when an operation failed. Counted from
             // before the request, this is never less than what it took.
@@ -347,44 +423,6 @@ impl Work {
             Some(Progress::Failure(error)) => Outcome::Failed(Message::new(&error)),
             _ => self.unknown(true).await,
         }
-    }
-
-    /// Wait until the operation has ended. `None` if that cannot be known.
-    async fn follow(&mut self, id: &str, until: Instant) -> Option<Progress> {
-        let project = encoded(&self.run.key.0);
-        let path = format!("/1.0/operations/{id}/wait?project={project}&timeout=30");
-        let (first, longest) = self.pace.retry;
-        let mut pause = first;
-        while Instant::now() < until {
-            let asked = Instant::now();
-            let deadline = until.min(asked + self.pace.held);
-            let endpoint = self.place.borrow_and_update().clone();
-            match get(&endpoint, &self.identity, &path, OPERATION_LIMIT, deadline).await {
-                // Incus forgets an operation soon after its end.
-                Some(Reply { status: 404, .. }) => return None,
-                Some(Reply {
-                    status: 200,
-                    body: Some(body),
-                }) => match progress(&body, id) {
-                    // The answer was held, so ask again at once.
-                    Some(Progress::Running) if asked.elapsed() >= first => {
-                        pause = first;
-                        continue;
-                    }
-                    Some(Progress::Running) | None => {}
-                    ended => return ended,
-                },
-                _ => {}
-            }
-            // Go on sooner if the server is published anew.
-            let wake = until.min(Instant::now() + pause);
-            tokio::select! {
-                changed = self.place.changed() => changed.ok()?,
-                () = sleep_until(wake) => {}
-            }
-            pause = longest.min(pause * 2);
-        }
-        None
     }
 
     /// Look at the instance once. That says where it is now, not whether

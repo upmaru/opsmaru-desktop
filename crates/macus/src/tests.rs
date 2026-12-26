@@ -72,6 +72,14 @@ impl Peer {
 pub(crate) struct Served(tokio_tungstenite::WebSocketStream<Stream>);
 
 impl Served {
+    pub fn new(socket: tokio_tungstenite::WebSocketStream<Stream>) -> Self {
+        Self(socket)
+    }
+    /// The next frame, or `None` at the end of the session.
+    pub async fn next(&mut self) -> Option<Value> {
+        let text = self.0.next().await?.ok()?.into_text().ok()?;
+        serde_json::from_str(&text).ok()
+    }
     pub async fn frame(&mut self) -> Value {
         let frame = self.0.next().await.unwrap().unwrap();
         serde_json::from_str(frame.to_text().unwrap()).unwrap()

@@ -221,6 +221,7 @@ impl<'a> Fixture<'a> {
                 state: InstanceState::Removed,
                 rows: Default::default(),
                 more: false,
+                making: None,
             }),
             opened: None,
         };

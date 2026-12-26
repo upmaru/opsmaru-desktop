@@ -125,6 +125,7 @@ impl<'a> App<'a> {
                 state,
                 rows: Default::default(),
                 more: false,
+                making: None,
             }),
             opened: None,
         };

@@ -110,6 +110,7 @@ fn long_names() -> Update {
             state: InstanceState::Current,
             rows: rows.into_iter().map(Arc::new).collect(),
             more: false,
+            making: None,
         }),
         opened: None,
     }

@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const ID: &str = "0b9f1c52-1111-4222-8333-444455556666";
+pub(crate) const ID: &str = "0b9f1c52-1111-4222-8333-444455556666";
 const UUID: &str = "7a1d2c3b-5555-4666-8777-88889999aaaa";
 const CREATED: &str = "2026-03-04T05:06:07.123456789Z";
 /// Stands for anything private in an instance's configuration.
-const PRIVATE: &str = "synthetic-private-setting";
+pub(crate) const PRIVATE: &str = "synthetic-private-setting";
 const LATE: &str =
     "Failed shutting down instance, status is \"Running\": context deadline exceeded";
 
@@ -25,7 +25,7 @@ fn key() -> InstanceKey {
 
 // Synthetic replies
 
-fn reply(status: u16, body: &Value) -> Act {
+pub(crate) fn reply(status: u16, body: &Value) -> Act {
     let body = body.to_string();
     Act::Say(format!(
         "HTTP/1.1 {status} Synthetic\r\nContent-Length: {}\r\n\r\n{body}",
@@ -66,7 +66,7 @@ fn stopped() -> Act {
     instance(&json!({"status": "Stopped"}))
 }
 
-fn operation(kind: &str, code: u16, error: &str) -> Value {
+pub(crate) fn operation(kind: &str, code: u16, error: &str) -> Value {
     json!({
         "type": kind,
         "operation": format!("/1.0/operations/{ID}"),
@@ -79,7 +79,7 @@ fn started() -> Act {
 }
 
 /// The answer to a wait. The gateway relays it in chunks.
-fn waited(code: u16, error: &str) -> Act {
+pub(crate) fn waited(code: u16, error: &str) -> Act {
     let body = operation("sync", code, error).to_string();
     let (first, second) = body.split_at(20);
     Act::Say(format!(
@@ -89,7 +89,7 @@ fn waited(code: u16, error: &str) -> Act {
     ))
 }
 
-fn after(milliseconds: u64, act: Act) -> Act {
+pub(crate) fn after(milliseconds: u64, act: Act) -> Act {
     Act::After(Duration::from_millis(milliseconds), act.into())
 }
 
@@ -97,7 +97,7 @@ fn after(milliseconds: u64, act: Act) -> Act {
 
 /// What the server does with one connection.
 #[derive(Clone)]
-enum Act {
+pub(crate) enum Act {
     /// End the connection before TLS.
     Refuse,
     /// Read this much of the request and end the connection.
@@ -128,7 +128,7 @@ pub(crate) async fn request(stream: &mut Stream) -> String {
 
 /// A limit that a test waits for. The server still has time to read the
 /// request before it.
-const SHORT: Duration = Duration::from_secs(1);
+pub(crate) const SHORT: Duration = Duration::from_secs(1);
 
 /// Do one act. Returns what was read of the request.
 async fn act(peer: &Peer, act: Act, held: &mut Vec<Stream>) -> String {
