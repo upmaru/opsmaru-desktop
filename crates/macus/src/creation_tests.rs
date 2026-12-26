@@ -9,10 +9,11 @@ use crate::{
 };
 use futures_util::SinkExt;
 use observation::{
-    Action, Actions, AskState, Blocked, InstanceName, InstanceState, NoShell, Page, ShellEnd,
-    ShellSize, ShellState, ShellUser, Update,
+    Action, Actions, AskState, Blocked, FormFacts, InstanceName, InstanceState, NoShell, Page,
+    ShellEnd, ShellSize, ShellState, ShellUser, Update,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::{
@@ -34,8 +35,36 @@ fn refused(status: u16) -> Act {
     reply(status, &json!({"type": "error", "error": "no"}))
 }
 
+/// The same reply with an ETag.
+fn tagged(act: Act, tag: &str) -> Act {
+    match act {
+        Act::Say(text) => Act::Say(text.replacen("\r\n", &format!("\r\nETag: {tag}\r\n"), 1)),
+        other => other,
+    }
+}
+
+/// The ETag that Incus 7.0.2 makes of a profile. The users of the profile are
+/// not in it, so a new instance does not change it.
+fn etag(profile: &Value) -> String {
+    let parts = json!([
+        profile["config"],
+        profile["description"],
+        profile["devices"]
+    ]);
+    let hash = Sha256::digest(format!("{parts}\n"));
+    format!("\"{}\"", hex::encode(hash))
+}
+
+fn given(profile: &Value) -> Act {
+    tagged(sync(profile), &etag(profile))
+}
+
 /// The default profile of a fresh Macus, with other parts.
 fn defaults(config: Value, devices: &Value) -> Act {
+    given(&profile_with(config, devices))
+}
+
+fn profile_with(config: Value, devices: &Value) -> Value {
     let mut all = json!({
         "root": {"type": "disk", "path": "/", "pool": "default", "size": "2GiB"},
         "eth0": {"type": "nic", "network": "incusbr0"},
@@ -43,13 +72,13 @@ fn defaults(config: Value, devices: &Value) -> Act {
     for (name, device) in devices.as_object().unwrap() {
         all[name] = device.clone();
     }
-    sync(&json!({
+    json!({
         "name": "default",
         "description": PRIVATE,
         "config": config,
         "devices": all,
         "used_by": [PRIVATE],
-    }))
+    })
 }
 
 fn fresh() -> Act {
@@ -426,16 +455,19 @@ impl Bench {
         self.account.store.load().ok().unwrap()
     }
     async fn facts(&self) -> Option<Facts> {
+        self.offer().await.map(|offer| offer.facts)
+    }
+    async fn offer(&self) -> Option<Offer> {
         let identity = self.identity();
         let reader = Reader {
             endpoint: &self.endpoint,
             identity: &identity,
             deadline: Instant::now() + self.pace.read,
         };
-        reader.facts().await
+        reader.offer().await
     }
-    /// Send the order for these facts and see it through.
-    async fn create_with(&self, order: Order, facts: Facts) -> (CreationOutcome, Vec<Step>) {
+    /// Send the order for this offer and see it through.
+    async fn create_with(&self, order: Order, offer: Offer) -> (CreationOutcome, Vec<Step>) {
         let (_place, place) = signal::channel(self.endpoint.clone());
         let (_current, current) = signal::channel(self.current);
         let (steps, mut done) = mpsc::unbounded_channel();
@@ -443,7 +475,7 @@ impl Bench {
             place,
             identity: Arc::new(self.identity()),
             order,
-            facts,
+            offer,
             mark: MARKER.into(),
             current,
             steps,
@@ -460,7 +492,7 @@ impl Bench {
         (outcome, steps)
     }
     async fn create(&self) -> CreationOutcome {
-        self.create_with(debian(), plain()).await.0
+        self.create_with(debian(), plain_offer()).await.0
     }
     /// The operation was started, and these are the answers to the waits.
     fn waits(&self, answers: impl Into<Vec<Act>>) {
@@ -478,6 +510,15 @@ fn plain() -> Facts {
         },
         free: 31 * GIB,
     }
+}
+
+fn offer(facts: Facts, profile: &Value) -> Offer {
+    let revision = Revision::new(etag(profile).as_bytes()).unwrap();
+    Offer { facts, revision }
+}
+
+fn plain_offer() -> Offer {
+    offer(plain(), &profile_with(json!({}), &json!({})))
 }
 
 fn message(text: &str) -> Option<Message> {
@@ -556,24 +597,24 @@ async fn the_form_shows_what_the_default_profile_gives() {
         ),
         // Without the network there is nothing more to name.
         (
-            sync(&json!({"name": "default", "config": null, "devices": {
+            given(&json!({"name": "default", "config": null, "devices": {
                 "system": {"type": "disk", "path": "/", "pool": "default"}}})),
             base.clone(),
         ),
         // No root disk: none at all, one without a pool, and a shared folder.
         (
-            sync(&json!({"name": "default", "config": {}, "devices": {}})),
+            given(&json!({"name": "default", "config": {}, "devices": {}})),
             Defaults::default(),
         ),
         (
-            sync(&json!({"name": "default", "devices": {"root": {"type": "disk", "path": "/"}}})),
+            given(&json!({"name": "default", "devices": {"root": {"type": "disk", "path": "/"}}})),
             Defaults {
                 extras: vec![extra("root", Some("disk"))],
                 ..Default::default()
             },
         ),
         (
-            sync(&json!({"name": "default", "devices": {
+            given(&json!({"name": "default", "devices": {
                 "root": {"type": "disk", "path": "/", "pool": "default", "source": PRIVATE}}})),
             Defaults {
                 extras: vec![extra("root", Some("disk"))],
@@ -662,8 +703,9 @@ fn unreadable() -> Vec<Act> {
 async fn a_read_that_fails_leaves_the_form_without_facts() {
     for path in [SERVER, PROFILE, SPACE] {
         let bench = Bench::new().await;
+        // The ETag alone makes no profile.
         for answer in unreadable() {
-            bench.macus.set(path, [answer]);
+            bench.macus.set(path, [tagged(answer, "\"1\"")]);
             assert_eq!(bench.facts().await, None, "{path}");
         }
         // One that is too slow.
@@ -690,7 +732,7 @@ async fn each_image_and_type_has_one_exact_request() {
     ] {
         let bench = Bench::new().await;
         let (outcome, steps) = bench
-            .create_with(order("debian", kind, image), plain())
+            .create_with(order("debian", kind, image), plain_offer())
             .await;
         assert_eq!(outcome, CreationOutcome::Done);
         let stages = stages(&steps);
@@ -761,9 +803,9 @@ async fn limits_of_the_profile_stay_with_the_profile() {
             bench
                 .macus
                 .set(PROFILE, [defaults(config.clone(), &json!({}))]);
-            let facts = bench.facts().await.unwrap();
+            let offer = bench.offer().await.unwrap();
             let order = order("debian", kind, Image::Debian);
-            let (outcome, _) = bench.create_with(order, facts).await;
+            let (outcome, _) = bench.create_with(order, offer).await;
             assert_eq!(outcome, CreationOutcome::Done);
             let mut expected = match kind {
                 InstanceKind::Container => json!({}),
@@ -783,13 +825,13 @@ async fn only_the_size_of_the_root_disk_differs() {
     let folder = json!({"type": "disk", "path": "/srv", "source": PRIVATE});
     let profile = json!({"name": "default", "config": {"environment.TOKEN": PRIVATE},
         "devices": {"system-disk": disk, "projects": folder}});
-    bench.macus.set(PROFILE, [sync(&profile)]);
+    bench.macus.set(PROFILE, [given(&profile)]);
     bench.macus.set(
         "GET /1.0/storage-pools/fast/resources ",
         [space(0, 9 * GIB)],
     );
-    let facts = bench.facts().await.unwrap();
-    let (outcome, _) = bench.create_with(debian(), facts).await;
+    let offer = bench.offer().await.unwrap();
+    let (outcome, _) = bench.create_with(debian(), offer).await;
     assert_eq!(outcome, CreationOutcome::Done);
     let mut expected = disk;
     expected["size"] = json!("5GiB");
@@ -845,7 +887,7 @@ async fn nothing_is_sent_if_macus_gives_something_else_now() {
         (
             debian(),
             PROFILE,
-            sync(&json!({"name": "default", "devices": {}})),
+            given(&json!({"name": "default", "devices": {}})),
             changed(),
         ),
         (debian(), SPACE, space(1, 5 * GIB), short(5, 5)),
@@ -859,13 +901,18 @@ async fn nothing_is_sent_if_macus_gives_something_else_now() {
         (debian(), NAME, refused(403), blocked(Obstacle::Unread)),
         (debian(), NAME, refused(500), blocked(Obstacle::Unread)),
         (debian(), NAME, Act::Cut(0), blocked(Obstacle::Unread)),
-        (debian(), PROFILE, refused(503), blocked(Obstacle::Unread)),
+        (
+            debian(),
+            PROFILE,
+            tagged(refused(503), &etag(&profile_with(json!({}), &json!({})))),
+            blocked(Obstacle::Unread),
+        ),
         (debian(), SPACE, Act::Cut(0), blocked(Obstacle::Unread)),
     ] {
         let differs = path != NAME && expected != blocked(Obstacle::Unread);
         let bench = Bench::new().await;
         bench.macus.set(path, [answer]);
-        let (outcome, steps) = bench.create_with(order, plain()).await;
+        let (outcome, steps) = bench.create_with(order, plain_offer()).await;
         assert_eq!(outcome, expected);
         assert_eq!(bench.macus.count("POST"), 0);
         // The form then shows the new facts.
@@ -876,6 +923,98 @@ async fn nothing_is_sent_if_macus_gives_something_else_now() {
     let bench = Bench::new().await;
     bench.macus.set(SPACE, [space(GIB, 6 * GIB)]);
     assert_eq!(bench.create().await, CreationOutcome::Done);
+}
+
+/// A disk, a network and a folder of the Mac.
+fn usual() -> Value {
+    json!({
+        "root": {"type": "disk", "path": "/", "pool": "default", "size": "2GiB"},
+        "eth0": {"type": "nic", "network": "incusbr0"},
+        "projects": {"type": "disk", "path": "/srv", "source": "/before"},
+    })
+}
+
+#[tokio::test]
+async fn a_change_that_the_form_does_not_show_needs_a_new_click() {
+    let before = json!({
+        "name": "default",
+        "description": "",
+        "config": {"environment.TOKEN": "before"},
+        "devices": usual(),
+    });
+    let lan = json!({"type": "nic", "network": "lan"});
+    for (part, value) in [
+        ("/devices/projects/source", json!("/after")),
+        ("/devices/projects/path", json!("/home")),
+        ("/devices/root/pool", json!("fast")),
+        ("/devices/root/size", json!("3GiB")),
+        ("/devices/eth0/network", json!("lan")),
+        ("/devices/eth0", lan),
+        ("/config/environment.TOKEN", json!("after")),
+        ("/description", json!("after")),
+    ] {
+        let mut after = before.clone();
+        *after.pointer_mut(part).unwrap() = value;
+        let bench = Bench::new().await;
+        bench.macus.set(
+            "GET /1.0/storage-pools/fast/resources ",
+            [space(GIB, 32 * GIB)],
+        );
+        bench.macus.set(PROFILE, [given(&before)]);
+        let first = bench.offer().await.unwrap();
+        bench.macus.set(PROFILE, [given(&after)]);
+        let (outcome, mut steps) = bench.create_with(debian(), first.clone()).await;
+        assert_eq!(outcome, unsent(Unsent::Changed), "{part}");
+        assert_eq!(bench.macus.count("POST"), 0, "{part}");
+        let Some(Step::Differs(second)) = steps.pop() else {
+            panic!("no new offer")
+        };
+        assert!(steps.is_empty());
+        // The form looks the same.
+        assert_eq!(second.facts, first.facts);
+
+        // The next click is for what was found now, and for that only.
+        let (outcome, _) = bench.create_with(debian(), second).await;
+        assert_eq!(outcome, CreationOutcome::Done);
+        let mut root = after["devices"]["root"].clone();
+        root["size"] = json!("5GiB");
+        let bodies = bench.macus.bodies();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0]["devices"], json!({"root": root}));
+    }
+    // Nothing changed besides the instances that use the profile.
+    let bench = Bench::new().await;
+    bench.macus.set(PROFILE, [given(&before)]);
+    let first = bench.offer().await.unwrap();
+    let mut used = before.clone();
+    used["used_by"] = json!(["/1.0/instances/web"]);
+    bench.macus.set(PROFILE, [given(&used)]);
+    let (outcome, _) = bench.create_with(debian(), first).await;
+    assert_eq!(outcome, CreationOutcome::Done);
+    assert_eq!(bench.macus.count("POST"), 1);
+}
+
+#[tokio::test]
+async fn a_profile_without_a_revision_was_not_read() {
+    let profile = sync(&profile_with(json!({}), &json!({})));
+    let tag = etag(&profile_with(json!({}), &json!({})));
+    let weak = format!("W/{tag}");
+    let failed = json!({"type": "sync", "metadata": profile_with(json!({}), &json!({}))});
+    for answer in [
+        // An error is no profile either, whatever it holds.
+        tagged(reply(500, &failed), &tag),
+        profile.clone(),
+        tagged(profile.clone(), "\"\""),
+        tagged(profile, &weak),
+    ] {
+        let bench = Bench::new().await;
+        bench.macus.set(PROFILE, [answer]);
+        assert!(bench.offer().await.is_none());
+        let (outcome, steps) = bench.create_with(debian(), plain_offer()).await;
+        assert_eq!(outcome, blocked(Obstacle::Unread));
+        assert!(steps.is_empty());
+        assert_eq!(bench.macus.count("POST"), 0);
+    }
 }
 
 #[tokio::test]
@@ -895,7 +1034,7 @@ const FOURTH: usize = 3;
 async fn a_request_that_never_left_is_not_sent() {
     let bench = Bench::new().await;
     bench.macus.script.lock().unwrap().raw = Some((FOURTH, Act::Refuse));
-    let (outcome, steps) = bench.create_with(debian(), plain()).await;
+    let (outcome, steps) = bench.create_with(debian(), plain_offer()).await;
     assert_eq!(outcome, unsent(Unsent::NoConnection));
     assert!(steps.is_empty());
     assert_eq!(bench.macus.seen().len(), 3);
@@ -929,7 +1068,7 @@ async fn a_request_without_a_clear_answer_is_never_repeated() {
         bench
             .macus
             .set(NAME, [refused(404), refused(404), made(&json!(MARKER))]);
-        let work = bench.create_with(debian(), plain());
+        let work = bench.create_with(debian(), plain_offer());
         let (outcome, steps) = timeout(20 * SHORT, work).await.expect("a limit");
         assert_eq!(outcome, CreationOutcome::Exists);
         let looks = CreationStage::FindingOut;
@@ -1188,7 +1327,7 @@ async fn progress_is_shown_and_other_operations_are_not() {
     ] {
         bench.macus.events.try_send(event).unwrap();
     }
-    let (outcome, steps) = bench.create_with(debian(), plain()).await;
+    let (outcome, steps) = bench.create_with(debian(), plain_offer()).await;
     assert_eq!(outcome, CreationOutcome::Done);
     assert_eq!(
         stages(&steps)[2..],
@@ -1222,7 +1361,7 @@ async fn without_a_stream_there_is_no_number_and_the_result_is_the_same() {
             bench.macus.events.try_send(event).unwrap();
         }
         bench.macus.events.close();
-        let (outcome, steps) = bench.create_with(debian(), plain()).await;
+        let (outcome, steps) = bench.create_with(debian(), plain_offer()).await;
         assert_eq!(outcome, CreationOutcome::Done);
         assert_eq!(stages(&steps).last(), Some(&UNNUMBERED));
     }
@@ -1232,7 +1371,7 @@ async fn without_a_stream_there_is_no_number_and_the_result_is_the_same() {
     let done = text("rootfs: 100% (1MB/s)");
     bench.macus.events.try_send(done).unwrap();
     bench.macus.events.close();
-    let (_, steps) = bench.create_with(debian(), plain()).await;
+    let (_, steps) = bench.create_with(debian(), plain_offer()).await;
     assert_eq!(stages(&steps).last(), Some(&CreationStage::Creating));
 }
 
@@ -1250,7 +1389,7 @@ async fn a_download_that_stands_still_says_so_until_it_moves() {
         sleep(Duration::from_millis(200)).await;
         events.try_send(text("rootfs: 8% (1MB/s)")).unwrap();
     };
-    let ((outcome, steps), ()) = tokio::join!(bench.create_with(debian(), plain()), sent);
+    let ((outcome, steps), ()) = tokio::join!(bench.create_with(debian(), plain_offer()), sent);
     assert_eq!(outcome, CreationOutcome::Done);
     assert_eq!(
         stages(&steps)[2..],
@@ -1418,7 +1557,7 @@ async fn a_forgotten_operation_is_looked_up() {
     let bench = Bench::new().await;
     bench.waits([refused(404)]);
     bench.macus.set(NAME, [refused(404), made(&json!(MARKER))]);
-    let (outcome, steps) = bench.create_with(debian(), plain()).await;
+    let (outcome, steps) = bench.create_with(debian(), plain_offer()).await;
     assert_eq!(outcome, CreationOutcome::Exists);
     assert_eq!(stages(&steps).last(), Some(&CreationStage::FindingOut));
     assert_eq!(bench.macus.count("POST"), 1);
@@ -1521,23 +1660,32 @@ async fn a_late_check_never_changes_a_newer_form() {
         making: None,
     };
     let less = |free| Facts { free, ..plain() };
+    let first = json!({"description": "first"});
+    let second = json!({"description": "second"});
     for reopened in [false, true] {
         let mut maker = super::Maker::new(async_channel::bounded(1).0);
         maker.state.open(1);
-        maker.state.checked(Some(plain()));
+        maker.take(Next::Offer(Some(plain_offer())));
         assert!(maker.state.send(1, debian(), &list));
         let mut shows = less(20 * GIB);
         if reopened {
             maker.state.close();
             maker.state.open(2);
             // Before and after its own reads.
-            maker.take(Next::Step(Some(Step::Differs(less(20 * GIB)))));
+            let late = offer(less(20 * GIB), &first);
+            maker.take(Next::Step(Some(Step::Differs(late))));
             let form = maker.state.form.clone().unwrap();
             assert_eq!(form.facts, FormFacts::Reading);
             shows = less(25 * GIB);
-            maker.take(Next::Facts(Some(shows.clone())));
+            maker.take(Next::Offer(Some(offer(shows.clone(), &second))));
         }
-        maker.take(Next::Step(Some(Step::Differs(less(20 * GIB)))));
+        let late = offer(less(20 * GIB), &first);
+        maker.take(Next::Step(Some(Step::Differs(late))));
+        // What the form shows and what a click agrees to stay together.
+        let kept = maker.offer.unwrap();
+        let expected = offer(shows.clone(), if reopened { &second } else { &first });
+        assert_eq!(kept.facts, expected.facts);
+        assert!(kept.revision == expected.revision);
         let form = maker.state.form.unwrap();
         assert_eq!(form.facts, FormFacts::Ready(shows), "{reopened}");
     }
@@ -1591,6 +1739,60 @@ async fn the_form_can_be_sent_again_after_a_refusal() {
         app.sent(2).await;
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_hidden_change_of_the_profile_is_confirmed_again() {
+    let folder = |source: &str| {
+        let device = json!({"type": "disk", "path": "/srv", "source": source});
+        defaults(json!({}), &json!({"projects": device}))
+    };
+    let pool = |pool: &str| {
+        let root = json!({"type": "disk", "path": "/", "pool": pool});
+        defaults(json!({}), &json!({"root": root}))
+    };
+    let network = |network: &str| {
+        let device = json!({"type": "nic", "network": network});
+        defaults(json!({}), &json!({"eth0": device}))
+    };
+    for (before, after, sent) in [
+        (folder("/before"), folder("/after"), "default"),
+        (pool("default"), pool("fast"), "fast"),
+        (network("incusbr0"), network("lan"), "default"),
+    ] {
+        bounded(async {
+            let app = app().await;
+            app.ready().await;
+            app.macus.set(
+                "GET /1.0/storage-pools/fast/resources ",
+                [space(GIB, 32 * GIB)],
+            );
+            app.macus.set(PROFILE, [before]);
+            app.client.open_form();
+            app.shown(|c| {
+                c.form
+                    .as_ref()
+                    .is_some_and(|f| f.facts == FormFacts::Reading)
+            })
+            .await;
+            let first = app.ready().await;
+            app.macus.set(PROFILE, [after]);
+            app.client.create(first, debian());
+            let told = app.shown(|c| !c.is_running() && c.run.is_some()).await;
+            let outcome = told.run.unwrap().outcome.unwrap();
+            assert_eq!(outcome, unsent(Unsent::Changed));
+            // The same click again does nothing.
+            app.client.create(first, debian());
+            app.sent(0).await;
+            let second = told.form.unwrap().ticket;
+            assert_ne!(second, first);
+            app.client.create(second, debian());
+            assert_eq!(app.ended().await, CreationOutcome::Done);
+            app.sent(1).await;
+            assert_eq!(app.macus.bodies()[0]["devices"]["root"]["pool"], sent);
+        })
+        .await;
+    }
 }
 
 #[tokio::test]
@@ -1908,7 +2110,8 @@ async fn private_values_reach_no_output_or_file() {
     bounded(async {
         let app = app().await;
         let settings = json!({"environment.TOKEN": PRIVATE, "cloud-init.user-data": PRIVATE});
-        app.macus.set(PROFILE, [defaults(settings, &json!({}))]);
+        let profile = profile_with(settings, &json!({}));
+        app.macus.set(PROFILE, [given(&profile)]);
         app.client.open_form();
         let named = |c: &Creations| match c.form.as_ref().map(|form| &form.facts) {
             Some(FormFacts::Ready(facts)) => facts.defaults.extras.len() == 2,
@@ -1934,7 +2137,14 @@ async fn private_values_reach_no_output_or_file() {
                 .starts_with(&format!("cannot[2J open \"{PRIVATE}\" x"))
         );
         assert_eq!(message.text().chars().count(), 301);
-        assert!(!printed.contains(PRIVATE), "{printed}");
+        // Someone who guesses a value could check it with the ETag.
+        let tag = etag(&profile);
+        let tag = tag.trim_matches('"');
+        let secrets = [PRIVATE, tag];
+        for secret in secrets {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(!app.macus.seen().concat().contains(tag));
         let mut pending = vec![app.home.state.clone(), app.home.account.folder()];
         while let Some(path) = pending.pop() {
             for entry in std::fs::read_dir(&path).unwrap().flatten() {
@@ -1943,8 +2153,10 @@ async fn private_values_reach_no_output_or_file() {
                     continue;
                 }
                 let bytes = std::fs::read(entry.path()).unwrap();
-                let mut parts = bytes.windows(PRIVATE.len());
-                assert!(!parts.any(|part| part == PRIVATE.as_bytes()));
+                for secret in secrets {
+                    let mut parts = bytes.windows(secret.len());
+                    assert!(!parts.any(|part| part == secret.as_bytes()));
+                }
             }
         }
     })

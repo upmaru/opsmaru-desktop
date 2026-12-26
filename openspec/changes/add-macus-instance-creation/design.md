@@ -41,7 +41,7 @@ Project  default
 - **Virtual machines** need a Mac that supports nested virtualization. Incus names `qemu` among its drivers in `GET /1.0` [only if it can run them](https://github.com/lxc/incus/blob/v7.0.2/cmd/incusd/api_1.0.go) (to check on a Mac without support). Otherwise the choice is disabled: "This Mac cannot run virtual machines inside Macus."
 - **The form is the confirmation.** It names everything that will happen, so no second question follows. Focus starts on the name. Enter in a field does not send. Only **Create and start** does, and it has no shortcut. Leaving the form sends nothing and forgets it.
 
-**Reads.** When the form opens, the app reads `GET /1.0`, the default profile and the free space of the storage pool that the profile uses. It keeps the driver names, the two numbers for the space, and from the profile the root disk, the values of `limits.cpu` and `limits.memory`, the names of its other settings, and the names and types of its other devices. The rest, such as the values of other settings, is dropped while parsing, because it can hold secrets. **Create and start** is disabled with "Checking Macus…" until they arrive, for at most 10 seconds. If a read fails, the form says so and offers **Check again**.
+**Reads.** When the form opens, the app reads `GET /1.0`, the default profile and the free space of the storage pool that the profile uses. It keeps the driver names, the two numbers for the space, and from the profile the root disk, the values of `limits.cpu` and `limits.memory`, the names of its other settings, and the names and types of its other devices. The rest, such as the values of other settings, is dropped while parsing, because it can hold secrets. In place of what it drops, it keeps the ETag of the profile, for decision 4. **Create and start** is disabled with "Checking Macus…" until they arrive, for at most 10 seconds. If a read fails, the form says so and offers **Check again**.
 
 **The form cannot be sent** while the list is not current, access is missing, another creation runs, the profile has no root disk, or there is too little space. It gives the reason. If the list or access is lost while it is open, it keeps what the owner typed and can be sent when both are back. If the owner chooses another installation, the form closes.
 
@@ -88,6 +88,14 @@ The page of the server lists each of these for ARM64. Alpine is there as a virtu
 ### 4. The request
 
 On **Create and start** the button is disabled at once. The app reads the default profile and the free space again, and asks for `GET /1.0/instances/NAME?project=default`, which must answer 404. If the name is taken, the space is gone or the profile now gives something else than the form shows, the form shows the new facts and nothing is sent. If a read fails, nothing is sent either.
+
+**The profile as a whole must be the same**, also where the form shows no value: the folder behind a disk, the pool, the network, or a setting that is only named. The app compares the ETag of the two reads. Incus makes it [from all settings, the description and all devices](https://github.com/lxc/incus/blob/v7.0.2/cmd/incusd/profiles.go), and the gateway [passes it on unchanged](https://github.com/upmaru/opsmaru-incus/blob/v0.2.11/lib/opsmaru/incus/gateway/headers.ex) (to check on a real Macus). The instances that use the profile are not part of it, so a creation does not change it.
+
+- **If it differs**, the form says that the default profile has changed, and the next click is for the profile as it is now. The form can look the same as before, since it does not show the values. A new description alone asks for another click too.
+- **Without one strong ETag** the profile counts as not read. Two missing ones are never the same.
+- **It stays in memory.** It is a plain hash, so someone who guesses a value could check the guess with it. The app does not show, log or save it.
+
+**A short gap remains** between the last read and the moment when Incus reads the profile for the request. Incus takes no condition with a creation: [it checks no `If-Match` there](https://github.com/lxc/incus/blob/v7.0.2/cmd/incusd/instances_post.go). A change in that moment reaches the new instance unseen, except for the root disk, which the request holds itself. The app cannot close this gap.
 
 Then it sends one request over a new pinned connection, with the app's certificate and never the owner-local credential:
 
@@ -223,6 +231,8 @@ A server test with fixtures should pin the first three, so that a later change t
 - **The image server is outside our control.** It can be down, drop an image or serve a bad one. Owner's choice 2 accepts this, as every user of the `incus` command does. A failure is clean, and nothing else depends on the server.
 - **A download fills the disk.** The check before sending covers the instance and not the image, whose size the app does not know. Incus then fails and cleans up.
 - **Virtual machines can promise more disk than there is.** Their space is not set aside. The check limits this at the moment of creation only.
+- **The profile changes between the last read and the request.** Decision 4 says what is left of this.
+- **Something changes behind a name in the profile.** The ETag covers the profile and not what it points to: the files in a folder, or the settings of the network, the pool and the project. The app does not compare those.
 - **A name taken between the check and the request.** Incus refuses it, and the mark shows whose instance it is.
 - **The app must be updated for new images.** Accepted for a list of three.
 - **Incus changes its behavior.** The start in one request, the progress text, the 5 seconds and the clean-up come from 7.0.2. Section 6 of the tasks is repeated when the Macus image moves to another version of Incus.

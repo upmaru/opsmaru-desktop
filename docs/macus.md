@@ -220,10 +220,12 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and real
 
 [The form on the Instances page](overview.md#create-an-instance) uses the Incus API through the gateway, with the same certificate as the list. [Macus allows its app](https://github.com/upmaru/macus/tree/215cea4ac0b9e48c611cf6a8621611a93b976bcc) one creation from an image and source that the owner confirmed on one page. The [plan](../openspec/changes/add-macus-instance-creation/design.md) gives the reasons.
 
-1. Opening the form reads the drivers of Incus, the default profile and the free space of its storage pool. The app keeps the root disk, the two limits, and the names of other settings and devices. The rest is dropped while reading, because it can hold secrets.
-2. **Create and start** reads the profile and the space again and asks whether the name is free. If anything is not as the form showed it, nothing is sent.
+1. Opening the form reads the drivers of Incus, the default profile and the free space of its storage pool. The app keeps the root disk, the two limits, and the names of other settings and devices. The rest is dropped while reading, because it can hold secrets. The app also keeps the ETag of the profile, a hash that Incus makes of all its settings, its description and its devices. It stays in memory and is not shown, logged or saved.
+2. **Create and start** reads the profile and the space again and asks whether the name is free. If anything is not as the form showed it, nothing is sent. The same goes if the ETag differs or is missing, so a change that the form cannot show, such as another folder behind the same name, needs another click.
 3. The app sends one `POST /1.0/instances?project=default` over a new TLS 1.3 connection to the published certificate. It asks Incus to download the image, create the instance and start it in one operation. It carries the app's certificate and not the owner-local credential.
 4. The app follows the operation as long as Macus says that it runs. The percentage comes from the event stream of Incus. The stream carries operations of other clients too. The app reads the ID first and keeps nothing of the others.
+
+**A short gap remains between steps 2 and 3.** Incus takes no condition with this request, such as "only if the profile is still this one". If another client changes the profile in that moment, the new instance gets the change unseen. Only the root disk is safe from it, because the request holds it. The app cannot close this gap. The ETag also says nothing about what the profile points to, such as the files in a folder or the settings of a network.
 
 **The mark.** Each click puts a new random ID into the setting `user.macus.request` of the instance. With it the app tells its own instance from one that another client made with the same name. It is no secret and stays on the instance.
 

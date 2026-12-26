@@ -174,11 +174,12 @@ The list itself changes nothing. Open an instance to [start, stop or restart it]
 | Image | Debian 13, Ubuntu 26.04 LTS or Alpine 3.25. Alpine is offered as a container only. |
 | Size | 5 GiB of disk for a container. 10 GiB, 2 CPUs and 1 GiB of memory for a virtual machine. |
 | Space | How much is free in Macus. It must be at least the disk of the new instance. The image needs space as well, and the app does not know how much. |
-| Profile | The names of other devices and settings that your default profile adds. Shown only if there are any. |
+| Profile | The names of other devices and settings that your default profile adds, without their values. Shown only if there are any. |
 | Source | The server that the image comes from |
 | Project | Always `default` |
 
 - **Limits of your default profile come first.** If it sets `limits.cpu` or `limits.memory`, the new instance gets that value, and the form shows it.
+- **If your default profile changes while the form is open**, nothing is sent and the form asks for another click. This can be a value that the form does not show, such as the folder of a disk, and then it looks the same as before. `incus profile show default` shows everything.
 - **A disk can grow later.** Use `incus config device set NAME root size=20GiB`. `root` is the name of the disk in most default profiles. If yours has another one, use that. A smaller disk is not always possible.
 - **Enter in the form sends nothing**, and the button has no shortcut. **Cancel**, **Back to Instances**, Escape, Command-[ and opening another page leave the form and forget it.
 - The button is disabled with the reason while the list is not current, while another instance is being created, if there is too little space or if the profile has no root disk. If the app could not read all this, choose **Check again**.
