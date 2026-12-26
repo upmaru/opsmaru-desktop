@@ -235,7 +235,7 @@ fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
     assert!(app.on(|connect| &connect.page));
     let tree = app.tell(InstanceState::NotConnected);
     assert!(tree.contains(r#""Connect this app""#) && tree.contains(SENTENCE));
-    assert!(tree.contains(instances::UNDO));
+    assert!(tree.contains(UNDO));
     assert_eq!(button(&tree, CONNECT), Some(true));
     // Continue needs the connection.
     assert_eq!(button(&tree, "Continue"), Some(false));

@@ -1237,7 +1237,7 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Eight pages in the toolbar, and what each page adds.
+            // Nine pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
                 (Page::Status, false, 9 + 1),
                 (Page::Omacus, false, 9 + 1),

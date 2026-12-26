@@ -244,7 +244,8 @@ impl<'a> Page<'a> {
 
     /// Replace the name as the owner does.
     fn name(&mut self, name: &str) -> String {
-        let input = self.view.read_with(self.w, |view, _| {
+        let input = self.view.read_with(self.w, |view, cx| {
+            let view = view.projects.read(cx);
             view.creation.form.as_ref().unwrap().name.clone()
         });
         self.w
@@ -259,7 +260,7 @@ impl<'a> Page<'a> {
 
     fn named(&mut self) -> String {
         self.view.read_with(self.w, |view, cx| {
-            let form = view.creation.form.as_ref().unwrap();
+            let form = view.projects.read(cx).creation.form.as_ref().unwrap();
             form.name.read(cx).value().to_string()
         })
     }
@@ -278,7 +279,9 @@ impl<'a> Page<'a> {
     }
 
     fn focused(&mut self, pick: impl FnOnce(&Board) -> FocusHandle) -> bool {
-        let handle = self.view.read_with(self.w, |view, _| pick(&view.creation));
+        let handle = self
+            .view
+            .read_with(self.w, |view, cx| pick(&view.projects.read(cx).creation));
         self.w
             .update(|w, cx| handle.is_focused(w) || handle.contains_focused(w, cx))
     }
@@ -601,6 +604,7 @@ fn an_image_that_is_a_container_only_says_so(cx: &mut TestAppContext) {
     page.click("create-container");
     let view = page.view.clone();
     page.w.update(|w, cx| {
+        let view = view.read(cx).projects.clone();
         view.update(cx, |view, cx| view.choose_image(only, w, cx));
     });
     page.show();
@@ -1035,6 +1039,7 @@ fn an_unfinished_instance_offers_nothing(cx: &mut TestAppContext) {
     });
     let view = page.view.clone();
     page.w.update(|w, cx| {
+        let view = view.read(cx).projects.clone();
         view.update(cx, |view, cx| {
             let list = view.instances.data.clone().unwrap();
             let row = list.rows.iter().position(|row| row.name == "debian");
@@ -1235,6 +1240,7 @@ fn without_access_there_is_no_button(cx: &mut TestAppContext) {
     // And none if the product does not offer it.
     let view = page.view.clone();
     page.w.update(|_, cx| {
+        let view = view.read(cx).projects.clone();
         view.update(cx, |view, _| view.creation.control = None);
     });
     page.show();

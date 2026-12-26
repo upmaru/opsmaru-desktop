@@ -3,9 +3,10 @@
 //! states and their explanations are the same, and so is what the app observes.
 use super::*;
 use crate::step::{Primary, bar, column, frame, paragraph, title};
+use access::{UNDO, describe};
 use gpui_kit::{AnyElement, component::button::Button};
-use instances::{describe, heading, known, notice};
 use observation::InstanceState;
+use parts::{heading, notice, text};
 
 const SENTENCE: &str = "This lets the app show your containers and virtual machines, create one, and start and stop them when you confirm.";
 
@@ -94,7 +95,7 @@ impl Workspace {
         };
         self.cover = Some(Cover::Ready(Some(Below {
             focus: window.focused(cx),
-            instance: self.instances.opened.is_some(),
+            instance: self.projects.read(cx).has_open(),
         })));
         ready.update(cx, |ready, cx| ready.open(false, window, cx));
         cx.notify();
@@ -106,7 +107,7 @@ impl Workspace {
         }
         if let Some(Cover::Ready(below)) = self.cover.take() {
             // What had the focus can have gone with its instance.
-            let below = below.filter(|b| !b.instance || self.instances.opened.is_some());
+            let below = below.filter(|b| !b.instance || self.projects.read(cx).has_open());
             let back = below.and_then(|below| below.focus);
             let back = back.unwrap_or_else(|| self.focus(self.page).clone());
             window.focus(&back, cx);
@@ -146,7 +147,8 @@ impl Workspace {
         match self.cover.as_ref()? {
             Cover::Ready(_) => {
                 // Quitting asks about the shell here too.
-                self.follow_question(window, cx);
+                self.projects
+                    .update(cx, |projects, cx| projects.follow_question(window, cx));
                 Some(self.ready.clone()?.into_any_element())
             }
             Cover::Connect(_) => self.connect_view(window, cx),
@@ -155,25 +157,30 @@ impl Workspace {
 
     /// The gateway sent the instances, or did before. That shows that it
     /// trusts this app.
-    fn is_connected(&self) -> bool {
-        self.instances.data.as_ref().is_some_and(|data| {
-            matches!(
-                data.state,
-                InstanceState::Current | InstanceState::NotCurrent(_)
-            )
-        })
+    fn is_connected(&self, cx: &App) -> bool {
+        self.projects
+            .read(cx)
+            .instances
+            .data
+            .as_ref()
+            .is_some_and(|data| {
+                matches!(
+                    data.state,
+                    InstanceState::Current | InstanceState::NotCurrent(_)
+                )
+            })
     }
 
     fn connect_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = palette(cx);
         let connection = self.observation.connection();
-        let data = self.instances.data.clone();
-        let data = data.and_then(|data| known(connection, data));
-        let connected = self.is_connected();
+        let projects = self.projects.read(cx);
+        let (data, can_connect) = (projects.list(), projects.instances.can_connect());
+        let connected = self.is_connected(cx);
         let status = panel::Status::new(&self.observation, p);
         let state = data.as_ref().map(|data| data.state);
         let connecting = state == Some(InstanceState::Connecting);
-        let offered = data.is_some() && (connecting || self.instances.can_connect());
+        let offered = data.is_some() && (connecting || can_connect);
         let notice = if connected {
             Some(notice(
                 p.current.into(),
@@ -222,19 +229,15 @@ impl Workspace {
             .draw(
                 &connect.connect,
                 |this: &mut Self, _, cx| {
-                    if this.instances.can_connect()
-                        && let Some(actions) = this.instances.actions.clone()
-                    {
-                        (actions.connect)();
-                        cx.notify();
-                    }
+                    this.projects
+                        .update(cx, |projects, cx| projects.connect(cx))
                 },
                 window,
                 cx,
             )
         });
-        let undo = (state == Some(InstanceState::NotConnected))
-            .then(|| instances::text("connect-undo", instances::UNDO, p));
+        let undo =
+            (state == Some(InstanceState::NotConnected)).then(|| text("connect-undo", UNDO, p));
         let go_on = Primary {
             id: "continue",
             label: "Continue",
@@ -244,7 +247,7 @@ impl Workspace {
         .draw(
             &connect.go_on,
             |this: &mut Self, w, cx| {
-                if this.is_connected() {
+                if this.is_connected(cx) {
                     this.leave_connect(true, w, cx)
                 }
             },
@@ -280,7 +283,7 @@ impl Workspace {
                         .items_start()
                         .gap_2()
                         .child(heading(&notice))
-                        .child(instances::text("connect-reason", &notice.body, p))
+                        .child(text("connect-reason", &notice.body, p))
                         .children(undo)
                         .children(button),
                 )
