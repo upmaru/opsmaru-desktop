@@ -1,0 +1,520 @@
+//! Overview, Connection, their header and what they announce.
+use crate::{
+    Workspace,
+    tests::{activate, observe, tree},
+};
+use gpui_kit::{TestAppContext, VisualTestContext};
+use observation::{Event, Health, Observation, PROTOCOL, Page, Product, Snapshot};
+
+#[gpui_kit::test]
+fn startup_diagnostics(cx: &mut TestAppContext) {
+    cx.update(crate::initialize);
+    let mut connecting = Observation::new(Product::Macus, "Test installation");
+    connecting.begin();
+    for (obs, label) in [
+        (connecting, "Connecting"),
+        (
+            Observation::new(Product::Macus, "Default"),
+            "Adapter unavailable",
+        ),
+        (observe(Event::Missing), "Setup required"),
+        (observe(Event::Offline), "Offline"),
+        (observe(Event::Denied), "Access denied"),
+        (observe(Event::Incompatible), "Incompatible version"),
+        (observe(Event::Outdated), "Update required"),
+    ] {
+        let (_, window) = cx.add_window_view(|w, cx| Workspace::new(obs, w, cx));
+        window.simulate_accessibility_activation();
+        let labels = tree(window);
+        assert!(
+            labels.contains(&format!(
+                "{label}. Service health: Unknown. Freshness: Unavailable."
+            )),
+            "{labels}"
+        );
+        assert!(labels.contains(&format!(" · {label}")));
+        assert!(labels.contains("Local workspace, Overview, Unverified"));
+        assert!(labels.contains("Target: Unverified"));
+        assert!(labels.contains("Last verified scope: Unavailable"));
+        assert!(!labels.contains("Sign in"));
+    }
+}
+
+/// `tests/status.rs` replays the states on screen. This covers every connection
+/// where no renderer can draw text and icons.
+#[gpui_kit::test]
+fn each_connection_takes_one_color_and_icon(cx: &mut TestAppContext) {
+    use crate::panel::{Status, Tone};
+    use crate::theme::Material;
+    use gpui_kit::{assets::IconName, component::ThemeMode};
+    use observation::Connection;
+    cx.update(crate::initialize);
+    let mut connecting = Observation::new(Product::Macus, "Test installation");
+    connecting.begin();
+    let mut live = Observation::new(Product::Macus, "Test installation");
+    let generation = live.begin();
+    live.apply(
+        &generation,
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: "Host A".into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: false,
+        }),
+    );
+    let mut lost = live.clone();
+    lost.apply(&generation, Event::Offline);
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        cx.update(|cx| crate::theme::apply(cx, mode, None));
+        let p = cx.update(|cx| crate::theme::palette(cx));
+        let neutral = Tone {
+            text: p.secondary,
+            fill: p.sidebar,
+            border: p.divider,
+        };
+        for (obs, connection, tone, icon) in [
+            (
+                live.clone(),
+                Connection::Live,
+                p.current.into(),
+                IconName::CircleCheck,
+            ),
+            (
+                connecting.clone(),
+                Connection::Connecting,
+                p.live.into(),
+                IconName::Info,
+            ),
+            (
+                lost.clone(),
+                Connection::Stale,
+                p.stale.into(),
+                IconName::ClockAlert,
+            ),
+            (
+                observe(Event::Offline),
+                Connection::Offline,
+                p.denied.into(),
+                IconName::CircleX,
+            ),
+            (
+                observe(Event::Denied),
+                Connection::Denied,
+                p.denied.into(),
+                IconName::CircleX,
+            ),
+            (
+                observe(Event::Incompatible),
+                Connection::Incompatible,
+                p.denied.into(),
+                IconName::CircleX,
+            ),
+            (
+                observe(Event::Outdated),
+                Connection::Outdated,
+                p.denied.into(),
+                IconName::CircleX,
+            ),
+            (
+                observe(Event::Missing),
+                Connection::Missing,
+                neutral,
+                IconName::Info,
+            ),
+            (
+                Observation::new(Product::Macus, "Default"),
+                Connection::Unsupported,
+                neutral,
+                IconName::Info,
+            ),
+        ] {
+            assert_eq!(obs.connection(), connection);
+            let status = Status::new(&obs, p);
+            assert_eq!(
+                (status.tone, status.icon),
+                (tone, icon),
+                "{connection:?} {mode:?}"
+            );
+            // The icon beside the device. `muted` can fall below 3:1 on glass.
+            for material in [Material::Solid, Material::Frosted] {
+                cx.update(|cx| cx.set_global(material));
+                let bar = cx.update(|cx| crate::theme::sidebar(cx));
+                let expected = match (tone == neutral, material) {
+                    (true, Material::Frosted) => p.text,
+                    _ => tone.text,
+                };
+                assert_eq!(
+                    status.tone.on_sidebar(p, &bar),
+                    expected,
+                    "{connection:?} {mode:?} {material:?}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
+    use gpui_kit::{prelude::*, px, size};
+    cx.update(crate::initialize);
+    let installation = "Local installation for development ".repeat(16);
+    let target = "a-long-hostname-".repeat(38);
+    let mut obs = Observation::new(Product::Macus, &installation);
+    let generation = obs.begin();
+    obs.apply(
+        &generation,
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: target.clone(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: false,
+        }),
+    );
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let workspace = cx.new(|cx| {
+            let mut v = Workspace::new(obs, w, cx);
+            v.bind(w, cx, |_, _| {});
+            v
+        });
+        crate::window_root(workspace, crate::WindowLayout::Sidebar, w, cx)
+    });
+    w.simulate_accessibility_activation();
+    for (width, height) in [(800., 540.), (960., 640.)] {
+        w.simulate_resize(size(px(width), px(height)));
+        for mode in [
+            gpui_kit::component::ThemeMode::Light,
+            gpui_kit::component::ThemeMode::Dark,
+        ] {
+            w.update(|_, cx| crate::theme::apply(cx, mode, None));
+            w.simulate_keystrokes("home");
+            let labels = tree(w);
+            assert!(labels.contains(&installation) && labels.contains(&target));
+            assert!(labels.contains("Access history"));
+            let mut bounds = |id| w.debug_bounds(id).unwrap();
+            let order = [
+                "context",
+                "connection-badge",
+                "summary",
+                "Workspace",
+                "Installation",
+                "Target",
+                "Last verified scope",
+                "Inspect",
+                "card-1",
+            ];
+            for pair in order.windows(2) {
+                assert!(
+                    bounds(pair[0]).bottom() <= bounds(pair[1]).top(),
+                    "{pair:?}"
+                );
+            }
+            let first = bounds("card-1");
+            let last = bounds("card-2");
+            if width == 960. {
+                assert_eq!(first.top(), last.top());
+                assert!(first.right() < last.left());
+            } else {
+                assert_eq!(first.left(), last.left());
+                assert!(first.bottom() < last.top());
+            }
+            assert!(last.right() <= px(width));
+            let nav = w.debug_bounds("Connection").unwrap();
+            let summary = w.debug_bounds("summary").unwrap();
+            assert!(nav.right() < summary.left() && summary.right() <= px(width));
+            assert!(summary.top() >= w.debug_bounds("appearance-buttons").unwrap().bottom());
+            assert!(summary.bottom() < w.debug_bounds("Installation").unwrap().top());
+            let target_bounds = w.debug_bounds("Target").unwrap();
+            assert!(
+                target_bounds.size.height > px(32.) && target_bounds.right() <= px(width),
+                "{target_bounds:?}"
+            );
+            w.simulate_keystrokes("end");
+            tree(w);
+            let scope = w.debug_bounds("Last verified scope").unwrap();
+            assert!(
+                scope.bottom() <= px(height) && scope.top() > px(0.),
+                "{scope:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn interrupted_status_stays_stale_until_authenticated(cx: &mut TestAppContext) {
+    use gpui_kit::component::ThemeMode;
+    use std::{cell::Cell, rc::Rc};
+    cx.update(crate::initialize);
+    let calls = Rc::new(Cell::new(0));
+    let record = calls.clone();
+    let mut obs = Observation::new(Product::Macus, "Studio");
+    let initial = obs.begin();
+    let snapshot = Snapshot {
+        principal: "owner".into(),
+        target: "Studio host".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: false,
+    };
+    obs.apply(&initial, Event::Authenticated(snapshot.clone()));
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut v = Workspace::new(obs.clone(), w, cx);
+        v.bind(w, cx, move |_, _| record.set(record.get() + 1));
+        v
+    });
+    w.simulate_accessibility_activation();
+    assert!(tree(w).contains("Freshness: Current."));
+    obs.apply(&initial, Event::Offline);
+    view.update(w, |v, cx| v.replace(obs.clone(), cx));
+    fn status_node(tree: &str) -> serde_json::Value {
+        let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+        let mut statuses = dump["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|n| n["aria"]["role"] == "Status");
+        let status = statuses.next().expect("workspace live region");
+        assert!(statuses.next().is_none());
+        assert_eq!(status["aria"]["label"], status["aria"]["value"]);
+        status.clone()
+    }
+
+    let stale = tree(w);
+    assert!(stale.contains("Local workspace, Overview, Last known · Studio host"));
+    assert!(stale.contains(" · Connection lost"));
+    assert!(stale.contains("Connection lost. Last known health: Ready. Freshness: Stale."));
+    let stale_node = status_node(&stale);
+    let retry = obs.begin();
+    assert!(!obs.apply(&initial, Event::Authenticated(snapshot.clone())));
+    view.update(w, |v, cx| v.replace(obs.clone(), cx));
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        w.update(|_, cx| crate::theme::apply(cx, mode, None));
+        assert_eq!(status_node(&tree(w)), stale_node);
+    }
+    assert_eq!(calls.get(), 1);
+    assert!(obs.apply(&retry, Event::Authenticated(snapshot)));
+    view.update(w, |v, cx| v.replace(obs, cx));
+    let current = tree(w);
+    assert_eq!(
+        status_node(&current)["accesskit_id"],
+        stale_node["accesskit_id"]
+    );
+    assert!(current.contains("Local workspace, Overview, Studio host"));
+    assert!(current.contains(" · Connected"));
+    assert!(current.contains("Freshness: Current.") && !current.contains("Last known health"));
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn inspect_navigation_respects_interest_focus_and_product_changes(cx: &mut TestAppContext) {
+    use gpui_kit::{component::ThemeMode, px, size};
+    use std::{cell::RefCell, rc::Rc};
+    cx.update(crate::initialize);
+    let calls = Rc::new(RefCell::new(vec![]));
+    let record = calls.clone();
+    let (view, w) = cx.add_window_view(|w, cx| {
+        let mut workspace = Workspace::new(observe(Event::Offline), w, cx);
+        workspace.bind(w, cx, move |visible, history| {
+            record.borrow_mut().push((visible, history))
+        });
+        workspace
+    });
+    w.simulate_accessibility_activation();
+    w.update(|w, _| w.activate_window());
+    w.simulate_resize(size(px(800.), px(540.)));
+    let labels = tree(w);
+    assert!(labels.contains("View connection") && labels.contains("View history"));
+    assert_eq!(&*calls.borrow(), &[(true, Page::Overview)]);
+    let tab = |w: &mut VisualTestContext, n| {
+        for _ in 0..n {
+            w.update(|w, cx| w.focus_next(cx));
+        }
+        tree(w);
+    };
+    tab(w, 3);
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        w.update(|_, cx| crate::theme::apply(cx, mode, None));
+        tree(w);
+        w.update(|w, cx| assert!(view.read(cx).inspect[0].is_focused(w)));
+        let bounds = w.debug_bounds("View connection").unwrap();
+        assert!(
+            bounds.top() > w.debug_bounds("context").unwrap().bottom()
+                && bounds.bottom() < px(540.),
+            "{bounds:?}"
+        );
+    }
+    activate(w, "enter");
+    assert!(tree(w).contains("Local workspace, Connection, Unverified"));
+    w.simulate_keystrokes("up end");
+    tree(w);
+    let button = w.debug_bounds("View history").unwrap();
+    assert!(button.bottom() < px(540.));
+    assert!(
+        !calls
+            .borrow()
+            .iter()
+            .any(|&(_, page)| page == Page::History)
+    );
+    w.simulate_click(button.center(), Default::default());
+    let history = tree(w);
+    assert!(
+        history.contains("Local workspace, Access history, Unverified")
+            && history.contains("Checking access")
+    );
+    assert_eq!(calls.borrow().last(), Some(&(true, Page::History)));
+    w.simulate_keystrokes("escape");
+    tree(w);
+    tab(w, 4);
+    activate(w, "space");
+    assert!(tree(w).contains("Local workspace, Access history, Unverified"));
+    w.simulate_keystrokes("escape");
+    tree(w);
+    tab(w, 4);
+    w.update(|w, cx| assert!(view.read(cx).inspect[1].is_focused(w)));
+    view.update(w, |v, cx| {
+        v.replace(Observation::new(Product::Omacus, "Other"), cx)
+    });
+    let labels = tree(w);
+    assert!(!labels.contains("View history") && labels.contains("History is unavailable"));
+    w.update(|w, cx| assert!(view.read(cx).focus(Page::Now).is_focused(w)));
+    assert_eq!(calls.borrow().last(), Some(&(false, Page::Now)));
+}
+
+/// The name, role and heading level of every node assistive technology reads.
+#[cfg(debug_assertions)]
+fn nodes(tree: &str) -> Vec<(String, String, Option<u64>)> {
+    let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    dump["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|n| {
+            let aria = &n["aria"];
+            (
+                text(&aria["role"]),
+                text(&aria["label"]),
+                aria["level"].as_u64(),
+            )
+        })
+        .collect()
+}
+
+/// Every page of Macus shows the same header in every connection: one heading,
+/// the context and the named selector, in the same place.
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
+    use gpui_kit::{bounds, point, prelude::*, px, size};
+    cx.update(crate::initialize);
+    let live = |access_history| {
+        Event::Authenticated(Snapshot {
+            principal: "owner".into(),
+            target: "Host A".into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history,
+        })
+    };
+    let start = || Observation::new(Product::Macus, "Test installation");
+    let after = |events: Vec<Event>| {
+        let mut obs = start();
+        let generation = obs.begin();
+        for event in events {
+            assert!(obs.apply(&generation, event));
+        }
+        obs
+    };
+    let states = [
+        (start(), "Unverified"),
+        (after(vec![]), "Unverified"),
+        (after(vec![live(true)]), "Host A"),
+        (
+            after(vec![live(true), Event::Offline]),
+            "Last known · Host A",
+        ),
+        (after(vec![Event::Offline]), "Unverified"),
+        (after(vec![Event::Missing]), "Unverified"),
+        (after(vec![Event::Denied]), "Unverified"),
+        (after(vec![Event::Incompatible]), "Unverified"),
+    ];
+    let mut workspace = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| {
+            let mut view = Workspace::new(start(), w, cx);
+            view.bind(w, cx, |_, _| {});
+            view.offer_instances(|| {}, |_| {}, cx);
+            view
+        });
+        workspace = Some(view.clone());
+        crate::window_root(view, crate::WindowLayout::Sidebar, w, cx)
+    });
+    let workspace = workspace.unwrap();
+    w.simulate_accessibility_activation();
+    w.simulate_resize(size(px(800.), px(540.)));
+    let pages = [
+        (Page::Overview, "Runtime overview"),
+        (Page::Instances, "Instances"),
+        (Page::Connection, "Connection"),
+        (Page::History, "Access history"),
+    ];
+    for (page, title) in pages {
+        for (obs, target) in &states {
+            workspace.update(w, |v, cx| v.replace(obs.clone(), cx));
+            w.update(|w, cx| workspace.update(cx, |v, cx| v.select(page, w, cx)));
+            let tree = tree(w);
+            let nodes = nodes(&tree);
+            let page = crate::label(page);
+            let at = format!("{page} {:?}", obs.connection());
+            let named = |role: &str, level| {
+                let found = nodes.iter().filter(|n| n.0 == role && n.2 == level);
+                found.map(|n| n.1.as_str()).collect::<Vec<_>>()
+            };
+            assert_eq!(named("Heading", Some(1)), [title], "{at}");
+            assert_eq!(named("Heading", None), ["Macus"], "{at}");
+            let groups = named("Group", None);
+            let context = format!("Local workspace, {page}, {target}");
+            for name in [context.as_str(), "Appearance"] {
+                let count = groups.iter().filter(|g| **g == name).count();
+                assert_eq!(count, 1, "{at}: {name} in {groups:?}");
+            }
+            let header = bounds(
+                point(px(crate::theme::SIDEBAR), px(0.)),
+                size(px(800. - crate::theme::SIDEBAR), px(52.)),
+            );
+            assert_eq!(w.debug_bounds("context").unwrap(), header, "{at}");
+            for id in ["page", "subtitle", "appearance-buttons"] {
+                let part = w.debug_bounds(id).unwrap();
+                assert!(header.contains(&part.origin), "{at}: {id}");
+                assert!(header.contains(&part.bottom_right()), "{at}: {id}");
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn the_header_stays_in_place_while_a_page_scrolls(cx: &mut TestAppContext) {
+    use gpui_kit::{prelude::*, px, size};
+    cx.update(crate::initialize);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let workspace = cx.new(|cx| Workspace::new(observe(Event::Offline), w, cx));
+        crate::window_root(workspace, crate::WindowLayout::Sidebar, w, cx)
+    });
+    w.simulate_accessibility_activation();
+    // Short enough that both pages scroll.
+    w.simulate_resize(size(px(800.), px(320.)));
+    for keys in ["home", "down"] {
+        w.simulate_keystrokes(keys);
+        tree(w);
+        let parts = ["context", "page", "subtitle", "appearance-buttons"];
+        let before = parts.map(|id| w.debug_bounds(id).unwrap());
+        let summary = w.debug_bounds("summary").unwrap();
+        w.simulate_keystrokes("end");
+        tree(w);
+        assert!(w.debug_bounds("summary").unwrap().top() < summary.top());
+        assert_eq!(parts.map(|id| w.debug_bounds(id).unwrap()), before);
+    }
+}

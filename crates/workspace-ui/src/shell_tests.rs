@@ -164,7 +164,10 @@ impl<'a> Fixture<'a> {
             });
         }
         page.show();
-        page.act(|view, w, cx| view.open_instance(0, w, cx));
+        page.act(|view, w, cx| {
+            view.projects
+                .update(cx, |view, cx| view.open_instance(0, w, cx))
+        });
         page.show();
         page
     }
@@ -261,7 +264,16 @@ impl<'a> Fixture<'a> {
     fn name(&mut self, name: &str) -> String {
         let name = name.to_owned();
         self.act(|view, w, cx| {
-            let user = view.instances.opened.as_ref().unwrap().shell.user.clone();
+            let user = view
+                .projects
+                .read(cx)
+                .instances
+                .opened
+                .as_ref()
+                .unwrap()
+                .shell
+                .user
+                .clone();
             w.focus(&user.focus_handle(cx), cx);
         });
         self.w.simulate_keystrokes("secondary-a backspace");
@@ -272,7 +284,7 @@ impl<'a> Fixture<'a> {
     fn focused(&mut self, pick: impl FnOnce(&Shell, &App) -> FocusHandle) -> bool {
         let view = self.view.clone();
         self.w.update(|w, cx| {
-            let opened = view.read(cx).instances.opened.as_ref();
+            let opened = view.read(cx).projects.read(cx).instances.opened.as_ref();
             pick(&opened.unwrap().shell, cx).is_focused(w)
         })
     }
@@ -282,8 +294,8 @@ impl<'a> Fixture<'a> {
     }
 
     fn page(&mut self) -> (Page, bool) {
-        self.view.read_with(self.w, |view, _| {
-            (view.page, view.instances.opened.is_some())
+        self.view.read_with(self.w, |view, cx| {
+            (view.page, view.projects.read(cx).instances.opened.is_some())
         })
     }
 }
@@ -370,7 +382,10 @@ fn the_page_opens_on_processes_every_time(cx: &mut TestAppContext) {
     page.name("sample");
     page.click("back-to-instances");
     page.show();
-    page.act(|view, w, cx| view.open_instance(0, w, cx));
+    page.act(|view, w, cx| {
+        view.projects
+            .update(cx, |view, cx| view.open_instance(0, w, cx))
+    });
     let tree = page.show();
     assert_eq!(tabs(&tree), on(false));
     page.click("tab-Terminal");
@@ -383,7 +398,15 @@ fn the_page_opens_on_processes_every_time(cx: &mut TestAppContext) {
 fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
     let mut page = Fixture::new(cx);
     page.act(|view, w, cx| {
-        let back = view.instances.opened.as_ref().unwrap().back().clone();
+        let back = view
+            .projects
+            .read(cx)
+            .instances
+            .opened
+            .as_ref()
+            .unwrap()
+            .back()
+            .clone();
         w.focus(&back, cx);
     });
     page.key("tab");
@@ -391,7 +414,14 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
         page.focused(|shell, _| shell.tabs.clone()) || {
             let view = page.view.clone();
             page.w.update(|w, cx| {
-                let opened = view.read(cx).instances.opened.as_ref().unwrap();
+                let opened = view
+                    .read(cx)
+                    .projects
+                    .read(cx)
+                    .instances
+                    .opened
+                    .as_ref()
+                    .unwrap();
                 opened.shell.tabs.contains_focused(w, cx)
             })
         }
@@ -405,7 +435,7 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
     page.key("tab");
     let view = page.view.clone();
     let on_action = page.w.update(|w, cx| {
-        let handles = view.read(cx).action_handles();
+        let handles = view.read(cx).projects.read(cx).action_handles();
         handles[0].is_focused(w)
     });
     assert!(on_action);
@@ -732,7 +762,15 @@ type Way = (&'static str, fn(&mut Fixture), (Page, bool));
 fn ways() -> [Way; 4] {
     fn outside(page: &mut Fixture, key: &str) {
         page.act(|view, w, cx| {
-            let back = view.instances.opened.as_ref().unwrap().back().clone();
+            let back = view
+                .projects
+                .read(cx)
+                .instances
+                .opened
+                .as_ref()
+                .unwrap()
+                .back()
+                .clone();
             w.focus(&back, cx);
         });
         page.key(key);
@@ -771,7 +809,10 @@ fn an_unused_shell_ends_without_a_question(cx: &mut TestAppContext) {
         assert_eq!(page.host.alive.get(), 0, "{name}");
         page.act(|view, w, cx| view.select(Page::Instances, w, cx));
         page.show();
-        page.act(|view, w, cx| view.open_instance(0, w, cx));
+        page.act(|view, w, cx| {
+            view.projects
+                .update(cx, |view, cx| view.open_instance(0, w, cx))
+        });
         page.show();
         page.click("tab-Terminal");
     }
@@ -804,7 +845,10 @@ fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
         assert_eq!(page.host.alive.get(), 0, "{name}");
         page.act(|view, w, cx| view.select(Page::Instances, w, cx));
         page.show();
-        page.act(|view, w, cx| view.open_instance(0, w, cx));
+        page.act(|view, w, cx| {
+            view.projects
+                .update(cx, |view, cx| view.open_instance(0, w, cx))
+        });
         page.show();
         page.click("tab-Terminal");
     }
@@ -923,7 +967,15 @@ fn focus_is_never_lost_with_the_page(cx: &mut TestAppContext) {
 fn page_keys_leave_the_terminal_tab_alone(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
     page.act(|view, w, cx| {
-        let back = view.instances.opened.as_ref().unwrap().back().clone();
+        let back = view
+            .projects
+            .read(cx)
+            .instances
+            .opened
+            .as_ref()
+            .unwrap()
+            .back()
+            .clone();
         w.focus(&back, cx);
     });
     page.key("end");
@@ -1001,7 +1053,10 @@ fn a_shell_waits_for_the_end_of_the_first_run(cx: &mut TestAppContext) {
     page.click("continue");
     page.act(|view, w, cx| view.select(Page::Instances, w, cx));
     page.show();
-    page.act(|view, w, cx| view.open_instance(0, w, cx));
+    page.act(|view, w, cx| {
+        view.projects
+            .update(cx, |view, cx| view.open_instance(0, w, cx))
+    });
     page.show();
     page.click("tab-Terminal");
     page.click("open-shell");

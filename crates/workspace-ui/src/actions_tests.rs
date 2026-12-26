@@ -161,6 +161,7 @@ impl<'a> Page<'a> {
         let rows = self.product.borrow().roster.snapshot().rows;
         let row = rows.iter().position(|row| row.key() == *key).unwrap();
         self.w.update(|w, cx| {
+            let view = view.read(cx).projects.clone();
             view.update(cx, |view, cx| {
                 view.open_instance(row, w, cx);
             })
@@ -243,13 +244,17 @@ impl<'a> Page<'a> {
         std::mem::take(&mut self.product.borrow_mut().calls)
     }
 
-    fn focused(&mut self, pick: impl FnOnce(&Workspace) -> FocusHandle) -> bool {
-        let handle = self.view.read_with(self.w, |view, _| pick(view));
+    fn focused(&mut self, pick: impl FnOnce(&Projects) -> FocusHandle) -> bool {
+        let handle = self
+            .view
+            .read_with(self.w, |view, cx| pick(view.projects.read(cx)));
         self.w.update(|w, _| handle.is_focused(w))
     }
 
-    fn focus(&mut self, pick: impl FnOnce(&Workspace) -> FocusHandle) {
-        let handle = self.view.read_with(self.w, |view, _| pick(view));
+    fn focus(&mut self, pick: impl FnOnce(&Projects) -> FocusHandle) {
+        let handle = self
+            .view
+            .read_with(self.w, |view, cx| pick(view.projects.read(cx)));
         self.w.update(|w, cx| w.focus(&handle, cx));
         tree(self.w);
     }
@@ -267,19 +272,19 @@ impl<'a> Page<'a> {
     }
 }
 
-fn first(view: &Workspace) -> FocusHandle {
+fn first(view: &Projects) -> FocusHandle {
     view.board.actions[0].clone()
 }
-fn second(view: &Workspace) -> FocusHandle {
+fn second(view: &Projects) -> FocusHandle {
     view.board.actions[1].clone()
 }
-fn cancel(view: &Workspace) -> FocusHandle {
+fn cancel(view: &Projects) -> FocusHandle {
     view.board.dialog.as_ref().unwrap().cancel.clone()
 }
-fn accept(view: &Workspace) -> FocusHandle {
+fn accept(view: &Projects) -> FocusHandle {
     view.board.dialog.as_ref().unwrap().accept.clone()
 }
-fn back(view: &Workspace) -> FocusHandle {
+fn back(view: &Projects) -> FocusHandle {
     view.instances.opened.as_ref().unwrap().back().clone()
 }
 
@@ -486,9 +491,12 @@ fn focus_moves_only_from_a_button_that_is_gone(cx: &mut TestAppContext) {
     // Elsewhere, focus stays.
     page.status("Running");
     assert!(page.focused(back));
-    page.focus(|view| view.focus(crate::Page::Overview).clone());
+    let overview = page
+        .view
+        .read_with(page.w, |view, _| view.focus(crate::Page::Overview).clone());
+    page.focus(|_| overview.clone());
     page.status("Stopped");
-    assert!(page.focused(|view| view.focus(crate::Page::Overview).clone()));
+    assert!(page.focused(|_| overview));
 }
 
 #[gpui_kit::test]
@@ -496,6 +504,7 @@ fn without_the_offer_there_is_no_button(cx: &mut TestAppContext) {
     let mut page = Page::new(cx, "Running");
     let view = page.view.clone();
     page.w.update(|_, cx| {
+        let view = view.read(cx).projects.clone();
         view.update(cx, |view, cx| {
             view.board.control = None;
             cx.notify();
@@ -869,6 +878,7 @@ fn an_answer_belongs_to_one_dialog(cx: &mut TestAppContext) {
     let answer = |page: &mut Page, id, yes| {
         let view = page.view.clone();
         page.w.update(|w, cx| {
+            let view = view.read(cx).projects.clone();
             view.update(cx, |view, cx| view.answer(id, yes, w, cx));
         });
     };
@@ -886,6 +896,7 @@ fn an_answer_belongs_to_one_dialog(cx: &mut TestAppContext) {
     // There is one at a time.
     let view = page.view.clone();
     page.w.update(|w, cx| {
+        let view = view.read(cx).projects.clone();
         view.update(cx, |view, cx| {
             view.ask_action(key("web"), Action::Stop, w, cx)
         });
@@ -1066,6 +1077,7 @@ fn hiding_the_window_closes_the_dialog(cx: &mut TestAppContext) {
     // The second time, there is nothing to close.
     for _ in 0..2 {
         page.w.update(|w, cx| {
+            let view = view.read(cx).projects.clone();
             view.update(cx, |view, cx| view.cancel_action(w, cx));
         });
     }
