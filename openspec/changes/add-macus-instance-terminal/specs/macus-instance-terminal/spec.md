@@ -153,7 +153,7 @@ A shell SHALL end when the owner leaves the instance, selects another installati
 
 ### Requirement: Untrusted output
 
-The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or change the clipboard, open or offer a link, change the window title, show a notification or put text that a program chose into the shell's input. An answer to a program's question SHALL have a fixed form in which only the cursor's position, the size, and the number and state of a mode vary. Scrollback, characters in a cell and the length of a control sequence SHALL be limited.
+The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or change the clipboard, open or offer a link, change the window title, show a notification or put text that a program chose into the shell's input. An answer to a program's question SHALL have a fixed form in which only the cursor's position, the size, and the number and state of a mode vary. Only control sequences on a fixed list SHALL have an effect or get an answer, and a new version of the terminal engine MUST NOT extend that list by itself. The lines and the memory of the scrollback, characters in a cell and the length of a control sequence SHALL be limited.
 
 #### Scenario: Clipboard sequence
 
@@ -169,6 +169,11 @@ The app SHALL treat all output of a shell as untrusted. Output MUST NOT read or 
 
 - **WHEN** a program changes colors and the title, then asks for the colors, the title and a mode
 - **THEN** the shell receives the theme's colors and the number and state of that mode, and nothing for the title
+
+#### Scenario: Question that is not on the list
+
+- **WHEN** a program asks for something that the terminal engine could answer but the list does not name, such as the engine's version
+- **THEN** nothing is sent to the shell
 
 #### Scenario: Harmful file
 
@@ -226,6 +231,20 @@ With focus in the terminal, keys that programs use SHALL go to the shell, includ
 
 - **WHEN** VoiceOver reads the terminal
 - **THEN** it gives the name, the state and the visible lines, and the hint for leaving the terminal
+
+### Requirement: Pinned terminal engine
+
+The terminal engine SHALL be built from released source of a fixed version. Its source, its dependencies and its compiler SHALL be checked against digests kept in this repository before they are unpacked or run. After they have been fetched, building SHALL need no network. The app itself MUST NOT download or load an engine.
+
+#### Scenario: Changed file
+
+- **WHEN** a fetched file does not match its digest
+- **THEN** it is not unpacked, and the build stops and names the file
+
+#### Scenario: Offline build
+
+- **WHEN** the files have been fetched and the computer has no network
+- **THEN** the engine and the app can be built
 
 ### Requirement: Terminal on macOS Macus only
 
