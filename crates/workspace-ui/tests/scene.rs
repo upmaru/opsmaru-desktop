@@ -3,10 +3,15 @@
 //! finds one image. macOS creates the text system only on the main thread, so
 //! this test has its own `main`.
 use gpui_kit::{
-    Bounds, Context, IntoElement, ParentElement, Pixels, Render, Styled, TestAppContext,
-    TestDispatcher, Window, div, px, size,
+    AppContext, Bounds, Context, Font, FontWeight, IntoElement, ParentElement, Pixels, Render,
+    Styled, TestAppContext, TestDispatcher, TextRun, VisualTestContext, Window, base::Root, div,
+    font, px, size,
 };
-use workspace_ui::scene::{Agent, Instance, Kind, Scene, State};
+use workspace_ui::{
+    fonts::INTERFACE,
+    scene::{Agent, Instance, Kind, Scene, State},
+    theme,
+};
 
 struct Page {
     instances: Vec<Instance>,
@@ -47,6 +52,26 @@ fn agents(count: usize) -> Vec<Agent> {
         .collect()
 }
 
+/// The width of a name in this font.
+fn shaped(w: &mut VisualTestContext, family: &'static str, name: &'static str) -> f32 {
+    w.update(|window, _| {
+        let run = TextRun {
+            len: name.len(),
+            font: Font {
+                weight: FontWeight::SEMIBOLD,
+                ..font(family)
+            },
+            color: Default::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let system = window.text_system();
+        let line = system.shape_line(name.into(), px(theme::RECORD), &[run], None);
+        f32::from(line.width)
+    })
+}
+
 fn main() {
     let text = gpui_kit::platform::current_platform(true).text_system();
     let cx = Box::leak(Box::new(TestAppContext::build_with_text_system(
@@ -55,11 +80,18 @@ fn main() {
         text,
     )));
     cx.update(workspace_ui::initialize);
-    let (page, w) = cx.add_window_view(|_, _| Page {
-        instances: Vec::new(),
-        agents: Vec::new(),
-        past: false,
+    let mut view = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|_| Page {
+            instances: Vec::new(),
+            agents: Vec::new(),
+            past: false,
+        });
+        view = Some(page.clone());
+        // The app's root, which sets the font.
+        Root::new(page, w, cx)
     });
+    let page = view.unwrap();
     w.simulate_accessibility_activation();
     let long = "x".repeat(62);
     let cases = [
@@ -94,6 +126,12 @@ fn main() {
                     let shown: Vec<(&str, Bounds<Pixels>)> = (labels.iter())
                         .filter_map(|name| Some((*name, w.debug_bounds(name)?)))
                         .collect();
+                    if width == 1060. && outside == 1 {
+                        let (_, label) = shown.last().expect("Claude Code");
+                        let wide = shaped(w, INTERFACE, "Claude Code");
+                        let text = f32::from(label.size.width) - 20.;
+                        assert!((text - wide).abs() < 1., "{case}: {text} of {wide}");
+                    }
                     let expected = match width >= 620. {
                         true => count.min(5) + outside,
                         false => 0,

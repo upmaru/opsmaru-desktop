@@ -35,7 +35,7 @@ The pictures never move. They are decoded away from the main thread when a page 
 
 Measured on Apple Silicon with macOS 27.2.1, with GPUI's headless renderer at 2x.
 
-- In a release build, the time from opening a window to its first finished picture was 16 to 35 ms in 75 of 76 pictures. It includes the window, text and reading the picture back. The first picture after a build took 167 ms, and 202 ms in another run.
+- In a release build, the time from opening a window to its first finished picture was 16 to 35 ms in 75 of 76 pictures. It includes the window, text and reading the picture back. The first picture after a build took 167 ms, and 202 ms in another run. These windows drew their labels in the system font, because the example left out the app's root. With the root and the right font, a debug build took as long as before, within 15 ms. The release build was not measured again.
 - The pictures have 2,433,676 bytes. They added about 2.43 MB, or 6 %, to the release executable of the desktop, which has 41,277,776 bytes without them. The executable for Omacus holds them too and does not use them.
 - `cargo test -p workspace-ui --test scene` lays out 360 scenes with the real fonts: 0 to 17 instances, 0 to 3 agents, names of 63 characters and widths from 576 to 1060 px. No label covers another or leaves the picture, and a screen reader finds one image.
 - Other tests cover the places, every drawing in its file, damaged and wrongly sized files, what stays in memory after a change of appearance, and that nothing is drawn again while a picture shows.

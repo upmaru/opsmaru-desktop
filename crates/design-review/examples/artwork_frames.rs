@@ -70,7 +70,8 @@ fn main() {
                     // Only to choose the appearance. It is not drawn.
                     let layout = WindowLayout::Toolbar;
                     desktop = Some(cx.new(|cx| Desktop::new(frame.clone(), layout, window, cx)));
-                    frame
+                    // The app's root, which sets the font.
+                    cx.new(|cx| gpui_kit::base::Root::new(frame, window, cx))
                 })
                 .expect("Headless window")
                 .into();
