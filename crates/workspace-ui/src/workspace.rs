@@ -71,8 +71,8 @@ type Observe = Box<dyn Fn(bool, Page)>;
 pub struct Workspace {
     pub(super) observation: Observation,
     pub(super) page: Page,
-    /// One for each `Page`, in its order.
-    /// Only Omacus uses them. On Macus, `side` has the one of the sidebar.
+    /// The entries of Omacus in the sidebar, one for each `Page` in its order.
+    /// Macus does not use them, because its whole sidebar has one, in `side`.
     pub(super) focus: [FocusHandle; 4],
     pub(super) detail: String,
     /// The detail is something to show while Macus is ready too.
@@ -214,10 +214,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Offer the instances, on Now and on the page of each project. `connect` runs only when the owner asks to
-    /// connect to workloads. `open` gets the instance the owner opens, and
-    /// none when they leave it, also for another page. Without this call no
-    /// page mentions them.
+    /// Offer the instances, on Now and on the page of each project. `connect`
+    /// runs only when the owner asks to connect to workloads. `open` gets the
+    /// instance the owner opens, and none when they leave it, also for another
+    /// page. Without this call no page mentions them.
     pub fn offer_instances(
         &mut self,
         connect: impl Fn() + 'static,

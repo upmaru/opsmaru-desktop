@@ -161,12 +161,12 @@ impl List {
         &self.names
     }
 
-    /// The owner opened the page of this project.
     /// The owner goes on elsewhere, so the list no longer takes the focus back.
     pub(super) fn stay_away(&mut self) {
         self.away = true;
     }
 
+    /// The owner opened the page of this project.
     pub(super) fn choose(&mut self, project: &str) {
         if self.project != project {
             self.project = project.to_owned();

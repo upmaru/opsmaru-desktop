@@ -408,12 +408,12 @@ impl Board {
         }
     }
 
-    /// The form takes the place of the list.
     /// The way back to the project.
     pub(super) fn form_back(&self) -> Option<&FocusHandle> {
         self.form.as_ref().map(|form| &form.back)
     }
 
+    /// The form takes the place of the list.
     pub(super) fn has_form(&self) -> bool {
         self.form.is_some()
     }
