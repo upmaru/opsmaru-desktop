@@ -79,6 +79,21 @@ Find is a panel over the page. Command-K, the button in the title bar and the Vi
 
 The focus stays in the field, and a screen reader hears the chosen result with its place in the list.
 
+### Command-K in the terminal
+
+While the terminal has the focus, Command-K clears it, as in other terminals. The question before a paste takes Command-K too and does nothing. Everywhere else it opens Find. [`menus.rs`](../../crates/desktop/src/menus.rs) binds the keys, and its test uses the real terminal.
+
+The View menu has the same keys, so its part was read in the source of GPUI 0.3.0:
+
+- macOS gives Command-K to the window first. Only if nothing in the window handles it does the menu get it. That is why the question has to take the keys and cannot just leave them.
+- The menu item gets the keys of the first binding that holds in an ordinary window, and else of the first one. Find has one binding, so View > Find should still show ⌘K. The button in the title bar shows its keys too.
+
+Still open, because a test has no real window or menu:
+
+- [ ] In the packaged app, press Command-K in an open shell. The shell is cleared and Find stays closed.
+- [ ] Do the same at the question before a paste. Nothing changes.
+- [ ] View > Find shows ⌘K, and opens Find also while the terminal has the focus.
+
 On an Apple M4 Max on 28 December 2026, an unoptimized build needed 7 ms to prepare 10,000 instances and about 3 ms for each search.
 
 ## No map of the network yet
