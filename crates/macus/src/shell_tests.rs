@@ -1252,6 +1252,8 @@ async fn app() -> App {
     answer(&mut ws, "list").await;
     live(&updates, InstanceState::Current).await;
     assert!(client.open_shell(root(), SIZE).is_none(), "no open page");
+    client.select(Some(key()));
+    assert!(client.open_shell(root(), SIZE).is_none(), "only details");
     client.open(Some(key()));
     let shell = client.open_shell(root(), SIZE).unwrap();
     let asked = say(&peer, &text(202, &started("", ""))).await;
@@ -1291,14 +1293,17 @@ impl App {
 #[tokio::test]
 async fn a_shell_ends_with_its_page() {
     type Leaving = fn(&Client);
+    // The host leaves the instance when the owner opens another page.
     let leavings: [Leaving; 4] = [
         |client| client.open(None),
         |client| client.open(Some(key())),
-        |client| client.window(true, Page::Overview),
+        |client| client.select(Some(key())),
         // There and back before the driver looks.
         |client| {
+            client.open(None);
             client.window(true, Page::History);
             client.window(true, Page::Instances);
+            client.open(Some(key()));
         },
     ];
     for leave in leavings {

@@ -1086,6 +1086,31 @@ fn hiding_the_window_closes_the_dialog(cx: &mut TestAppContext) {
     assert_eq!(page.calls(), [asked, Call::Dismiss]);
 }
 
+/// The product no longer sees that the page is gone, so the view says so.
+#[gpui_kit::test]
+fn another_page_withdraws_the_question(cx: &mut TestAppContext) {
+    for to in [crate::Page::Overview, crate::Page::History] {
+        let mut page = Page::new(cx, "Running");
+        page.ready("action-stop", "Running");
+        let view = page.view.clone();
+        page.w
+            .update(|w, cx| view.update(cx, |view, cx| view.select(to, w, cx)));
+        let asked = Call::Ask(key("web"), Action::Stop);
+        assert_eq!(page.calls(), [asked, Call::Dismiss]);
+        // It stays, says so and can no longer be confirmed.
+        assert!(
+            dialog(&page.show())
+                .unwrap()
+                .1
+                .contains("Nothing was sent.")
+        );
+        page.click("action-confirm");
+        page.click("action-cancel");
+        assert_eq!(page.calls(), [Call::Dismiss]);
+        assert!(dialog(&page.show()).is_none());
+    }
+}
+
 // Progress and results
 
 #[gpui_kit::test]

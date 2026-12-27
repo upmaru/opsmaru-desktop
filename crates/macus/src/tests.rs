@@ -1,7 +1,7 @@
 use super::*;
-use observation::Connection;
+use observation::{Connection, InstanceState, Stale};
 use serde_json::{Value, json};
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::SystemTime};
 use tokio_tungstenite::tungstenite::{
     handshake::server::{Request, Response},
     protocol::CloseFrame,
@@ -217,6 +217,253 @@ async fn exercise_session() {
             );
         }
     }
+}
+
+/// Nothing connects for a while.
+async fn no_attempt(peer: &Peer) {
+    let next = timeout(Duration::from_millis(400), peer.listener.accept()).await;
+    assert!(next.is_err(), "another attempt");
+}
+
+#[tokio::test]
+async fn ten_presses_of_try_again_make_one_attempt_at_a_time() {
+    use crate::instances_tests::{admit, answer, bounded, home};
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        // Three failures, so that the next wait is 4 seconds.
+        for _ in 0..3 {
+            drop(peer.listener.accept().await.unwrap());
+        }
+        no_attempt(&peer).await;
+        let pressed = Instant::now();
+        let press = || (0..10).for_each(|_| client.try_again());
+        press();
+        let held = peer.listener.accept().await.unwrap();
+        assert!(pressed.elapsed() < Duration::from_secs(1));
+        // It is under way, so more presses start no other one.
+        press();
+        no_attempt(&peer).await;
+        // Its failure is waited for as after the first one.
+        drop(held);
+        let failed = Instant::now();
+        let mut ws = admit(&peer).await;
+        assert!(failed.elapsed() >= Duration::from_millis(900));
+        until(&updates, Connection::Live).await;
+        answer(&mut ws, "list").await;
+        // With a connection there is nothing to try, and none out of sight.
+        press();
+        ws.silent().await;
+        no_attempt(&peer).await;
+        client.window(false, Page::Overview);
+        press();
+        no_attempt(&peer).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn try_again_does_not_repeat_what_was_refused() {
+    use crate::{
+        enrollment::tests::refuse_upgrade,
+        instances_tests::{bounded, home},
+    };
+    for (status, state) in [(403, Connection::Denied), (404, Connection::Outdated)] {
+        bounded(async {
+            let (home, peer) = home().await;
+            let (client, updates) = home.launch_with(enrollment::tests::unused());
+            client.window(true, Page::Overview);
+            refuse_upgrade(&peer, status).await;
+            until(&updates, state).await;
+            client.try_again();
+            no_attempt(&peer).await;
+        })
+        .await;
+    }
+}
+
+/// A window that was hidden with a connection shows again. No attempt has
+/// ended yet, and nothing so far said that the connection was lost.
+async fn shown_again(
+    peer: &Peer,
+    client: &Client,
+    updates: &async_channel::Receiver<Update>,
+    page: Page,
+) -> tokio::net::TcpStream {
+    client.window(false, page);
+    let hidden = until(updates, Connection::Stale).await;
+    assert_eq!(hidden.observation.stale(), Some(Stale::Rechecking));
+    client.window(true, page);
+    let (tcp, _) = peer.listener.accept().await.unwrap();
+    while let Ok(update) = updates.try_recv() {
+        assert_eq!(update.observation.stale(), Some(Stale::Rechecking));
+    }
+    tcp
+}
+
+#[tokio::test]
+async fn a_window_shown_again_checks_until_macus_answers() {
+    use crate::instances_tests::{admit, answer, bounded, home, live};
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+        client.window(false, Page::Overview);
+        until(&updates, Connection::Stale).await;
+        client.window(true, Page::Overview);
+        let mut ws = admit(&peer).await;
+        loop {
+            let update = updates.recv().await.unwrap();
+            if update.observation.connection() == Connection::Live {
+                break;
+            }
+            assert_eq!(update.observation.stale(), Some(Stale::Rechecking));
+        }
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_failed_attempt_after_a_hidden_window_is_a_loss() {
+    use crate::instances_tests::{admit, bounded, home};
+    bounded(async {
+        let (home, peer) = home().await;
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        let _ws = admit(&peer).await;
+        until(&updates, Connection::Live).await;
+        let attempt = shown_again(&peer, &client, &updates, Page::Overview).await;
+        let before = SystemTime::now();
+        drop(attempt);
+        let lost = loop {
+            let update = updates.recv().await.unwrap();
+            if let Some(Stale::Lost(at)) = update.observation.stale() {
+                break at;
+            }
+        };
+        assert!(lost >= before);
+        // The next attempts, and hiding the window again, keep that time.
+        drop(peer.listener.accept().await.unwrap());
+        client.window(false, Page::Overview);
+        client.window(true, Page::Overview);
+        let _held = peer.listener.accept().await.unwrap();
+        client.menu(true);
+        let mut last = None;
+        while let Ok(Ok(update)) = timeout(Duration::from_millis(200), updates.recv()).await {
+            last = update.observation.stale();
+            assert_eq!(last, Some(Stale::Lost(lost)));
+        }
+        assert!(last.is_some());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_server_that_closes_is_a_loss() {
+    use crate::instances_tests::{admit, bounded, home};
+    bounded(async {
+        for closes in [true, false] {
+            let (home, peer) = home().await;
+            assert!(home.account.store.load_or_create().is_ok());
+            let (client, updates) = home.launch_with(enrollment::tests::unused());
+            client.window(true, Page::Overview);
+            let ws = admit(&peer).await;
+            until(&updates, Connection::Live).await;
+            if closes {
+                ws.close().await;
+            } else {
+                drop(ws);
+            }
+            let lost = until(&updates, Connection::Stale).await;
+            assert!(matches!(lost.observation.stale(), Some(Stale::Lost(_))));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn access_removed_while_the_window_was_hidden_is_denied() {
+    use crate::{
+        enrollment::tests::refuse_upgrade,
+        instances_tests::{admit, bounded, home},
+    };
+    bounded(async {
+        let (home, peer) = home().await;
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        let _ws = admit(&peer).await;
+        until(&updates, Connection::Live).await;
+        client.window(false, Page::Overview);
+        until(&updates, Connection::Stale).await;
+        client.window(true, Page::Overview);
+        refuse_upgrade(&peer, 403).await;
+        let denied = until(&updates, Connection::Denied).await;
+        assert!(denied.observation.snapshot().is_none());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_first_attempt_that_a_hidden_window_ends_has_not_failed() {
+    use crate::instances_tests::{admit, bounded, home};
+    bounded(async {
+        let (home, peer) = home().await;
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::Overview);
+        let _held = peer.listener.accept().await.unwrap();
+        client.window(false, Page::Overview);
+        // The driver sees it before the window shows again.
+        no_attempt(&peer).await;
+        client.window(true, Page::Overview);
+        let _ws = admit(&peer).await;
+        loop {
+            match updates.recv().await.unwrap().observation.connection() {
+                Connection::Connecting => {}
+                Connection::Live => break,
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn history_keeps_its_saved_rows_while_the_app_checks_again() {
+    use crate::instances_tests::{admit, bounded, home};
+    bounded(async {
+        let (home, peer) = home().await;
+        let logs = home.state.join("logs");
+        fs::create_dir(&logs).unwrap();
+        fs::set_permissions(&logs, fs::Permissions::from_mode(0o700)).unwrap();
+        let record = json!({"v":1,"id":"0123456789abcdef-1","time":"2026-01-01T00:00:00Z","protocol":"incus","method":"GET","path":"/1.0","status":200});
+        fs::write(logs.join("gateway-access.log"), format!("{record}\n")).unwrap();
+        let (client, updates) = home.launch_with(enrollment::tests::unused());
+        client.window(true, Page::History);
+        let _ws = admit(&peer).await;
+        until(&updates, Connection::Live).await;
+        client.window(false, Page::History);
+        until(&updates, Connection::Stale).await;
+        client.window(true, Page::History);
+        let _held = peer.listener.accept().await.unwrap();
+        loop {
+            let update = updates.recv().await.unwrap();
+            assert_eq!(update.observation.stale(), Some(Stale::Rechecking));
+            if let Some(access) = update.access {
+                assert_eq!(access.source, observation::AccessSource::Saved);
+                assert_eq!(access.rows.len(), 1);
+                break;
+            }
+        }
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -153,6 +153,13 @@ fn grants(grants: &[(Agent, Grant)]) -> Result<Grants, Trouble> {
 impl<'a> App<'a> {
     /// The page, still waiting for the first list.
     fn asking(cx: &'a mut TestAppContext, product: Product) -> Self {
+        let mut app = Self::closed(cx, product);
+        app.open(false);
+        app
+    }
+
+    /// Before the owner opens the page.
+    fn closed(cx: &'a mut TestAppContext, product: Product) -> Self {
         NOW.set(0);
         cx.update(crate::initialize);
         let host = product.host();
@@ -174,14 +181,23 @@ impl<'a> App<'a> {
         w.run_until_parked();
         // Nothing runs before the page opens.
         assert!(product.calls.borrow().is_empty());
-        let mut app = Self {
+        Self {
             product,
             ready: view.unwrap(),
             done,
             w,
-        };
-        app.open(false);
-        app
+        }
+    }
+
+    fn look(&mut self) {
+        self.ready.update(self.w, |ready, cx| ready.look(cx));
+        self.w.run_until_parked();
+    }
+
+    /// What every page can know.
+    fn latest(&mut self) -> Known {
+        self.ready
+            .read_with(self.w, |ready, _| ready.latest().clone())
     }
 
     fn with(cx: &'a mut TestAppContext, tokens: &[(Agent, Grant)]) -> Self {
@@ -698,11 +714,109 @@ fn a_late_answer_changes_nothing_after_the_page_is_left(cx: &mut TestAppContext)
     assert!(app.calls().is_empty());
     assert_eq!(app.clipboard(), None);
 
-    // A list changes nothing, so the next visit does not wait for the last one.
+    // Leaving stops no list either, and the next visit uses its answer.
     app.open(false);
     app.leave();
     app.open(false);
-    assert_eq!(app.calls(), [List, List]);
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert_eq!(app.standing(), "Can make changes");
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_look_answers_a_page_that_opens_meanwhile(cx: &mut TestAppContext) {
+    let mut app = App::closed(cx, Product::new());
+    app.look();
+    app.look();
+    assert_eq!(app.calls(), [List]);
+    app.open(false);
+    assert!(app.shows("agent-reading-text"));
+    // Leaving stops nothing, and coming back asks for nothing more.
+    app.leave();
+    app.open(false);
+    assert!(app.calls().is_empty());
+    let answer = grants(&[(ClaudeCode, token(LookOnly))]);
+    app.list(answer.clone());
+    assert_eq!(app.standing(), "Can only look");
+    assert_eq!(app.latest(), Known::Grants(answer.unwrap()));
+    assert_eq!(app.clipboard(), None);
+    assert!(app.calls().is_empty());
+    // The page works on from there.
+    app.click("allow-changes");
+    app.added(Ok(token(Changes)));
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+}
+
+#[gpui_kit::test]
+fn a_failed_look_shows_on_the_page_and_is_not_repeated(cx: &mut TestAppContext) {
+    let mut app = App::closed(cx, Product::new());
+    app.look();
+    app.open(false);
+    app.list(Err(Trouble::HelperOutdated));
+    assert_eq!(app.standing(), "Access not known");
+    assert_eq!(app.latest(), Known::Not(Trouble::HelperOutdated));
+    app.look();
+    assert_eq!(app.calls(), [List]);
+    // Only the owner asks again.
+    app.focus(|ready| &ready.again);
+    activate(app.w, "enter");
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List]);
+    assert_eq!(app.latest(), Known::Grants(Grants::default()));
+}
+
+#[gpui_kit::test]
+fn nothing_looks_after_the_page_was_open_or_from_a_copy_that_cannot_stay(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.leave();
+    app.look();
+    assert!(app.calls().is_empty());
+
+    let product = Product::new();
+    product.location.set(Location::Translocated);
+    let mut app = App::closed(cx, product);
+    app.look();
+    assert!(app.calls().is_empty());
+    assert_eq!(app.latest(), Known::Reading);
+}
+
+#[gpui_kit::test]
+fn what_the_launch_knows_follows_each_change(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    let known = |tokens: &[(Agent, Grant)]| Known::Grants(grants(tokens).unwrap());
+    app.click("copy-command");
+    app.list(grants(&[]));
+    // The owner has left when it is confirmed.
+    app.leave();
+    app.added(Ok(token(LookOnly)));
+    assert_eq!(app.latest(), known(&[(ClaudeCode, token(LookOnly))]));
+
+    app.open(false);
+    app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+    app.click("remove-access");
+    app.leave();
+    // It may have been removed all the same.
+    app.removed(Err(Trouble::NotRunning));
+    assert_eq!(app.latest(), Known::Not(Trouble::NotRunning));
+}
+
+#[gpui_kit::test]
+fn an_answer_about_an_earlier_installation_counts_for_nothing(cx: &mut TestAppContext) {
+    let forget = |app: &mut App| app.ready.update(app.w, |ready, _| ready.forget_latest());
+    let mut app = App::closed(cx, Product::new());
+    app.look();
+    app.open(false);
+    forget(&mut app);
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert_eq!(app.latest(), Known::Reading);
+    assert_eq!(app.standing(), "Access not known");
+
+    let mut app = App::with(cx, &[]);
+    app.click("copy-command");
+    forget(&mut app);
+    app.list(grants(&[(Codex, token(Changes))]));
+    assert_eq!(app.latest(), Known::Reading);
 }
 
 #[gpui_kit::test]

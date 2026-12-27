@@ -1,7 +1,7 @@
 //! Every fact here is invented. Nothing connects anywhere.
 use super::*;
 use crate::{
-    ready::{ConnectAgent, Trouble},
+    ready::{ConnectAgent, Known, Trouble},
     tests::{activate, observe, tree},
 };
 use gpui_kit::{ClipboardItem, TestAppContext, VisualTestContext, size};
@@ -359,7 +359,8 @@ fn the_owner_can_connect_later(cx: &mut TestAppContext) {
     app.click("not-now");
     assert!(!app.shows("connect") && !app.shows("ready"));
     assert_eq!(app.page(), Page::Overview);
-    assert_eq!((app.connects.get(), app.reads.get()), (0, 0));
+    // The first run is over, so the access of the agents is read now.
+    assert_eq!((app.connects.get(), app.reads.get()), (0, 1));
 }
 
 #[gpui_kit::test]
@@ -396,17 +397,144 @@ fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
     for (times, page) in pages.into_iter().enumerate() {
         app.act(|view, w, cx| view.select(page, w, cx));
         app.tell(InstanceState::Current);
+        // The launch has read it once before.
+        assert_eq!(app.reads.get(), times + 1, "{page:?}");
         assert!(app.menu(), "{page:?}");
         assert!(app.shows("ready"), "{page:?}");
-        assert_eq!(app.reads.get(), times + 1, "{page:?}");
+        assert_eq!(app.reads.get(), times + 2, "{page:?}");
         // Once is enough.
         assert!(!app.menu(), "{page:?}");
-        assert_eq!(app.reads.get(), times + 1, "{page:?}");
+        assert_eq!(app.reads.get(), times + 2, "{page:?}");
         app.click("ready-done");
         assert!(!app.shows("ready"), "{page:?}");
         assert_eq!(app.page(), page);
         assert!(app.focused(|view| view.focus(page).clone()), "{page:?}");
     }
+}
+
+impl App<'_> {
+    /// What the launch knows of the agents' access.
+    fn known(&mut self) -> Known {
+        self.view
+            .read_with(self.w, |view, cx| view.agents(cx).unwrap().clone())
+    }
+}
+
+#[gpui_kit::test]
+fn a_launch_reads_the_access_of_agents_once(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    let mut app = App::launch(cx, true);
+    assert_eq!((app.reads.get(), app.known()), (0, Known::Reading));
+    // Not while nobody sees the window.
+    app.w.simulate_visibility_change(Hidden);
+    app.tell(InstanceState::Current);
+    assert_eq!(app.reads.get(), 0);
+    app.w.simulate_visibility_change(Visible);
+    app.tell(InstanceState::Current);
+    assert_eq!(
+        (app.reads.get(), app.known()),
+        (1, Known::Grants(Grants::default()))
+    );
+    // Nothing repeats it, and nothing opened.
+    for page in [Page::Instances, Page::History, Page::Overview] {
+        app.act(|view, w, cx| view.select(page, w, cx));
+        app.receive(observe(Event::Offline), None);
+        app.w.simulate_visibility_change(Hidden);
+        app.w.simulate_visibility_change(Visible);
+        app.tell(InstanceState::Current);
+    }
+    assert_eq!(app.reads.get(), 1);
+    assert!(!app.shows("ready"));
+    // The owner can ask as often as they like.
+    assert!(app.menu());
+    assert_eq!(app.reads.get(), 2);
+}
+
+#[gpui_kit::test]
+fn a_launch_without_an_answer_from_macus_reads_nothing(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let starting = Event::Authenticated(Snapshot {
+        principal: "owner".into(),
+        target: "Host A".into(),
+        protocol: PROTOCOL,
+        health: Health::Starting,
+        access_history: true,
+    });
+    for event in [
+        Event::Missing,
+        Event::Offline,
+        Event::Denied,
+        Event::Incompatible,
+        Event::Outdated,
+        starting,
+    ] {
+        app.receive(observe(event), None);
+        assert_eq!((app.reads.get(), app.known()), (0, Known::Reading));
+    }
+}
+
+#[gpui_kit::test]
+fn a_launch_during_setup_reads_nothing(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let looks = app.looks.clone();
+    app.act(|view, w, cx| view.offer_setup(homebrew(&looks), w, cx));
+    app.tell(InstanceState::NotConnected);
+    assert!(app.shows("setup"));
+    app.click("get-started");
+    app.tell(InstanceState::NotConnected);
+    app.click("continue");
+    app.tell(InstanceState::Current);
+    assert!(app.shows("connect"));
+    assert_eq!((app.reads.get(), app.known()), (0, Known::Reading));
+    // The first run ends with Ready, which reads it.
+    app.click("continue");
+    assert_eq!(app.reads.get(), 1);
+    app.click("ready-done");
+    app.tell(InstanceState::Current);
+    assert_eq!(
+        (app.reads.get(), app.known()),
+        (1, Known::Grants(Grants::default()))
+    );
+}
+
+#[gpui_kit::test]
+fn a_failed_read_never_says_that_there_are_no_agents(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    let reads = app.reads.clone();
+    let mut host = agents(&reads);
+    host.list = Rc::new(move || {
+        reads.set(reads.get() + 1);
+        Box::pin(ready(Err(Trouble::NotRunning)))
+    });
+    app.act(|view, w, cx| view.offer_agents(host, w, cx));
+    let before = nodes(&tree(app.w));
+    for _ in 0..3 {
+        // Nothing on the page tells of it.
+        assert!(nodes(&app.tell(InstanceState::Current)) == before);
+    }
+    assert_eq!(
+        (app.reads.get(), app.known()),
+        (1, Known::Not(Trouble::NotRunning))
+    );
+    // Only the owner asks again.
+    assert!(app.menu());
+    assert_eq!(app.reads.get(), 2);
+}
+
+#[gpui_kit::test]
+fn another_installation_has_agents_of_its_own(cx: &mut TestAppContext) {
+    let mut app = App::launch(cx, true);
+    app.tell(InstanceState::Current);
+    assert_ne!(app.known(), Known::Reading);
+    let other = Event::Authenticated(Snapshot {
+        principal: "owner".into(),
+        target: "Host B".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: true,
+    });
+    app.receive(observe(other), None);
+    assert_eq!((app.reads.get(), app.known()), (1, Known::Reading));
 }
 
 /// Such as the one before an instance stops.
