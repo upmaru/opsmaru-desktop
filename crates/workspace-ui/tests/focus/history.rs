@@ -22,7 +22,7 @@ pub fn update() -> observation::Update {
 
 fn find(rig: &mut Rig, name: &str, focus: u32) -> Option<(Bounds<Pixels>, Ring)> {
     Some(match name {
-        "Requests" => (rig.bounds("requests-ring"), own([8.; 4])),
+        "Requests" => (rig.bounds("requests"), own([8.; 4])),
         "Filter requests" => (rig.focused_border(focus), own([16.; 4])),
         _ => return None,
     })

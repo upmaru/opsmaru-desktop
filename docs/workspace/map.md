@@ -100,11 +100,11 @@ On an Apple M4 Max on 28 December 2026, an unoptimized build needed 7 ms to prep
 
 [`History`](../../crates/workspace-ui/src/history.rs) shows the requests that the gateway recorded on this Mac. [The Mac app](../macus.md) explains where they come from and what each source means. Omacus has the same view with the filter on the page, because it has no title bar.
 
-- **Order.** The order of the record, with the oldest request first.
+- **Order.** The newest request first. The record and the search keep theirs, with the oldest first. At the top, new requests appear above the others. Further down they do not move what you read.
 - **Days.** Requests that follow each other on one day share a heading: Today, Yesterday or the date. The days and times are those of this computer. Every minute the page looks whether the day or the time zone changed. A new time zone can take some minutes more, because the time library keeps it for a while. If a clock was set back, a day can come twice. A time that cannot be read is below "Unknown day".
 - **A row** has the time, the method and path, how the request came in, what became of it, and its status. A status of 400 or more is red.
 - **The details** have the whole record, with the time as it was recorded. **Copy record** puts it on the clipboard as text.
-- **Changes.** The selected request stays the same one while requests come and go. If it leaves the results, the details close, and the focus goes to the list if it was in them. Requests that leave at the top do not move the others.
+- **Changes.** The selected request stays the same one while requests come and go. If it leaves the results, the details close, and the focus goes to the list if it was in them. A record that is full drops its oldest requests, which are at the bottom.
 - **Size.** [`Lines`](../../crates/workspace-ui/src/history/lines.rs) draws only the rows in view, also with 50,000 requests.
 
 | Key | What it does |

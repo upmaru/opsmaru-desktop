@@ -10,7 +10,7 @@ use std::{ops::Range, rc::Rc};
 pub(super) const ROW: f32 = 50.;
 pub(super) const HEADING: f32 = 30.;
 /// The focus ring of the list and some space, at its edges.
-const RING: f32 = 10.;
+const RING: f32 = 6.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Line {

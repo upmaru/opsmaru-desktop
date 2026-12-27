@@ -1,9 +1,10 @@
 //! The requests by the day on which they ended, in the time of this computer.
-//! They keep the order of the record, so a day can come again if its clock was
-//! changed.
+//! They keep the order of the record, the newest first, so a day can come again
+//! if a clock was changed.
 use gpui_kit::SharedString;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use observation::{RequestFields, Requests};
+use observation::{Request, RequestFields};
+use std::sync::Arc;
 
 /// Requests that follow each other on one day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,13 +26,13 @@ fn minute(row: &RequestFields) -> Option<&str> {
     time.get(..16)
 }
 
-pub(super) fn days(rows: &Requests, zone: &TimeZone) -> Vec<Day> {
+pub(super) fn days<'a>(rows: impl Iterator<Item = &'a Arc<Request>>, zone: &TimeZone) -> Vec<Day> {
     let mut days: Vec<Day> = Vec::new();
     let mut last = None;
-    for (first, row) in rows.iter().enumerate() {
+    for (first, row) in rows.enumerate() {
         let row = row.fields();
         let this = minute(row);
-        // Most requests share the minute of the one before. A time that cannot
+        // Most requests share the minute of the last one. A time that cannot
         // be read is never compared, only its day.
         if this.is_some() && this == last {
             continue;

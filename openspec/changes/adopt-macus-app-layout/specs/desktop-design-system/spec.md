@@ -50,12 +50,23 @@ The macOS workspace sidebar SHALL use the same frosted material up to the window
 
 ### Requirement: Authorized history presentation
 
-The Macus workspace SHALL provide a searchable virtualized request table with explicit source and loss indicators. It MUST preserve the existing record bounds, ordering, search semantics and owner checks. An empty result MUST be distinguishable from a pending check, unsafe source or denied access.
+The Macus workspace SHALL provide a searchable virtualized list of requests with explicit source and loss indicators. The list SHALL show the newest request first. The record itself MUST keep its bounds and order, and the search and the owner checks MUST stay as they are. A note about lost records MUST say that they are earlier in time, because earlier requests are below. An empty result MUST be distinguishable from a pending check, unsafe source or denied access.
 
 #### Scenario: Saved records and live handoff
 
 - **WHEN** the adapter supplies authorized saved records offline and later catches up with the live stream
 - **THEN** the table labels each source phase, shows declared gaps and retains the selected request by ID while it remains in the results
+
+#### Scenario: New requests arrive
+
+- **WHEN** new requests arrive while the list is at the top
+- **THEN** they appear above the others and the list stays at the top
+- **AND** if the owner has scrolled down, the requests in view do not move
+
+#### Scenario: Move through the list
+
+- **WHEN** the owner uses the arrow keys, Home or End
+- **THEN** the selection and its spoken position follow the order on the screen, where the newest request is the first
 
 #### Scenario: Repaint during filtering
 

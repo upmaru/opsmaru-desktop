@@ -27,7 +27,7 @@ Open **History** to focus the request filter once access is verified. If access 
 | Cannot verify local history | Ownership or file checks failed. |
 | Access denied | Authorization was refused or revoked. |
 
-A warning in the second line of a request marks loss before it. The text beside it distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
+The newest request is first. A warning in the second line of a request marks records that were lost before it was recorded, so they would stand below it. The text beside it distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
 
 **Update required** means that the selected Macus is running but answers 404 for `/live`, so it is too old to show its status here. Saved history stays available. The app asks again when that Macus restarts and publishes its endpoint, not on a timer.
 

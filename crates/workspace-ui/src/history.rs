@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use jiff::tz::TimeZone;
 use lines::{Line, Lines, Places};
-use observation::{Access, AccessSource, RequestFields, Requests};
+use observation::{Access, AccessSource, Request, RequestFields, Requests};
 use place::Place;
 use std::{
     rc::Rc,
@@ -38,7 +38,7 @@ mod days;
 mod lines;
 
 const FILTER: &str = "Filter requests";
-const LOSS_LABEL: &str = "Records lost before this request";
+const LOSS_LABEL: &str = "Records lost before this was recorded";
 /// How often the page looks for another day or time zone.
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -51,14 +51,28 @@ fn title(row: &RequestFields) -> String {
     format!("{} {}", value(&row.method), value(&row.path))
 }
 
-/// What the gateway or the reader says is missing before this request.
+/// What the gateway or the reader says is missing. That is older than this
+/// request, so it belongs below it. The words name the time, not the place.
 fn loss(row: &RequestFields) -> Option<String> {
-    match (row.dropped_before, row.sequence_gap) {
-        (Some(d), Some(g)) => Some(format!("{d} dropped before · Sequence gap: {g}")),
-        (Some(d), None) => Some(format!("{d} dropped before")),
-        (None, Some(g)) => Some(format!("Sequence gap: {g}")),
-        (None, None) => None,
+    let gap = row.sequence_gap.map(|n| format!("Sequence gap: {n}"));
+    match (row.dropped_before, gap) {
+        (Some(n), gap) => {
+            let dropped = format!("{n} dropped before this was recorded");
+            Some(gap.map_or(dropped.clone(), |gap| format!("{dropped} · {gap}")))
+        }
+        (None, gap) => gap.map(|gap| format!("{gap} before this was recorded")),
     }
+}
+
+/// All of the record in one line, for assistive technology.
+fn spoken(row: &RequestFields) -> String {
+    let rest = RequestFields {
+        dropped_before: None,
+        sequence_gap: None,
+        ..row.clone()
+    };
+    let parts = [Some(rest.search_text()), loss(row)];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// How the request was answered, by the class of its status.
@@ -73,7 +87,7 @@ fn answer(row: &RequestFields) -> StateLabel {
     StateLabel::new(meaning, status.to_string())
 }
 
-/// All of the record, for assistive technology and to copy.
+/// The parts of the record, for the details and to copy.
 fn facts(row: &RequestFields) -> Vec<(&'static str, String)> {
     let mut facts = vec![
         ("Recorded", value(&row.time).to_owned()),
@@ -88,9 +102,36 @@ fn facts(row: &RequestFields) -> Vec<(&'static str, String)> {
     facts
 }
 
+/// Requests as the page shows them, the newest first. The record has them the
+/// other way round, and every position on the page is one in here.
+#[derive(Clone)]
+struct Newest(Requests);
+
+impl Newest {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn get(&self, position: usize) -> Option<&Arc<Request>> {
+        self.0.iter().nth_back(position)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Arc<Request>> {
+        self.0.iter().rev()
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        self.iter().position(|row| row.fields().id == id)
+    }
+}
+
 /// The requests that fit the filter, with their days.
 struct Found {
-    rows: Requests,
+    rows: Newest,
     days: Vec<Day>,
     query: SharedString,
     zone: TimeZone,
@@ -99,8 +140,8 @@ struct Found {
 impl Found {
     fn new(rows: Requests, query: SharedString, zone: TimeZone) -> Self {
         Self {
-            days: days::days(&rows, &zone),
-            rows,
+            days: days::days(rows.iter().rev(), &zone),
+            rows: Newest(rows),
             query,
             zone,
         }
@@ -112,7 +153,7 @@ struct Controls {
     /// Of the list.
     list: FocusHandle,
     copy: FocusHandle,
-    rows: Requests,
+    rows: Newest,
     places: Places,
     /// What `rows` and `places` are for.
     query: SharedString,
@@ -194,14 +235,18 @@ impl Controls {
         let within = offset - self.places.top(first);
         let again = |old: usize| {
             let id = &self.rows.get(old)?.fields().id;
-            let same = |row: &Arc<observation::Request>| row.fields().id == *id;
-            match found.rows.get(old).is_some_and(same) {
+            match found
+                .rows
+                .get(old)
+                .is_some_and(|row| row.fields().id == *id)
+            {
                 true => Some(old),
-                false => found.rows.iter().position(same),
+                false => found.rows.position(id),
             }
         };
         let selected = self.selected.and_then(again);
-        // Requests that are added or removed above leave the view where it is.
+        // At the top, new requests appear above the others. Further down, they
+        // do not move what the owner reads.
         let top = (same_filter && offset > 0.).then(|| again(first)).flatten();
         self.places = Places::new(found.days, found.rows.len());
         self.rows = found.rows;
@@ -491,7 +536,7 @@ impl History {
             return;
         };
         w.focus(&c.list, cx);
-        if let Some(row) = c.rows.iter().position(|row| row.fields().id == id) {
+        if let Some(row) = c.rows.position(id) {
             c.select(row);
             self.filter_timer = None;
             self.feedback = Feedback::Selection;
@@ -569,7 +614,7 @@ impl History {
             && c.zone != zone
         {
             // The same requests, on the days of the new time zone.
-            let (rows, query) = (c.rows.clone(), c.query.clone());
+            let (rows, query) = (c.rows.0.clone(), c.query.clone());
             c.publish(Found::new(rows, query, zone));
         }
         let controls = self.controls.as_ref()?;
@@ -652,7 +697,9 @@ impl History {
             Line::Row(at) => {
                 #[cfg(test)]
                 drawn.borrow_mut().push(at);
-                let request = rows[at].clone();
+                let Some(request) = rows.get(at).cloned() else {
+                    return div().into_any_element();
+                };
                 let (view, on) = (view.clone(), selected == Some(at));
                 row(at, rows.len(), on, request.fields(), &zone, cx)
                     .on_click(move |_, w, cx| {
@@ -662,15 +709,16 @@ impl History {
                     .into_any_element()
             }
         });
-        // Clear of the edge of the window, whose corner is round.
         let ring = theme::focus_ring(&controls.list, w, cx);
-        let ring = ring.map(|ring| ring.inset(px(4.)).debug_selector(|| "requests-ring".into()));
         div()
             .debug_selector(|| "requests".into())
             .relative()
             .flex_1()
             .min_h_0()
             .min_w_0()
+            // The rows end at the focus ring, which stays clear of the edge of
+            // the window, whose corner is round.
+            .m(px(EDGE))
             .child(
                 div()
                     .id("requests")
@@ -678,7 +726,7 @@ impl History {
                     .aria_label("Requests")
                     .track_focus(&controls.list)
                     .size_full()
-                    .px(px(LIST))
+                    .px(px(LIST - EDGE))
                     .pb(px(theme::GUTTER))
                     .overflow_y_scroll()
                     .track_scroll(&controls.scroll)
@@ -732,6 +780,8 @@ impl History {
 /// At both sides of the list. With the padding of a row, its text starts below
 /// the title of the page.
 const LIST: f32 = 10.;
+/// Around the list.
+const EDGE: f32 = 4.;
 /// Room for a time such as 20:08:08.
 const TIME: f32 = 54.;
 
@@ -787,7 +837,7 @@ fn row(
         .id(SharedString::from(format!("request {}", request.id)))
         .debug_selector(|| format!("history-row-{at}"))
         .role(Role::ListBoxOption)
-        .aria_label(request.search_text())
+        .aria_label(spoken(request))
         .aria_selected(on)
         .aria_position_in_set(at + 1)
         .aria_size_of_set(count)

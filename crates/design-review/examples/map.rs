@@ -43,7 +43,8 @@ impl Render for Preview {
     }
 }
 
-/// Requests of three days, the last of which is that of the sample's clock.
+/// Requests of three days, the oldest first. The last day is that of the
+/// sample's clock.
 fn requests() -> Access {
     let rows = "
         11-21T09:12:40 GET /1.0/instances 200 sent caller
@@ -291,8 +292,13 @@ fn main() {
         }
         for (name, access, keys) in [
             ("List", requests(), ""),
-            ("Selected", requests(), "tab tab end"),
-            ("Lost", requests(), "tab tab home down down down down down"),
+            ("Selected", requests(), "tab tab home down down down"),
+            ("Scrolled", requests(), "tab tab end"),
+            (
+                "Lost",
+                requests(),
+                "tab tab home down down down down down down",
+            ),
             ("Filtered", requests(), "p o s t"),
             ("Nothing", requests(), "z e b r a"),
             ("Many", sample::history(50_000), ""),

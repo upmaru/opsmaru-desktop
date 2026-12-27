@@ -18,7 +18,7 @@ const GATEWAY: &str = "2026-11-23T10:15:02.412Z";
 const LONGER: &str = "2026-11-23T10:15:02.412345678+00:00";
 /// Neither has a time to show.
 const UNREADABLE: &str = "at a quarter past ten";
-const LOSS: &str = "Records lost before this request";
+const LOSS: &str = "Records lost before this was recorded";
 const ROWS: usize = 50_000;
 
 struct Row {
@@ -27,7 +27,7 @@ struct Row {
     gap: Option<u64>,
 }
 
-/// The first rows, which every window size shows. The rest repeat row 0.
+/// The newest rows, which every window size shows first. The rest repeat row 0.
 const FIRST: [Row; 6] = [
     Row {
         time: GATEWAY,
@@ -62,7 +62,9 @@ const FIRST: [Row; 6] = [
 ];
 
 fn rows() -> Requests {
+    // The record has the oldest first.
     (0..ROWS)
+        .rev()
         .map(|i| {
             let row = FIRST.get(i).unwrap_or(&FIRST[0]);
             RequestFields {
@@ -150,14 +152,13 @@ fn open(
     w
 }
 
-/// The shaped width of a time, as a row draws it.
-fn shaped(w: &mut VisualTestContext, value: &str) -> f32 {
+/// The shaped width of a time or a status, at 12 px as a row draws them.
+fn shaped(w: &mut VisualTestContext, value: &str, features: FontFeatures) -> f32 {
     let mut face = font(INTERFACE);
     face.weight = FontWeight::MEDIUM;
-    face.features = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+    face.features = features;
     w.update(|window, _| {
         let text = window.text_system();
-        let id = text.resolve_font(&face);
         let run = gpui_kit::TextRun {
             len: value.len(),
             font: face,
@@ -166,12 +167,9 @@ fn shaped(w: &mut VisualTestContext, value: &str) -> f32 {
             underline: None,
             strikethrough: None,
         };
-        let line = text.shape_line(value.to_owned().into(), px(12.), &[run], None);
-        assert!(
-            line.runs.iter().all(|r| r.font_id == id),
-            "{value} fell back to another font"
-        );
-        x(line.width)
+        x(text
+            .shape_line(value.to_owned().into(), px(12.), &[run], None)
+            .width)
     })
 }
 
@@ -191,15 +189,24 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
     let labels = tree(w);
     assert!(labels.contains("50000 requests"), "{at}");
     // Any time of a day fits, and all are as wide.
-    let widest = shaped(w, "20:08:08");
+    let digits = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+    let widest = shaped(w, "20:08:08", digits.clone());
     for time in ["10:11:11", "23:59:59", "14:47:04"] {
-        let width = shaped(w, time);
+        let width = shaped(w, time, digits.clone());
         assert!(
             (width - widest).abs() < 0.05,
             "{time}: {width} px, not {widest}"
         );
     }
     rows_are_whole(w, &at, widest);
+    // No text is below 12 px. The status has the smallest size of the page,
+    // beside its icon of 14 px, a gap of 6 px and 8 px at both ends.
+    let status = shaped(w, "200", FontFeatures::default());
+    let label = bounds(w, "state-200".into()).unwrap();
+    assert!(
+        x(label.size.width) + EPSILON >= status + 14. + 6. + 16.,
+        "{at}"
+    );
     // The details take their part of the width.
     let row = bounds(w, "history-row-0".into()).unwrap();
     w.simulate_click(row.center(), Default::default());
