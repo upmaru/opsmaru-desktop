@@ -13,6 +13,21 @@ The pages of the first run: Welcome, the review, Setting up, what they say when 
 
 The page is laid out twice for each frame, first to measure the words. So give `stage` a function for them that changes nothing.
 
+## Pages
+
+| Page | What it shows | Picture | Main button |
+| --- | --- | --- | --- |
+| Welcome | What Macus is. Nothing runs before the first press. | The orb alone | **Set up this Mac** |
+| Review | The figures of this Mac and all eight steps, on two cards of the same height. A step that is already done says so. | The orb alone, if it fits | **Set Up** |
+| Setting up | The step, what it does, a bar, five marks and the numbers | Instances in outline | None. **Show all steps** opens the list |
+| Macus is running | The five marks, all done | The finished place | **Continue** |
+| Failed or interrupted | What was kept, the marks, and the list with the message at its step | None | **Try Again** |
+| Another answer: already set up, a missing copy, a Mac that cannot run it | The reason, and what to do | None | **Continue** or **Check Again** |
+| Connect | The state of the connection, and how to undo it | The finished place, while Macus works | **Connect to workloads**, then **Continue** |
+| Ready | The command for an agent and its access | The finished place, unless the access cannot be read | **Open Macus**, or **Done** when it is opened later |
+
+If the figures change between the review and **Set Up**, the review shows them again with a note, and nothing starts. If the app has to move to the Applications folder first, Welcome and Ready say so instead of offering a step.
+
 ## Marks
 
 Five marks group the eight steps. A mark is done when all its steps are, and failed as soon as one is. Its word says no more than what is true: before its steps and after a failure it only names what they are for.
@@ -39,6 +54,23 @@ Connect and Ready use the same page. In the first run they take the whole window
 - **Ready** has a tab for each agent, the command with **Copy** in one dark box, and a card with the access that Macus reports and **Allow changes**. The picture goes when the access is not known or the app has to move first.
 - **Messages.** The result of a press takes the place of the sentence below the heading, so the controls stay where they were pressed. Only a failure needs more room.
 - **Focus.** The ring of **Copy** goes around the whole box, because the focus color is too close to the dark fill.
+
+## The approved design
+
+Welcome, Setting up and Ready have approved screens. The review, Connect, the other answers and the failures have none and use the same parts. The [design](../../openspec/changes/adopt-macus-app-layout/design.md#differences-from-the-mockup) lists the differences that hold for the whole app. These hold for setup:
+
+| Page | Different from its screen | Why |
+| --- | --- | --- |
+| Welcome | It promises the size and every change instead of naming a size and a time | The app knows them only after the check |
+| Setting up | A line for what the step does, and one for percent and time left | The numbers and the reason for a wait are known, so the page says them |
+| Setting up | It does not promise a message at the end | Nothing sends one |
+| Setting up | The words of the marks change with their state | "Downloaded" is not true during the download |
+| Ready | The access of the agent, **Remove Access** and **Allow changes** | The owner sees and decides what an agent may do |
+| Ready | Tabs for the agents instead of a button for another agent | The access of each is one press away |
+| Ready | The request to try is "List my Macus instances" | It works for an agent that can only look |
+| Ready | No sentence about an approval | Macus does not ask before each step |
+| Ready | The oldest version that should connect | An older one may not connect |
+| All | The picture gets smaller or goes | The words and the buttons need the room |
 
 ## Checks
 
