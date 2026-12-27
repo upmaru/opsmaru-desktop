@@ -120,6 +120,12 @@ pub struct Workspace {
     pub(super) ready: Option<Entity<ready::Ready>>,
     /// What takes the whole window after setup.
     pub(super) cover: Option<connect::Cover>,
+    /// The main window, which shows this.
+    pub(super) window: gpui_kit::AnyWindowHandle,
+    /// Settings, if the host offers it.
+    pub(super) settings: Option<settings::Offer>,
+    voice: settings::Voice,
+    pub(super) check_voice: settings::Voice,
 }
 
 impl Workspace {
@@ -175,6 +181,10 @@ impl Workspace {
             setup: None,
             ready: None,
             cover: None,
+            window: window.window_handle(),
+            settings: None,
+            voice: Default::default(),
+            check_voice: Default::default(),
         }
     }
 
@@ -648,7 +658,7 @@ impl Render for Workspace {
                 .into_any_element();
         }
         if let Some(cover) = self.cover_view(window, cx) {
-            return div()
+            return settings::menus(div(), &cx.entity(), self)
                 .size_full()
                 .bg(rgb(p.canvas))
                 .text_color(rgb(p.text))
@@ -659,6 +669,10 @@ impl Render for Workspace {
         self.projects
             .update(cx, |projects, cx| projects.follow_question(window, cx));
         self.follow_now(cx);
+        // With Settings in front, that window says what changes.
+        let mut front = !self.settings_in_front(cx);
+        let check = self.check.facts().map(|facts| facts.words());
+        self.check_voice.say(&check.unwrap_or_default(), front);
         let status = panel::Status::new(&self.observation, p);
         let connection = self.observation.connection();
         // Without access, the announcement is all that the page shows.
@@ -668,9 +682,10 @@ impl Render for Workspace {
                 detail: &self.detail,
                 clock: self.clock,
             };
-            let (panel, announcement) = self
+            let (panel, announcement, own) = self
                 .projects
                 .update(cx, |projects, cx| projects.draw(facts, window, cx));
+            front |= own;
             (Some(panel), announcement)
         } else if self.page == Page::Now {
             let panel = self.now_panel(p).into_any_element();
@@ -690,26 +705,35 @@ impl Render for Workspace {
             let announcement = self.history.announcement(window, cx);
             (panel.map(IntoElement::into_any_element), announcement)
         };
+        let said = self.voice.say(&announcement, front);
+        // The page still shows what it does not announce.
+        let shown = (content.is_none() && said != announcement).then(|| announcement.clone());
+        let content = content.or_else(|| {
+            shown.map(|text| {
+                div()
+                    .id("workspace-reason")
+                    .role(Role::Group)
+                    .aria_label(text.clone())
+                    .flex_1()
+                    .p(px(theme::GUTTER))
+                    .child(text)
+                    .into_any_element()
+            })
+        });
         // One region for every page and state. Orca ignores a region that was
         // removed and then added again under the same ID.
-        let live = LiveRegion::new("workspace-status", announcement);
+        let live = LiveRegion::new("workspace-status", said);
         let live = if content.is_some() {
             live.absolute().size_0().overflow_hidden()
         } else {
             live.flex_1().p(px(theme::GUTTER))
         };
         self.page_focus = self.page_handles(window, cx);
-        div()
+        settings::menus(div(), &cx.entity(), self)
             .size_full()
             .flex()
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
-            // Without it, the item in the menu is disabled.
-            .when(self.can_connect_agent(), |s| {
-                s.on_action(cx.listener(|this, _: &ready::ConnectAgent, window, cx| {
-                    this.connect_agent(window, cx)
-                }))
-            })
             // A focused Kit table dispatches Cancel before raw key events.
             // Use the same two-step Escape behavior as the search field.
             .capture_action(

@@ -1024,6 +1024,64 @@ fn the_first_run_never_covers_an_open_shell(cx: &mut TestAppContext) {
     assert!(asked(&page.settle()));
 }
 
+/// Settings holds no shell and asks nothing. The question about one belongs to
+/// the main window, also while Settings is open.
+#[gpui_kit::test]
+fn settings_leaves_a_used_shell_and_its_question_alone(cx: &mut TestAppContext) {
+    for settings_first in [true, false] {
+        let mut page = Fixture::open(cx);
+        page.host.used.set(true);
+        let main = page.w.update(|w, _| w.window_handle());
+        page.act(|view, _, cx| {
+            view.offer_settings(|_| {}, cx);
+            view.open_settings(None, cx);
+        });
+        let mut windows = page.w.windows();
+        windows.retain(|window| *window != main);
+        let [settings] = windows[..] else {
+            panic!("{windows:?}")
+        };
+        let close = |page: &mut Fixture| {
+            let closed = settings.update(&mut **page.w, |_, w, _| w.remove_window());
+            closed.unwrap();
+            page.w.run_until_parked();
+        };
+        if settings_first {
+            close(&mut page);
+        }
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        assert_eq!(page.host.alive.get(), 1);
+        if !settings_first {
+            // The question stays, and so does the shell.
+            close(&mut page);
+            assert!(asked(&page.settle()));
+        }
+        assert_eq!(page.host.alive.get(), 1);
+        page.w.update(|w, _| w.remove_window());
+        page.w.run_until_parked();
+    }
+}
+
+/// Settings does not know about shells, so the main window says it.
+#[gpui_kit::test]
+fn a_shell_that_ends_behind_settings_is_announced(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    let main = page.w.update(|w, _| w.window_handle());
+    page.act(|view, _, cx| {
+        view.offer_settings(|_| {}, cx);
+        view.open_settings(None, cx);
+    });
+    let windows = page.w.windows();
+    let settings = windows.into_iter().find(|window| *window != main).unwrap();
+    let front = settings.update(&mut **page.w, |_, w, _| w.activate_window());
+    front.unwrap();
+    page.w.run_until_parked();
+    page.act(|view, _, cx| assert!(view.settings_in_front(cx)));
+    let tree = page.tell(ended(ShellEnd::Exited(Some(0))));
+    assert_eq!(said(&tree), "Shell ended.");
+}
+
 /// The keys of the pages behind it do nothing, there is nothing to ask before
 /// quitting, and afterwards a shell opens and is protected as ever.
 #[gpui_kit::test]

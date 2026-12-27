@@ -22,6 +22,7 @@ pub mod parts;
 mod project;
 pub mod ready;
 pub mod scene;
+pub mod settings;
 pub mod setup;
 mod shell;
 mod step;
@@ -31,9 +32,9 @@ pub mod theme;
 pub mod titlebar;
 mod workspace;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, component::live_region::LiveRegion, div, prelude::*, px,
-    rgb, size,
+    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Pixels, Point, Role,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, component::live_region::LiveRegion, div,
+    point, prelude::*, px, rgb, size,
 };
 use observation::{Connection, Freshness, Health, Observation, Page, Product};
 use theme::{Palette, palette};
@@ -47,7 +48,12 @@ pub fn initialize(cx: &mut App) {
     theme::apply(cx, Default::default(), None);
 }
 
-fn window_options(title: &'static str, material: theme::Material) -> WindowOptions {
+/// `buttons` is where macOS draws the first of the native window buttons.
+fn window_options(
+    title: &'static str,
+    material: theme::Material,
+    buttons: Point<Pixels>,
+) -> WindowOptions {
     #[cfg(target_os = "macos")]
     let mut options = gpui_kit::component::TitleBar::window_options();
     #[cfg(not(target_os = "macos"))]
@@ -59,13 +65,15 @@ fn window_options(title: &'static str, material: theme::Material) -> WindowOptio
         .titlebar
         .get_or_insert_with(TitlebarOptions::default);
     titlebar.title = Some(title.into());
-    #[cfg(target_os = "macos")]
-    {
-        // Center the 14 px native buttons in the header's height.
-        let top = (theme::HEADER - 14.) / 2.;
-        titlebar.traffic_light_position = Some(gpui_kit::point(px(16.), px(top)));
+    if cfg!(target_os = "macos") {
+        titlebar.traffic_light_position = Some(buttons);
     }
     options
+}
+
+/// The 14 px native buttons, centered in the header's height.
+fn main_buttons() -> Point<Pixels> {
+    point(px(16.), px((theme::HEADER - 14.) / 2.))
 }
 
 fn window_root<V: Render>(
@@ -107,7 +115,7 @@ pub fn launch<V: Render>(
                 ))),
                 window_min_size: Some(size(px(800.), px(540.))),
                 app_id: Some(id.to_owned()),
-                ..window_options(title, material)
+                ..window_options(title, material, main_buttons())
             };
             cx.open_window(options, move |window, cx| {
                 let content = build(window, cx);

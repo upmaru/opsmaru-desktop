@@ -64,12 +64,17 @@ This Mac SHALL say whether the app is connected to workloads. It SHALL offer **C
 
 ### Requirement: Agents in Settings
 
-Agents SHALL list Claude Code, Codex and Other MCP client with the access that Macus reported last and when it ends, or say that it is not known. **Manage…** SHALL open Ready for that agent in the main window. Settings MUST NOT change access itself. Opening Settings MUST NOT run the helper.
+Agents SHALL list Claude Code, Codex and Other MCP client with the access that Macus reported last and when it ends, or say that it is not known. **Manage…** SHALL open Ready for that agent in the main window. For an agent without access the same button SHALL say **Connect…**. Settings MUST NOT change access itself. Opening Settings MUST NOT run the helper.
 
 #### Scenario: Manage an agent
 
 - **WHEN** the owner presses **Manage…** for Codex
 - **THEN** the main window comes forward with Ready for Codex, and **Done** returns to its page
+
+#### Scenario: Agent without access
+
+- **WHEN** Macus reported that Codex has no access, or that its access has ended
+- **THEN** its button says **Connect…** and opens Ready for Codex
 
 #### Scenario: Setup is open
 

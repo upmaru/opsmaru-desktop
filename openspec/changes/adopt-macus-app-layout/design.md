@@ -150,7 +150,7 @@ One window of 720 × 640, at least 600 × 480, with a title and three tabs. The 
 | Tab | Content |
 | --- | --- |
 | General | Appearance: System, Light, Dark. A line says that it returns to System at the next launch. |
-| Agents | Each agent with its access and its end, **Manage…**, which opens Ready for it in the main window, and **Connect an Agent…** |
+| Agents | Each agent with its access and its end, **Manage…**, or **Connect…** for one without access, which opens Ready for it in the main window, and **Connect an Agent…** |
 | This Mac | State and explanation, health, connection, freshness, installation, target, scope, upgrade phase, access to workloads with **Connect to workloads**, and App installation with **Check installation** |
 
 Opening it again brings the same window forward. Both windows read the same state and the same appearance. A change in the state is announced once, by the window that is in front.

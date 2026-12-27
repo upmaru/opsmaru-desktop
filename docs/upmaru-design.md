@@ -159,7 +159,7 @@ Not covered here: x86-64 Linux, which CI runs. The status test prints that it sk
 
 ## Header (3.1)
 
-Apple Silicon results are from `9200f82` on macOS 27.2.1, with neither bundled font installed. These are fixture, layout and headless rendering results.
+Apple Silicon results are from `9200f82` on macOS 27.2.1, with neither bundled font installed. These are fixture, layout and headless rendering results. Later the selector left the pages of Macus for [Settings](workspace/settings.md), and their title and target now use the whole width. Omacus keeps it.
 
 | Item | Result |
 | --- | --- |

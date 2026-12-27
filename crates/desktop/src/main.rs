@@ -166,6 +166,8 @@ fn main() {
                 if let Some(agents) = agents {
                     view.offer_agents(agents, window, cx);
                 }
+                let settings = client.clone();
+                view.offer_settings(move |visible| settings.settings(visible), cx);
                 view.bind(window, cx, move |visible, page| {
                     client.window(visible, page)
                 });

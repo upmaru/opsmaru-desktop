@@ -25,6 +25,7 @@ use workspace_ui::{
 };
 
 const PAGES: [&str; 4] = ["Overview", "Instances", "Connection", "Access history"];
+/// The choice of appearance, which only Omacus has on its pages.
 const OPTIONS: [&str; 3] = ["System", "Light", "Dark"];
 
 /// The ring this repository draws.
@@ -177,6 +178,17 @@ fn build(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
     (Views { workspace, desktop }, root)
 }
 
+/// Omacus, whose header has the choice of appearance.
+fn build_omacus(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
+    let observation = observation::Observation::new(observation::Product::Omacus, "Local");
+    let workspace = cx.new(|cx| Workspace::new(observation, window, cx));
+    let desktop = cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
+    let root = cx.new(|cx| Root::new(desktop.clone(), window, cx));
+    (Views { workspace, desktop }, root)
+}
+
+type Build = fn(&mut Window, &mut App) -> (Views, Entity<Root>);
+
 struct Shell(Entity<Root>);
 
 impl gpui_kit::Render for Shell {
@@ -204,7 +216,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn open(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32) -> Self {
+    fn open(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, build: Build) -> Self {
         let cx = Box::leak(Box::new(TestAppContext::build_with_text_system(
             TestDispatcher::new(0),
             None,
@@ -382,6 +394,7 @@ impl Rig {
             return (area, own(radii[i]));
         }
         match name {
+            "Now" => (self.bounds("Now"), own([8.; 4])),
             "Overview" => (self.bounds("Overview"), own([8.; 4])),
             "Instances table" => (self.bounds("instances"), own([8.; 4])),
             "Instances" => (self.bounds("Instances"), own([8.; 4])),
@@ -466,9 +479,6 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
         "View connection",
         "View history",
         "Check installation",
-        "System",
-        "Light",
-        "Dark",
         "Overview",
         "Instances",
         "Connection",
@@ -476,16 +486,13 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
     ];
     let history = [
         "Requests",
-        "System",
-        "Light",
-        "Dark",
         "Overview",
         "Instances",
         "Connection",
         "Access history",
         "Filter requests",
     ];
-    let sidebar = &history[1..8];
+    let sidebar = &history[1..5];
     let list = [&["Instances table"], sidebar].concat();
     let connect = [&["Connect to workloads"], sidebar].concat();
     let selected = [&["Open sample-web in project sample"], &list[..]].concat();
@@ -583,7 +590,7 @@ fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance
                 }
             }
         }
-        let expected = controls.iter().chain(&OPTIONS).map(|c| c.to_string());
+        let expected = controls.iter().map(|c| c.to_string());
         assert_eq!(seen, expected.collect(), "{appearance} {scene}");
         // Back to the pages.
         let leave: &[&'static str] = match scene {
@@ -597,6 +604,29 @@ fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance
             rig.exposed();
         }
     }
+}
+
+/// Tab reaches the choice in the header of Omacus, and each option shows a
+/// whole ring.
+fn the_choice_of_omacus_shows_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
+    let (focus, _) = tokens.color("focus", appearance);
+    let mut seen = BTreeSet::new();
+    loop {
+        rig.key("tab");
+        let name = rig.focused();
+        if !seen.insert(name.clone()) {
+            break;
+        }
+        let (area, ring) = rig.control(&name, focus);
+        if let Some(frame) = rig.frame() {
+            match frame.measure(area, ring, focus) {
+                Ok(ratio) => println!("{appearance} · Omacus · {name}: {ratio:.2}"),
+                Err(wrong) => panic!("{appearance} · Omacus · {name}: {wrong}"),
+            }
+        }
+    }
+    let expected = OPTIONS.iter().chain(&["Now"]).map(|c| c.to_string());
+    assert_eq!(seen, expected.collect(), "{appearance}");
 }
 
 fn shown_on(page: &str) -> Sample {
@@ -688,12 +718,15 @@ fn main() {
     let text = gpui_kit::platform::current_platform(true).text_system();
     let tokens = Tokens::read();
     // Tall enough to show the whole of Overview.
-    let mut rig = Rig::open(text, 960., 900.);
+    let mut rig = Rig::open(text.clone(), 960., 900., build);
+    let mut omacus = Rig::open(text, 960., 640., build_omacus);
     for (choice, appearance) in [(Choice::Light, "light"), (Choice::Dark, "dark")] {
         rig.choose(choice);
         opening_a_page_moves_its_mark(&mut rig, &tokens, appearance);
         every_control_shows_a_whole_ring(&mut rig, &tokens, appearance);
         connect_and_ready_show_whole_rings(&mut rig, &tokens, appearance);
+        omacus.choose(choice);
+        the_choice_of_omacus_shows_whole_rings(&mut omacus, &tokens, appearance);
     }
     println!("open_page_and_focus_rings ... ok");
 }

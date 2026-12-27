@@ -30,7 +30,7 @@ The production entry point opens Macus on macOS and Omacus on Linux. On macOS th
 
 ### Appearance
 
-Both executables start in **System**. The appearance choice at the top right follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice.
+Both executables start in **System**, which follows the window's light or dark appearance, with a light fallback if unknown. On macOS the choice is in [Settings](docs/workspace/settings.md), under **General**, and holds for both windows. On Linux it is at the top right of the window. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to the choice and press Enter or Space, or click it. A checkmark indicates the active one.
 
 On macOS the frosted sidebar continues behind the native window buttons in both Light and Dark. Only the sidebar shows the blurred backdrop. Launch with Reduce Transparency or Increase Contrast enabled for a solid sidebar. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux uses a solid sidebar and keeps its platform window decorations.
 
@@ -63,6 +63,8 @@ Open **Setup** in the toolbar for [the first run](docs/overview.md#first-run). *
 From **Status** in **Healthy**, open **Access history** for 50,000 synthetic requests in the shared table. Select a row, scroll down and type `sample` in the filter. Switch appearances and check that the selection, filter and visible rows stay in place. Try `POST` for 5,000 matches. **Next scenario** advances through catch-up, saved and live history. **Missing** simulates an unsafe history source and clears the table. See the [source labels and keyboard controls](docs/macus.md).
 
 Open **Terminal** in the toolbar for an invented shell in the Terminal tab of an instance. **Next scenario** goes through 22 states: ready, opening, open, paused, unavailable, behind, a user name that is not valid and each way a shell can end. **Open shell** shows an open one with the focus in it. Nothing runs behind it, so what you type goes nowhere. Try selecting text, Command-C, scrolling and a paste of several lines, which asks first. Control-Tab leaves the terminal. After typing, choose **Back to Instances** to see the question before a shell ends. See [the Terminal tab](docs/overview.md#terminal).
+
+Open **Settings** in the toolbar for the tabs of [Settings](docs/workspace/settings.md), and **Next scenario** for 14 of their states with invented facts.
 
 Open **Artwork** in the toolbar for the pictures of the ring, of setup and of instance tiles. Only setup uses its pictures so far. **Next scenario** goes through 16 of them with invented instances and agents. See [how a page uses them](docs/pictures.md).
 

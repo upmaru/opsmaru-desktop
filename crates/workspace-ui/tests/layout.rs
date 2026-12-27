@@ -92,16 +92,16 @@ fn observe(installation: &str, target: &str, lost: bool) -> Observation {
 struct Header {
     title: Bounds<Pixels>,
     subtitle: Bounds<Pixels>,
-    selector: Bounds<Pixels>,
 }
 
-/// The title and selector are whole, and `target` is shortened between them
-/// only if it is `long`.
+/// The title is whole, and `target` is shortened at the gutter only if it is
+/// `long`. Nothing else takes room, because Settings has the choice of
+/// appearance.
 fn header(w: &mut VisualTestContext, width: f32, target: &str, long: bool, at: &str) -> Header {
     let area = bounds(w, "context");
     let title = bounds(w, "page");
     let subtitle = bounds(w, "subtitle");
-    let selector = bounds(w, "appearance-buttons");
+    assert!(w.debug_bounds("appearance-buttons").is_none(), "{at}");
     assert_eq!(
         (area.left(), area.top(), area.right(), area.bottom()),
         (px(theme::SIDEBAR), px(0.), px(width), px(52.)),
@@ -109,13 +109,11 @@ fn header(w: &mut VisualTestContext, width: f32, target: &str, long: bool, at: &
     );
     let left = px(theme::SIDEBAR + 16.);
     assert_eq!((title.left(), subtitle.left()), (left, left), "{at}");
-    assert_eq!(selector.right(), px(width - 16.), "{at}");
     assert!(title.top() >= area.top(), "{at}: {title:?}");
     assert!(title.bottom() <= subtitle.top(), "{at}: {title:?}");
     assert!(subtitle.bottom() <= area.bottom(), "{at}: {subtitle:?}");
     for part in [title, subtitle] {
-        let gap = selector.left() - part.right();
-        assert!(gap >= px(12.), "{at}: {gap} before the selector");
+        assert!(part.right() <= px(width - 16.), "{at}: {part:?}");
     }
     let needs = shaped(w, 12., &format!("Local workspace · {target}"));
     let shown = subtitle.size.width / px(1.);
@@ -123,11 +121,11 @@ fn header(w: &mut VisualTestContext, width: f32, target: &str, long: bool, at: &
     // Even then the context before the target and a part of it show.
     let context = shaped(w, 12., "Local workspace · Last known · sample-");
     assert!(shown >= context, "{at}: {shown} of {context} px");
-    Header {
-        title,
-        subtitle,
-        selector,
+    // A shortened target uses the whole width.
+    if long {
+        assert!(subtitle.right() > px(width - 32.), "{at}: {subtitle:?}");
     }
+    Header { title, subtitle }
 }
 
 /// Renders the header with a long target and checks that it ends in an
@@ -183,30 +181,21 @@ fn pixels(
             }
             found
         };
-        let Header {
-            title,
-            subtitle,
-            selector,
-        } = parts;
+        let Header { title, subtitle } = parts;
         let (start, end) = (px(theme::SIDEBAR + 1.), px(width));
         for part in [title, subtitle] {
             assert!(marks(part.left(), part.right(), part.top(), part.bottom()) > 50);
         }
         for (what, count) in [
             (
-                "before the selector",
-                marks(subtitle.right(), selector.left(), px(0.), px(52.)),
+                "after the target",
+                marks(subtitle.right(), end, px(0.), px(52.)),
             ),
             ("at the top edge", marks(start, end, px(0.), px(2.))),
             ("at the bottom edge", marks(start, end, px(50.), px(54.))),
             (
                 "beside the title",
-                marks(
-                    title.right() + px(1.),
-                    selector.left(),
-                    px(0.),
-                    title.bottom(),
-                ),
+                marks(title.right() + px(1.), end, px(0.), title.bottom()),
             ),
         ] {
             assert_eq!(count, 0, "{at}: {count} marked pixels {what}");
