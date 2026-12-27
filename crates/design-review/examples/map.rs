@@ -1,5 +1,5 @@
-//! Opt-in, offline pictures of the page Map in the window of Macus through
-//! GPUI's platform renderer. No screen capture.
+//! Opt-in, offline pictures of the page Map, and of Find over the page Now, in
+//! the window of Macus through GPUI's platform renderer. No screen capture.
 //! `cargo run -p design-review --example map -- <folder> [width]`
 #[path = "../src/agents.rs"]
 #[allow(dead_code)] // The review names the scenes.
@@ -12,14 +12,19 @@ mod map;
 mod sample;
 
 use gpui_kit::{
-    AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
-    PlatformInput, Render, Window, div, prelude::*, px, rgb, size,
+    AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyBinding, KeyUpEvent,
+    Keystroke, PlatformInput, Render, Window, div, prelude::*, px, rgb, size,
 };
 use map::{SCENES, Scene};
 use observation::Update;
 use sample::Scenario;
 use std::{path::PathBuf, sync::Arc};
-use workspace_ui::{Choice, Desktop, WindowLayout, Workspace, theme};
+use workspace_ui::{
+    Choice, Desktop, WindowLayout, Workspace,
+    settings::{OpenSettings, ShowHistory, ShowHome, ShowMap},
+    theme,
+    titlebar::Find,
+};
 
 /// Marks every picture.
 struct Preview(Entity<Desktop<Workspace>>);
@@ -51,17 +56,36 @@ struct Stage {
     app: HeadlessAppContext,
     window: AnyWindowHandle,
     desktop: Entity<Desktop<Workspace>>,
+    workspace: Entity<Workspace>,
 }
 
 impl Stage {
     /// The app on Map, with the focus on the map.
     fn open(width: f32, height: f32, first: Update) -> Self {
+        let mut stage = Self::on_now(width, height, first);
+        // Past Find in the bar.
+        stage.press("down enter tab tab");
+        stage
+    }
+
+    /// The app after launch.
+    fn on_now(width: f32, height: f32, first: Update) -> Self {
         let mut app = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             Arc::new(workspace_ui::assets::Source),
             gpui_kit::platform::current_headless_renderer,
         );
-        app.update(workspace_ui::initialize);
+        app.update(|cx| {
+            workspace_ui::initialize(cx);
+            // As the app does, so that Find shows them.
+            cx.bind_keys([
+                KeyBinding::new("cmd-k", Find, None),
+                KeyBinding::new("cmd-1", ShowHome, None),
+                KeyBinding::new("cmd-2", ShowMap, None),
+                KeyBinding::new("cmd-3", ShowHistory, None),
+                KeyBinding::new("cmd-,", OpenSettings, None),
+            ]);
+        });
         let (mut desktop, mut workspace) = (None, None);
         let window = app
             .open_window(size(px(width), px(height)), |window, cx| {
@@ -90,14 +114,18 @@ impl Stage {
             app,
             window,
             desktop: desktop.unwrap(),
+            workspace: workspace.unwrap(),
         };
         stage.draw();
-        let workspace = workspace.unwrap();
+        stage.receive(first);
         stage
-            .app
-            .update(|cx| workspace.update(cx, |view, cx| view.receive(first, cx)));
-        stage.press("down enter tab");
-        stage
+    }
+
+    fn receive(&mut self, update: Update) {
+        let workspace = self.workspace.clone();
+        self.app
+            .update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
+        self.draw();
     }
 
     fn press(&mut self, keys: &'static str) {
@@ -179,6 +207,25 @@ fn main() {
         ] {
             let mut stage = Stage::open(width, height, sample::sample(scenario));
             stage.save(&out, &format!("Map-{name}-{width}"));
+        }
+        for (name, scenario, text) in [
+            ("Open", Scenario::Healthy, ""),
+            ("Results", Scenario::Healthy, "w e b"),
+            ("Command", Scenario::Healthy, "a g e n t"),
+            ("Nothing", Scenario::Healthy, "z e b r a"),
+            ("Many", Scenario::Many, "s a m p l e"),
+            ("LastKnown", Scenario::Closed, "w e b"),
+            ("NoAccess", Scenario::Unenrolled, ""),
+        ] {
+            let mut stage = Stage::on_now(width, height, sample::sample(scenario));
+            stage.press("cmd-k");
+            stage.press(text);
+            stage.save(&out, &format!("Find-{name}-{width}"));
+            if name == "Results" {
+                // The chosen instance goes away before Return.
+                stage.receive(sample::sample(Scenario::Empty));
+                stage.save(&out, &format!("Find-Gone-{width}"));
+            }
         }
     }
 }

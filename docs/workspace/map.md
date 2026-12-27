@@ -1,4 +1,4 @@
-# Map
+# Map and Find
 
 The page shows which agents may use the instances on this computer, the projects and their instances. [`MapPage`](../../crates/workspace-ui/src/map/page.rs) connects it to the frame, and [`Map`](../../crates/workspace-ui/src/map.rs) is the view.
 
@@ -47,7 +47,7 @@ cargo run --locked --release -p workspace-ui --example map_frames
 cargo run --locked -p design-review --example map -- target/map
 ```
 
-The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures in Light and Dark. Neither opens a window.
+The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures of the map and of Find in Light and Dark. Neither opens a window.
 
 On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in each project and the whole window with its sidebar. This is the time to handle the input and to lay out and paint the frame on the UI thread. It leaves out the GPU and the display, and no screen reader was on. A frame at 60 Hz has 16.7 ms.
 
@@ -59,6 +59,27 @@ On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in e
 | New list with one change | 1.3 / 1.4 | 17.7 / 19.3 |
 
 In 10 seconds without input it used less than 0.1% of one core. A pinch on a real trackpad, VoiceOver and Orca were not tried.
+
+## Find
+
+Find is a panel over the page. Command-K, the button in the title bar and the View menu open it. [`Find`](../../crates/workspace-ui/src/find.rs) is the view, and [`search.rs`](../../crates/workspace-ui/src/find/search.rs) decides what fits the text.
+
+- **What it finds.** Pages, projects, instances, agents with access, and the commands that can be used now: Create instance, Connect an agent, Settings and the settings of this computer. It knows only names that the app already has. Typing sends nothing and reads nothing.
+- **Order.** The whole name first, then names that begin with the text, then names that contain it. Then come those where each word is in the name or, for an instance, in its project. Places and commands stay in groups, and the group with the better first result is on top.
+- **Limits.** 256 characters and 50 results, with the number of the others below.
+- **Changes.** The chosen result stays the same item when the list changes. If it goes away, Find says so, and Return opens nothing.
+- **Not current.** An instance from an old list says "last known". Without a list, Find says why instances cannot be searched.
+- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. It does not open while a question is open.
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | Choose a result |
+| Return | Open the chosen result |
+| Escape, or a press outside | Close, and give the focus back |
+
+The focus stays in the field, and a screen reader hears the chosen result with its place in the list.
+
+On an Apple M4 Max on 28 December 2026, an unoptimized build needed 7 ms to prepare 10,000 instances and about 3 ms for each search.
 
 ## No map of the network yet
 
