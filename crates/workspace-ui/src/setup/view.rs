@@ -1,245 +1,171 @@
 //! Draws the pages of the first run.
 use super::{Answer, Asked, Copying, Leave, Screen, Setup, estimate, words};
 use crate::{
-    mark,
-    panel::{fact, group, section},
+    fonts, icons,
+    parts::{Action, Fact, FactList},
+    scene,
+    status::Meaning,
+    step::{self, Words, card},
     theme::{self, Palette},
 };
 use gpui_kit::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, Role, Window,
+    AnyElement, Context, Div, FontFeatures, FontWeight, Pixels, Role, Size, Window,
     assets::IconName,
-    component::{
-        Disableable, FocusableExt, Icon, Sizable, alert::Alert, button::Button,
-        button::ButtonVariants, description_list::DescriptionList, live_region::LiveRegion,
-        progress::Progress as Bar, spinner::Spinner,
-    },
+    component::{Icon, live_region::LiveRegion},
     div,
     prelude::*,
     px, rgb,
 };
 use observation::setup::{Plan, Progress, Run, Stage, Step, StepState};
 
-/// The width of the text, however wide the window.
-const COLUMN: f32 = 600.;
-const RING_GAP: f32 = 4.;
 /// The mark before each step.
 const ICON: f32 = 14.;
 const ICON_GAP: f32 = 8.;
+/// The bar for the whole setup.
+const BAR: f32 = 320.;
+/// A card on its own.
+const CARD: f32 = 560.;
+/// The two cards of the review. A folder needs more room than a step.
+const FIGURES: f32 = 380.;
+const PLANNED: f32 = 324.;
 /// Removes services whose copy of Macus is gone.
 const REMOVE: &str = "macus services remove --stale";
 
 type Press = fn(&mut Setup, &mut Window, &mut Context<Setup>);
 
 impl Setup {
-    pub(super) fn draw(
-        &mut self,
-        p: Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let announcement = self.announcement();
-        let content = match self.screen.clone() {
-            Screen::Welcome => return self.welcome(announcement, p, window, cx),
-            Screen::Review { plan, changed } => review(&plan, changed, p),
-            Screen::Answered(answer) => answered(&answer, p),
-            Screen::Run(run) => match run.progress {
-                Progress::Going => self.going(&run, p),
-                Progress::Ready => column(),
-                Progress::Failed(_) | Progress::Interrupted(_) => failed(&run, p),
-            },
-            Screen::NotStarted(_) | Screen::Silent => column().child(advice(p)),
-        };
-        let heading = self.heading();
-        let sentence = self.sentence();
-        let actions = self.actions(p, window, cx);
-        self.frame(announcement, cx)
-            .child(
-                div()
-                    .id("setup-scroll")
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .px(px(theme::GUTTER))
-                    .pb(px(theme::GUTTER))
-                    .child(
-                        column()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(self.title(heading))
-                                    .child(paragraph("setup-sentence", sentence.into_owned(), p)),
-                            )
-                            .child(content),
-                    ),
-            )
-            .children(actions)
-            .into_any_element()
-    }
-
-    /// The page, below the strip that moves the window.
-    fn frame(&self, announcement: String, cx: &mut Context<Self>) -> Div {
+    pub(super) fn draw(&mut self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .debug_selector(|| "setup".into())
+            .relative()
             .size_full()
-            .flex()
-            .flex_col()
+            // As translucent as the sidebar, or as solid.
+            .bg(theme::sidebar(cx).fill)
+            .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
             .on_key_down(cx.listener(|this, event, _, cx| this.scroll_by_key(event, cx)))
             .child(
-                LiveRegion::new("setup-status", announcement)
+                LiveRegion::new("setup-status", self.announcement())
                     .absolute()
                     .size_0()
                     .overflow_hidden(),
             )
-            .child(div().flex_shrink_0().h(px(theme::HEADER)))
+            .child(step::fitted(cx.entity(), Self::page))
     }
 
-    /// Has the focus when a page opens, so that a screen reader starts here.
-    fn title(&self, heading: &'static str) -> impl IntoElement + use<> {
-        div()
-            .id("setup-title")
-            .debug_selector(|| "setup-title".into())
-            .track_focus(&self.page)
-            .role(Role::Heading)
-            .aria_level(1)
-            .aria_label(heading)
-            .text_size(px(theme::TITLE))
-            .line_height(px(26.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(heading)
-    }
-
-    fn welcome(
-        &self,
-        announcement: String,
-        p: Palette,
+    fn page(
+        &mut self,
+        room: Size<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let checking = self.asked.is_some();
-        let action = match self.host.location.warning() {
-            Some(warning) => div()
-                .id("location-warning")
-                .debug_selector(|| "location-warning".into())
-                .role(Role::Group)
-                .aria_label(warning)
-                .max_w(px(COLUMN))
-                .text_left()
-                .child(Alert::warning("location-alert", warning).small())
-                .into_any_element(),
-            None => div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(primary(
-                    "get-started",
-                    if checking {
-                        "Checking this Mac"
-                    } else {
-                        "Get Started"
-                    },
-                    checking,
-                    &self.main,
-                    Self::check,
-                    window,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .text_size(px(theme::SMALL))
-                        .text_color(rgb(p.secondary))
-                        .child("This only looks at your Mac. You see what setup will do before it changes anything."),
-                )
-                .into_any_element(),
+        let (picture, scroll) = (self.picture(), self.scroll.clone());
+        step::stage(self, room, picture, &scroll, window, cx, |this, cx| Words {
+            text: this.text(theme::palette(cx)).into_any_element(),
+            buttons: this.buttons(cx).map(IntoElement::into_any_element),
+        })
+    }
+
+    /// Failures and other answers need the room for their words.
+    fn picture(&self) -> Option<scene::Step> {
+        match &self.screen {
+            Screen::Welcome | Screen::Review { .. } => Some(scene::Step::Welcome),
+            Screen::Run(run) => match run.progress {
+                Progress::Going => Some(scene::Step::SettingUp),
+                Progress::Ready => Some(scene::Step::Ready),
+                Progress::Failed(_) | Progress::Interrupted(_) => None,
+            },
+            Screen::Answered(_) | Screen::NotStarted(_) | Screen::Silent => None,
+        }
+    }
+
+    fn text(&mut self, p: Palette) -> Div {
+        let content = match self.screen.clone() {
+            Screen::Welcome => None,
+            Screen::Review { plan, changed } => Some(review(&plan, changed, p)),
+            Screen::Answered(answer) => answered(&answer, p),
+            Screen::Run(run) => match run.progress {
+                Progress::Going => Some(self.going(&run, p)),
+                Progress::Ready => Some(column().child(marks(&run, p))),
+                Progress::Failed(_) | Progress::Interrupted(_) => Some(failed(&run, p)),
+            },
+            Screen::NotStarted(_) | Screen::Silent => Some(column().child(advice())),
         };
-        self.frame(announcement, cx)
+        let explanation = match &self.screen {
+            // The list of steps has it too.
+            Screen::Run(run) if run.progress == Progress::Going && !self.every_step => {
+                Self::current(run)
+            }
+            _ => None,
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .child(step::headline("setup-title", self.heading(), &self.page))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
-                    .min_h_0()
                     .items_center()
-                    .justify_center()
-                    .text_center()
-                    .px(px(theme::GUTTER))
-                    // The same as the strip above, so that this is the middle.
-                    .pb(px(theme::HEADER))
-                    .gap(px(theme::GUTTER))
-                    .child(mark::sized(WELCOME_MARK))
-                    .child(
-                        column()
-                            .items_center()
-                            .gap_1()
-                            .child(self.title(self.heading()))
-                            .child(paragraph("setup-sentence", self.sentence().into_owned(), p)),
-                    )
-                    .child(action),
+                    .children(explanation.map(|stage| {
+                        step::sentence("setup-explanation", words::explanation(stage))
+                    }))
+                    .child(step::sentence("setup-sentence", self.sentence())),
             )
-            .into_any_element()
+            .children(content.map(|content| content.pt(px(8.))))
     }
 
     fn going(&mut self, run: &Run, p: Palette) -> Div {
         let (done, left) = self.progress(run);
         let percent = (done * 100.).floor() as f32;
         let now = run.elapsed((self.clock)());
-        let small = || {
-            div()
-                .text_size(px(theme::SMALL))
-                .text_color(rgb(p.secondary))
-        };
+        // The list says the rest beside the step.
+        let detail = Self::current(run)
+            .filter(|_| !self.every_step)
+            .and_then(|stage| detail(stage, run.step(stage), now));
+        let numbers: Vec<_> = [Some(format!("{percent}%")), detail, left]
+            .into_iter()
+            .flatten()
+            .collect();
         column()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        Bar::new("setup-progress")
-                            .value(percent)
-                            .accessibility_label("Setup progress"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(
-                                small()
-                                    .debug_selector(|| "setup-left".into())
-                                    .child(left.unwrap_or_default()),
-                            )
-                            .child(small().child(format!("{percent} %"))),
-                    ),
-            )
-            .child(steps(run, now, Self::current(run), None, p))
+            .gap(px(8.))
+            .child(div().w(px(BAR)).pb(px(2.)).child(step::progress(
+                "setup-progress",
+                "Setup progress",
+                percent,
+                p,
+            )))
+            .child(marks(run, p))
+            .child(step::small("setup-left", numbers.join(" · ")))
+            .when(self.every_step, |column| {
+                column.child(steps(run, now, Self::current(run), None, p))
+            })
     }
 
-    fn actions(
-        &self,
-        p: Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
+    fn buttons(&self, cx: &mut Context<Self>) -> Option<Div> {
         let asked = self.asked.as_ref().map(|(asked, _)| *asked);
         let published = self.host.standing.published;
         // The main button, then whether diagnostics can be copied and whether
         // the owner can go on without setup.
         let (main, copy, skip): (Option<(&str, &str, Press)>, bool, bool) = match &self.screen {
-            Screen::Welcome => return None,
+            Screen::Welcome => match self.host.location.warning() {
+                Some(warning) => return Some(moved(warning, theme::palette(cx))),
+                None => (
+                    Some(("get-started", words::BEGIN, Self::check)),
+                    false,
+                    false,
+                ),
+            },
             Screen::Review { .. } => (Some(("set-up", "Set Up", Self::start)), false, false),
             Screen::Answered(Answer::Homebrew(_) | Answer::Other(_)) => {
                 (Some(("continue", "Continue", Self::go_on)), false, false)
             }
             Screen::Answered(_) => (Some(CHECK), false, published),
             Screen::Run(run) => match run.progress {
-                Progress::Going => return None,
+                Progress::Going => (None, false, false),
                 Progress::Ready => (Some(("continue", "Continue", Self::go_on)), false, false),
                 Progress::Failed(_) | Progress::Interrupted(_) => (
                     Some(("try-again", "Try Again", Self::start)),
@@ -249,60 +175,56 @@ impl Setup {
             },
             Screen::NotStarted(_) | Screen::Silent => (Some(CHECK), true, published),
         };
-        let main = main.map(|(id, label, press)| {
-            let label = match asked {
-                Some(Asked::Check) => "Checking this Mac",
-                Some(Asked::Start) => "Starting setup",
-                None => label,
+        let row = div().flex().flex_wrap().justify_center().gap(px(8.));
+        let Some((id, label, press)) = main else {
+            let label = if self.every_step {
+                "Hide all steps"
+            } else {
+                "Show all steps"
             };
-            primary(id, label, asked.is_some(), &self.main, press, window, cx)
-        });
-        let going = matches!(self.copying, Copying::Going(_));
+            return Some(
+                row.child(
+                    Action::new("every-step", label, &self.main)
+                        .on_press(cx.listener(|this, _, _, cx| this.toggle_steps(cx))),
+                ),
+            );
+        };
+        let label = match asked {
+            Some(Asked::Check) => "Checking this Mac",
+            Some(Asked::Start) => "Starting setup",
+            None => label,
+        };
+        let main = Action::new(id, label, &self.main)
+            .primary()
+            .disabled(asked.is_some())
+            .on_press(cx.listener(move |this, _, w, cx| press(this, w, cx)));
+        let main = match asked {
+            Some(_) => main.icon(icons::PROGRESS),
+            None => main,
+        };
         let copy = copy.then(|| {
             let (label, icon) = match self.copying {
-                Copying::No => ("Copy Diagnostics", IconName::Copy),
-                Copying::Going(_) => ("Collecting diagnostics", IconName::Copy),
-                Copying::Done => ("Diagnostics copied", IconName::Check),
+                Copying::No => ("Copy Diagnostics", icons::COPY),
+                Copying::Going(_) => ("Collecting diagnostics", icons::PROGRESS),
+                Copying::Done => ("Diagnostics copied", icons::DONE),
             };
-            div().debug_selector(|| "copy-diagnostics".into()).child(
-                Button::new("copy-diagnostics")
-                    .label(label)
-                    .icon(icon)
-                    .outline()
-                    .loading(going)
-                    .track_focus(&self.copy)
-                    .on_click(cx.listener(|this, _, w, cx| this.copy(w, cx))),
-            )
+            Action::new("copy-diagnostics", label, &self.copy)
+                .icon(icon)
+                .disabled(matches!(self.copying, Copying::Going(_)))
+                .on_press(cx.listener(|this, _, w, cx| this.copy(w, cx)))
         });
         let skip = skip.then(|| {
-            div().debug_selector(|| "continue".into()).child(
-                Button::new("continue")
-                    .label("Continue")
-                    .outline()
-                    .track_focus(&self.skip)
-                    .on_click(cx.listener(|this, _, w, cx| this.go_on(w, cx))),
-            )
+            Action::new("continue", "Continue", &self.skip)
+                .on_press(cx.listener(|this, _, w, cx| this.go_on(w, cx)))
         });
+        let row = row.child(main).children(copy).children(skip);
         Some(
-            div()
-                .flex()
-                .justify_center()
-                .flex_shrink_0()
-                .border_t_1()
-                .border_color(rgb(p.divider))
-                .px(px(theme::GUTTER))
-                .py(px(theme::GAP))
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(COLUMN))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .children(main)
-                        .children(copy)
-                        .children(skip),
-                ),
+            column()
+                .gap(px(8.))
+                .child(row)
+                .when(self.screen == Screen::Welcome, |column| {
+                    column.child(step::small("setup-promise", words::PROMISE))
+                }),
         )
     }
 
@@ -312,149 +234,132 @@ impl Setup {
 }
 
 const CHECK: (&str, &str, Press) = ("check-again", "Check Again", Setup::check);
-const WELCOME_MARK: f32 = 72.;
 
 fn column() -> Div {
     div()
         .w_full()
-        .max_w(px(COLUMN))
         .flex()
         .flex_col()
+        .items_center()
         .gap(px(theme::GAP))
 }
 
-fn paragraph(id: &'static str, text: String, p: Palette) -> impl IntoElement {
-    div()
-        .id(id)
-        .debug_selector(|| id.to_owned())
-        .role(Role::Paragraph)
-        .aria_label(text.clone())
-        .text_color(rgb(p.secondary))
-        .whitespace_normal()
-        .child(text)
+/// In place of the button of Welcome.
+fn moved(warning: &'static str, p: Palette) -> Div {
+    card(p).w_full().max_w(px(CARD)).child(
+        div()
+            .id("location-warning")
+            .debug_selector(|| "location-warning".into())
+            .role(Role::Group)
+            .aria_label(warning)
+            .flex()
+            .gap(px(12.))
+            .py(px(4.))
+            .child(
+                div().pt(px(2.)).child(
+                    Icon::new(icons::WARNING)
+                        .size(px(16.))
+                        .text_color(rgb(p.stale.text)),
+                ),
+            )
+            .child(div().flex_1().min_w_0().child(warning)),
+    )
 }
 
-fn primary(
-    id: &'static str,
-    label: &'static str,
-    waiting: bool,
-    focus: &FocusHandle,
-    press: Press,
-    window: &mut Window,
-    cx: &mut Context<Setup>,
-) -> impl IntoElement + use<> {
-    div()
-        .debug_selector(|| id.to_owned())
-        .relative()
-        // The ring goes around the fill, on the page behind it.
-        .m(px(-RING_GAP))
-        .p(px(RING_GAP))
-        .children(theme::focus_ring(focus, window, cx))
-        .child(
-            Button::new(id)
-                .label(label)
-                .primary()
-                .loading(waiting)
-                .disabled(waiting)
-                .track_focus(focus)
-                // A filled button has no border for Kit's ring to color.
-                .focus_ring(false)
-                .on_click(cx.listener(move |this, _, w, cx| press(this, w, cx))),
-        )
-}
-
+/// Every figure and every step beside each other, so that both are in view.
 fn review(plan: &Plan, changed: bool, p: Palette) -> Div {
     let download = match plan.download {
         Some(bytes) => estimate::size(bytes),
         None => "Already on this Mac".into(),
     };
-    let facts = [
-        ("Download", download),
-        ("Processors", plan.processors.to_string()),
-        ("Memory", estimate::memory(plan.memory_mib)),
-        ("Disk", format!("{} GB", plan.disk_gib)),
-        ("Folder", plan.folder.clone()),
-    ];
-    let facts = facts.into_iter().fold(
-        DescriptionList::horizontal()
-            .columns(1)
-            .bordered(false)
-            .label_width(px(110.)),
-        |list, (name, value)| list.item(name, fact(name, &value), 1),
-    );
+    let facts = FactList::new([
+        Fact::new("Download", download),
+        Fact::new("Processors", plan.processors.to_string()),
+        Fact::new("Memory", estimate::memory(plan.memory_mib)),
+        Fact::new("Disk", format!("{} GB", plan.disk_gib)),
+        Fact::new("Folder", plan.folder.clone()).record(),
+    ]);
     let steps = Stage::ALL.into_iter().map(|stage| {
         let skipped = plan.skipped.contains(&stage);
         let title = words::title(stage);
-        let state = if skipped {
-            StepState::AlreadyDone
+        let label = format!("{title}{}", if skipped { ", already done" } else { "" });
+        let icon = if skipped {
+            mark(Meaning::Healthy, p)
         } else {
-            StepState::Pending
+            // Nothing runs yet, so this is a list and says no state.
+            colored(IconName::Circle, p.secondary)
         };
-        row(
-            stage,
-            format!("{title}{}", if skipped { ", already done" } else { "" }),
-        )
-        .child(icon(state, p))
-        .child(div().flex_1().min_w_0().child(title))
-        .when(skipped, |row| row.child(aside("Already done".into(), p)))
+        row(stage, label)
+            .child(icon)
+            .child(div().flex_1().min_w_0().child(title))
+            .when(skipped, |row| row.child(aside("Already done".into(), p)))
     });
     column()
         .when(changed, |column| {
             column.child(
-                div()
-                    .id("plan-changed")
-                    .role(Role::Group)
-                    .aria_label(words::CHANGED)
-                    .child(Alert::info("plan-alert", words::CHANGED).small()),
+                card(p).max_w(px(step::CARDS)).child(
+                    div()
+                        .id("plan-changed")
+                        .debug_selector(|| "plan-changed".into())
+                        .role(Role::Group)
+                        .aria_label(words::CHANGED)
+                        .flex()
+                        .items_center()
+                        .gap(px(ICON_GAP))
+                        .child(colored(icons::NOTE, p.live.text))
+                        .child(words::CHANGED),
+                ),
             )
         })
-        .child(group("setup-plan", p).child(facts))
-        .child(section("Steps"))
         .child(
-            group("setup-steps", p).child(
-                div()
-                    .id("steps")
-                    .role(Role::List)
-                    .aria_label("Steps")
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(steps),
-            ),
+            div()
+                .w_full()
+                .max_w(px(step::CARDS))
+                .flex()
+                .justify_center()
+                .gap(px(theme::GUTTER))
+                .child(
+                    card(p)
+                        .debug_selector(|| "setup-plan".into())
+                        .w(px(FIGURES))
+                        .child(facts),
+                )
+                .child(
+                    card(p)
+                        .debug_selector(|| "setup-steps".into())
+                        .w(px(PLANNED))
+                        .flex()
+                        .flex_col()
+                        // As high as the figures, also when the folder wraps.
+                        .child(list(2., steps).flex_1().justify_between()),
+                ),
         )
 }
 
-fn answered(answer: &Answer, p: Palette) -> Div {
-    let path = match answer {
-        Answer::Homebrew(path) | Answer::Other(path) | Answer::Missing(path) => Some(path),
-        _ => None,
+fn answered(answer: &Answer, p: Palette) -> Option<Div> {
+    let (Answer::Homebrew(path) | Answer::Other(path) | Answer::Missing(path)) = answer else {
+        return None;
     };
-    column()
-        .when_some(path, |column, path| {
-            column.child(
-                group("setup-copy", p).child(
-                    DescriptionList::horizontal()
-                        .columns(1)
-                        .bordered(false)
-                        .label_width(px(110.))
-                        .item("Copy", fact("Copy", path), 1),
-                ),
-            )
-        })
-        .when(matches!(answer, Answer::Missing(_)), |column| {
-            column.child(
-                group("setup-command", p).child(
-                    div()
-                        .id("command")
-                        .role(Role::Group)
-                        .aria_label(format!("Command: {REMOVE}"))
-                        .font_family(crate::fonts::RECORDS)
-                        .font_features(gpui_kit::FontFeatures::disable_ligatures())
-                        .text_size(px(theme::RECORD))
-                        .child(REMOVE),
-                ),
-            )
-        })
+    let copy = card(p)
+        .debug_selector(|| "setup-copy".into())
+        .w_full()
+        .max_w(px(CARD))
+        .child(FactList::new([Fact::new("Copy", path.clone()).record()]));
+    let command = matches!(answer, Answer::Missing(_)).then(|| {
+        card(p).w_full().max_w(px(CARD)).child(
+            div()
+                .id("command")
+                .debug_selector(|| "command".into())
+                .role(Role::Group)
+                .aria_label(format!("Command: {REMOVE}"))
+                .py(px(7.))
+                .font_family(fonts::RECORDS)
+                .font_features(FontFeatures::disable_ligatures())
+                .text_size(px(theme::RECORD))
+                .child(REMOVE),
+        )
+    });
+    Some(column().child(copy).children(command))
 }
 
 fn failed(run: &Run, p: Palette) -> Div {
@@ -467,11 +372,12 @@ fn failed(run: &Run, p: Palette) -> Div {
     // A failure that belongs to no step stands on its own.
     let alone = run.failed().is_none();
     column()
+        .child(marks(run, p))
         .when_some(why.clone().filter(|_| alone), |column, why| {
-            column.child(problem(why, p))
+            column.child(div().w_full().max_w(px(CARD)).child(problem(why, p)))
         })
         .child(steps(run, now, at, why.filter(|_| !alone), p))
-        .child(advice(p))
+        .child(advice())
 }
 
 /// The message of Macus, as it is.
@@ -484,18 +390,66 @@ fn problem(why: String, p: Palette) -> impl IntoElement {
         .rounded(px(theme::CONTROL_RADIUS))
         .bg(rgb(p.denied.fill))
         .text_color(rgb(p.denied.text))
-        .px_3()
-        .py_2()
+        .px(px(12.))
+        .py(px(8.))
         .whitespace_normal()
         .child(why)
 }
 
-fn advice(p: Palette) -> impl IntoElement {
-    paragraph(
-        "setup-advice",
-        "Copy Diagnostics copies the status of Macus and the end of its setup log. It sends nothing. Read the text before you share it.".into(),
-        p,
-    )
+fn advice() -> impl IntoElement {
+    step::small("setup-advice", words::ADVICE)
+}
+
+/// The steps in five groups. The word and the icon of each say how it stands.
+fn marks(run: &Run, p: Palette) -> impl IntoElement {
+    let at = Setup::current(run);
+    let marks = words::MARKS.into_iter().map(|group| {
+        let state = group_state(run, group.stages);
+        let word = group.word(state, at);
+        div()
+            .id(group.name)
+            .role(Role::Group)
+            .aria_label(format!("{word}, {}", spoken(state)))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .child(match state {
+                // Only a color of a state is legible on glass.
+                StepState::Pending => colored(icons::NEUTRAL, p.text),
+                state => mark(meaning(state), p),
+            })
+            .child(word)
+    });
+    div()
+        .debug_selector(|| "marks".into())
+        .flex()
+        .flex_wrap()
+        .justify_center()
+        .gap_x(px(16.))
+        .gap_y(px(6.))
+        .text_size(px(theme::SMALL))
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .children(marks)
+}
+
+/// Complete only when every step is, and failed as soon as one is.
+fn group_state(run: &Run, stages: &[Stage]) -> StepState {
+    let going = run.progress == Progress::Going;
+    let is = |state| stages.iter().any(|stage| run.step(*stage).state == state);
+    let begun = is(StepState::Active) || stages.iter().any(|stage| run.is_over(*stage));
+    let next = Setup::current(run).is_some_and(|stage| stages.contains(&stage));
+    // The last step is not always reported as done before the run ends.
+    let ready = run.progress == Progress::Ready;
+    if ready || stages.iter().all(|stage| run.is_over(*stage)) {
+        StepState::Done
+    } else if is(StepState::Failed) || !going && next {
+        StepState::Failed
+    } else if going && (begun || next) {
+        StepState::Active
+    } else {
+        StepState::Pending
+    }
 }
 
 /// `at` is the step to show in full, and `why` is the message of its failure.
@@ -520,51 +474,72 @@ fn steps(
             Some(status) => format!("{title}, {}, {status}", spoken(state)),
             None => format!("{title}, {}", spoken(state)),
         };
-        let body = open && going;
         row(stage, label)
             .flex_col()
             .items_stretch()
-            .gap_1()
+            .gap(px(0.))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(ICON_GAP))
-                    .child(icon(state, p))
+                    .child(match state {
+                        StepState::Pending => colored(icons::NEUTRAL, p.secondary),
+                        state => mark(meaning(state), p),
+                    })
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .when(open, |title| title.font_weight(FontWeight::SEMIBOLD))
-                            .when(state == StepState::Pending, |title| {
-                                title.text_color(rgb(p.secondary))
-                            })
                             .child(title),
                     )
                     .children(status.map(|status| aside(status, p))),
             )
-            .when(body, |row| {
+            // Finished steps collapse to their titles after a failure.
+            .when(going, |row| {
                 row.child(
                     below()
+                        .id(("explanation", stage as usize))
+                        .role(Role::Paragraph)
+                        .aria_label(words::explanation(stage))
+                        .text_size(px(theme::RECORD))
+                        .line_height(px(18.))
                         .text_color(rgb(p.secondary))
                         .child(words::explanation(stage)),
                 )
-                .children(detail(stage, step, now, p).map(|detail| below().child(detail)))
             })
+            .children(
+                (open && going)
+                    .then(|| detail(stage, step, now))
+                    .flatten()
+                    .map(|text| match time_left(step, now) {
+                        Some(left) => format!("{text} · {left}"),
+                        None => text,
+                    })
+                    .map(|text| below().child(numbers(text, step, p))),
+            )
             .when_some(why.clone().filter(|_| open), |row, why| {
-                row.child(below().child(problem(why, p)))
+                row.child(below().pt(px(4.)).child(problem(why, p)))
             })
     });
-    group("setup-steps", p).child(
-        div()
-            .id("steps")
-            .role(Role::List)
-            .aria_label("Steps")
-            .flex()
-            .flex_col()
-            .gap_1()
-            .children(rows),
-    )
+    card(p)
+        .debug_selector(|| "setup-steps".into())
+        .w_full()
+        .max_w(px(CARD))
+        // After a failure the page has more to say.
+        .child(list(if going { 4. } else { 2. }, rows).py(px(4.)))
+}
+
+fn list(gap: f32, rows: impl IntoIterator<Item = impl IntoElement>) -> gpui_kit::Stateful<Div> {
+    div()
+        .id("steps")
+        .role(Role::List)
+        .aria_label("Steps")
+        .flex()
+        .flex_col()
+        .gap(px(gap))
+        .children(rows)
 }
 
 fn row(stage: Stage, label: String) -> gpui_kit::Stateful<Div> {
@@ -575,7 +550,7 @@ fn row(stage: Stage, label: String) -> gpui_kit::Stateful<Div> {
         .aria_label(label)
         .flex()
         .items_center()
-        .gap_2()
+        .gap(px(ICON_GAP))
 }
 
 /// What belongs to a step, below its title.
@@ -613,66 +588,81 @@ fn status(step: &Step, state: StepState, now: u64, going: bool) -> Option<String
     }
 }
 
-fn icon(state: StepState, p: Palette) -> AnyElement {
-    let (icon, color) = match state {
-        StepState::Pending => (IconName::Circle, p.secondary),
-        StepState::Active => {
-            return Spinner::new()
-                .with_size(px(ICON))
-                .color(rgb(p.live.text).into())
-                .into_any_element();
-        }
-        StepState::Done | StepState::AlreadyDone => (IconName::CircleCheck, p.current.text),
-        StepState::Failed => (IconName::CircleX, p.denied.text),
-    };
+fn meaning(state: StepState) -> Meaning {
+    match state {
+        StepState::Pending => Meaning::Neutral,
+        StepState::Active => Meaning::Progress,
+        StepState::Done | StepState::AlreadyDone => Meaning::Healthy,
+        StepState::Failed => Meaning::Failed,
+    }
+}
+
+/// It never turns. Nothing here moves by itself.
+fn mark(meaning: Meaning, p: Palette) -> AnyElement {
+    colored(meaning.icon(), meaning.tone(p).text)
+}
+
+fn colored(icon: IconName, color: u32) -> AnyElement {
     Icon::new(icon)
-        .with_size(px(ICON))
+        .size(px(ICON))
+        .flex_shrink_0()
         .text_color(rgb(color))
         .into_any_element()
 }
 
-/// The download's own bar and numbers, or what the first boot is doing.
-fn detail(stage: Stage, step: &Step, now: u64, p: Palette) -> Option<AnyElement> {
-    let small = |text: String| {
-        div()
-            .text_size(px(theme::SMALL))
-            .text_color(rgb(p.secondary))
-            .child(text)
-    };
+/// The numbers of the download, or what the first boot is doing.
+fn detail(stage: Stage, step: &Step, now: u64) -> Option<String> {
     if let Some(phase) = step.phase {
-        return Some(small(words::phase(phase).into()).into_any_element());
+        return Some(words::phase(phase).into());
     }
     let bytes = step.bytes.filter(|_| stage == Stage::Download)?;
+    if bytes.is_complete() {
+        return Some(format!(
+            "{}. Checking and unpacking",
+            estimate::size(bytes.total)
+        ));
+    }
     let mut text = format!(
         "{} of {}",
         estimate::size(bytes.done),
         estimate::size(bytes.total)
     );
-    if bytes.is_complete() {
-        text = format!("{}. Checking and unpacking", estimate::size(bytes.total));
-    } else if let Some(speed) = bytes.speed(now) {
-        let left = (bytes.total - bytes.done) as f64 / speed as f64;
-        text.push_str(&format!(
-            " · {} a second · {}",
-            estimate::size(speed),
-            estimate::time_left(left)
-        ));
+    if let Some(speed) = bytes.speed(now) {
+        text.push_str(&format!(" · {} a second", estimate::size(speed)));
     }
-    let percent = (bytes.done as f64 / bytes.total as f64 * 100.).floor() as f32;
-    Some(
-        div()
-            .debug_selector(|| "download".into())
-            .flex()
-            .flex_col()
-            .gap_1()
-            .pt_1()
-            .child(
-                Bar::new("download-progress")
-                    .small()
-                    .value(percent)
-                    .accessibility_label("Download progress"),
-            )
-            .child(small(text))
-            .into_any_element(),
-    )
+    Some(text)
+}
+
+/// For the download alone.
+fn time_left(step: &Step, now: u64) -> Option<String> {
+    let bytes = step.bytes.filter(|bytes| !bytes.is_complete())?;
+    let left = (bytes.total - bytes.done) as f64 / bytes.speed(now)? as f64;
+    Some(estimate::time_left(left))
+}
+
+/// The numbers in the list of steps, where the download has its own bar.
+fn numbers(text: String, step: &Step, p: Palette) -> impl IntoElement {
+    let percent = step
+        .bytes
+        .map(|bytes| (bytes.done as f64 / bytes.total as f64 * 100.).floor() as f32);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .pt(px(4.))
+        .children(
+            percent.map(|percent| {
+                step::progress("download-progress", "Download progress", percent, p)
+            }),
+        )
+        .child(
+            div()
+                .id("step-detail")
+                .debug_selector(|| "step-detail".into())
+                .role(Role::Paragraph)
+                .aria_label(text.clone())
+                .text_size(px(theme::SMALL))
+                .line_height(px(16.))
+                .child(text),
+        )
 }

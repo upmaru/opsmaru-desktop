@@ -1,10 +1,10 @@
 //! The first run: from Welcome to a Macus that runs. The product supplies the
 //! facts and the few requests that a button can make. This crate knows no
 //! file, process or command, and nothing here asks for anything by itself.
-use crate::{Location, theme::palette};
+use crate::{Location, step, theme::palette};
 use gpui_kit::{
     ClipboardItem, Context, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, Task, Window,
-    prelude::*, px,
+    prelude::*,
 };
 use observation::{
     Message,
@@ -120,6 +120,9 @@ pub(crate) struct Setup {
     screen: Screen,
     asked: Option<(Asked, Task<()>)>,
     copying: Copying,
+    /// Whether the owner opened the list of all steps. A failure shows it
+    /// anyway.
+    every_step: bool,
     /// The last run that the owner knows of. Once its page is left, its end is
     /// no news. The files hold one run, so one is enough.
     known: Option<String>,
@@ -167,6 +170,7 @@ impl Setup {
             screen,
             asked: None,
             copying: Copying::No,
+            every_step: false,
             known,
             size: None,
             furthest: Default::default(),
@@ -193,6 +197,7 @@ impl Setup {
     fn show(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = screen;
         self.copying = Copying::No;
+        self.every_step = false;
         self.scroll.set_offset(Default::default());
         self.focus(window, cx);
         cx.notify();
@@ -372,6 +377,13 @@ impl Setup {
         cx.notify();
     }
 
+    /// Show all steps, or hide them again.
+    fn toggle_steps(&mut self, cx: &mut Context<Self>) {
+        self.every_step = !self.every_step;
+        self.scroll.set_offset(Default::default());
+        cx.notify();
+    }
+
     /// Count the seconds of a run that goes on. Macus reports them seldom.
     fn tick(&mut self, cx: &mut Context<Self>) {
         let going = matches!(&self.screen, Screen::Run(run) if run.progress == Progress::Going);
@@ -410,20 +422,10 @@ impl Setup {
     }
 
     fn scroll_by_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let offset = self.scroll.offset();
-        let height = self.scroll.bounds().size.height;
-        let bottom = -self.scroll.max_offset().y;
-        let y = match event.keystroke.key.as_str() {
-            "pageup" => offset.y + height,
-            "pagedown" => offset.y - height,
-            "home" => px(0.),
-            "end" => bottom,
-            _ => return,
-        };
-        self.scroll
-            .set_offset(gpui_kit::point(px(0.), y.clamp(bottom, px(0.))));
-        cx.notify();
-        cx.stop_propagation();
+        if step::scroll_by_key(&self.scroll, event) {
+            cx.notify();
+            cx.stop_propagation();
+        }
     }
 }
 
@@ -432,9 +434,9 @@ fn ended_badly(run: &Run) -> bool {
 }
 
 impl Render for Setup {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tick(cx);
-        self.draw(palette(cx), window, cx)
+        self.draw(palette(cx), cx)
     }
 }
 

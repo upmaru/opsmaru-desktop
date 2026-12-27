@@ -643,7 +643,6 @@ impl Render for Workspace {
         if let Some(setup) = &self.setup {
             return div()
                 .size_full()
-                .bg(rgb(p.canvas))
                 .text_color(rgb(p.text))
                 .child(setup.clone())
                 .into_any_element();
