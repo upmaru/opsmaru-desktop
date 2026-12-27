@@ -24,6 +24,7 @@ Tile::new(Kind::of(&instance.kind), State::Running)
 - **Instances.** The page decides the `State` of each and gives the words below its name. Five have a place. Running ones come first, then the order of the list. An instance keeps its place in `Places` until the list no longer has it. A count such as "12 more" stands for the others.
 - **Agents.** The app knows three kinds, and each has a place outside the ring. No picture shows the logo of another company.
 - **Long lists.** A page can give only the instances that have a place, with `total` for the count. `on_more` makes that count lead to the list by pointer. The keyboard needs another way there.
+- **Pressed by pointer.** `on_press` says which instance or agent was pressed, on its drawing or its label, and `Spots` has where each of them is. The keyboard needs another way here too.
 - **Not known.** `known(instances, agents)` says what the app knows. The description never counts what it does not know.
 - **Unknown types and states** get an empty plinth, never a guess. `State::Working` needs a source that says someone works in the instance. A list does not.
 - **Orb.** `Rest` while Macus is stopped or does not answer, `Think` while it starts, `Awake` when it is ready. It is never less than 96 px wide.

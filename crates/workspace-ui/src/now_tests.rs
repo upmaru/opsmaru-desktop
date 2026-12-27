@@ -163,6 +163,9 @@ fn the_lists_open_instances_and_agents_by_keyboard(cx: &mut TestAppContext) {
     app.keys("home end up");
     assert_eq!(app.focused(), "web, default, Running");
     app.keys("enter");
+    assert!(app.visits.take().is_empty(), "It reads nothing");
+    assert_eq!(app.focused(), "Show in default");
+    app.keys("enter");
     assert_eq!(app.visits.take(), [Some(("default".into(), "web".into()))]);
     assert_eq!(app.place(), Place::Project("default".into()));
     let shown = app.tree();
@@ -171,16 +174,20 @@ fn the_lists_open_instances_and_agents_by_keyboard(cx: &mut TestAppContext) {
     app.focus_sidebar();
     app.keys("tab tab tab down");
     assert!(app.focused().starts_with("Codex, Can make changes."));
+    app.keys("enter");
+    assert_eq!(app.focused(), "Manage…");
     let shown = app.keys("enter");
     assert!(labels(&shown, "Heading").contains(&"Connect an agent".into()));
     app.click("ready-done");
     // And by pointer.
     app.click("row-other/shop");
+    app.click("panel-go-on");
     assert_eq!(app.place(), Place::Project("other".into()));
     app.visits.take();
     app.click("go-now");
     assert_eq!(app.visits.take(), [None]);
     app.click("row-agent-0");
+    app.click("panel-go-on");
     assert!(app.find("ready").is_some());
 }
 

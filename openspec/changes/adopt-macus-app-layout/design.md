@@ -192,6 +192,8 @@ The orb stays at least 96 px wide. Below that the design rules ask for the flat 
 
 The lists hold everything the picture holds, and more: every instance with its project, and every agent with its access. They are the way in for the keyboard and for VoiceOver. VoiceOver reads the picture as one image with a summary, and Tab skips it. A click in the picture opens the same small panel as the row: the facts of the list and **Show in shop**, or the access of the agent and **Manage…**. The small panel does not read the instance.
 
+The panel opens below what it is about, or above or beside it if there is no room, and stays inside the page. The button that leads on has the focus. Escape, a press beside the panel and Tab beyond its last control close it. With old data its first line is called "Last known". It closes with its instance or agent, and the list then has the focus.
+
 ### Setup
 
 All four steps use the page of the mockup: the picture above, a heading, one sentence and one main button below. The content keeps the measures of the approved 880 × 640 page and stands in the middle of the window. The material of the sidebar fills the window behind it. Text on it has the full text color, and figures, steps and failures stand on solid cards. At 960 × 640 the picture is 560 × 350. At 800 × 540, and on steps with more text, it gets smaller and then leaves, so that the text and the buttons never have to.
