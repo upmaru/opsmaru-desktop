@@ -257,6 +257,23 @@ impl Workspace {
         });
     }
 
+    /// Read the instance whose details show beside the others. `select` gets it
+    /// as soon as the owner selects it, and none when they close the details.
+    /// It has to wait until the selection rests. If the owner opens the same
+    /// instance, only the `open` of [`Self::offer_instances`] gets it, and the
+    /// reading goes on. Without this call the details have only what the list
+    /// says.
+    pub fn offer_details(
+        &mut self,
+        select: impl Fn(Option<observation::InstanceKey>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.projects.update(cx, |projects, cx| {
+            projects.offer_details(select);
+            cx.notify();
+        });
+    }
+
     /// Offer to try the connection again at once. It must not start, stop or
     /// change anything. Without this call there is no **Try Again**.
     pub fn offer_try_again(&mut self, again: impl Fn() + 'static, cx: &mut Context<Self>) {

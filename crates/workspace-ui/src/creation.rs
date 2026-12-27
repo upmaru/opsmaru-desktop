@@ -624,6 +624,7 @@ impl Projects {
             return;
         }
         let id = (control.open)();
+        self.instances.put_aside();
         let (kind, image, name) = match &from {
             Some(run) => (run.order.kind, run.order.image, run.order.name.clone()),
             None => {

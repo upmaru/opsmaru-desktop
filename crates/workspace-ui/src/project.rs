@@ -12,6 +12,7 @@ use observation::{
 use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
+pub(super) mod beside;
 pub(super) mod tiles;
 
 /// What only this page asks for.
@@ -74,6 +75,11 @@ impl Projects {
             connect: Rc::new(connect),
             open: Rc::new(open),
         });
+    }
+
+    /// See [`Workspace::offer_details`].
+    pub(super) fn offer_details(&mut self, select: impl Fn(Option<InstanceKey>) + 'static) {
+        self.instances.on_select = Some(Rc::new(select));
     }
 
     /// The owner chose to connect the app to workloads.
@@ -196,6 +202,7 @@ impl Projects {
             return handles;
         }
         let mut handles = self.instances.focus_handles(cx);
+        handles.extend(self.panel_handles());
         handles.extend(self.action_handles(false));
         if !self.has_open() && self.instances.project() == CREATION_PROJECT {
             handles.extend(self.create_handle());
@@ -208,6 +215,7 @@ impl Projects {
 impl PageView for Projects {
     fn receive(&mut self, facts: Rc<Facts>) {
         self.facts = facts;
+        self.follow_panel();
     }
 
     /// The bar above the project, or above what is open in it.
@@ -250,7 +258,8 @@ impl PageView for Projects {
         // ended, and nothing about an open instance.
         let shell = self.instances.opened.as_ref();
         let shell = shell.is_some_and(|open| open.shell.shown());
-        let inside = self.is_inside() && self.connection == Connection::Live;
+        let inside = self.is_inside() || self.instances.words.speaks();
+        let inside = inside && self.connection == Connection::Live;
         Drawn::new(page, said).own(news || shell || inside)
     }
 
@@ -275,6 +284,15 @@ impl PageView for Projects {
         self.instances.stay_away();
     }
 
+    /// Escape closes a confirmation in the details before anything else.
+    fn key_first(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let closes = key.key == "escape" && is_back(key) && self.board.inline().is_some();
+        if closes {
+            self.cancel_action(window, cx);
+        }
+        closes
+    }
+
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let back = is_back(key);
         if key.key == "escape"
@@ -287,7 +305,7 @@ impl PageView for Projects {
             return true;
         }
         // What is open on the page goes first.
-        if back && key.key == "escape" && self.instances.deselect() {
+        if back && key.key == "escape" && self.deselect() {
             cx.notify();
             return true;
         }

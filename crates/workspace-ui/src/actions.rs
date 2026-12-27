@@ -37,10 +37,10 @@ pub(super) struct Control {
 }
 
 /// The open confirmation. It stays with one instance.
-struct Dialog {
+pub(super) struct Dialog {
     id: u64,
-    window: DialogId,
-    key: InstanceKey,
+    place: Place,
+    pub(super) key: InstanceKey,
     action: Action,
     /// The product has answered about it.
     seen: bool,
@@ -51,12 +51,42 @@ struct Dialog {
     accept: FocusHandle,
 }
 
+/// Where it appears: where the owner chose the action.
+enum Place {
+    /// Above the page of the instance.
+    Window(DialogId),
+    /// In the details, in place of their buttons. The focus goes back to the
+    /// one that asked.
+    Details(FocusHandle),
+}
+
+impl Dialog {
+    pub(super) fn is_inline(&self) -> bool {
+        matches!(self.place, Place::Details(_))
+    }
+
+    pub(super) fn handles(&self) -> [FocusHandle; 2] {
+        [self.cancel.clone(), self.accept.clone()]
+    }
+}
+
+type Press = (FocusHandle, parts::Action);
+
+/// What the details offer for their instance.
+pub(super) struct Offer {
+    pub(super) buttons: Vec<Press>,
+    /// Why the buttons are missing or cannot be used.
+    pub(super) why: Option<String>,
+    /// What became of the last action, and what the owner can do about it.
+    pub(super) line: Option<(Line, Vec<Press>)>,
+}
+
 /// What a dialog shows. Kit draws it a little longer after it has closed.
 #[derive(Clone)]
-struct Shown {
-    title: String,
-    body: String,
-    spoken: String,
+pub(super) struct Shown {
+    pub(super) title: String,
+    pub(super) body: String,
+    pub(super) spoken: String,
     key: InstanceKey,
     action: Action,
     ready: bool,
@@ -68,7 +98,7 @@ pub(super) struct Board {
     state: Actions,
     /// The owner has dismissed the result.
     read: bool,
-    dialog: Option<Dialog>,
+    pub(super) dialog: Option<Dialog>,
     /// The number of what the owner confirmed, until the product answers.
     waiting: Option<u64>,
     /// By position: the first and the second button.
@@ -105,7 +135,7 @@ impl Speaker {
 
 // Words
 
-fn who((project, name): &InstanceKey, with_project: bool) -> String {
+pub(super) fn who((project, name): &InstanceKey, with_project: bool) -> String {
     let shown = |text: &str| match visible(text) {
         text if text.trim().is_empty() => "—".to_owned(),
         text => text,
@@ -438,6 +468,11 @@ impl Board {
         }
     }
 
+    /// The confirmation in the details, if one is open.
+    pub(super) fn inline(&self) -> Option<&Dialog> {
+        self.dialog.as_ref().filter(|dialog| dialog.is_inline())
+    }
+
     /// The action to show, unless the owner has read its result.
     fn run(&self) -> Option<&Run> {
         self.state.run.as_ref().filter(|_| !self.read)
@@ -498,13 +533,20 @@ impl Board {
 }
 
 impl Projects {
-    /// The open instance with the state of the list, unless it is gone.
+    /// The open instance, or else the one whose details show, with the state
+    /// of the list, unless it is gone.
     pub(super) fn opened_instance(&self) -> Option<(&Instance, InstanceState)> {
-        let opened = self.instances.opened.as_ref().filter(|o| !o.is_gone())?;
+        let listed = match &self.instances.opened {
+            Some(opened) => (!opened.is_gone()).then(|| opened.listed()),
+            None => {
+                let beside = self.instances.beside().filter(|b| !b.is_gone());
+                beside.map(|beside| beside.listed())
+            }
+        }?;
         let list = self.instances.data.clone();
         let list = list.and_then(|list| access::known(self.connection, list));
         let state = list.map_or(InstanceState::Waiting, |list| list.state);
-        Some((opened.listed(), state))
+        Some((listed, state))
     }
 
     /// Whether Macus is still creating the open instance for this app.
@@ -527,8 +569,12 @@ impl Projects {
         if board.control.is_none() {
             return Vec::new();
         }
+        // It takes the place of the buttons in the details.
+        let asks = board.inline().is_some();
         let mut handles = Vec::new();
-        if let Some((actions, _)) = self.opened_choices() {
+        if let Some((actions, _)) = self.opened_choices()
+            && !asks
+        {
             handles.extend(board.actions[..actions.len()].iter().cloned());
         }
         let opened = self.instances.opened.as_ref().map(|open| open.key());
@@ -538,7 +584,13 @@ impl Projects {
             None => Among::Project(self.instances.project()),
         };
         if let Some(run) = board.run_on(among) {
-            if opened.is_some() && run.outcome == Some(Outcome::OutOfTime { force: true }) {
+            let beside = self.is_beside(&run.key);
+            if beside && asks {
+                return handles;
+            }
+            if (opened.is_some() || beside)
+                && run.outcome == Some(Outcome::OutOfTime { force: true })
+            {
                 handles.push(board.force.clone());
             }
             if run.outcome.is_some() {
@@ -556,15 +608,117 @@ impl Projects {
         if !own.any(|handle| handle.is_focused(window)) {
             return None;
         }
-        let opened = self.instances.opened.as_ref()?;
+        let place = match &self.instances.opened {
+            Some(opened) => opened.back(),
+            None => {
+                self.instances.beside().filter(|b| !b.is_gone())?;
+                &self.instances.panel[1]
+            }
+        };
         let choices = self.opened_choices();
         let usable = choices.is_some_and(|(actions, why)| !actions.is_empty() && why.is_none());
-        let handle = if usable {
-            &board.actions[0]
-        } else {
-            opened.back()
-        };
+        let handle = if usable { &board.actions[0] } else { place };
         Some(handle.clone())
+    }
+
+    /// Whether the details of this instance show, so that they say what became
+    /// of its action.
+    fn is_beside(&self, key: &InstanceKey) -> bool {
+        let beside = self.instances.beside().filter(|b| !b.is_gone());
+        beside.is_some_and(|beside| beside.key() == key)
+    }
+
+    /// What the details offer. The caller puts each button in its place.
+    pub(super) fn panel_offer(&self, cx: &mut Context<Self>) -> Offer {
+        let mut offer = Offer {
+            buttons: Vec::new(),
+            why: None,
+            line: None,
+        };
+        let board = &self.board;
+        let Some((instance, list)) = self.opened_instance() else {
+            return offer;
+        };
+        if board.control.is_none() {
+            return offer;
+        }
+        let key = instance.key();
+        let (actions, why) = board.choices(instance, list, self.is_making(instance));
+        let ask = |id, action: Action, focus: &FocusHandle| {
+            let (key, from) = (key.clone(), focus.clone());
+            let button = parts::Action::new(id, format!("{}…", verb(action)), focus)
+                .name(format!("{} {}", verb(action), who(&key, true)))
+                .disabled(why.is_some())
+                .on_press(cx.listener(move |this, _, window, cx| {
+                    this.ask_action(key.clone(), action, &from, window, cx)
+                }));
+            (focus.clone(), button)
+        };
+        // Restart comes first, as on the page of the instance.
+        let shown = actions.iter().rev().zip(&board.actions);
+        offer.buttons = shown
+            .map(|(&action, focus)| {
+                let id = match action {
+                    Action::Start => "action-start",
+                    Action::Stop | Action::ForceStop => "action-stop",
+                    Action::Restart | Action::ForceRestart => "action-restart",
+                };
+                ask(id, action, focus)
+            })
+            .collect();
+        if let Some(run) = board.run_on(Among::Instance(&key)) {
+            let status = (list == InstanceState::Current).then_some(instance.status.as_str());
+            let line = line(run, false, status, palette(cx));
+            let force = match run.outcome {
+                Some(Outcome::OutOfTime { force: true }) => run.action.forced(),
+                _ => None,
+            };
+            let force = force.map(|action| ask("action-force", action, &board.force));
+            let dismiss = run.outcome.is_some().then(|| {
+                let button = parts::Action::new("action-dismiss", "Dismiss", &board.dismiss)
+                    .name("Dismiss this result")
+                    .on_press(cx.listener(|this, _, _, cx| this.dismiss_result(cx)));
+                (board.dismiss.clone(), button)
+            });
+            offer.line = Some((line, force.into_iter().chain(dismiss).collect()));
+        }
+        offer.why = why;
+        offer
+    }
+
+    /// The text of a confirmation as it is now.
+    pub(super) fn asked(&self, dialog: &Dialog) -> Option<String> {
+        self.shown(dialog.id).map(|shown| shown.body)
+    }
+
+    /// The words of the confirmation in the details, and its buttons.
+    pub(super) fn inline_question(
+        &self,
+        dialog: &Dialog,
+        cx: &mut Context<Self>,
+    ) -> Option<(Shown, [Press; 2])> {
+        let id = dialog.id;
+        let shown = self.shown(id)?;
+        let answer = |yes| cx.listener(move |this, _, window, cx| this.answer(id, yes, window, cx));
+        let no = if shown.blocked { "Close" } else { "Cancel" };
+        let no = parts::Action::new("action-cancel", no, &dialog.cancel).on_press(answer(false));
+        let yes = parts::Action::new("action-confirm", verb(dialog.action), &dialog.accept)
+            .name(format!(
+                "{} {}",
+                verb(dialog.action),
+                who(&dialog.key, true)
+            ))
+            .primary()
+            .disabled(!shown.ready)
+            .on_press(answer(true));
+        let buttons = [(dialog.cancel.clone(), no), (dialog.accept.clone(), yes)];
+        Some((shown, buttons))
+    }
+
+    /// The owner has read what became of the action.
+    fn dismiss_result(&mut self, cx: &mut Context<Self>) {
+        self.board.read = true;
+        cx.notify();
     }
 
     /// The buttons and the result line for the open instance.
@@ -627,6 +781,7 @@ impl Projects {
         &mut self,
         key: InstanceKey,
         action: Action,
+        from: &FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -643,25 +798,29 @@ impl Projects {
             run.key == key && unknown && !run.elsewhere
         });
         let [cancel, accept] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let view = cx.entity().downgrade();
-        let last = RefCell::new(None);
-        let handles = [cancel.clone(), accept.clone()];
-        let window_id = window.open_alert_dialog(cx, move |alert, _, cx| {
-            let Some(view) = view.upgrade() else {
-                return alert;
-            };
-            if let Some(shown) = view.read(cx).shown(id) {
-                last.replace(Some(shown));
-            }
-            match &*last.borrow() {
-                Some(shown) => confirmation(alert, id, shown, &handles, &view),
-                None => alert,
-            }
-        });
+        let place = if self.instances.opened.is_none() {
+            Place::Details(from.clone())
+        } else {
+            let view = cx.entity().downgrade();
+            let last = RefCell::new(None);
+            let handles = [cancel.clone(), accept.clone()];
+            Place::Window(window.open_alert_dialog(cx, move |alert, _, cx| {
+                let Some(view) = view.upgrade() else {
+                    return alert;
+                };
+                if let Some(shown) = view.read(cx).shown(id) {
+                    last.replace(Some(shown));
+                }
+                match &*last.borrow() {
+                    Some(shown) => confirmation(alert, id, shown, &handles, &view),
+                    None => alert,
+                }
+            }))
+        };
         window.focus(&cancel, cx);
         self.board.dialog = Some(Dialog {
             id,
-            window: window_id,
+            place,
             key,
             action,
             seen: false,
@@ -677,10 +836,15 @@ impl Projects {
     fn shown(&self, id: u64) -> Option<Shown> {
         let dialog = self.board.dialog.as_ref().filter(|open| open.id == id)?;
         let name = who(&dialog.key, false);
-        let opened = self.instances.opened.as_ref();
-        let processes = opened
-            .filter(|open| *open.key() == dialog.key)
-            .and_then(|open| open.processes());
+        let processes = match &self.instances.opened {
+            Some(open) if *open.key() == dialog.key => open.processes(),
+            Some(_) => None,
+            None => {
+                let beside = self.instances.beside();
+                let beside = beside.filter(|beside| *beside.key() == dialog.key);
+                beside.and_then(|beside| beside.processes())
+            }
+        };
         let body = match &dialog.state {
             AskState::Checking => format!("Checking {name}…"),
             AskState::Blocked(why) => sentences([blocked(*why, &name), "Nothing was sent.".into()]),
@@ -730,13 +894,15 @@ impl Projects {
     }
 
     /// The page below an open confirmation is gone. It stays in the window and
-    /// says that nothing was sent.
-    pub(super) fn withdraw_action(&self) {
-        if self.board.dialog.is_some()
-            && let Some(control) = &self.board.control
+    /// says that nothing was sent. One in the details goes with them.
+    pub(super) fn withdraw_action(&mut self) {
+        let board = &mut self.board;
+        if board.dialog.is_some()
+            && let Some(control) = &board.control
         {
             (control.dismiss)();
         }
+        board.dialog.take_if(|dialog| dialog.is_inline());
     }
 
     fn confirm_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -755,8 +921,19 @@ impl Projects {
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Dialog> {
         let dialog = self.board.dialog.take()?;
-        window.close_dialog_by_id(dialog.window, cx);
-        // Kit gives focus back to the button. It may be gone by now.
+        cx.notify();
+        match &dialog.place {
+            // Kit gives focus back to the button.
+            Place::Window(id) => window.close_dialog_by_id(*id, cx),
+            Place::Details(from) => {
+                // The owner can be elsewhere, and stays there.
+                if !dialog.handles().iter().any(|own| own.is_focused(window)) {
+                    return Some(dialog);
+                }
+                window.focus(from, cx);
+            }
+        }
+        // The button may be gone by now.
         let handles = self.handles(cx);
         if !handles.iter().any(|handle| handle.is_focused(window)) {
             match self.instances.fallback(cx) {
@@ -786,7 +963,7 @@ impl Projects {
         let shown = actions.iter().rev().zip(&self.board.actions);
         let buttons = shown.map(|(&action, focus)| {
             let id = forms(action)[1];
-            let key = key.clone();
+            let (key, from) = (key.clone(), focus.clone());
             div()
                 .debug_selector(move || format!("action-{id}"))
                 .flex_shrink_0()
@@ -802,7 +979,7 @@ impl Projects {
                         // technology.
                         .when_some(why.clone(), |button, why| button.tooltip(why))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.ask_action(key.clone(), action, window, cx)
+                            this.ask_action(key.clone(), action, &from, window, cx)
                         })),
                 )
         });
@@ -838,6 +1015,10 @@ impl Projects {
     ) -> Option<AnyElement> {
         let p = palette(cx);
         let run = self.board.run_on(among)?;
+        // The details of the instance say it.
+        if matches!(among, Among::Project(_)) && self.is_beside(&run.key) {
+            return None;
+        }
         let opened = matches!(among, Among::Instance(_));
         let row = rows.and_then(|rows| rows.iter().find(|row| row.key() == run.key));
         let status = row.map(|row| row.status.as_str());
@@ -846,7 +1027,7 @@ impl Projects {
             Some(Outcome::OutOfTime { force: true }) if opened => run.action.forced(),
             _ => None,
         };
-        let key = run.key.clone();
+        let (key, from) = (run.key.clone(), self.board.force.clone());
         // Without a current list nothing can be confirmed.
         let why = self.opened_choices().and_then(|(_, why)| why);
         let force = force.map(|action| {
@@ -864,7 +1045,7 @@ impl Projects {
                         .track_focus(&self.board.force)
                         .when_some(why, |button, why| button.tooltip(why))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.ask_action(key.clone(), action, window, cx)
+                            this.ask_action(key.clone(), action, &from, window, cx)
                         })),
                 )
                 .into_any_element()
@@ -880,10 +1061,7 @@ impl Projects {
                         .small()
                         .outline()
                         .track_focus(&self.board.dismiss)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.board.read = true;
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_result(cx))),
                 )
                 .into_any_element()
         });

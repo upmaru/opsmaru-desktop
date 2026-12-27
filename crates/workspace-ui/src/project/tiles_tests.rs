@@ -140,29 +140,33 @@ fn both_looks_share_order_selection_and_place(cx: &mut TestAppContext) {
     w.simulate_keystrokes("end up up up up left");
     let tiles = tree(w);
     let chosen = selected(&view, w).unwrap();
-    assert_eq!(chosen, "default/web-00050");
+    assert_eq!(chosen, "default/web-00054");
     let tile = format!("tile-{chosen}");
     assert!(in_view(&view, w, &tile));
     let on = nodes(&tiles).into_iter().filter(|n| n["selected"] == true);
     assert_eq!(on.count(), 1);
 
     let list = show_as(&view, w, Look::List);
-    assert!(read(&list).is_empty() && list.contains("Selected web-00050"));
+    assert!(read(&list).is_empty() && list.contains("Open web-00054 in"));
     assert_eq!(selected(&view, w).as_deref(), Some(&*chosen));
     let seen = in_table(&view, w);
-    assert!(seen.contains(&"web-00050".to_owned()), "{seen:?}");
+    assert!(seen.contains(&"web-00054".to_owned()), "{seen:?}");
     assert!(seen.is_sorted() && seen.len() < 20);
     // The other look moves the same selection.
     focus_list(&view, w);
-    w.simulate_keystrokes("up up up");
-    assert_eq!(selected(&view, w).as_deref(), Some("default/web-00047"));
+    w.simulate_keystrokes(["up"; 24].join(" ").as_str());
+    assert_eq!(selected(&view, w).as_deref(), Some("default/web-00030"));
     show_as(&view, w, Look::Tiles);
-    assert_eq!(selected(&view, w).as_deref(), Some("default/web-00047"));
-    assert!(in_view(&view, w, "tile-default/web-00047"));
+    assert_eq!(selected(&view, w).as_deref(), Some("default/web-00030"));
+    assert!(in_view(&view, w, "tile-default/web-00030"));
 
     // Without a selection the first instance in view stays there.
+    focus_list(&view, w);
     w.simulate_keystrokes("escape");
+    tree(w);
+    tree(w);
     assert_eq!(selected(&view, w), None);
+    assert!(in_view(&view, w, "tile-default/web-00030"));
     let first = w.update(|_, cx| view.read(cx).projects.read(cx).instances.grid.first());
     assert!(first > 20);
     show_as(&view, w, Look::List);
@@ -208,12 +212,15 @@ fn arrows_follow_the_tiles_after_a_change_of_width(cx: &mut TestAppContext) {
         focus_list(&view, w);
         w.simulate_keystrokes("home right");
         tree(w);
+        let scrolled = |w: Cx| view.read_with(w, |view, _| view.scroll.offset().y);
         let from = area(w, "tile-default/web-00001").unwrap();
+        let before = from.top() - scrolled(w);
         w.simulate_keystrokes("down");
         tree(w);
         let below = format!("tile-{}", selected(&view, w).unwrap());
         let to = area(w, &below).unwrap();
-        assert!(to.left() == from.left() && to.top() > from.top(), "{width}");
+        let after = to.top() - scrolled(w);
+        assert!(to.left() == from.left() && after > before, "{width}");
         assert_eq!(to.size.width, px(WIDTH));
         assert!(to.right() <= px(width));
         seen.push(below);
@@ -317,9 +324,10 @@ fn a_list_that_is_not_current_marks_every_state(cx: &mut TestAppContext) {
     }
     focus_list(&view, w);
     w.simulate_keystrokes("down");
-    let selected = labels(&tree(w), "Group");
-    let line = selected.iter().find(|label| label.starts_with("Selected"));
-    assert!(line.unwrap().contains("Running, last known"));
+    // The details mark it too.
+    let label = area(w, "state-Running").unwrap();
+    let details = area(w, "details-panel").unwrap();
+    assert!(details.contains(&label.center()));
 }
 
 #[gpui_kit::test]
@@ -360,14 +368,15 @@ fn the_projects_of_docker_say_who_manages_them(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_press_selects_and_return_or_two_presses_open(cx: &mut TestAppContext) {
     let (view, _, w) = open(cx);
+    resize(w, 1280., 820.);
     show(&view, w, listed(many(8)));
     let tile = |w: Cx, n: usize| area(w, &format!("tile-default/web-0000{n}")).unwrap();
     let before = tile(w, 6);
     press(w, before.center(), 1);
     assert_eq!(selected(&view, w).as_deref(), Some("default/web-00006"));
     assert!(list_focused(&view, w));
-    // Nothing moves between two presses.
-    assert_eq!(tile(w, 6), before);
+    // The details take room, so another tile is there for the second press.
+    assert_ne!(tile(w, 6), before);
     assert_eq!(opened(&view, w), None);
     press(w, before.center(), 2);
     let key = |name: &str| Some(("default".to_owned(), name.to_owned()));
@@ -439,9 +448,9 @@ fn tiles_fit_every_window_and_shorten_long_names(cx: &mut TestAppContext) {
         // The bar and the title stand above, the last line below.
         assert!(tile.top() >= area(w, "Instances").unwrap().bottom());
         assert!(name.size.width <= px(WIDTH - 16.), "{width}");
-        let foot = area(w, "open-instance").unwrap();
+        let foot = area(w, "instances-changes").unwrap();
         assert!(foot.bottom() <= px(height) && foot.right() <= px(width));
         let page = view.read_with(w, |view, _| view.scroll.bounds());
-        assert!(page.bottom() <= area(w, "instances-changes").unwrap().top());
+        assert!(page.bottom() <= foot.top());
     }
 }
