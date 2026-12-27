@@ -56,6 +56,8 @@ const FLOATING_RADIUS: f32 = 18.;
 const CARD_CORNER: f32 = 14.;
 /// The pointer may move this far during a click.
 const CLICK: f64 = 4.;
+/// How far the focus ring reaches beyond its card.
+const RING: Pixels = px(5.);
 /// One press of Shift and an arrow.
 const PAN: Pixels = px(80.);
 
@@ -675,7 +677,7 @@ impl Map {
         div()
             .relative()
             .size_full()
-            .child(self.drawing(seen, p, cx))
+            .child(self.drawing(seen, p, window, cx))
             .children(items)
             .child(self.connections())
             .children(legend)
@@ -684,20 +686,33 @@ impl Map {
             .child(zoom)
     }
 
+    /// Whether the card at the cursor has the focus ring.
+    fn shows_ring(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.last_input_was_keyboard()
+    }
+
     /// The dots, frames and lines. It also follows the pointer, which may
     /// leave the map while it drags.
     fn drawing(
         &self,
         seen: Bounds<Pixels>,
         p: Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let camera = self.camera;
+        // An arrow has almost the color of the focus ring, so it ends before it.
+        let ring = self.index(&self.cursor).filter(|_| self.shows_ring(window));
+        let ring = ring.map(|i| self.places[i] - point(CARD.width / 2., px(0.)));
+        let before = |to| match ring == Some(to) {
+            true => camera.at(to) - point(RING + px(2.), px(0.)),
+            false => camera.at(to),
+        };
         let selected = self.selected.as_ref().and_then(|id| self.index(id));
         let solid = cx.try_global::<Material>() == Some(&Material::Contrast);
         let curves = self.wires.iter().map(|wire| Curve {
             from: camera.at(wire.from),
-            to: camera.at(wire.to),
+            to: before(wire.to),
             lane: wire.lane.map(|lane| {
                 let from = camera.at(point(lane.from, lane.y));
                 let to = camera.at(point(lane.to, lane.y));
@@ -811,7 +826,7 @@ impl Map {
         let zoom = self.camera.zoom;
         let scaled = |length: f32| px(length * zoom);
         let tone = item.tone.text(p);
-        let ring = self.focus.is_focused(window) && window.last_input_was_keyboard() && here;
+        let ring = here && self.shows_ring(window);
         base.debug_selector(|| format!("map-item {}", item.name))
             .flex()
             .items_center()
@@ -861,7 +876,7 @@ impl Map {
                 div()
                     .debug_selector(|| "map-ring".into())
                     .absolute()
-                    .inset(px(-5.))
+                    .inset(-RING)
                     .rounded(scaled(CARD_CORNER) + px(4.))
                     .border_2()
                     .border_color(rgb(p.focus))
