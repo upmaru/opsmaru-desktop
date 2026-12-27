@@ -424,7 +424,8 @@ impl Ready {
                     },
                     (_, Press::Read { again: true }) => {
                         if let Some(standing) = self.standing(self.agent) {
-                            self.said = words::status(self.agent, standing);
+                            let next = self.access(self.agent);
+                            self.said = words::status(self.agent, standing, next);
                         }
                     }
                     _ => {}

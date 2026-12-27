@@ -843,6 +843,7 @@ fn a_path_that_cannot_be_shown_gives_no_command(cx: &mut TestAppContext) {
     let mut app = App::asking(cx, product);
     app.list(grants(&[(ClaudeCode, token(LookOnly))]));
     assert!(app.shows("agent-no-command") && !app.shows("copy-command"));
+    assert!(!app.shows("ready-sentence") && !app.shows("agent-ask"));
     assert!(app.shows("remove-access"));
 }
 
@@ -869,19 +870,21 @@ fn every_control_has_a_name_a_role_and_a_place(cx: &mut TestAppContext) {
     assert!(app.says("List my Macus instances"));
     assert!(app.says("Claude Code 2.1.292 or later"));
 
-    // The tabs, the switch, both buttons and Done, in the order of the page.
+    // The tabs, Copy, Remove Access, the switch and Done, in the order of the
+    // page.
     let mut order = Vec::new();
     for _ in 0..5 {
         app.w.update(|w, cx| w.focus_next(cx));
         let at = [
             app.focused(|ready| &ready.tabs),
-            app.focused(|ready| &ready.remove),
             app.focused(|ready| &ready.copy),
+            app.focused(|ready| &ready.remove),
+            app.focused(|ready| &ready.switch),
             app.focused(|ready| &ready.done),
         ];
         order.push(at.iter().position(|focused| *focused));
     }
-    assert_eq!(order, [Some(0), None, Some(1), Some(2), Some(3)]);
+    assert_eq!(order, [0, 1, 2, 3, 4].map(Some));
 
     // The arrow keys open the tabs, and the space bar turns the switch.
     app.w.update(|w, cx| w.focus_next(cx));
@@ -890,9 +893,13 @@ fn every_control_has_a_name_a_role_and_a_place(cx: &mut TestAppContext) {
     activate(app.w, "right");
     activate(app.w, "enter");
     assert!(app.says("Codex 0.173.0 or later"));
-    app.w.update(|w, cx| w.focus_next(cx));
+    for _ in 0..2 {
+        app.w.update(|w, cx| w.focus_next(cx));
+    }
+    assert!(app.says("Copy gives access and copies the command."));
     activate(app.w, "space");
     assert!(app.on());
+    assert!(app.says("Copy gives access to make changes and copies the command."));
     assert!(app.calls().is_empty());
 }
 
@@ -901,7 +908,9 @@ fn the_end_of_the_first_run_opens_the_app(cx: &mut TestAppContext) {
     let mut app = App::with(cx, &[]);
     app.leave();
     app.open(true);
-    assert!(app.all("Heading").contains(&"Macus is ready".to_owned()));
+    let heading = "It’s yours. Let someone in.";
+    assert!(app.all("Heading").contains(&heading.to_owned()));
+    assert!(app.says("You can connect more agents later, from the Help menu."));
     assert!(app.all("Button").contains(&"Open Macus".to_owned()));
     app.click("ready-done");
     assert_eq!(app.done.get(), 1);
@@ -931,15 +940,15 @@ fn what_has_the_focus_is_in_view(cx: &mut TestAppContext) {
         cx,
         &[(ClaudeCode, token(LookOnly)), (ClaudeCode, loose(Changes))],
     );
-    app.w.simulate_resize(size(px(800.), px(540.)));
+    app.w.simulate_resize(size(px(800.), px(420.)));
     app.w.run_until_parked();
-    assert!(!is_whole(&mut app, "copy-command"));
+    assert!(!is_whole(&mut app, "allow-changes"));
     let order = [
         "agents",
-        "allow-changes",
+        "copy-command",
         "repeat-access",
         "remove-access",
-        "copy-command",
+        "allow-changes",
     ];
     for control in order {
         app.w.simulate_keystrokes("tab");
@@ -957,14 +966,18 @@ fn what_has_the_focus_is_in_view(cx: &mut TestAppContext) {
 
 /// Make the window so low that only the upper half of the control shows.
 fn cut_through(app: &mut App, control: &'static str) -> Bounds<Pixels> {
-    let page = app.ready.read_with(app.w, |ready, _| ready.scroll.bounds());
-    let at = app.w.debug_bounds(control).unwrap();
-    let bar = px(900.) - page.bottom();
-    app.w.simulate_resize(size(px(800.), at.center().y + bar));
-    app.w.run_until_parked();
-    assert_eq!(app.w.debug_bounds(control), Some(at));
-    assert!(!is_whole(app, control));
-    at
+    for height in (200..540).rev() {
+        app.w.simulate_resize(size(px(800.), px(height as f32)));
+        app.w.run_until_parked();
+        let page = app.ready.read_with(app.w, |ready, _| ready.scroll.bounds());
+        let at = app.w.debug_bounds(control).unwrap();
+        if at.center().y >= page.bottom() {
+            assert!(at.top() + px(12.) < page.bottom());
+            assert!(!is_whole(app, control));
+            return at;
+        }
+    }
+    panic!("{control} is never cut");
 }
 
 #[gpui_kit::test]
@@ -998,6 +1011,151 @@ fn a_press_of_the_mouse_does_not_move_the_page(cx: &mut TestAppContext) {
     app.w.run_until_parked();
     assert!(app.focused(|ready| &ready.switch));
     assert_eq!(app.w.debug_bounds("allow-changes"), Some(switch));
+}
+
+const SIZES: [(f32, f32); 4] = [(880., 640.), (1280., 820.), (960., 640.), (800., 540.)];
+
+fn resize(app: &mut App, (width, height): (f32, f32)) {
+    app.w.simulate_resize(size(px(width), px(height)));
+    tree(app.w);
+}
+
+fn hidden(app: &mut App) -> Pixels {
+    app.ready
+        .read_with(app.w, |ready, _| ready.scroll.max_offset().y)
+}
+
+/// The words come first. The picture gets smaller for them, then goes. What
+/// does not fit then scrolls, and the buttons stay.
+#[gpui_kit::test]
+fn the_command_and_the_buttons_stay_in_view(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    for first in [false, true] {
+        app.leave();
+        app.open(first);
+        app.list(grants(&[]));
+        for ((width, height), picture) in SIZES.into_iter().zip([false, true, false, false]) {
+            resize(&mut app, (width, height));
+            let at = format!("{width} x {height}, first run: {first}");
+            let mut place = |id: &'static str| app.w.debug_bounds(id);
+            let title = place("ready-title").expect(&at);
+            let command = place("command-box").expect(&at);
+            let done = place("ready-done").expect(&at);
+            let last = if first { "ready-more" } else { "ready-done" };
+            assert!(title.top() >= px(crate::theme::HEADER), "{at}");
+            assert!(place(last).expect(&at).bottom() <= px(height), "{at}");
+            assert!(command.bottom() < done.top(), "{at}");
+            for part in [title, command, done] {
+                assert!(part.left() >= px(0.) && part.right() <= px(width), "{at}");
+                let aside = part.center().x - px(width / 2.);
+                assert!(aside.abs() < px(1.), "{at}");
+            }
+            let shown = place("setup-picture");
+            assert_eq!(shown.is_some(), picture, "{at}");
+            if let Some(shown) = shown {
+                assert!(shown.top() >= px(28.) && shown.bottom() <= title.top());
+            }
+            // With the real font it also fits in the smallest window.
+            assert!(hidden(&mut app) == px(0.) || height == 540., "{at}");
+        }
+    }
+}
+
+/// What the approved screens measure.
+#[gpui_kit::test]
+fn the_page_has_the_approved_sizes(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    resize(&mut app, (1280., 820.));
+    let mut place = |id: &'static str| app.w.debug_bounds(id).expect(id);
+    for id in ["command-box", "agent-access"] {
+        assert_eq!(place(id).size.width, px(560.), "{id}");
+    }
+    assert_eq!(place("agents").size.height, px(32.));
+    assert_eq!(place("copy-command").size, size(px(32.), px(32.)));
+    assert_eq!(place("ready-done").size.height, px(32.));
+    assert_eq!(place("remove-access").size.height, px(32.));
+}
+
+/// The owner presses, and what they pressed is still below the pointer when
+/// the answer comes.
+#[gpui_kit::test]
+fn an_answer_does_not_move_the_controls(cx: &mut TestAppContext) {
+    let places = |app: &mut App| {
+        tree(app.w);
+        ["agents", "copy-command", "allow-changes"].map(|id| app.w.debug_bounds(id).unwrap())
+    };
+    let mut app = App::with(cx, &[]);
+    for at in SIZES {
+        resize(&mut app, at);
+        app.leave();
+        app.open(false);
+        app.list(grants(&[]));
+        app.calls();
+        let before = places(&mut app);
+        app.click("copy-command");
+        assert_eq!(places(&mut app), before, "copying at {at:?}");
+        app.list(grants(&[]));
+        app.added(Ok(token(LookOnly)));
+        assert!(app.shows("agent-news") && app.shows("remove-access"));
+        // The font of the tests is wider than the real one, in which each text
+        // here has one line. So it may be a line more or less, but no message
+        // may push the page down.
+        let still = |now: [Bounds<Pixels>; 3], before: [Bounds<Pixels>; 3]| {
+            let mut both = now.iter().zip(before);
+            both.all(|(now, before)| (now.top() - before.top()).abs() <= px(20.))
+        };
+        let copied = places(&mut app);
+        // The switch is below both the message and the state.
+        let above = |[tabs, copy, _]: [Bounds<Pixels>; 3]| [tabs, copy, copy];
+        assert!(still(above(copied), above(before)), "copied at {at:?}");
+
+        app.click("allow-changes");
+        assert!(app.shows("allow-changing"));
+        let changing = places(&mut app);
+        assert!(still(changing, copied), "changing at {at:?}");
+        app.added(Ok(token(Changes)));
+        assert!(app.on() && app.shows("agent-news"));
+        assert!(still(places(&mut app), changing), "changed at {at:?}");
+    }
+}
+
+/// The page explains what does not work without a picture of a Mac that does.
+#[gpui_kit::test]
+fn the_picture_is_only_there_while_macus_works(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    resize(&mut app, (1280., 820.));
+    assert!(app.shows("setup-picture"));
+    app.leave();
+    app.open(false);
+    app.list(Err(Trouble::NotRunning));
+    assert_eq!(app.standing(), "Access not known");
+    assert!(!app.shows("setup-picture"));
+    // There is nothing to run, so nothing says so.
+    assert!(!app.shows("ready-sentence") && !app.shows("command-box"));
+
+    let product = Product::new();
+    product.location.set(Location::Translocated);
+    let mut app = App::asking(app.w, product);
+    resize(&mut app, (1280., 820.));
+    assert!(!app.shows("setup-picture"));
+}
+
+/// The shared palette has no colors for a command.
+#[test]
+fn the_command_has_the_colors_of_the_tokens() {
+    let tokens = include_str!("../../assets/tokens.json");
+    let tokens: serde_json::Value = serde_json::from_str(tokens).unwrap();
+    let tokens = tokens["color"]["tokens"].as_array().unwrap();
+    let color = |name: &str, mode: &str| {
+        let token = tokens.iter().find(|token| token["name"] == name).unwrap();
+        let hex = token["value"][mode].as_str().unwrap();
+        u32::from_str_radix(&hex[1..], 16).unwrap()
+    };
+    for (pair, mode) in view::CODE.iter().zip(["light", "dark"]) {
+        assert_eq!(pair.text, color("on-code", mode), "{mode}");
+        assert_eq!(pair.fill, color("code", mode), "{mode}");
+        assert!(crate::theme::contrast(pair.text, pair.fill) >= 7., "{mode}");
+    }
 }
 
 /// Quitting can ask about a shell while the page shows.

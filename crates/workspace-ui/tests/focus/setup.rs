@@ -24,28 +24,34 @@ pub const SCENES: &[Step] = &[
         "ReadyEarlierToken",
         &[
             "Claude Code",
-            "Allow changes",
+            "Copy the command for Claude Code",
             "Try Again",
             "Remove Access",
-            "Copy the command for Claude Code",
+            "Allow changes",
             "Done",
         ],
         &["ready-done"],
     ),
 ];
 
+/// The ring of a primary button stands clear of its fill. That of **Copy** goes
+/// around the command, because the focus color is too close to the dark box.
+fn around(rig: &mut Rig, id: &'static str) -> (Bounds<Pixels>, Ring) {
+    (rig.bounds(id).dilate(px(4.)), own([12.; 4]))
+}
+
 pub fn find(rig: &mut Rig, name: &str, _: u32) -> Option<(Bounds<Pixels>, Ring)> {
+    let action = own([8.; 4]);
     Some(match name {
-        "Connect to workloads" => (rig.bounds("connect-workloads"), own([8.; 4])),
-        "Continue" => (rig.bounds("continue"), own([8.; 4])),
-        "Not Now" => (rig.bounds("not-now"), BORDER),
-        "Open Macus" | "Done" => (rig.bounds("ready-done"), own([8.; 4])),
-        "Claude Code" => (rig.bounds("agent-0"), own([8.; 4])),
-        "Allow changes" => (rig.bounds("allow-changes"), own([8.; 4])),
-        "Codex" => (rig.bounds("agent-1"), own([8.; 4])),
-        "Remove Access" => (rig.bounds("remove-access"), BORDER),
-        "Try Again" => (rig.bounds("repeat-access"), BORDER),
-        "Copy the command for Claude Code" => (rig.bounds("copy-command"), BORDER),
+        "Connect to workloads" => around(rig, "connect-workloads"),
+        "Continue" => around(rig, "continue"),
+        "Not Now" => (rig.bounds("not-now"), action),
+        "Open Macus" | "Done" => around(rig, "ready-done"),
+        "Claude Code" => (rig.bounds("agent-0"), own([6.; 4])),
+        "Allow changes" => (rig.bounds("allow-changes"), action),
+        "Remove Access" => (rig.bounds("remove-access"), action),
+        "Try Again" => (rig.bounds("repeat-access"), action),
+        "Copy the command for Claude Code" => around(rig, "command-box"),
         _ => return None,
     })
 }
