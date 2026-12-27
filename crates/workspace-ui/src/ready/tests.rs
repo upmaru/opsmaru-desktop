@@ -119,8 +119,13 @@ impl Product {
     }
 }
 
+/// As long as the real one, so that it takes as many lines.
 fn text(agent: Agent) -> String {
-    format!("connect '{agent:?} here'")
+    let agent = format!("{agent:?}").to_lowercase();
+    format!(
+        "{agent} mcp add --scope user macus -- /Applications/Macus.app/Contents/Helpers/macus \
+         mcp --token-file /Users/sample/.tama/incus-mac/clients/{agent}.token"
+    )
 }
 
 struct App<'a> {
@@ -1057,6 +1062,74 @@ fn the_command_and_the_buttons_stay_in_view(cx: &mut TestAppContext) {
             }
             // With the real font it also fits in the smallest window.
             assert!(hidden(&mut app) == px(0.) || height == 540., "{at}");
+        }
+    }
+}
+
+/// Beside the sidebar the page is narrower. It is opened as the owner does it,
+/// with a real command and an agent that has access.
+#[gpui_kit::test]
+fn the_page_fits_beside_the_sidebar(cx: &mut TestAppContext) {
+    let product = Product::new();
+    let mut app = crate::sidebar::tests::App::new(cx, &[("default", "web")]);
+    let host = product.host();
+    app.act(|view, w, cx| view.offer_agents(host, w, cx));
+    app.act(|view, w, cx| view.connect_agent(w, cx));
+    // An earlier token gives the card its longest text and most buttons.
+    let expires = crate::sidebar::tests::grant(3600).expires;
+    let list = [token(LookOnly), loose(Changes)];
+    let list = list.map(|grant| (ClaudeCode, Grant { expires, ..grant }));
+    for _ in 0..2 {
+        product.lists.send(grants(&list));
+    }
+    app.tree();
+    let ready = app.view.read_with(app.w, |view, _| view.ready.clone());
+    let ready = ready.unwrap();
+    for (width, height) in [(1280., 820.), (960., 640.), (800., 540.)] {
+        app.w.simulate_resize(size(px(width), px(height)));
+        app.tree();
+        let at = format!("{width} x {height}");
+        let left = app.area("sidebar-places").right();
+        assert!(left >= px(200.), "{at}");
+        let middle = (left + px(width)) / 2.;
+        for id in ["ready-title", "agents", "command-box", "agent-access"] {
+            let part = app.area(id);
+            assert!(part.left() >= left + px(16.), "{id} at {at}");
+            assert!(part.right() <= px(width - 16.), "{id} at {at}");
+            assert!((part.center().x - middle).abs() < px(1.), "{id} at {at}");
+        }
+        // The whole command, and Copy beside it.
+        let (box_, command) = (app.area("command-box"), app.area("agent-command"));
+        let copy = app.area("copy-command");
+        assert!(command.size.height >= px(60.), "{at}");
+        assert!(command.top() >= box_.top() && command.bottom() <= box_.bottom());
+        assert!(command.right() <= copy.left() && copy.right() <= box_.right());
+        // The buttons of the card stay on it.
+        let card = app.area("agent-access");
+        for id in ["repeat-access", "remove-access", "allow-changes"] {
+            let control = app.area(id);
+            assert!(control.left() >= card.left(), "{id} at {at}");
+            assert!(control.right() <= card.right(), "{id} at {at}");
+        }
+        // Each control can be reached, and Done is always there.
+        let controls = ready.read_with(app.w, |ready, _| {
+            [
+                ("copy-command", ready.copy.clone()),
+                ("repeat-access", ready.repeat.clone()),
+                ("remove-access", ready.remove.clone()),
+                ("allow-changes", ready.switch.clone()),
+            ]
+        });
+        for (id, handle) in controls {
+            app.w.update(|w, cx| w.focus(&handle, cx));
+            app.tree();
+            let page = ready.read_with(app.w, |ready, _| ready.scroll.bounds());
+            let control = app.area(id);
+            assert!(control.top() >= page.top(), "{id} at {at}");
+            assert!(control.bottom() <= page.bottom(), "{id} at {at}");
+            let done = app.area("ready-done");
+            assert!(done.top() >= page.bottom(), "{at}");
+            assert!(done.bottom() <= px(height), "{at}");
         }
     }
 }
