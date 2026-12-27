@@ -22,6 +22,7 @@ mod artwork;
 mod creation;
 mod map;
 mod omacus;
+mod parts;
 mod sample;
 mod setup;
 mod shell;
@@ -92,6 +93,7 @@ struct Review {
     node: usize,
     errors: bool,
     pinned: bool,
+    parts: Entity<parts::Parts>,
 }
 
 fn button(
@@ -159,6 +161,14 @@ impl Review {
         // The adapter would ask Macus here. The review shows that step.
         let connecting = Rc::new(std::cell::Cell::new(false));
         let connect = connecting.clone();
+        // Wherever the focus is, and on the page that shows Find only.
+        let review = cx.weak_entity();
+        gpui_kit::App::on_action(cx, move |_: &workspace_ui::titlebar::Find, cx| {
+            _ = review.update(cx, |this, cx| match this.page {
+                Page::Gallery => this.parts.update(cx, |parts, cx| parts.find(cx)),
+                _ => cx.propagate(),
+            });
+        });
         // The adapter would start or stop reading an instance here.
         let chosen = Rc::new(RefCell::new(None));
         let choose = chosen.clone();
@@ -246,6 +256,7 @@ impl Review {
             node: 0,
             errors: false,
             pinned: false,
+            parts: cx.new(|cx| parts::Parts::new(window, cx)),
         }
     }
 
@@ -336,6 +347,7 @@ impl Review {
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .p(px(theme::GUTTER))
@@ -407,6 +419,7 @@ impl Review {
                     .aria_label("No matching requests")
                     .child(Empty::new().child("No matching requests")),
             )
+            .child(self.parts.clone())
     }
 
     fn graph(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -677,6 +690,56 @@ mod interactions {
         let center = window.debug_bounds(button).expect(button).center();
         window.simulate_click(center, Default::default());
         labels(window)
+    }
+
+    #[gpui_kit::test]
+    fn the_gallery_shows_the_shared_parts_of_macus(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        // Nothing has the focus, and another page is open.
+        press(window, "secondary-k");
+        // Tall enough for the whole gallery.
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(2600.)));
+        let gallery = click(window, "Gallery");
+        for label in super::parts::labels() {
+            assert!(gallery.contains(&format!("\"{label}\"")), "{label}");
+        }
+        assert!(gallery.contains("Nothing pressed yet"));
+        for (control, said) in [
+            ("find", "Pressed: Find"),
+            ("back", "Pressed: Back"),
+            ("open-task", "Pressed: Open task"),
+            ("try-again", "Pressed: Try again"),
+            // It is disabled.
+            ("stop", "Pressed: Try again"),
+        ] {
+            assert!(click(window, control).contains(said), "{control}");
+        }
+        assert!(window.debug_bounds("small-panel").is_some());
+        click(window, "panel-close");
+        assert!(window.debug_bounds("small-panel").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn the_gallery_works_by_keyboard(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(960.), gpui_kit::px(2600.)));
+        let gallery = click(window, "Gallery");
+        let keys = if cfg!(target_os = "macos") {
+            "Meta+K"
+        } else {
+            "Control+K"
+        };
+        assert!(gallery.contains(keys), "{gallery}");
+        assert!(press(window, "secondary-k").contains("Pressed: Find"));
+
+        // The panel takes the focus when it opens, and gives it back.
+        click(window, "panel-close");
+        for leave in ["enter", "escape"] {
+            press(window, "enter");
+            assert!(window.debug_bounds("small-panel").is_some(), "{leave}");
+            press(window, leave);
+            assert!(window.debug_bounds("small-panel").is_none(), "{leave}");
+        }
     }
 
     #[gpui_kit::test]

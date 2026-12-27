@@ -44,7 +44,7 @@ Use **Tab** to move focus and **Enter** or **Space** to open the focused page. U
 cargo run --locked -p design-review
 ```
 
-Look for **SAMPLE DATA** in the toolbar. Open **Gallery** to compare buttons, status tags, an empty result and a connection diagnostic. Hover over **Pin sample**, hold and release it, then try keyboard activation. Switch appearance with the sample pinned and check that the selection stays visible. **Unavailable** demonstrates a disabled action.
+Look for **SAMPLE DATA** in the toolbar. Open **Gallery** to compare buttons, status tags, an empty result and a connection diagnostic. Hover over **Pin sample**, hold and release it, then try keyboard activation. Switch appearance with the sample pinned and check that the selection stays visible. **Unavailable** demonstrates a disabled action. Below them are the parts that the pages of Macus share: title bars, every state of Macus, notices, panels and icons. To write pictures of these parts to a folder, run `cargo run -p design-review --example parts_frames -- <folder>`.
 
 Compare the same workspace in both appearances without a running service.
 

@@ -20,6 +20,12 @@
       "source": "assets/icons/boxes.svg",
       "use": "Instances"
     },
+    "icons/circle-dashed.svg": {
+      "license": "ISC",
+      "sha256": "9b964be491a821be8ffd714baf3b94ca2d70af789bddcfc1bda6bde250d89187",
+      "source": "assets/icons/circle-dashed.svg",
+      "use": "Neither working nor failed"
+    },
     "icons/circle.svg": {
       "license": "ISC AND MIT",
       "sha256": "3a991bd47beaf9874fba6fdf87bbba442970a89b5e6aa391558bc8b0a00a0513",
@@ -38,6 +44,18 @@
       "source": "assets/icons/laptop.svg",
       "use": "This Mac"
     },
+    "icons/layout-grid.svg": {
+      "license": "ISC",
+      "sha256": "b8903f61d09b1d75e55c71158277d26570962f69c2099446a251871e0a2d6678",
+      "source": "assets/icons/layout-grid.svg",
+      "use": "Now, and instances as tiles"
+    },
+    "icons/list.svg": {
+      "license": "ISC",
+      "sha256": "ff97a7379eb962ddc3863bb59f0f45875ac8da91aac8a38a67361e7118d2d627",
+      "source": "assets/icons/list.svg",
+      "use": "Instances as a list"
+    },
     "icons/monitor.svg": {
       "license": "ISC AND MIT",
       "sha256": "d1a443233345724859de8e4fb48968ba91e885e12ddbd710701548bd91b39428",
@@ -49,6 +67,12 @@
       "sha256": "a98ff758157910b9fc9d42d5d5dc80c2f4e037afa5f8ea4dee5f5649f03d438d",
       "source": "assets/icons/rotate-ccw-clock.svg",
       "use": "Access history"
+    },
+    "icons/terminal.svg": {
+      "license": "ISC AND MIT",
+      "sha256": "4f9b6488b237757d5cb615ccd07502fa99774826839e2a99017784bdb2596f1a",
+      "source": "assets/icons/terminal.svg",
+      "use": "Open terminal"
     }
   },
   "license": {

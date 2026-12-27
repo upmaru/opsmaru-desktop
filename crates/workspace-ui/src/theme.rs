@@ -100,7 +100,7 @@ pub struct Palette {
 impl Global for Palette {}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Material {
+pub enum Material {
     Solid,
     Frosted,
     /// Solid, with dividers drawn as `control` and secondary text as `ink`.
@@ -263,7 +263,7 @@ fn luminance(rgb: u32) -> f64 {
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
 }
 
-fn contrast(a: u32, b: u32) -> f64 {
+pub(crate) fn contrast(a: u32, b: u32) -> f64 {
     ratio(luminance(a), luminance(b))
 }
 
