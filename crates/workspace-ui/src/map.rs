@@ -73,6 +73,18 @@ struct Drag {
     moved: bool,
 }
 
+/// What happened last, for the live region of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum News {
+    /// The owner moved or closed a card. A screen reader reads the item it is
+    /// on, so nothing else speaks.
+    Nothing,
+    /// The words about the whole map are new.
+    Note,
+    /// The owner opened a card.
+    Card,
+}
+
 /// A line, with its ends as they are on the map.
 struct Wire {
     from: Point<Pixels>,
@@ -106,6 +118,7 @@ pub struct Map {
     /// Where the keyboard is.
     cursor: ItemId,
     selected: Option<ItemId>,
+    news: News,
     drag: Option<Drag>,
     /// Where the map is in the window, as last drawn.
     origin: Rc<Cell<Point<Pixels>>>,
@@ -154,6 +167,7 @@ impl Map {
             open: cx.focus_handle().tab_stop(true),
             cursor: ItemId::Host,
             selected: None,
+            news: News::Nothing,
             drag: None,
             origin: Rc::default(),
             facts_size: size(FACTS, FACTS_HEIGHT),
@@ -186,6 +200,7 @@ impl Map {
         self.moved = false;
         self.drag = None;
         self.selected = None;
+        self.news = News::Note;
         self.place();
         self.fit_due = true;
         cx.notify();
@@ -207,7 +222,9 @@ impl Map {
     pub fn select(&mut self, id: Option<ItemId>, cx: &mut Context<Self>) {
         self.settle();
         self.selected = id.filter(|id| self.index(id).is_some());
+        self.news = News::Nothing;
         if let Some(id) = self.selected.clone() {
+            self.news = News::Card;
             self.cursor = id;
             self.show_cursor();
         }
@@ -236,6 +253,9 @@ impl Map {
         });
         let agents = |graph: &Graph| graph.items.iter().any(|i| i.place == Place::Source);
         let first_agents = agents(&graph) && !agents(&self.graph);
+        if graph.note != self.graph.note {
+            self.news = News::Note;
+        }
         self.graph = Rc::new(graph);
         if self.place() {
             self.moved = false;
@@ -251,6 +271,9 @@ impl Map {
             && self.index(id).is_none()
         {
             self.selected = None;
+            if self.news == News::Card {
+                self.news = News::Nothing;
+            }
         }
     }
 
@@ -498,10 +521,9 @@ impl Map {
             "-" => self.zoom_by(1. / STEP, cx),
             "0" => self.fit(cx),
             "escape" if plain && self.selected.is_some() => {
-                self.selected = None;
+                self.select(None, cx);
                 // The button that may have had the focus is gone.
                 window.focus(&self.focus, cx);
-                cx.notify();
             }
             "left" | "right" | "up" | "down" if on_map && modifiers.shift => {
                 self.pan_by(point(PAN * -by.x, PAN * -by.y), cx);
@@ -525,14 +547,16 @@ impl Map {
         cx.stop_propagation();
     }
 
+    /// Without an item further on, the cursor stays and comes into view, in
+    /// case the owner had moved the map away from it.
     fn go_to(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-        let Some(item) = index.and_then(|i| self.graph.items.get(i)) else {
-            return;
-        };
-        self.cursor = item.id.clone();
-        // An open card follows, so that the facts can be read in one go.
-        if self.selected.is_some() {
-            self.selected = Some(self.cursor.clone());
+        if let Some(item) = index.and_then(|i| self.graph.items.get(i)) {
+            self.cursor = item.id.clone();
+            // An open card follows, so that the facts can be read in one go.
+            if self.selected.is_some() {
+                self.selected = Some(self.cursor.clone());
+            }
+            self.news = News::Nothing;
         }
         self.show_cursor();
         cx.notify();
@@ -1089,18 +1113,18 @@ impl Map {
         drawing(measure, |_, _, _, _| {}).absolute().inset_0()
     }
 
-    /// What the live region of the page says: the open card, or else what
-    /// there is to know about the whole map.
+    /// What the live region of the page says: a card when it opens and while
+    /// its facts change, and what there is to know about the whole map when
+    /// that is new. Not the way through the map.
     pub fn said(&mut self) -> String {
         self.settle();
-        match self.selected.as_ref().and_then(|id| self.item(id)) {
-            Some(item) => format!("{}. {}. {}", item.name, item.badge.text, item.detail),
-            None => self
-                .graph
-                .note
-                .as_ref()
-                .map(|note| format!("{}.", note.text))
-                .unwrap_or_default(),
+        let item = self.selected.as_ref().and_then(|id| self.item(id));
+        match (self.news, item, &self.graph.note) {
+            (News::Card, Some(item), _) => {
+                format!("{}. {}. {}", item.name, item.badge.text, item.detail)
+            }
+            (News::Note, _, Some(note)) => format!("{}.", note.text),
+            _ => String::new(),
         }
     }
 }
