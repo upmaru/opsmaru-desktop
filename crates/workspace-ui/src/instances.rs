@@ -87,7 +87,8 @@ pub(super) struct Actions {
     pub(super) open: Rc<dyn Fn(Option<InstanceKey>)>,
 }
 
-/// The page's data and controls. Both go when the owner leaves the page.
+/// The list, and the controls of its page. The controls go when the owner
+/// leaves the page. The list goes when nobody sees the window.
 pub(super) struct List {
     /// Present once the product offers the page.
     pub(super) actions: Option<Actions>,
@@ -115,13 +116,20 @@ impl List {
         }
     }
 
-    /// The owner left the page, or may no longer see it.
+    /// The owner is on another page. An open instance closes.
+    pub(super) fn leave(&mut self) {
+        self.close();
+        self.table = None;
+        self.returning = None;
+    }
+
+    /// The owner may no longer see any of it.
     pub(super) fn clear(&mut self) {
         self.close();
         self.hide();
     }
 
-    /// Nobody sees the page. An open instance stays open without its data.
+    /// Nobody sees the window. An open instance stays open without its data.
     pub(super) fn hide(&mut self) {
         self.data = None;
         self.table = None;
@@ -288,7 +296,7 @@ impl Projects {
             notice(status.tone, status.icon, status.connection, body.trim())
         } else {
             let Some(data) = &data else {
-                // The first update after opening the page is on its way.
+                // The first update since the window shows is on its way.
                 return (div().flex_1().into_any_element(), String::new());
             };
             describe(data, p)

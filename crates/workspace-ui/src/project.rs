@@ -151,10 +151,13 @@ impl Projects {
         inside
     }
 
-    /// The owner is on another page.
+    /// The owner is on another page. The product does not know that this ends
+    /// the shell, the form and the question, so each is ended here. The list
+    /// stays, because every page can show it.
     pub(super) fn leave(&mut self) {
         self.creation.drop_form();
-        self.instances.clear();
+        self.instances.leave();
+        self.withdraw_action();
     }
 
     /// Nobody sees the window.

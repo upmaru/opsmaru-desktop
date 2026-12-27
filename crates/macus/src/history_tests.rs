@@ -135,7 +135,7 @@ fn unchanged_notifications_keep_the_published_rows_until_a_real_change() {
     let state = root.path().to_owned();
     let mut driver = crate::Driver::new(state, tx, (acted, made), account.store, tokens);
     driver.interest.window = true;
-    driver.interest.page = observation::Page::History;
+    driver.interest.history = true;
     driver.apply(observation::Event::Offline);
     driver.update_history(None);
     let saved = driver.access.clone().unwrap();

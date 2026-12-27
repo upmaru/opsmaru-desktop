@@ -474,30 +474,37 @@ fn the_page_exists_only_where_a_macus_product_offers_it(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn leaving_or_hiding_the_page_drops_its_rows(cx: &mut TestAppContext) {
+fn the_list_stays_between_pages_and_goes_with_the_window(cx: &mut TestAppContext) {
     use gpui_kit::WindowVisibility;
     let (view, _, w) = open(cx);
     let mut roster = Roster::default();
     roster.complete(vec![instance("default", "web", "Running")]);
-    let empty = |w: Cx| {
+    // Whether there is a list, and a table that shows it.
+    let kept = |w: Cx| {
         w.update(|_, cx| {
             let list = &view.read(cx).projects.read(cx).instances;
-            list.data.is_none() && list.table.is_none()
+            (list.data.is_some(), list.table.is_some())
         })
     };
     show(&view, w, roster.snapshot());
+    assert_eq!(kept(w), (true, true));
     view.update_in(w, |v, w, cx| v.select(Page::Connection, w, cx));
-    assert!(empty(w));
-    // A late update for the page just left is not kept.
-    show(&view, w, roster.snapshot());
-    assert!(empty(w));
+    assert_eq!(kept(w), (true, false));
+    // It goes on behind the other page, and shows at once on the way back.
+    roster.upsert(vec![instance("default", "later", "Running")]);
+    let elsewhere = show(&view, w, roster.snapshot());
+    assert!(!elsewhere.contains("later"));
     view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
-    let blank = tree(w);
-    assert!(announced(&blank).is_empty() && !blank.contains("No instances"));
-    show(&view, w, roster.snapshot());
+    assert!(tree(w).contains("later"));
     w.simulate_visibility_change(WindowVisibility::Hidden);
     w.run_until_parked();
-    assert!(empty(w));
+    assert_eq!(kept(w), (false, false));
+    // A late update is not kept, and nothing says that there are none.
+    show(&view, w, roster.snapshot());
+    assert_eq!(kept(w), (false, false));
+    w.simulate_visibility_change(WindowVisibility::Visible);
+    let blank = tree(w);
+    assert!(announced(&blank).is_empty() && !blank.contains("No instances"));
 }
 
 #[gpui_kit::test]
