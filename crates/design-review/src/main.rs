@@ -1316,18 +1316,18 @@ mod interactions {
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
             // Nine pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 9 + 1),
-                (Page::Omacus, false, 9 + 1),
-                (Page::Setup, false, 9 + 1),
-                (Page::Map, false, 9 + 1),
-                (Page::Graph, false, 9 + 3),
-                (Page::Logs, false, 9 + 1),
-                (Page::Gallery, false, 9 + 1),
-                (Page::Gallery, true, 9 + 1),
+                (Page::Status, false, 10 + 1),
+                (Page::Omacus, false, 10 + 1),
+                (Page::Setup, false, 10 + 1),
+                (Page::Map, false, 10 + 1),
+                (Page::Graph, false, 10 + 3),
+                (Page::Logs, false, 10 + 1),
+                (Page::Gallery, false, 10 + 1),
+                (Page::Gallery, true, 10 + 1),
                 // Next scenario, Back to Instances, two actions, the user and
                 // Open shell.
-                (Page::Terminal, false, 9 + 6),
-                (Page::Artwork, false, 9 + 1),
+                (Page::Terminal, false, 10 + 6),
+                (Page::Artwork, false, 10 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1585,6 +1585,26 @@ mod interactions {
             tree = click(window, "Next scenario");
         }
         assert!(tree.contains(SCENES[0].0), "after the last comes the first");
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_settings_can_be_reached(cx: &mut TestAppContext) {
+        use super::settings;
+        use gpui_kit::{px, size};
+        for width in [960., 800.] {
+            let window = open_review(cx);
+            window.simulate_resize(size(px(width), px(640.)));
+            labels(window);
+            let mut tree = click(window, "Settings");
+            for (name, _) in (0..).map_while(settings::scene) {
+                assert!(tree.contains(name), "{name} at {width}");
+                for tab in ["General", "Agents", "This Mac"] {
+                    assert!(tree.contains(tab), "{tab} in {name}");
+                }
+                tree = click(window, "Next scenario");
+            }
+            assert!(tree.contains("Appearance: System"), "the first comes again");
+        }
     }
 
     #[gpui_kit::test]
