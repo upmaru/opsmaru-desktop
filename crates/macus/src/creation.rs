@@ -10,15 +10,14 @@ use crate::{
         metadata, path, refusal, spawn,
     },
     discovery::Endpoint,
-    http::{self, Reply},
+    http::{self, Reply, Revision},
     identity::{Identity, Store},
     transport,
 };
 use futures_util::StreamExt;
 use observation::{
     CREATION_PROJECT, CreationOutcome, CreationStage, Creations, Defaults, DownloadProgress, Extra,
-    Facts, FormFacts, IMAGE_SERVER, Image, InstanceKind, Instances, Message, Obstacle, Order,
-    Unsent,
+    Facts, IMAGE_SERVER, Image, InstanceKind, Instances, Message, Obstacle, Order, Unsent,
 };
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::json;
@@ -190,16 +189,39 @@ fn machines(body: &[u8]) -> Option<bool> {
 /// before sending.
 struct Survey {
     profile: Profile,
+    /// Of the whole profile, with every value that is dropped.
+    revision: Revision,
     free: u64,
 }
 
 impl Survey {
-    fn facts(&self, machines: bool) -> Facts {
-        Facts {
+    fn offer(&self, machines: bool) -> Offer {
+        let facts = Facts {
             machines,
             defaults: self.profile.shown.clone(),
             free: self.free,
+        };
+        Offer {
+            facts,
+            revision: self.revision.clone(),
         }
+    }
+}
+
+/// What one click agrees to. The form shows the facts. The revision stands
+/// for what the profile gives besides them, such as the folder behind the
+/// name of a disk. It stays in memory and in this file.
+#[derive(Clone)]
+pub struct Offer {
+    facts: Facts,
+    revision: Revision,
+}
+
+/// Only what the form shows.
+#[cfg(test)]
+impl std::fmt::Debug for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.facts.fmt(f)
     }
 }
 
@@ -226,8 +248,12 @@ impl Reader<'_> {
         reply.body.filter(|_| reply.status == 200)
     }
 
+    /// Without a revision a change could go unnoticed, so then nothing was
+    /// read.
     async fn survey(&self) -> Option<Survey> {
-        let profile = profile(&self.body("/1.0/profiles/default?project=default").await?)?;
+        let reply = self.get("/1.0/profiles/default?project=default").await?;
+        let revision = reply.revision?;
+        let profile = profile(&reply.body.filter(|_| reply.status == 200)?)?;
         let free = match &profile.root {
             Some(root) => {
                 let pool = encoded(&root.pool);
@@ -236,12 +262,16 @@ impl Reader<'_> {
             }
             None => 0,
         };
-        Some(Survey { profile, free })
+        Some(Survey {
+            profile,
+            revision,
+            free,
+        })
     }
 
-    async fn facts(&self) -> Option<Facts> {
+    async fn offer(&self) -> Option<Offer> {
         let machines = machines(&self.body("/1.0").await?)?;
-        Some(self.survey().await?.facts(machines))
+        Some(self.survey().await?.offer(machines))
     }
 }
 
@@ -508,6 +538,7 @@ fn owner(reply: Option<Reply>, name: &str, mark: &str) -> Owner {
         Some(Reply {
             status: 200,
             body: Some(body),
+            ..
         }) => body,
         _ => return Owner::Unread,
     };
@@ -528,7 +559,7 @@ fn owner(reply: Option<Reply>, name: &str, mark: &str) -> Owner {
 #[cfg_attr(test, derive(Debug))]
 enum Step {
     /// Macus gives something else than the form shows.
-    Differs(Facts),
+    Differs(Offer),
     Stage(CreationStage),
     Ended(CreationOutcome),
 }
@@ -539,8 +570,8 @@ struct Work {
     place: signal::Receiver<Endpoint>,
     identity: Arc<Identity>,
     order: Order,
-    /// What the form showed.
-    facts: Facts,
+    /// What the owner agreed to.
+    offer: Offer,
     mark: String,
     /// Whether the list allows to send.
     current: signal::Receiver<bool>,
@@ -575,11 +606,12 @@ impl Work {
         let Some(survey) = reader.survey().await else {
             return no(Unsent::Obstacle(Obstacle::Unread));
         };
-        let facts = survey.facts(self.facts.machines);
-        let changed = facts.defaults != self.facts.defaults;
-        let lack = facts.lack(self.order.kind);
+        let offer = survey.offer(self.offer.facts.machines);
+        let changed = offer.revision != self.offer.revision
+            || offer.facts.defaults != self.offer.facts.defaults;
+        let lack = offer.facts.lack(self.order.kind);
         if changed || lack.is_some() {
-            self.report(Step::Differs(facts));
+            self.report(Step::Differs(offer));
             return no(lack
                 .filter(|_| !changed)
                 .map_or(Unsent::Changed, Unsent::Obstacle));
@@ -611,10 +643,12 @@ impl Work {
             Some(Reply {
                 status: 202,
                 body: Some(body),
+                ..
             }) => accepted(&body).ok_or(None),
             Some(Reply {
                 status: 400..500,
                 body,
+                ..
             }) => {
                 let message = body.and_then(|body| refusal(&body));
                 Err(Some(CreationOutcome::Refused(message)))
@@ -791,7 +825,9 @@ pub struct Maker {
     /// Whether the list allows to send. Out of sight there is none, and the
     /// last reads have to do.
     current: signal::Sender<bool>,
-    reading: Option<Job<Option<Facts>>>,
+    /// What the open form offers, once it shows its facts.
+    offer: Option<Offer>,
+    reading: Option<Job<Option<Offer>>>,
     job: Option<Job<Step>>,
 }
 
@@ -804,6 +840,7 @@ impl Maker {
             wish: Wish::default(),
             place: None,
             current: signal::channel(false).0,
+            offer: None,
             reading: None,
             job: None,
         }
@@ -826,14 +863,12 @@ impl Maker {
         let Some((ticket, order)) = wish.sent.clone() else {
             return;
         };
-        let facts = self.state.form.as_ref().map(|form| form.facts.clone());
+        let offer = self.offer.clone();
         if !self.state.send(ticket, order.clone(), list) {
             return;
         }
         let reach = endpoint.cloned().zip(store.load().ok());
-        let (Some(FormFacts::Ready(facts)), Some((endpoint, identity)), Some(mark)) =
-            (facts, reach, mark())
-        else {
+        let (Some(offer), Some((endpoint, identity)), Some(mark)) = (offer, reach, mark()) else {
             let why = Unsent::NoConnection;
             return self.state.finish(CreationOutcome::NotSent(why));
         };
@@ -846,7 +881,7 @@ impl Maker {
                 place,
                 identity: Arc::new(identity),
                 order,
-                facts,
+                offer,
                 mark,
                 current,
                 steps,
@@ -882,6 +917,7 @@ impl Maker {
         if !reads {
             return;
         }
+        self.offer = None;
         let Some((endpoint, identity)) = endpoint.cloned().zip(store.load().ok()) else {
             self.reading = None;
             return self.state.checked(None);
@@ -892,7 +928,7 @@ impl Maker {
                 identity: &identity,
                 deadline: Instant::now() + PACE.read,
             };
-            let _ = steps.send(reader.facts().await);
+            let _ = steps.send(reader.offer().await);
         }));
     }
 
@@ -927,18 +963,27 @@ impl Maker {
             }
         }
         tokio::select! {
-            facts = step(&mut self.reading) => Next::Facts(facts.flatten()),
+            offer = step(&mut self.reading) => Next::Offer(offer.flatten()),
             step = step(&mut self.job) => Next::Step(step),
         }
     }
 
     pub fn take(&mut self, next: Next) {
         match next {
-            Next::Facts(facts) => {
+            Next::Offer(offer) => {
                 self.reading = None;
-                self.state.checked(facts);
+                self.state
+                    .checked(offer.as_ref().map(|offer| offer.facts.clone()));
+                self.offer = offer;
             }
-            Next::Step(Some(Step::Differs(facts))) => self.state.differs(facts),
+            Next::Step(Some(Step::Differs(offer))) => {
+                self.state.differs(offer.facts.clone());
+                // A form that was opened since keeps its own.
+                let form = self.state.form.as_ref().map(|form| form.id);
+                if form.is_some() && form == self.state.run.as_ref().map(|run| run.form) {
+                    self.offer = Some(offer);
+                }
+            }
             Next::Step(Some(Step::Stage(stage))) => self.state.advance(stage),
             Next::Step(Some(Step::Ended(outcome))) => {
                 self.job = None;
@@ -995,7 +1040,7 @@ impl Maker {
 
 /// What [`Maker::next`] waited for.
 pub enum Next {
-    Facts(Option<Facts>),
+    Offer(Option<Offer>),
     #[expect(private_interfaces)]
     Step(Option<Step>),
 }

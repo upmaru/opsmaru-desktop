@@ -17,6 +17,24 @@ pub struct Reply {
     /// Absent if it is missing, cut, too large or badly framed. The status
     /// holds all the same.
     pub body: Option<Vec<u8>>,
+    /// Absent if the reply names none, or not exactly one.
+    pub revision: Option<Revision>,
+}
+
+/// The strong ETag of a reply, only to be compared with another one. Incus
+/// makes it as a plain hash of the content, so values that can be guessed can
+/// be found out from it. That is why it cannot be printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Revision(Vec<u8>);
+
+impl Revision {
+    /// A quoted text with something in it. A weak one may stand for contents
+    /// that differ.
+    pub fn new(value: &[u8]) -> Option<Self> {
+        let text = value.strip_prefix(b"\"")?.strip_suffix(b"\"")?;
+        let whole = !text.is_empty() && !text.contains(&b'"');
+        whole.then(|| Self(text.into()))
+    }
 }
 
 /// Send the request and read the reply. Without a complete head by the
@@ -37,12 +55,19 @@ pub async fn exchange(
         let head = reader.head().await?;
         Some((reader, head))
     };
-    let (mut reader, (status, framing)) = timeout_at(deadline, head).await.ok()??;
-    let body = timeout_at(deadline, reader.body(framing, limit)).await;
+    let (mut reader, head) = timeout_at(deadline, head).await.ok()??;
+    let body = timeout_at(deadline, reader.body(head.framing, limit)).await;
     Some(Reply {
-        status,
+        status: head.status,
         body: body.ok().flatten(),
+        revision: head.revision,
     })
+}
+
+struct Head {
+    status: u16,
+    framing: Framing,
+    revision: Option<Revision>,
 }
 
 enum Framing {
@@ -64,11 +89,11 @@ impl<S: AsyncRead + Unpin> Reader<S> {
         (read > 0).then_some(())
     }
 
-    async fn head(&mut self) -> Option<(u16, Framing)> {
+    async fn head(&mut self) -> Option<Head> {
         loop {
-            if let Some((used, status, framing)) = head(&self.held)? {
+            if let Some((used, head)) = head(&self.held)? {
                 self.held.drain(..used);
-                return Some((status, framing));
+                return Some(head);
             }
             if self.held.len() > MAX_HEAD {
                 return None;
@@ -125,10 +150,9 @@ impl<S: AsyncRead + Unpin> Reader<S> {
     }
 }
 
-/// The length of a complete head, its status and how the body is framed.
-/// `None` if it is not a reply this client reads, `Some(None)` if more is
-/// needed.
-fn head(bytes: &[u8]) -> Option<Option<(usize, u16, Framing)>> {
+/// A complete head and its length. `None` if it is not a reply this client
+/// reads, `Some(None)` if more is needed.
+fn head(bytes: &[u8]) -> Option<Option<(usize, Head)>> {
     let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
     let mut reply = httparse::Response::new(&mut headers);
     let httparse::Status::Complete(used) = reply.parse(bytes).ok()? else {
@@ -158,7 +182,16 @@ fn head(bytes: &[u8]) -> Option<Option<(usize, u16, Framing)>> {
         ([], [coding]) if coding.eq_ignore_ascii_case(b"chunked") => Framing::Chunked,
         _ => Framing::Unclear,
     };
-    Some(Some((used, status, framing)))
+    let revision = match values("etag")[..] {
+        [value] => Revision::new(value),
+        _ => None,
+    };
+    let head = Head {
+        status,
+        framing,
+        revision,
+    };
+    Some(Some((used, head)))
 }
 
 /// Digits only. A sign, as `parse` takes one, is no length.
@@ -277,6 +310,31 @@ mod tests {
             "x".repeat(2 * MAX_CHUNK_LINE)
         );
         assert_eq!(read(&long).await, Some((400, None)));
+    }
+
+    #[tokio::test]
+    async fn a_revision_is_one_strong_etag() {
+        let revision = async |lines: &str| {
+            let text = format!("HTTP/1.1 200 OK\r\n{lines}Content-Length: 0\r\n\r\n");
+            served(text.as_bytes(), 7, false).await.unwrap().revision
+        };
+        let one = revision("ETag: \"ab12\"\r\n").await;
+        assert!(one.is_some());
+        assert!(one == revision("etag:  \"ab12\" \r\n").await);
+        assert!(one != revision("ETag: \"ab13\"\r\n").await);
+        for lines in [
+            "",
+            "ETag:\r\n",
+            "ETag: \"\"\r\n",
+            "ETag: \"\r\n",
+            "ETag: ab12\r\n",
+            "ETag: \"ab12\r\n",
+            "ETag: W/\"ab12\"\r\n",
+            "ETag: \"ab12\", \"ab13\"\r\n",
+            "ETag: \"ab12\"\r\nETag: \"ab12\"\r\n",
+        ] {
+            assert!(revision(lines).await.is_none(), "{lines:?}");
+        }
     }
 
     #[tokio::test]

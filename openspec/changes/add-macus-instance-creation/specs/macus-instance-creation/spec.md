@@ -65,7 +65,9 @@ The app SHALL offer images from one HTTPS server that is built into it. It MUST 
 
 ### Requirement: Check before sending
 
-The app SHALL read the default profile, the free space and whether the name is free just before it sends the request. It MUST NOT send it if a read fails, the name is taken, the free space is smaller than the new disk, or the profile gives something else than the form showed. It MUST NOT send it while the list is not current, access is missing or another creation runs.
+The app SHALL read the default profile, the free space and whether the name is free just before it sends the request. It MUST NOT send it if a read fails, the name is taken, the free space is smaller than the new disk, or the profile is not the one that the form was filled from. It MUST NOT send it while the list is not current, access is missing or another creation runs.
+
+The comparison SHALL cover the whole profile, including values that the form does not show. If the app cannot tell whether the profile is the same, it SHALL treat it as not read. The app MUST NOT show, log or save such a value, or anything that a guess of it could be checked with.
 
 #### Scenario: Not enough space
 
@@ -81,6 +83,16 @@ The app SHALL read the default profile, the free space and whether the name is f
 
 - **WHEN** the default profile gets another device, setting or limit after the form was opened
 - **THEN** nothing is sent, and the form shows what is new and waits for another click
+
+#### Scenario: Change that the form does not show
+
+- **WHEN** the source of a disk, the pool of the root disk or the only network of the default profile changes after the form was opened, and all names stay the same
+- **THEN** nothing is sent, the form says that the default profile has changed without giving the value, and only another click sends one request, for the profile as it is now
+
+#### Scenario: Profile without a revision
+
+- **WHEN** the reply with the profile does not carry one strong ETag
+- **THEN** the profile counts as not read and nothing is sent
 
 ### Requirement: One request with a mark
 
