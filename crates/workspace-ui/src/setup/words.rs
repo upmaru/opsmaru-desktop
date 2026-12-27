@@ -1,7 +1,7 @@
 //! What the first run says. The titles and explanations of the steps are the
 //! app's own.
 use super::{Answer, Asked, Screen, Setup};
-use observation::setup::{Phase, Progress, Run, Stage};
+use observation::setup::{Phase, Progress, Run, Stage, StepState};
 use std::borrow::Cow;
 
 type Text = Cow<'static, str>;
@@ -33,18 +33,60 @@ fn doing(stage: Stage) -> &'static str {
     }
 }
 
-/// The five marks below the bar, each with its steps. Creating the virtual
-/// machine makes its disks.
-pub(super) const MARKS: [(&str, &[Stage]); 5] = [
-    ("Downloaded", &[Stage::Checks, Stage::Download]),
-    ("Checked", &[Stage::Verification]),
-    (
-        "Disk ready",
-        &[Stage::Preparation, Stage::Services, Stage::Machine],
-    ),
-    ("Starting", &[Stage::FirstBoot]),
-    ("Gate", &[Stage::Readiness]),
+/// A mark below the bar, for one step or more.
+pub(super) struct Mark {
+    /// True before its steps and after a failure.
+    pub name: &'static str,
+    going: &'static str,
+    done: &'static str,
+    pub stages: &'static [Stage],
+}
+
+/// Creating the virtual machine makes its disks.
+pub(super) const MARKS: [Mark; 5] = [
+    Mark {
+        name: "Download",
+        going: "Downloading",
+        done: "Downloaded",
+        stages: &[Stage::Checks, Stage::Download],
+    },
+    Mark {
+        name: "Check",
+        going: "Checking",
+        done: "Checked",
+        stages: &[Stage::Verification],
+    },
+    Mark {
+        name: "Disk",
+        going: "Preparing disk",
+        done: "Disk ready",
+        stages: &[Stage::Preparation, Stage::Services, Stage::Machine],
+    },
+    Mark {
+        name: "Start",
+        going: "Starting",
+        done: "Started",
+        stages: &[Stage::FirstBoot],
+    },
+    Mark {
+        name: "Gate",
+        going: "Gate",
+        done: "Gate",
+        stages: &[Stage::Readiness],
+    },
 ];
+
+impl Mark {
+    /// `at` is the step under way.
+    pub fn word(&self, state: StepState, at: Option<Stage>) -> &'static str {
+        match state {
+            StepState::Done | StepState::AlreadyDone => self.done,
+            // These two steps neither download nor touch the disk.
+            StepState::Active if !matches!(at, Some(Stage::Checks | Stage::Services)) => self.going,
+            _ => self.name,
+        }
+    }
+}
 
 pub(super) fn explanation(stage: Stage) -> &'static str {
     match stage {

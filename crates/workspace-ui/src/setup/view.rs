@@ -126,7 +126,7 @@ impl Setup {
         let detail = Self::current(run)
             .filter(|_| !self.every_step)
             .and_then(|stage| detail(stage, run.step(stage), now));
-        let numbers: Vec<_> = [Some(format!("{percent} %")), detail, left]
+        let numbers: Vec<_> = [Some(format!("{percent}%")), detail, left]
             .into_iter()
             .flatten()
             .collect();
@@ -328,7 +328,10 @@ fn review(plan: &Plan, changed: bool, p: Palette) -> Div {
                     card(p)
                         .debug_selector(|| "setup-steps".into())
                         .w(px(PLANNED))
-                        .child(list(4., steps)),
+                        .flex()
+                        .flex_col()
+                        // As high as the figures, also when the folder wraps.
+                        .child(list(2., steps).flex_1().justify_between()),
                 ),
         )
 }
@@ -397,16 +400,16 @@ fn advice() -> impl IntoElement {
     step::small("setup-advice", words::ADVICE)
 }
 
-/// The steps in five groups. Each has a word, and an icon that says how it
-/// stands.
+/// The steps in five groups. The word and the icon of each say how it stands.
 fn marks(run: &Run, p: Palette) -> impl IntoElement {
-    let marks = words::MARKS.into_iter().map(|(name, stages)| {
-        let state = group_state(run, stages);
+    let at = Setup::current(run);
+    let marks = words::MARKS.into_iter().map(|group| {
+        let state = group_state(run, group.stages);
+        let word = group.word(state, at);
         div()
-            .id(name)
-            .debug_selector(|| format!("mark-{name}"))
+            .id(group.name)
             .role(Role::Group)
-            .aria_label(format!("{name}, {}", spoken(state)))
+            .aria_label(format!("{word}, {}", spoken(state)))
             .flex()
             .items_center()
             .gap(px(5.))
@@ -415,7 +418,7 @@ fn marks(run: &Run, p: Palette) -> impl IntoElement {
                 StepState::Pending => colored(icons::NEUTRAL, p.text),
                 state => mark(meaning(state), p),
             })
-            .child(name)
+            .child(word)
     });
     div()
         .debug_selector(|| "marks".into())
@@ -525,10 +528,10 @@ fn steps(
         .w_full()
         .max_w(px(CARD))
         // After a failure the page has more to say.
-        .child(list(if going { 4. } else { 2. }, rows))
+        .child(list(if going { 4. } else { 2. }, rows).py(px(4.)))
 }
 
-fn list(gap: f32, rows: impl IntoIterator<Item = impl IntoElement>) -> impl IntoElement {
+fn list(gap: f32, rows: impl IntoIterator<Item = impl IntoElement>) -> gpui_kit::Stateful<Div> {
     div()
         .id("steps")
         .role(Role::List)
@@ -536,7 +539,6 @@ fn list(gap: f32, rows: impl IntoIterator<Item = impl IntoElement>) -> impl Into
         .flex()
         .flex_col()
         .gap(px(gap))
-        .py(px(4.))
         .children(rows)
 }
 

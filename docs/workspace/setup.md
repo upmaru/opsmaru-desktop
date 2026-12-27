@@ -15,15 +15,17 @@ The page is laid out twice for each frame, first to measure the words. So give `
 
 ## Marks
 
-Five marks group the eight steps. A mark is done when all its steps are, and failed as soon as one is.
+Five marks group the eight steps. A mark is done when all its steps are, and failed as soon as one is. Its word says no more than what is true: before its steps and after a failure it only names what they are for.
 
-| Mark | Steps |
-| --- | --- |
-| Downloaded | Check this Mac, download |
-| Checked | Verify |
-| Disk ready | Prepare the disk, start the services, create the virtual machine |
-| Starting | Start Linux for the first time |
-| Gate | Check that everything works |
+| Before, or failed | Under way | Done | Steps |
+| --- | --- | --- | --- |
+| Download | Downloading | Downloaded | Check this Mac, download |
+| Check | Checking | Checked | Verify |
+| Disk | Preparing disk | Disk ready | Prepare the disk, start the services, create the virtual machine |
+| Start | Starting | Started | Start Linux for the first time |
+| Gate | Gate | Gate | Check that everything works |
+
+While this Mac is checked and while the services start, the first word stays, because nothing is downloaded and no disk is prepared then.
 
 **Show all steps** opens the list with every explanation, time and size, and **Hide all steps** closes it. A failure shows the list at once, with the message at its step.
 

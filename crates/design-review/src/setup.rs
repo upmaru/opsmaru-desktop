@@ -207,6 +207,8 @@ fn end(scene: Scene) -> Option<Standing> {
 fn answer(scene: Scene) -> Answer {
     match scene {
         Scene::Existing => Answer::Review(Plan {
+            // The longest name that a person is likely to have here.
+            folder: "/Users/a.sample.name.that.is.as.long.as.they.get/.tama/incus-mac".into(),
             existing: true,
             download: None,
             skipped: Stage::ALL[1..4].to_vec(),
@@ -230,6 +232,7 @@ fn started(scene: Scene) -> Started {
     match scene {
         Scene::Changed => Started::Changed(Answer::Review(Plan {
             download: None,
+            skipped: vec![Stage::Download],
             ..plan()
         })),
         Scene::Refused => Started::Refused(message(

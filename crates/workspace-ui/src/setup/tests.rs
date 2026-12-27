@@ -285,13 +285,22 @@ impl<'a> App<'a> {
 
     /// The five marks, each with its state.
     fn marks(&mut self) -> Vec<String> {
+        const WORDS: [&str; 5] = ["Download", "Check", "Disk", "Start", "Gate"];
+        let states = [DONE, GOING, LATER, BROKEN];
         let groups = self.all("Group");
-        let found = words::MARKS.into_iter().map(|(name, _)| {
-            let start = format!("{name}, ");
-            let mut states = groups.iter().filter_map(|mark| mark.strip_prefix(&start));
-            states.next().unwrap_or_else(|| panic!("{name}")).to_owned()
+        let marks = groups.iter().filter(|label| {
+            let end = label.rsplit_once(", ").map(|(_, state)| state);
+            end.is_some_and(|state| states.contains(&state))
         });
-        found.collect()
+        let found = WORDS.map(|word| {
+            let mut marks = marks.clone().filter(|mark| {
+                mark.starts_with(word) || word == "Disk" && mark.starts_with("Preparing disk")
+            });
+            let mark = marks.next().unwrap_or_else(|| panic!("{word}: {groups:?}"));
+            assert_eq!(marks.next(), None);
+            mark.clone()
+        });
+        found.to_vec()
     }
 
     fn setup(&mut self) -> Entity<Setup> {
@@ -1097,6 +1106,17 @@ fn keys_scroll_a_page_that_does_not_fit(cx: &mut TestAppContext) {
     assert_eq!(offset(&mut app), px(0.));
 }
 
+/// What each mark says once its steps are done, meanwhile, and before.
+const FINISHED: [&str; 5] = ["Downloaded", "Checked", "Disk ready", "Started", "Gate"];
+const MEANWHILE: [&str; 5] = [
+    "Downloading",
+    "Checking",
+    "Preparing disk",
+    "Starting",
+    "Gate",
+];
+const BEFORE: [&str; 5] = ["Download", "Check", "Disk", "Start", "Gate"];
+
 const DONE: &str = "done";
 const GOING: &str = "under way";
 const LATER: &str = "not started";
@@ -1107,18 +1127,31 @@ const GROUPS: [usize; 8] = [0, 0, 1, 2, 2, 2, 3, 4];
 
 #[gpui_kit::test]
 fn the_marks_follow_the_steps(cx: &mut TestAppContext) {
-    let expect = |at: usize, state: &'static str| -> Vec<&str> {
-        let mark = |index: usize| match index.cmp(&at) {
-            std::cmp::Ordering::Less => DONE,
-            std::cmp::Ordering::Equal => state,
-            std::cmp::Ordering::Greater => LATER,
+    let expect = |at: usize, state: &'static str| -> Vec<String> {
+        let mark = |index: usize| {
+            let state = match index.cmp(&at) {
+                std::cmp::Ordering::Less => DONE,
+                std::cmp::Ordering::Equal => state,
+                std::cmp::Ordering::Greater => LATER,
+            };
+            let words = match state {
+                DONE => FINISHED,
+                GOING => MEANWHILE,
+                _ => BEFORE,
+            };
+            format!("{}, {state}", words[index])
         };
         (0..5).map(mark).collect()
     };
     let mut app = App::open(cx, with(run("a", Stage::Checks, 60)));
     for (stage, group) in Stage::ALL.into_iter().zip(GROUPS) {
         app.change(with(run("a", stage, 60)));
-        assert_eq!(app.marks(), expect(group, GOING), "{stage:?}");
+        let mut going = expect(group, GOING);
+        // These do not do what the word for their group says.
+        if matches!(stage, Stage::Checks | Stage::Services) {
+            going[group] = format!("{}, {GOING}", BEFORE[group]);
+        }
+        assert_eq!(app.marks(), going, "{stage:?}");
 
         app.change(with(failed("a", stage)));
         assert_eq!(app.marks(), expect(group, BROKEN), "{stage:?} failed");
@@ -1141,7 +1174,7 @@ fn the_marks_follow_the_steps(cx: &mut TestAppContext) {
     let mut ready = run("a", Stage::Readiness, 60);
     ready.progress = Progress::Ready;
     app.change(with(ready));
-    assert_eq!(app.marks(), [DONE; 5]);
+    assert_eq!(app.marks(), expect(5, DONE));
 }
 
 /// A screen reader hears a new step once, and no numbers.
@@ -1232,6 +1265,29 @@ fn words_and_buttons_stay_in_view(cx: &mut TestAppContext) {
         let place = app.place(id).expect(fact);
         assert!(place.bottom() <= app.place("set-up").unwrap().top());
     }
+    let heights = |app: &mut App| {
+        let height = |place: Option<Bounds<Pixels>>| place.unwrap().size.height;
+        let rows =
+            app.place("fact-Folder").unwrap().bottom() - app.place("fact-Download").unwrap().top();
+        let steps = app.place("step-7").unwrap().bottom() - app.place("step-0").unwrap().top();
+        assert_eq!(rows, steps, "both lists fill their card");
+        (
+            height(app.place("setup-plan")),
+            height(app.place("setup-steps")),
+        )
+    };
+    let (plan_card, steps_card) = heights(&mut app);
+    assert_eq!(plan_card, steps_card);
+    // A long folder wraps, and the steps spread to the same height.
+    app.click("set-up");
+    app.started(Started::Changed(Answer::Review(Plan {
+        folder: format!("/Users/{}/.tama/incus-mac", "sample".repeat(9)),
+        ..plan()
+    })));
+    check(&mut app, "set-up", "step-7", [false, true, false, false]);
+    let (longer, steps_card) = heights(&mut app);
+    assert!(longer > plan_card);
+    assert_eq!(longer, steps_card);
     app.change(with(run("a", Stage::FirstBoot, 60)));
     check(&mut app, "every-step", "setup-left", [true; 4]);
     app.change(with(failed("a", Stage::FirstBoot)));
@@ -1329,10 +1385,15 @@ fn a_recorded_setup_moves_on_and_never_back(cx: &mut TestAppContext) {
                 bar = done;
             }
             let marks = app.marks();
-            let done = marks.iter().take_while(|mark| *mark == DONE).count();
+            let done = marks.iter().take_while(|mark| mark.ends_with(DONE)).count();
             assert!(done >= finished, "{marks:?}");
             finished = done;
-            assert!(marks.iter().skip(done + 1).all(|mark| mark == LATER));
+            assert!(
+                marks
+                    .iter()
+                    .skip(done + 1)
+                    .all(|mark| mark.ends_with(LATER))
+            );
         }
         assert_eq!(app.heading().as_deref(), Some(end));
         assert_eq!(!app.all("ListItem").is_empty(), steps_shown, "{end}");
