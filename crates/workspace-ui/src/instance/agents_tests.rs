@@ -439,18 +439,23 @@ fn escape_among_the_agents_clears_and_then_goes_back(cx: &mut TestAppContext) {
 fn tab_reaches_the_agents_between_the_button_and_the_processes(cx: &mut TestAppContext) {
     let mut page = Fixture::agents(cx, several());
     assert!(page.on_back(), "opening focuses the button");
+    // Past Find in the bar.
+    page.tab(true);
     page.tab(true);
     assert!(page.on_agents());
     page.tab(true);
     assert!(page.on_processes());
     page.tab(false);
     assert!(page.on_agents());
+    page.tab(false);
     page.tab(false);
     assert!(page.on_back());
     // Without agents it is as before.
     page.read(vec![process(1, 0, "init", &["init"])]);
     page.tab(true);
+    page.tab(true);
     assert!(page.on_processes());
+    page.tab(false);
     page.tab(false);
     assert!(page.on_back());
 }

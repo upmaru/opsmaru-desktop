@@ -36,6 +36,7 @@ pub(super) fn in_sidebar(label: &str) -> bool {
         "Now",
         "Map",
         "History",
+        "Find",
         "default",
         "other",
         "macus-containers",

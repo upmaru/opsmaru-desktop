@@ -75,7 +75,7 @@ fn a_page_keeps_the_focus_when_a_control_goes(cx: &mut TestAppContext) {
     assert_eq!(app.focused(), "Requests");
     app.click("sample-more");
     // Tab goes from the bar into the page.
-    app.keys("tab");
+    app.keys("tab tab");
     assert_eq!(app.focused(), "Requests");
     app.keys("tab");
     assert_eq!(app.focused(), "Extra");
@@ -187,7 +187,7 @@ fn a_page_may_reach_behind_the_bar(cx: &mut TestAppContext) {
     app.click("sample-more");
     assert_eq!(app.place(), Place::Map);
     assert!(page.read_with(app.w, |page, _| page.shows_extra));
-    app.keys("tab");
+    app.keys("tab tab");
     assert_eq!(app.focused(), "Requests");
 }
 
@@ -238,7 +238,7 @@ fn what_lies_over_a_page_has_the_words_and_the_keys(cx: &mut TestAppContext) {
 fn the_sample_is_not_in_the_app(cx: &mut TestAppContext) {
     let mut app = Mac::new(cx, &LIST);
     let shown = app.tree();
-    assert!(!shown.contains("Find") && !shown.contains("Sample"));
+    assert!(!shown.contains("Sample"));
     let pages = app.view.read_with(app.w, |view, _| view.pages());
     assert_eq!(
         pages,

@@ -344,7 +344,7 @@ mod tests {
                         );
                     }
                 }
-                // Nothing draws a border there.
+                // Only the round shape of Find has a border there.
                 let header = gpui_kit::Bounds {
                     origin: gpui_kit::point(px(theme::SIDEBAR), px(0.)),
                     size: gpui_kit::size(
@@ -353,7 +353,7 @@ mod tests {
                     ),
                 }
                 .scale(w.scale_factor());
-                let borders = quads.iter().filter(|q| {
+                let mut borders = quads.iter().filter(|q| {
                     let b = q.border_widths;
                     [b.top, b.right, b.bottom, b.left]
                         .iter()
@@ -361,7 +361,7 @@ mod tests {
                         && q.border_color.a > 0.
                         && q.bounds.intersects(&header)
                 });
-                assert_eq!(borders.count(), 0);
+                assert!(borders.all(|q| q.corner_radii.top_left.as_f32() > 0.));
             });
         }
     }

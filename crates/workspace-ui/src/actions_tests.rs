@@ -448,7 +448,7 @@ fn tab_reaches_the_actions_after_the_way_back(cx: &mut TestAppContext) {
         visit.report(Report::Reading(reading(3)), NOW);
     });
     page.focus(back);
-    page.keys("tab");
+    page.keys("tab tab");
     assert!(page.focused(first));
     page.keys("tab");
     assert!(page.focused(second));

@@ -627,7 +627,7 @@ fn tab_goes_through_the_form_in_order(cx: &mut TestAppContext) {
     assert!(page.focused(|b| b.form.as_ref().unwrap().cancel.clone()));
     page.keys("tab");
     assert!(page.focused(|b| b.form.as_ref().unwrap().send.clone()));
-    page.keys("shift-tab shift-tab shift-tab shift-tab shift-tab");
+    page.keys("shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab");
     assert!(page.focused(|b| b.form.as_ref().unwrap().back.clone()));
     // Up and Down change the page from the list, and not from here.
     page.keys("down up down");

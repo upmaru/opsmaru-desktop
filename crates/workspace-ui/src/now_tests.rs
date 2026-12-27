@@ -110,7 +110,7 @@ fn connecting_to_workloads_asks_once_by_pointer_and_by_keyboard(cx: &mut TestApp
     let shown = app.only(InstanceState::Failed(ConnectFailure::Refused));
     assert!(announced(&shown).contains("Macus is ready"));
     app.focus_sidebar();
-    app.keys("tab tab");
+    app.keys("tab tab tab");
     assert_eq!(app.focused(), "Connect to workloads");
     app.keys("enter");
     assert_eq!(app.connects.get(), 2);
@@ -216,8 +216,8 @@ fn without_instances_and_agents_it_offers_the_first_steps(cx: &mut TestAppContex
 fn the_lists_open_instances_and_agents_by_keyboard(cx: &mut TestAppContext) {
     let mut app = App::with(cx, &SOME, &[Agent::ClaudeCode, Agent::Codex]);
     app.focus_sidebar();
-    // Past the button in the bar.
-    app.keys("tab tab");
+    // Past the buttons in the bar.
+    app.keys("tab tab tab");
     assert_eq!(app.focused(), "db, default, Running");
     app.keys("down down down");
     assert_eq!(app.focused(), "shop, other, Running");
@@ -230,7 +230,7 @@ fn the_lists_open_instances_and_agents_by_keyboard(cx: &mut TestAppContext) {
     assert_eq!(heading(&shown), "web");
     app.click("go-now");
     app.focus_sidebar();
-    app.keys("tab tab tab down");
+    app.keys("tab tab tab tab down");
     assert!(app.focused().starts_with("Codex, Can make changes."));
     let shown = app.keys("enter");
     assert!(labels(&shown, "Heading").contains(&"Connect an agent".into()));
@@ -254,7 +254,7 @@ fn the_page_scrolls_to_the_list_in_use(cx: &mut TestAppContext) {
     let mut app = App::with(cx, &rows, &[Agent::ClaudeCode, Agent::Codex]);
     app.w.simulate_resize(size(px(800.), px(540.)));
     app.focus_sidebar();
-    app.keys("tab tab");
+    app.keys("tab tab tab");
     let first = app.area("row-default/i-00");
     app.keys("down");
     assert_eq!(app.area("row-default/i-00"), first, "Nothing had to move");
@@ -282,7 +282,7 @@ fn the_page_scrolls_to_the_list_in_use(cx: &mut TestAppContext) {
 fn the_cursor_stays_on_its_instance(cx: &mut TestAppContext) {
     let mut app = App::new(cx, &SOME);
     app.focus_sidebar();
-    app.keys("tab tab down");
+    app.keys("tab tab tab down");
     assert_eq!(app.focused(), "web, default, Running");
     app.roster.upsert(vec![instance("default", "aaa")]);
     app.show();

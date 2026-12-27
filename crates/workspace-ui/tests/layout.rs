@@ -231,7 +231,13 @@ fn pixels(
             ("at the bottom edge", marks(start, end, px(50.), px(54.))),
             (
                 "beside the title",
-                marks(title.right() + px(1.), end, px(0.), title.bottom()),
+                // The shape of Find and its shadow follow.
+                marks(
+                    title.right() + px(1.),
+                    title.right() + px(3.),
+                    px(0.),
+                    title.bottom(),
+                ),
             ),
         ] {
             assert_eq!(count, 0, "{at}: {count} marked pixels {what}");

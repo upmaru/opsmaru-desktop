@@ -59,6 +59,7 @@ fn open_instance(rig: &mut Rig) {
     rig.key("enter");
     rig.receive(opened);
     rig.key("tab");
+    rig.key("tab");
     rig.key("down");
     rig.key("down");
 }
