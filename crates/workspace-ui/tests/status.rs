@@ -139,7 +139,7 @@ const STATES: [State; 12] = [
         "Upgrading",
         "Ready",
         "Macus is ready",
-        "Incus is closed to clients, for example during an upgrade.",
+        "Incus is closed to clients, for example during an upgrade. Not everything works right now. Upgrade · verifying · Instance access closed · Resources unavailable.",
         OK,
         DONE,
     ),
