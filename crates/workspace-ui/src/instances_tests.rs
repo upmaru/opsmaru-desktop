@@ -146,7 +146,7 @@ fn every_state_of_the_list_has_its_words(cx: &mut TestAppContext) {
                 // Nothing here starts, stops, creates or deletes.
                 let mut buttons = labels(&tree, "Button");
                 buttons.retain(|b| !["Now", "History", "default"].contains(&b.as_str()));
-                buttons.retain(|b| !b.starts_with("This Mac"));
+                buttons.retain(|b| !b.starts_with(crate::sidebar::this_mac()));
                 assert_eq!(buttons, [""; 0], "{at}");
                 #[cfg(debug_assertions)]
                 {

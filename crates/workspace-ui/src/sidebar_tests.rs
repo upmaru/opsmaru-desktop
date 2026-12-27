@@ -392,7 +392,8 @@ fn this_mac_opens_settings(cx: &mut TestAppContext) {
         let mut other = VisualTestContext::from_window(windows[0], app.w);
         other.simulate_accessibility_activation();
         let shown = tree(&mut other);
-        assert!(shown.contains(this_mac()), "{way}");
+        // The tab has this name everywhere.
+        assert_eq!(labels(&shown, "TabPanel"), ["This Mac"], "{way}");
         assert!(shown.contains("Host A"), "{way}");
         other.update(|w, _| w.remove_window());
         other.run_until_parked();
