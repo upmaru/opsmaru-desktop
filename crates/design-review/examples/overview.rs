@@ -381,6 +381,100 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
+/// The details beside the tiles in each state, and beside the list.
+fn panel_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use observation::{Action, Actions, Ask, AskState, Run};
+    use sample::{Scenario, Scene};
+    let rows = sample::instance_rows();
+    let find = |name: &str| {
+        let found = |row: &observation::Instance| row.project == "default" && row.name == name;
+        rows.iter().position(found).unwrap()
+    };
+    let web = find("sample-web");
+    let (vm, build) = (find("sample-vm"), find("sample-build"));
+    let update = |opened| Update {
+        opened,
+        ..sample::sample(Scenario::Healthy)
+    };
+    for (width, height) in SIZES {
+        // Selected by keyboard, with this reading.
+        let open = |row: usize, scene| {
+            let mut stage = Stage::open(text.clone(), (width, height), update(None), None);
+            stage.press("");
+            stage.instance(&rows, row);
+            let mut update = update(Some(sample::opened(scene, &rows[row].key())));
+            if scene == Scene::Gone {
+                let list = update.instances.as_mut().unwrap();
+                let left = list.rows.iter().filter(|r| r.key() != rows[row].key());
+                list.rows = left.cloned().collect();
+            }
+            stage.receive(update);
+            stage.press("");
+            stage
+        };
+        let save = |stage: &mut Stage, name: &str| {
+            stage.press("");
+            stage.save(out, &format!("Panel-{name}-{width}"));
+        };
+        for (name, row, scene) in [
+            ("waiting", web, Scene::Waiting),
+            ("container", web, Scene::Live),
+            ("machine", vm, Scene::Agents),
+            ("stopped", build, Scene::NotRunning),
+            ("not-current", web, Scene::Interrupted),
+            ("silent", vm, Scene::AgentSilent),
+            ("gone", web, Scene::Gone),
+        ] {
+            save(&mut open(row, scene), name);
+        }
+
+        let mut stage = open(web, Scene::Live);
+        let mut lost = update(Some(sample::opened(Scene::Interrupted, &rows[web].key())));
+        let list = lost.instances.as_mut().unwrap();
+        list.state = InstanceState::NotCurrent(observation::Outdated::Interrupted);
+        stage.receive(lost);
+        save(&mut stage, "list-not-current");
+
+        let subject = || actions::subject(&rows[web]).ok().unwrap();
+        let run = |outcome| Actions {
+            ask: None,
+            run: Some(Run {
+                key: rows[web].key(),
+                action: Action::Stop,
+                subject: subject(),
+                left: false,
+                elsewhere: false,
+                outcome,
+            }),
+        };
+        // Past the terminal, the page and Restart to Stop.
+        let mut stage = open(web, Scene::Live);
+        stage.press("tab tab tab tab enter");
+        stage.act(Actions {
+            ask: Some(Ask {
+                id: 1,
+                key: rows[web].key(),
+                action: Action::Stop,
+                state: AskState::Ready(subject()),
+                subject: None,
+            }),
+            run: None,
+        });
+        save(&mut stage, "confirmation");
+        let mut stage = open(web, Scene::Live);
+        stage.act(run(None));
+        save(&mut stage, "under-way");
+        for name in ["Failed", "OutOfTime"] {
+            stage.act(run(Some(actions::result(name))));
+            save(&mut stage, name);
+        }
+
+        let mut stage = open(web, Scene::Live);
+        stage.press("shift-tab enter");
+        save(&mut stage, "beside-list");
+    }
+}
+
 /// The buttons and reasons, each confirmation, an action under way and each
 /// result.
 fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
@@ -538,8 +632,10 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // On the page with the list.
         let mut stage = open(web);
         stage.act(run(web, Action::Stop, None));
+        // The second one closes the details, which would say it.
         stage.press("escape");
         stage.receive(update(None));
+        stage.press("escape");
         save(&mut stage, "list-under-way");
         let failed = actions::result("Failed");
         stage.act(run(web, Action::Stop, Some(failed)));
@@ -922,7 +1018,7 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or a
+    // `Omacus`, `Panel`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or a
     // scenario of Macus.
     // Everything without a name.
     let only = std::env::args().nth(2);
@@ -930,6 +1026,9 @@ fn main() {
     let text = gpui_kit::platform::current_platform(true).text_system();
     if wanted("Omacus") {
         now(&out, &text);
+    }
+    if wanted("Panel") {
+        panel_frames(&out, &text);
     }
     if wanted("Instance") {
         instances(&out, &text);
