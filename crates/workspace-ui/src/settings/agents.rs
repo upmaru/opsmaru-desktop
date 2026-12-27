@@ -39,9 +39,17 @@ impl Settings {
                 }
                 Known::Reading | Known::Not(_) => row.note("Access not known."),
             };
+            // Without access there is nothing to manage. Both open the page
+            // that has every choice for this agent.
+            let none = matches!(&known, Known::Grants(grants)
+                if matches!(grants.standing(agent, now), Standing::NoAccess | Standing::Ended));
+            let (label, verb) = match none {
+                true => ("Connect…", "Connect"),
+                false => ("Manage…", "Manage"),
+            };
             let focus = &self.manage[i];
-            let manage = Action::new(BUTTONS[i], "Manage…", focus)
-                .name(format!("Manage {}", agent_name(agent)))
+            let manage = Action::new(BUTTONS[i], label, focus)
+                .name(format!("{verb} {}", agent_name(agent)))
                 .on_press(cx.listener(move |this, _, window, cx| {
                     in_main(&this.workspace, window, cx, move |view, window, cx| {
                         view.manage_agent(agent, window, cx)
@@ -60,10 +68,10 @@ impl Settings {
             .side(self.button(connect, &self.connect_agent));
         let note = match known {
             Known::Reading => {
-                "Macus has not said yet which agents have access. Manage… asks it, in the main window."
+                "Macus has not said yet which agents have access. Manage… asks now, in the main window."
             }
             Known::Grants(_) => {
-                "This is what Macus said last. Manage… asks it again, and changes or removes access, in the main window."
+                "This is the last answer from Macus. Each button checks again. You change or remove access in the main window."
             }
             Known::Not(why) => trouble(why),
         };

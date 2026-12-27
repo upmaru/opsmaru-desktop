@@ -31,7 +31,7 @@ pub(super) fn connected(p: Palette) -> Notice {
         p.current.into(),
         IconName::CircleCheck,
         "Connected to workloads",
-        "Macus trusts this app. You can see your containers and virtual machines on the Instances page.",
+        "Macus trusts this app, so it can show your containers and virtual machines.",
     )
 }
 
@@ -42,7 +42,7 @@ pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
             Tone::neutral(p),
             IconName::Info,
             "Not connected to workloads",
-            "Connect to list your containers and virtual machines here. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, to create one, and to start, stop or restart one when you confirm.",
+            "Connect to see your containers and virtual machines. Macus will trust a certificate made for this app on this Mac. The certificate gives full access to Incus. This app uses it to show instances, to create one, and to start, stop or restart one when you confirm.",
         ),
         InstanceState::Connecting => notice(
             p.live.into(),

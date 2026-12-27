@@ -14,6 +14,8 @@ pub(super) struct Row {
     /// Below the title, and whether it is as strong as the title.
     notes: Vec<(SharedString, bool)>,
     value: Option<SharedString>,
+    /// The value is said, because the side shows it.
+    beside: bool,
     side: Option<AnyElement>,
 }
 
@@ -25,6 +27,7 @@ impl Row {
             icon: None,
             notes: Vec::new(),
             value: None,
+            beside: false,
             side: None,
         }
     }
@@ -49,6 +52,12 @@ impl Row {
     pub(super) fn value(mut self, value: impl Into<SharedString>) -> Self {
         self.value = Some(value.into());
         self
+    }
+
+    /// A value that the control at the right shows.
+    pub(super) fn beside(mut self, value: &'static str) -> Self {
+        self.beside = true;
+        self.value(value)
     }
 
     pub(super) fn side(mut self, side: impl IntoElement) -> Self {
@@ -103,6 +112,7 @@ impl Row {
                     ))
                     .children(
                         self.value
+                            .filter(|_| !self.beside)
                             .map(|value| div().flex_shrink_0().pr(px(6.)).child(value)),
                     ),
             )

@@ -119,11 +119,11 @@ impl Registration {
         match self {
             Self::None => (
                 "No registered services",
-                "No installation has registered services for the default state.",
+                "No copy of Macus has set up its background services in the default folder.",
             ),
             Self::Current => (
                 "Registered by this copy",
-                "This copy registered the services for the default state. This does not show whether the runtime is running.",
+                "This copy set up the background services of Macus. That does not show whether Macus is running.",
             ),
             Self::Homebrew(_) => (
                 "Registered by Homebrew",
@@ -217,11 +217,11 @@ impl Check {
             Some(r) => r.describe(),
             None if self.pending() => (
                 "Checking",
-                "Reading which installation registered services for the default state.",
+                "Looking for the copy of Macus that set up its background services.",
             ),
             None => (
                 "Not checked",
-                "Check which installation registered services for the default state. The check only reads and changes nothing.",
+                "Find out which copy of Macus set up its background services on this Mac. The check only reads and changes nothing.",
             ),
         };
         let executable = registration.as_ref().and_then(Registration::executable);

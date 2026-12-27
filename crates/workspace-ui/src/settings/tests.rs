@@ -542,7 +542,9 @@ fn agents_show_their_access_and_the_main_window_manages_it(cx: &mut TestAppConte
     let mut app = App::new(cx);
     let mut s = app.open(Tab::Agents);
     // Nothing was read yet, and Settings does not ask.
-    assert!(tree(&mut s).contains("Access not known."));
+    let shown = tree(&mut s);
+    assert!(shown.contains("Access not known."));
+    assert!(buttons(&shown).contains(&"Manage Codex".to_owned()));
     click(&mut s, "manage-codex");
     assert!(is_front(app.w));
     let agent = |app: &mut App| {
@@ -555,13 +557,51 @@ fn agents_show_their_access_and_the_main_window_manages_it(cx: &mut TestAppConte
     let shown = tree(&mut s);
     assert!(shown.contains("Can make changes. Access ends 14 January 2027."));
     assert!(shown.contains("No access yet."));
+    // Codex has nothing to manage. Its button opens the same page.
+    let offered = buttons(&shown);
+    for name in ["Manage Claude Code", "Connect Codex"] {
+        assert!(offered.contains(&name.to_owned()), "{offered:?}");
+    }
+    assert!(!offered.contains(&"Manage Codex".to_owned()));
     // With that page open, another button only chooses the other agent.
     click(&mut s, "manage-claude-code");
     assert_eq!(agent(&mut app), Agent::ClaudeCode);
     click(app.w, "ready-done");
     assert_eq!(app.page(), Page::Overview);
+    click(&mut s, "manage-codex");
+    assert_eq!(agent(&mut app), Agent::Codex);
+    click(app.w, "ready-done");
     click(&mut s, "connect-agent");
     assert_eq!(agent(&mut app), Agent::ClaudeCode);
+}
+
+#[gpui_kit::test]
+fn this_mac_says_the_state_once_and_keeps_what_was_last_known(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let mut s = app.open(Tab::ThisMac);
+    app.receive(live("Host A"), InstanceState::Current);
+    let shown = tree(&mut s);
+    for fact in [
+        "\"State: Ready. ",
+        "\"Service health: Ready\"",
+        "\"Information: Up to date\"",
+        "\"What this app may see: Status and access history\"",
+    ] {
+        assert_eq!(shown.matches(fact).count(), 1, "{fact}: {shown}");
+    }
+    assert!(!shown.contains("Macus is ready"));
+    let mut lost = live("Host A");
+    let generation = lost.begin();
+    assert!(lost.apply(&generation, Event::Offline));
+    app.receive(lost, InstanceState::Current);
+    let shown = tree(&mut s);
+    for fact in [
+        "Last known health: Ready",
+        "Information: Out of date",
+        "Host A",
+    ] {
+        assert!(shown.contains(fact), "{fact}: {shown}");
+    }
 }
 
 #[gpui_kit::test]

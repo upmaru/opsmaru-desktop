@@ -8,12 +8,14 @@ use crate::{
     parts::{Notice, StateLabel},
     status::State,
 };
-use observation::{Connection, InstanceState};
+use observation::{Connection, Freshness, InstanceState};
 
 /// What the page shows, read once for each drawing.
 pub(super) struct Facts {
     /// The state in words, for the live region.
     pub(super) state: String,
+    /// Whether the facts are current.
+    information: &'static str,
     status: Status,
     /// None if the app cannot have access at all.
     workloads: Option<Workloads>,
@@ -33,11 +35,21 @@ struct Workloads {
 impl Facts {
     pub(super) fn new(workspace: &Workspace, p: Palette, cx: &App) -> Self {
         let status = Status::new(&workspace.observation, p);
+        let information = match workspace.observation.freshness() {
+            Freshness::Current => "Up to date",
+            Freshness::Stale => "Out of date",
+            Freshness::Unavailable => "Not known",
+        };
+        let state = format!(
+            "{}. {}: {}. Information: {information}. {} {}",
+            status.connection, status.health_label, status.health, status.message, workspace.detail
+        );
         let workloads = workspace
             .offers_instances
             .then(|| Workloads::new(workspace, p, cx));
         Self {
-            state: workspace.announcement(&status),
+            state: state.trim().to_owned(),
+            information,
             status,
             workloads,
             check: workspace.check.facts(),
@@ -112,7 +124,9 @@ impl Settings {
         let workspace = entity.read(cx);
         let status = facts.status;
         let state = State::of(&workspace.observation);
-        let now = Row::new("state", state.heading()).note(workspace.explanation(&status));
+        let now = Row::new("state", "State")
+            .beside(state.word())
+            .note(workspace.explanation(&status));
         let now = match workspace.detail.is_empty() {
             true => now,
             false => now.strong(workspace.detail.clone()),
@@ -133,7 +147,7 @@ impl Settings {
                 now.side(div().pr(px(6.)).child(StateLabel::from(state))),
                 Row::new("health", status.health_label).value(status.health),
                 Row::new("connection", "Connection").value(status.connection),
-                Row::new("freshness", "Freshness").value(status.freshness),
+                Row::new("information", "Information").value(facts.information),
             ],
             p,
         );
@@ -143,7 +157,7 @@ impl Settings {
                 Row::new("installation", "Installation")
                     .note(workspace.observation.installation().to_owned()),
                 Row::new("target", "Target").note(status.target),
-                Row::new("scope", "Last verified scope").value(workspace.scope()),
+                Row::new("scope", "What this app may see").value(workspace.scope()),
             ],
             p,
         );

@@ -58,7 +58,7 @@ pub(super) struct Status {
     pub(super) connection: &'static str,
     pub(super) message: &'static str,
     pub(super) health: &'static str,
-    pub(super) freshness: &'static str,
+    freshness: &'static str,
     pub(super) tone: Tone,
     pub(super) icon: IconName,
 }
