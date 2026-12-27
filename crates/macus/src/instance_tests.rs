@@ -462,7 +462,7 @@ async fn an_instance_is_watched_only_while_it_shows() {
 
         // The page of the window ends nothing. The host says when the owner
         // leaves the instance.
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         client.window(true, Page::Instances);
         ws.silent().await;
 
@@ -628,7 +628,7 @@ async fn the_reading_goes_on_from_the_details_to_the_page() {
         assert_eq!(pids(&opened(&updates, LIVE).await), [1, 210, 211]);
         client.open(c1());
         ws.silent().await;
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         client.window(true, Page::History);
         assert_eq!(ws.frame().await[2], "access");
         let update = until(&updates, |u| u.opened.is_some()).await;

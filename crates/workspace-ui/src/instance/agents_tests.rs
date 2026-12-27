@@ -316,7 +316,7 @@ fn a_long_folder_stays_in_its_column(cx: &mut TestAppContext) {
     let long = format!("/srv/{}/project", "example-folder".repeat(20));
     let processes = vec![agent(1, 0, "claude", Some(&long))];
     let mut page = Fixture::agents(cx, processes);
-    for (width, height) in [(960., 640.), (800., 540.)] {
+    for (width, height) in [(1280., 820.), (800., 540.)] {
         page.w.simulate_resize(size(px(width), px(height)));
         let shown = tree(page.w);
         assert_eq!(cells(&mut page, 0)[1], long);
@@ -816,7 +816,7 @@ fn each_state_says_only_what_is_known(cx: &mut TestAppContext) {
             let shown = page.read(several());
             assert_eq!(title(&shown).unwrap(), "Agents");
             assert_eq!(note(&shown), CURRENT);
-            assert_eq!(buttons(&shown), ["Back to Instances"]);
+            assert_eq!(buttons(&shown), ["Back to default"]);
             let [section, tree_] = ["agents-section", "processes"].map(|part| page.area(part));
             assert!(section.bottom() <= tree_.top());
             let notice = page.area("instances-title");

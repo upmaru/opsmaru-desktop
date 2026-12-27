@@ -23,7 +23,6 @@ struct Pages {
     view: WeakEntity<Workspace>,
     list: Vec<(Page, FocusHandle)>,
     open: Page,
-    titled: bool,
     folded: bool,
 }
 
@@ -45,11 +44,10 @@ impl SidebarItem for Pages {
             let page = *page;
             let label = super::label(page);
             let icon = match page {
-                Page::Overview => IconName::LayoutDashboard,
                 Page::Instances => IconName::Boxes,
-                Page::Connection => IconName::Globe,
                 Page::History => IconName::RotateCcwClock,
                 Page::Now => IconName::Activity,
+                Page::Map => icons::MAP,
             };
             let view = self.view.clone();
             let selected = self.open == page;
@@ -103,17 +101,6 @@ impl SidebarItem for Pages {
             .flex_col()
             .gap_1()
             .when(folded, |list| list.items_center().gap_0())
-            .when(self.titled, |list| {
-                list.child(
-                    div()
-                        .px_3()
-                        .pb_1()
-                        .text_size(px(theme::SMALL))
-                        .text_color(rgb(sidebar.label))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Workspace"),
-                )
-            })
             .children(pages)
     }
 }
@@ -146,46 +133,31 @@ struct Device {
 }
 
 impl Workspace {
-    fn device(&self, status: &panel::Status, p: Palette) -> Device {
-        if self.observation.product() == Product::Omacus {
-            let situation = omacus::Situation::of(&self.observation);
-            let (tone, state_icon) = situation.look(p);
-            let (name, state) = ("This computer", situation.word());
-            return Device {
-                name,
-                icon: IconName::Monitor,
-                state,
-                label: format!("{name}, {state}"),
-                tone,
-                state_icon,
-            };
-        }
-        let (name, icon) = if cfg!(target_os = "macos") {
-            ("This Mac", IconName::Laptop)
-        } else {
-            ("This device", IconName::Monitor)
-        };
+    fn device(&self, p: Palette) -> Device {
+        let situation = omacus::Situation::of(&self.observation);
+        let (tone, state_icon) = situation.look(p);
+        let (name, state) = ("This computer", situation.word());
         Device {
             name,
-            icon,
-            state: status.connection,
-            label: format!("{name} · {}", status.connection),
-            tone: status.tone,
-            state_icon: status.icon,
+            icon: IconName::Monitor,
+            state,
+            label: format!("{name}, {state}"),
+            tone,
+            state_icon,
         }
     }
 
+    /// The sidebar of Omacus. `sidebar.rs` has the one of Macus.
     pub(super) fn navigation(
         &self,
-        status: &panel::Status,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = palette(cx);
         let sidebar = theme::sidebar(cx);
         let product = self.observation.product();
-        let device = self.device(status, p);
-        let folded = product == Product::Omacus && window.viewport_size().width < px(FOLD);
+        let device = self.device(p);
+        let folded = window.viewport_size().width < px(FOLD);
         let pages = Pages {
             view: cx.weak_entity(),
             list: self
@@ -194,8 +166,6 @@ impl Workspace {
                 .map(|page| (page, self.focus(page).clone()))
                 .collect(),
             open: self.page,
-            // It would only name Now.
-            titled: product == Product::Macus,
             folded,
         };
         // Only the icon takes the status color. The label has to stay ink on

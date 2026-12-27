@@ -1,4 +1,4 @@
-//! Lays out Access history with the platform's real text system and the
+//! Lays out History with the platform's real text system and the
 //! bundled record font, as the launcher does, and measures the Time column.
 //! The default test platform does not shape text, and macOS creates the real
 //! text system only on the main thread, so this test has its own `main`.
@@ -98,7 +98,7 @@ fn tree(w: &mut VisualTestContext) -> String {
     })
 }
 
-/// Opens Access history in a desktop window with the given rows.
+/// Opens History in a desktop window with the given rows.
 fn open(
     text: Arc<dyn PlatformTextSystem>,
     width: f32,
@@ -120,13 +120,14 @@ fn open(
             view
         });
         workspace = Some(view.clone());
-        Desktop::new(view, WindowLayout::Sidebar, w, cx)
+        let desktop = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, w, cx));
+        gpui_kit::base::Root::new(desktop, w, cx)
     });
     w.simulate_accessibility_activation();
     w.simulate_scale_factor_change(scale);
     w.simulate_resize(size(px(width), px(height)));
     tree(w);
-    let tab = w.debug_bounds("Access history").expect("history tab");
+    let tab = w.debug_bounds("go-history").expect("history");
     w.simulate_click(tab.center(), Default::default());
     tree(w);
     let view = workspace.unwrap();
@@ -135,6 +136,7 @@ fn open(
             Update {
                 observation: observe(),
                 detail: String::new(),
+                restricted: false,
                 access: Some(Access {
                     source: AccessSource::Saved,
                     rows: rows(),

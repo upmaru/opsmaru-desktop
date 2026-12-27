@@ -163,9 +163,15 @@ impl<V: Render> Render for Desktop<V> {
             .text_color(rgb(p.text));
         match self.layout {
             // The bar has no fill, so the page's header shows through it.
-            WindowLayout::Sidebar => desktop
-                .child(content)
-                .child(div().absolute().top_0().left_0().right_0().child(bar)),
+            WindowLayout::Sidebar => {
+                let bar = div().absolute().top_0().left_0().right_0().child(bar);
+                match offered {
+                    true => desktop.child(content).child(bar),
+                    // Pages with controls of their own up there take a press
+                    // first. The bar moves the window with what they leave.
+                    false => desktop.child(bar).child(content),
+                }
+            }
             WindowLayout::Toolbar => desktop
                 .child(div().flex_shrink_0().bg(rgb(p.sidebar)).child(bar))
                 .child(content),
@@ -326,10 +332,10 @@ mod tests {
                 };
                 let tint = theme::sidebar(cx).fill;
                 assert!(tint.a < 1.);
-                // The header has the page's color and nothing of its own.
+                // Beside the entries of the sidebar. The header has the page's color and nothing of its own.
                 let bottom = w.viewport_size().height / px(1.) - 1.;
                 for y in [1., 26., theme::HEADER - 1., theme::HEADER + 1., bottom] {
-                    assert_eq!(fills(150., y), vec![gpui_kit::Hsla::from(tint)], "{y}");
+                    assert_eq!(fills(4., y), vec![gpui_kit::Hsla::from(tint)], "{y}");
                     for x in [1., 200.] {
                         assert_eq!(
                             fills(theme::SIDEBAR + x, y),
@@ -370,30 +376,69 @@ mod tests {
                 let mut workspace =
                     Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
                 workspace.bind(w, cx, |_, _| {});
+                workspace.offer_instances(|| {}, |_| {}, cx);
                 workspace
             });
             Desktop::new(content, WindowLayout::Sidebar, w, cx)
         });
         window.simulate_accessibility_activation();
-        // Short enough that the Connection page scrolls.
+        // Short enough that Now scrolls.
         window.simulate_resize(gpui_kit::size(px(800.), px(320.)));
-        window.simulate_keystrokes("down");
-        tree(window);
-        window.simulate_keystrokes("end");
+        scroll_now(&desktop, window);
         tree(window);
         let content = window.update(|_, cx| desktop.read(cx).content.clone());
         let offset = window.update(|_, cx| content.read(cx).scroll.offset());
-        assert!(offset.y < px(0.), "the Connection page must scroll");
+        assert!(offset.y < px(0.), "Now must scroll");
         for choice in [Choice::Dark, Choice::Light, Choice::System] {
             window.update(|w, cx| desktop.update(cx, |view, cx| view.choose(choice, w, cx)));
             tree(window);
             window.update(|w, cx| {
                 let view = content.read(cx);
-                assert_eq!(view.page, Page::Connection);
-                assert!(view.focus(Page::Connection).is_focused(w));
+                assert_eq!(view.page, Page::Now);
+                assert!(view.focus(Page::Now).is_focused(w));
                 assert_eq!(view.scroll.offset(), offset);
             });
         }
+    }
+
+    /// Fill Now with instances and scroll to the last one.
+    fn scroll_now(
+        desktop: &Entity<Desktop<crate::Workspace>>,
+        window: &mut gpui_kit::VisualTestContext,
+    ) {
+        use observation::*;
+        let snapshot = Snapshot {
+            principal: "owner".into(),
+            target: "Host A".into(),
+            protocol: PROTOCOL,
+            health: Health::Ready,
+            access_history: true,
+        };
+        let rows = (0..20).map(|n| Instance {
+            project: "default".into(),
+            name: format!("sample-{n:02}"),
+            kind: "container".into(),
+            status: "Running".into(),
+            image: None,
+        });
+        let update = Update {
+            observation: crate::tests::observe(Event::Authenticated(snapshot)),
+            detail: String::new(),
+            restricted: false,
+            access: None,
+            instances: Some(Instances {
+                state: InstanceState::Current,
+                rows: rows.map(std::sync::Arc::new).collect(),
+                more: false,
+                making: None,
+            }),
+            opened: None,
+        };
+        let content = window.update(|_, cx| desktop.read(cx).content.clone());
+        content.update(window, |view, cx| view.receive(update, cx));
+        crate::tests::tree(window);
+        window.simulate_keystrokes("pagedown");
+        crate::tests::tree(window);
     }
 
     /// Invented themes, one for each mode.
@@ -435,15 +480,14 @@ mod tests {
                 let mut workspace =
                     Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
                 workspace.bind(w, cx, move |_, _| record.set(record.get() + 1));
+                workspace.offer_instances(|| {}, |_| {}, cx);
                 workspace
             });
             Desktop::new(content, WindowLayout::Sidebar, w, cx)
         });
         window.simulate_accessibility_activation();
         window.simulate_resize(gpui_kit::size(px(800.), px(320.)));
-        window.simulate_keystrokes("down");
-        tree(window);
-        window.simulate_keystrokes("end");
+        scroll_now(&desktop, window);
         // Every announcement is a node. The part before them counts frames.
         let nodes = |window: &mut _| {
             let tree = tree(window);
@@ -453,7 +497,7 @@ mod tests {
         assert!(before.contains("workspace-status"));
         let content = window.update(|_, cx| desktop.read(cx).content.clone());
         let offset = window.update(|_, cx| content.read(cx).scroll.offset());
-        assert!(offset.y < px(0.), "the Connection page must scroll");
+        assert!(offset.y < px(0.), "Now must scroll");
         let asked = calls.get();
         let (light, dark) = (ThemeMode::Light, ThemeMode::Dark);
         for (theme, mode, shown) in [
@@ -477,8 +521,8 @@ mod tests {
             window.update(|w, cx| {
                 assert_shown(cx, mode, shown.then_some(theme));
                 let view = content.read(cx);
-                assert_eq!(view.page, Page::Connection);
-                assert!(view.focus(Page::Connection).is_focused(w));
+                assert_eq!(view.page, Page::Now);
+                assert!(view.focus(Page::Now).is_focused(w));
                 assert_eq!(view.scroll.offset(), offset);
             });
         }
@@ -567,25 +611,26 @@ mod tests {
         window.run_until_parked();
     }
 
+    /// Left of the control of Now, whose bar has no title.
     #[cfg(debug_assertions)]
-    fn beside_the_title(
+    fn in_the_empty_bar(
         window: &mut gpui_kit::VisualTestContext,
     ) -> gpui_kit::Point<gpui_kit::Pixels> {
-        let title = window.debug_bounds("page").unwrap();
-        gpui_kit::point(title.right() + px(10.), title.center().y)
+        let bar = window.debug_bounds("title-bar").unwrap();
+        gpui_kit::point(bar.left() + px(40.), bar.center().y)
     }
 
     #[cfg(all(target_os = "macos", debug_assertions))]
     #[gpui_kit::test]
     #[should_panic(expected = "not implemented")]
     fn dragging_the_empty_header_moves_the_window(cx: &mut TestAppContext) {
-        drag(cx, observation::Product::Macus, beside_the_title);
+        drag(cx, observation::Product::Macus, in_the_empty_bar);
     }
 
     #[cfg(all(not(target_os = "macos"), debug_assertions))]
     #[gpui_kit::test]
     fn dragging_the_header_leaves_the_window_to_its_manager(cx: &mut TestAppContext) {
-        drag(cx, observation::Product::Macus, beside_the_title);
+        drag(cx, observation::Product::Macus, in_the_empty_bar);
     }
 
     #[cfg(debug_assertions)]
@@ -595,7 +640,7 @@ mod tests {
         drag(cx, Product::Macus, |window| {
             gpui_kit::point(
                 px(700.),
-                window.debug_bounds("context").unwrap().bottom() + px(4.),
+                window.debug_bounds("title-bar").unwrap().bottom() + px(4.),
             )
         });
         drag(cx, Product::Omacus, |window| {

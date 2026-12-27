@@ -1,9 +1,12 @@
 //! The frame: which page is open, what it shows of the observation, and what
 //! goes on in the window around it. Only the caller supplies observations.
 use super::*;
-use crate::project::Projects;
-use observation::{Action, Actions, Creations, Instance, InstanceKey, Order, ShellUser};
+use crate::{place::Place, project::Projects};
+use observation::{
+    Action, Actions, Creations, Instance, InstanceKey, InstanceState, Order, ShellUser,
+};
 use std::{rc::Rc, sync::Arc};
+use titlebar::{Group, TitleBar};
 
 pub(super) fn name(product: Product) -> &'static str {
     match product {
@@ -55,24 +58,11 @@ pub(super) fn diagnostic(connection: Connection) -> (&'static str, &'static str)
 
 pub(super) fn label(page: Page) -> &'static str {
     match page {
-        Page::Overview => "Overview",
-        Page::Instances => "Instances",
-        Page::Connection => "Connection",
-        Page::History => "Access history",
         Page::Now => "Now",
+        Page::Map => "Map",
+        Page::Instances => "Instances",
+        Page::History => "Access history",
     }
-}
-
-pub(super) fn home(product: Product) -> Page {
-    match product {
-        Product::Macus => Page::Overview,
-        Product::Omacus => Page::Now,
-    }
-}
-
-/// Every product has one, so its coming and going needs no explanation.
-fn first(page: Page) -> bool {
-    [Product::Macus, Product::Omacus].map(home).contains(&page)
 }
 
 /// Tells an adapter whether the window is visible, and the open page.
@@ -81,11 +71,18 @@ type Observe = Box<dyn Fn(bool, Page)>;
 pub struct Workspace {
     pub(super) observation: Observation,
     pub(super) page: Page,
-    /// One for each `Page`, in its order.
-    pub(super) focus: [FocusHandle; 5],
-    pub(super) inspect: [FocusHandle; 2],
+    /// The entries of Omacus in the sidebar, one for each `Page` in its order.
+    /// Macus does not use them, because its whole sidebar has one, in `side`.
+    pub(super) focus: [FocusHandle; 4],
     pub(super) detail: String,
+    /// The detail is something to show while Macus is ready too.
+    pub(super) restricted: bool,
+    /// The first page of Omacus, and that of Macus.
     pub(super) now: omacus::Now,
+    pub(super) first: now::Page,
+    pub(super) side: sidebar::Side,
+    /// Of the control at the right of every bar.
+    find: FocusHandle,
     pub(super) history: history::History,
     /// The pages of instances, once the product offers them.
     pub(super) projects: Entity<Projects>,
@@ -111,7 +108,6 @@ pub struct Workspace {
     /// reconnect can pass through updates without a snapshot, so a new
     /// target is compared with this rather than with the previous update.
     pub(super) identity: Option<(String, String)>,
-    pub(super) check_focus: FocusHandle,
     /// Tells how long ago an agent started.
     pub(super) clock: fn() -> std::time::SystemTime,
     /// The first run, which takes the whole window while there is one.
@@ -125,45 +121,39 @@ pub struct Workspace {
     /// Settings, if the host offers it.
     pub(super) settings: Option<settings::Offer>,
     voice: settings::Voice,
-    pub(super) check_voice: settings::Voice,
 }
 
 impl Workspace {
     pub fn new(observation: Observation, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let inspect: [FocusHandle; 2] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let check_focus = cx.focus_handle().tab_stop(true);
-        for handle in inspect.iter().chain([&check_focus]) {
-            cx.on_focus(handle, window, |this, _, cx| {
-                // The last rows hold these buttons, even when the cards stack.
-                this.scroll
-                    .set_offset(gpui_kit::point(px(0.), -this.scroll.max_offset().y));
-                cx.notify();
-            })
-            .detach();
-        }
-        let page = home(observation.product());
-        window.focus(&focus[page as usize], cx);
+        let side = sidebar::Side::new(cx);
+        let macus = observation.product() == Product::Macus;
+        let first = if macus { &side.focus } else { &focus[0] };
+        window.focus(first, cx);
         let identity = identity(&observation);
         let scroll = gpui_kit::ScrollHandle::default();
-        let entry = focus[Page::Instances as usize].clone();
+        let entry = side.focus.clone();
         let connection = observation.connection();
         let projects = cx.new(|cx| Projects::new(connection, entry, scroll.clone(), cx));
         cx.observe(&projects, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&projects, window, |this, _, ask, window, cx| match ask {
-            project::Ask::Go(page) => this.select(*page, window, cx),
+            project::Ask::Go(place) => this.go(place.clone(), window, cx),
+            project::Ask::Inside => this.show_inside(cx),
             project::Ask::Focus => window.focus(this.focus(this.page), cx),
             project::Ask::Shell(user) => this.start_shell(user.clone(), window, cx),
         })
         .detach();
         Self {
-            inspect,
             identity,
             observation,
-            page,
+            page: Page::Now,
             focus,
             detail: String::new(),
+            restricted: false,
             now: Default::default(),
+            first: now::Page::new(cx),
+            side,
+            find: cx.focus_handle().tab_stop(true),
             history: history::History::default(),
             projects,
             offers_instances: false,
@@ -176,7 +166,6 @@ impl Workspace {
             scroll,
             embedded: false,
             check: Default::default(),
-            check_focus,
             clock: std::time::SystemTime::now,
             setup: None,
             ready: None,
@@ -184,7 +173,6 @@ impl Workspace {
             window: window.window_handle(),
             settings: None,
             voice: Default::default(),
-            check_voice: Default::default(),
         }
     }
 
@@ -226,10 +214,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Offer the Instances page. `connect` runs only when the owner asks to
-    /// connect to workloads. `open` gets the instance the owner opens, and
-    /// none when they leave it, also for another page. Without this call the
-    /// page does not exist.
+    /// Offer the instances, on Now and on the page of each project. `connect`
+    /// runs only when the owner asks to connect to workloads. `open` gets the
+    /// instance the owner opens, and none when they leave it, also for another
+    /// page. Without this call no page mentions them.
     pub fn offer_instances(
         &mut self,
         connect: impl Fn() + 'static,
@@ -401,7 +389,7 @@ impl Workspace {
                 setup::Leave::Continue if this.pages().contains(&Page::Instances) => {
                     this.open_connect(window, cx)
                 }
-                _ => this.select(home(this.observation.product()), window, cx),
+                _ => this.go(Place::Now, window, cx),
             }
             this.read_agents(cx);
         })
@@ -416,27 +404,31 @@ impl Workspace {
         use Page::*;
         if self.observation.product() == Product::Omacus {
             self.now.pages(&self.observation, self.observe.is_some())
-        } else if self.observe.is_none() {
-            vec![Overview, Connection]
-        } else if self.offers_instances {
-            vec![Overview, Instances, Connection, History]
         } else {
-            vec![Overview, Connection, History]
+            let adapter = self.observe.is_some();
+            let mut pages = vec![Now];
+            pages.extend((adapter && map::READY).then_some(Map));
+            pages.extend((adapter && self.offers_instances).then_some(Instances));
+            pages.extend(adapter.then_some(History));
+            pages
         }
     }
 
+    pub(super) fn is_macus(&self) -> bool {
+        self.observation.product() == Product::Macus
+    }
+
+    /// Where the focus is when it is not on the page: in the sidebar.
     pub(super) fn focus(&self, page: Page) -> &FocusHandle {
-        &self.focus[page as usize]
+        match self.is_macus() {
+            true => &self.side.focus,
+            false => &self.focus[page as usize],
+        }
     }
 
     pub(super) fn title(&self, cx: &App) -> String {
-        match self.page {
-            Page::Overview => "Runtime overview".into(),
-            page => {
-                let inside = self.projects.read(cx).title();
-                inside.unwrap_or_else(|| label(page).into())
-            }
-        }
+        let inside = self.projects.read(cx).title();
+        inside.unwrap_or_else(|| label(self.page).into())
     }
 
     fn interest(&self) {
@@ -449,7 +441,7 @@ impl Workspace {
     }
 
     /// Macus answers, and says that it is ready.
-    fn is_ready(&self) -> bool {
+    pub(super) fn is_ready(&self) -> bool {
         let health = self.observation.snapshot().map(|s| s.health);
         self.observation.connection() == Connection::Live && health == Some(Health::Ready)
     }
@@ -467,8 +459,7 @@ impl Workspace {
         }
     }
 
-    /// What this launch knows of the agents' access. It changes nothing on any
-    /// page yet.
+    /// What this launch knows of the agents' access.
     pub fn agents<'a>(&self, cx: &'a App) -> Option<&'a ready::Known> {
         Some(self.ready.as_ref()?.read(cx).latest())
     }
@@ -476,6 +467,7 @@ impl Workspace {
     pub fn receive(&mut self, update: observation::Update, cx: &mut Context<Self>) {
         self.replace(update.observation, cx);
         self.detail = update.detail;
+        self.restricted = update.restricted;
         if self.is_ready()
             && let Some(setup) = &self.setup
         {
@@ -488,6 +480,7 @@ impl Workspace {
             self.projects.update(cx, |projects, cx| {
                 projects.receive(update.instances, update.opened, cx)
             });
+            self.give_way(cx);
         }
         if self.page == Page::History && self.visible {
             let access = match self.observation.connection() {
@@ -521,6 +514,7 @@ impl Workspace {
         self.projects
             .update(cx, |projects, _| projects.connection = connection);
         self.detail.clear();
+        self.restricted = false;
         if changed {
             // A registration describes one selection. Forget it, and the
             // request itself when the selection changes.
@@ -548,47 +542,130 @@ impl Workspace {
         self.removed = self.removed.filter(|page| !pages.contains(page));
         let gone = !pages.contains(&self.page);
         if gone {
-            self.removed = Some(self.page).filter(|page| !first(*page));
-            self.page = home(self.observation.product());
+            self.removed = Some(self.page).filter(|page| *page != Page::Now);
+            self.page = Page::Now;
             self.projects.update(cx, |projects, _| projects.leave());
             self.scroll.set_offset(Default::default());
         }
         if gone || product_changed {
             self.interest();
         }
+        self.give_way(cx);
         cx.notify();
+    }
+
+    /// The page of a project stays only while the app has access to workloads
+    /// and Macus can answer. Now says why it is gone.
+    fn give_way(&mut self, cx: &mut Context<Self>) {
+        if !self.is_macus() || self.page != Page::Instances {
+            return;
+        }
+        let list = &self.projects.read(cx).instances;
+        let state = list.data.as_ref().map(|data| data.state);
+        let ended = matches!(
+            self.observation.connection(),
+            Connection::Denied
+                | Connection::Incompatible
+                | Connection::Outdated
+                | Connection::Missing
+                | Connection::Unsupported
+        ) || matches!(
+            state,
+            Some(
+                InstanceState::NotConnected
+                    | InstanceState::Connecting
+                    | InstanceState::Failed(_)
+                    | InstanceState::Removed
+            )
+        );
+        if ended {
+            self.projects.update(cx, |projects, _| projects.leave());
+            self.arrive(Page::Now);
+            cx.notify();
+        }
     }
 
     fn escape_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.history.clear_filter(w, cx) {
-            self.select(Page::Overview, w, cx);
+            self.select(Page::Now, w, cx);
         }
         cx.stop_propagation();
     }
 
+    /// Go to this page. That of the instances shows the project that was open
+    /// last.
     pub(super) fn select(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let place = match page {
+            Page::Now => Place::Now,
+            Page::Map => Place::Map,
+            Page::History => Place::History,
+            Page::Instances => {
+                Place::Project(self.projects.read(cx).instances.project().to_owned())
+            }
+        };
+        self.go(place, window, cx);
+    }
+
+    /// Go to this place, or ask first if that ends a shell. An instance or a
+    /// form that is open closes, and so does the page that connects an agent.
+    pub(super) fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let page = place.page();
         if !self.pages().contains(&page) {
             return;
         }
+        let here = self.page == page && self.place(cx) == place;
+        let back = page == Page::Instances && here;
         let stays = self.projects.update(cx, |projects, cx| {
-            (page == Page::Instances && projects.go_back(window, cx))
-                || projects.asks_to_leave(shell::Leave::Page(page), window, cx)
+            projects.asks_to_leave(shell::Leave::Go(place.clone()), window, cx)
         });
         if stays {
             return;
         }
+        self.uncover(cx);
+        if back
+            && self
+                .projects
+                .update(cx, |projects, cx| projects.go_back(window, cx))
+        {
+            self.side.moved();
+            return;
+        }
+        self.arrive(page);
+        self.projects.update(cx, |projects, _| {
+            if !back {
+                projects.leave();
+            }
+            if let Place::Project(name) = &place {
+                projects.instances.choose(name);
+            }
+        });
+        window.focus(self.focus(page), cx);
+        self.awaiting_filter = page == Page::History;
+        // Without access there is no project to show.
+        self.give_way(cx);
+        cx.notify();
+    }
+
+    /// This page shows from now on, from its top.
+    fn arrive(&mut self, page: Page) {
         self.removed = None;
         self.scroll.set_offset(Default::default());
+        if page != self.page {
+            self.first.opened();
+        }
         self.page = page;
         if page != Page::History {
             self.history = history::History::default();
         }
-        if page != Page::Instances {
-            self.projects.update(cx, |projects, _| projects.leave());
-        }
+        self.side.moved();
         self.interest();
-        window.focus(self.focus(page), cx);
-        self.awaiting_filter = page == Page::History;
+    }
+
+    /// An instance or the form opened. Its page shows it.
+    fn show_inside(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Instances && self.projects.read(cx).is_inside() {
+            self.arrive(Page::Instances);
+        }
         cx.notify();
     }
 
@@ -608,7 +685,8 @@ impl Workspace {
         match self.page {
             Page::Instances => self.projects.read(cx).focus_handles(cx),
             Page::History => self.history.focus_handles(window, cx),
-            _ => Vec::new(),
+            Page::Now if self.is_macus() => self.first_handles(cx),
+            Page::Now | Page::Map => Vec::new(),
         }
     }
 
@@ -619,15 +697,15 @@ impl Workspace {
             |handles: &[FocusHandle]| handles.iter().any(|h| h.contains_focused(window, cx));
         let content_gone = focused(&self.page_focus) && !focused(&self.page_handles(window, cx));
         let pages = self.pages();
-        use Page::*;
-        let every = [Overview, Now, Instances, Connection, History];
-        let page_gone = every.into_iter().find(|page| {
-            !pages.contains(page)
-                && (self.focus(*page).is_focused(window)
-                    || *page == Page::History && self.inspect[1].is_focused(window))
-        });
+        // The sidebar of Macus has one handle, which is always there.
+        let every = [Page::Now, Page::Map, Page::Instances, Page::History];
+        let page_gone = every
+            .into_iter()
+            .find(|page| !pages.contains(page) && self.focus[*page as usize].is_focused(window));
+        // Omacus has no such sidebar.
+        let content_gone = content_gone || (!self.is_macus() && self.side.focus.is_focused(window));
         if let Some(page) = page_gone {
-            if !first(page) {
+            if page != Page::Now {
                 self.removed = page_gone;
             }
             self.scroll.set_offset(Default::default());
@@ -647,6 +725,32 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// The bar above the open page of Macus.
+    fn title_bar(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let bar = match self.page {
+            Page::Now => {
+                let focus = &self.first.connect_agent;
+                let connect = self.can_connect_agent().then(|| {
+                    let name = "Connect an agent";
+                    let plus = titlebar::Control::icon("connect-agent", icons::ADD, name, focus);
+                    Group::new([plus.on_press(
+                        cx.listener(|this, _, window, cx| this.connect_agent(window, cx)),
+                    )])
+                });
+                TitleBar::untitled().children(connect)
+            }
+            Page::Map => TitleBar::new("Map"),
+            Page::History => TitleBar::new("History").subtitle("Requests recorded on this Mac"),
+            Page::Instances => self
+                .projects
+                .update(cx, |projects, cx| projects.title_bar(cx)),
+        };
+        let find = find::READY.then(|| Group::new([titlebar::Control::find(&self.find)]));
+        bar.children(find).into_any_element()
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
@@ -658,11 +762,25 @@ impl Render for Workspace {
                 .into_any_element();
         }
         if let Some(cover) = self.cover_view(window, cx) {
-            return settings::menus(div(), &cx.entity(), self)
+            let root = settings::menus(div(), &cx.entity(), self)
                 .size_full()
-                .bg(rgb(p.canvas))
-                .text_color(rgb(p.text))
-                .child(cover)
+                .text_color(rgb(p.text));
+            // In the first run it is the whole app.
+            if self.first_run() {
+                return root.bg(rgb(p.canvas)).child(cover).into_any_element();
+            }
+            let sidebar = self.sidebar(window, cx);
+            let page = div().flex_1().min_w_0().h_full().bg(rgb(p.canvas));
+            return root
+                .flex()
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    if project::is_back(&event.keystroke) {
+                        this.leave_ready(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(sidebar)
+                .child(page.child(cover))
                 .into_any_element();
         }
         self.keep_focus(window, cx);
@@ -671,8 +789,6 @@ impl Render for Workspace {
         self.follow_now(cx);
         // With Settings in front, that window says what changes.
         let mut front = !self.settings_in_front(cx);
-        let check = self.check.facts().map(|facts| facts.words());
-        self.check_voice.say(&check.unwrap_or_default(), front);
         let status = panel::Status::new(&self.observation, p);
         let connection = self.observation.connection();
         // Without access, the announcement is all that the page shows.
@@ -680,6 +796,7 @@ impl Render for Workspace {
             let facts = project::Facts {
                 status: &status,
                 detail: &self.detail,
+                restricted: self.restricted,
                 clock: self.clock,
             };
             let (panel, announcement, own) = self
@@ -687,12 +804,19 @@ impl Render for Workspace {
                 .update(cx, |projects, cx| projects.draw(facts, window, cx));
             front |= own;
             (Some(panel), announcement)
+        } else if self.page == Page::Now && self.is_macus() {
+            let (page, words) = self.first_page(&status, window, cx);
+            let (words, news) = self
+                .projects
+                .update(cx, |projects, _| projects.announce(&words, p));
+            front |= news;
+            (Some(page), words)
+        } else if self.page == Page::Map {
+            let (page, words) = map::page(self, window, cx);
+            (Some(page), words)
         } else if self.page == Page::Now {
             let panel = self.now_panel(p).into_any_element();
             (Some(panel), self.now.said())
-        } else if self.page != Page::History {
-            let panel = self.panel(&status, p, cx).into_any_element();
-            (Some(panel), self.announcement(&status))
         } else if matches!(connection, Connection::Denied | Connection::Incompatible) {
             let message = if self.detail.is_empty() {
                 diagnostic(connection).0.to_owned()
@@ -701,7 +825,9 @@ impl Render for Workspace {
             };
             (None, message)
         } else {
-            let panel = self.history.panel(self.awaiting_filter, window, cx);
+            let macus = self.is_macus();
+            let filter = self.awaiting_filter;
+            let panel = self.history.panel(filter, macus, window, cx);
             let announcement = self.history.announcement(window, cx);
             (panel.map(IntoElement::into_any_element), announcement)
         };
@@ -729,6 +855,10 @@ impl Render for Workspace {
             live.flex_1().p(px(theme::GUTTER))
         };
         self.page_focus = self.page_handles(window, cx);
+        let (sidebar, bar) = match self.is_macus() {
+            true => (self.sidebar(window, cx), self.title_bar(cx)),
+            false => (self.navigation(window, cx), self.header(&status, p, cx)),
+        };
         settings::menus(div(), &cx.entity(), self)
             .size_full()
             .flex()
@@ -786,6 +916,14 @@ impl Render for Workspace {
                         return;
                     }
                 }
+                if this.is_macus() {
+                    // One level up. Now is the last.
+                    if project::is_back(key) && this.page != Page::Now {
+                        this.go(Place::Now, window, cx);
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 // Inside an instance or the form only the sidebar switches pages.
                 if inside && !this.focus.iter().any(|page| page.is_focused(window)) {
                     return;
@@ -797,7 +935,7 @@ impl Render for Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .child(self.navigation(&status, window, cx))
+            .child(sidebar)
             .child(
                 div()
                     .flex()
@@ -805,7 +943,7 @@ impl Render for Workspace {
                     .min_w_0()
                     .bg(rgb(p.canvas))
                     .flex_col()
-                    .child(self.header(&status, p, cx))
+                    .child(bar)
                     .child(
                         div()
                             .flex()

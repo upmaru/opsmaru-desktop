@@ -91,6 +91,7 @@ pub fn sample(scenario: Scenario) -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: None,
         opened: None,

@@ -1,20 +1,23 @@
-//! Lays out the workspace with the platform's real text system and the
-//! bundled fonts, and checks sizes, the header, long names and the Inspect
-//! cards. The header's pixels need GPUI's headless renderer, so a machine
-//! without a GPU says that it skips them. macOS creates the text system only on
+//! Lays out the window of Macus with the platform's real text system and the
+//! bundled fonts, and checks sizes, the title bar, long names and what stands
+//! below what on Now. The pixels of the title bar need GPUI's headless
+//! renderer, so a machine without a GPU says that it skips them. macOS creates the text system only on
 //! the main thread, so this test has its own `main`.
 use gpui_kit::{
-    AppContext, Bounds, HeadlessAppContext, Pixels, PlatformTextSystem, TestAppContext,
-    TestDispatcher, VisualTestContext, font, px, size,
+    App, AppContext, Bounds, Entity, HeadlessAppContext, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, PlatformInput, PlatformTextSystem, TestAppContext, TestDispatcher, VisualTestContext,
+    Window, base::Root, font, px, size,
 };
 use observation::{
-    Access, AccessSource, Event, Health, Observation, PROTOCOL, Product, Snapshot, Update,
+    Access, AccessSource, Event, Health, Instance, Observation, PROTOCOL, Product, Roster,
+    Snapshot, Update,
 };
-use std::{cell::RefCell, future::ready, rc::Rc, sync::Arc};
+use std::sync::Arc;
 use workspace_ui::{
-    Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace,
-    fonts::INTERFACE, theme,
+    Choice, Desktop, Installation, Location, WindowLayout, Workspace, fonts::INTERFACE, theme,
 };
+
+const SIDEBAR: f32 = 220.;
 
 fn tree(w: &mut VisualTestContext) -> String {
     w.run_until_parked();
@@ -69,74 +72,94 @@ fn radii(w: &mut VisualTestContext, area: Bounds<Pixels>) -> Vec<f32> {
     })
 }
 
-fn observe(installation: &str, target: &str, lost: bool) -> Observation {
-    let mut obs = Observation::new(Product::Macus, installation);
-    let generation = obs.begin();
-    obs.apply(
+/// A project with as many letters as Incus allows.
+fn long_name() -> String {
+    format!("sample-project-{}", "wm".repeat(24))[..63].to_owned()
+}
+
+fn update() -> Update {
+    let mut observation = Observation::new(Product::Macus, "Sample installation");
+    let generation = observation.begin();
+    observation.apply(
         &generation,
         Event::Authenticated(Snapshot {
             principal: "owner".into(),
-            target: target.into(),
+            target: "sample-host".into(),
             protocol: PROTOCOL,
             health: Health::Ready,
             access_history: true,
         }),
     );
-    if lost {
-        obs.apply(&generation, Event::Offline);
+    let instance = |project: &str, name: &str| Instance {
+        project: project.into(),
+        name: name.into(),
+        kind: "container".into(),
+        status: "Running".into(),
+        image: None,
+    };
+    let mut roster = Roster::default();
+    let long = long_name();
+    roster.complete(vec![
+        instance("default", "sample-web"),
+        instance(&long, &long),
+    ]);
+    Update {
+        observation,
+        detail: String::new(),
+        restricted: false,
+        access: Some(Access {
+            source: AccessSource::Saved,
+            ..Default::default()
+        }),
+        instances: Some(roster.snapshot()),
+        opened: None,
     }
-    obs
 }
 
-/// Where the header's parts are, in the window laid out by `check`.
-struct Header {
-    title: Bounds<Pixels>,
-    subtitle: Bounds<Pixels>,
+type Built = (Entity<Workspace>, Entity<Desktop<Workspace>>, Entity<Root>);
+
+fn build(w: &mut Window, cx: &mut App) -> Built {
+    let view = cx.new(|cx| {
+        let mut view = Workspace::new(update().observation, w, cx);
+        view.bind(w, cx, |_, _| {});
+        view.offer_instances(|| {}, |_| {}, cx);
+        let installation = Installation {
+            location: Location::OutsideApplications,
+            inspect: None,
+        };
+        view.present(installation, cx);
+        view.receive(update(), cx);
+        view
+    });
+    let desktop = cx.new(|cx| Desktop::new(view.clone(), WindowLayout::Sidebar, w, cx));
+    // `Root` sets the size Kit's relative text sizes start from.
+    let root = cx.new(|cx| Root::new(desktop.clone(), w, cx));
+    (view, desktop, root)
 }
 
-/// The title is whole, and `target` is shortened at the gutter only if it is
-/// `long`. Nothing else takes room, because Settings has the choice of
-/// appearance.
-fn header(w: &mut VisualTestContext, width: f32, target: &str, long: bool, at: &str) -> Header {
-    let area = bounds(w, "context");
-    let title = bounds(w, "page");
-    let subtitle = bounds(w, "subtitle");
-    assert!(w.debug_bounds("appearance-buttons").is_none(), "{at}");
-    assert_eq!(
-        (area.left(), area.top(), area.right(), area.bottom()),
-        (px(theme::SIDEBAR), px(0.), px(width), px(52.)),
-        "{at}"
-    );
-    let left = px(theme::SIDEBAR + 16.);
-    assert_eq!((title.left(), subtitle.left()), (left, left), "{at}");
-    assert!(title.top() >= area.top(), "{at}: {title:?}");
-    assert!(title.bottom() <= subtitle.top(), "{at}: {title:?}");
-    assert!(subtitle.bottom() <= area.bottom(), "{at}: {subtitle:?}");
-    for part in [title, subtitle] {
-        assert!(part.right() <= px(width - 16.), "{at}: {part:?}");
+struct Shell(Entity<Root>);
+
+impl gpui_kit::Render for Shell {
+    fn render(
+        &mut self,
+        _: &mut Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        self.0.clone()
     }
-    let needs = shaped(w, 12., &format!("Local workspace · {target}"));
-    let shown = subtitle.size.width / px(1.);
-    assert_eq!(shown < needs, long, "{at}: {shown} of {needs} px");
-    // Even then the context before the target and a part of it show.
-    let context = shaped(w, 12., "Local workspace · Last known · sample-");
-    assert!(shown >= context, "{at}: {shown} of {context} px");
-    // A shortened target uses the whole width.
-    if long {
-        assert!(subtitle.right() > px(width - 32.), "{at}: {subtitle:?}");
-    }
-    Header { title, subtitle }
 }
 
-/// Renders the header with a long target and checks that it ends in an
-/// ellipsis and that no text leaves its box, which bounds alone do not show.
+/// Renders the title bar of the project and checks that no text leaves its
+/// box, and that a shortened title ends in an ellipsis. Bounds alone do not
+/// show that.
 fn pixels(
     text: Arc<dyn PlatformTextSystem>,
     width: f32,
     height: f32,
     scale: f32,
-    target: &str,
-    parts: &Header,
+    row: Bounds<Pixels>,
+    [title, subtitle]: [Bounds<Pixels>; 2],
+    long: bool,
 ) -> bool {
     let renderer = gpui_kit::platform::current_headless_renderer;
     if !matches!(renderer(), Ok(Some(_))) {
@@ -146,16 +169,34 @@ fn pixels(
         HeadlessAppContext::with_platform(text, Arc::new(workspace_ui::assets::Source), renderer);
     app.update(workspace_ui::initialize);
     let mut desktop = None;
-    let obs = observe("Sample installation", target, true);
     let window = app
         .open_window(size(px(width), px(height)), |w, cx| {
-            let view = cx.new(|cx| Workspace::new(obs, w, cx));
-            let built = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, w, cx));
-            desktop = Some(built.clone());
-            cx.new(|cx| gpui_kit::base::Root::new(built, w, cx))
+            let built = build(w, cx);
+            desktop = Some(built.1);
+            built.2
         })
         .expect("headless window");
     app.simulate_window_scale_factor_change(window.into(), scale);
+    app.run_until_parked();
+    app.update_window(window.into(), |_, w, cx| {
+        w.draw(cx).clear(cx);
+        let (button, position) = (MouseButton::Left, row.center());
+        let down = MouseDownEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        w.dispatch_event(PlatformInput::MouseDown(down), cx);
+        let up = MouseUpEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        w.dispatch_event(PlatformInput::MouseUp(up), cx);
+    })
+    .unwrap();
     let desktop = desktop.unwrap();
     for choice in [Choice::Light, Choice::Dark] {
         let at = format!("{width} × {height} at scale {scale}, {choice:?}");
@@ -170,7 +211,7 @@ fn pixels(
             .unwrap();
         let image = app.capture_screenshot(window.into()).expect("frame");
         let device = |v: Pixels| (v / px(1.) * scale).round() as u32;
-        // Every pixel of an area of the header that has text or another mark.
+        // Every pixel of an area of the bar that has text or another mark.
         let marks = |left: Pixels, right: Pixels, top: Pixels, bottom: Pixels| {
             let mut found = 0;
             for y in device(top)..device(bottom) {
@@ -181,16 +222,11 @@ fn pixels(
             }
             found
         };
-        let Header { title, subtitle } = parts;
-        let (start, end) = (px(theme::SIDEBAR + 1.), px(width));
+        let (start, end) = (px(SIDEBAR + 1.), px(width));
         for part in [title, subtitle] {
             assert!(marks(part.left(), part.right(), part.top(), part.bottom()) > 50);
         }
         for (what, count) in [
-            (
-                "after the target",
-                marks(subtitle.right(), end, px(0.), px(52.)),
-            ),
             ("at the top edge", marks(start, end, px(0.), px(2.))),
             ("at the bottom edge", marks(start, end, px(50.), px(54.))),
             (
@@ -200,15 +236,18 @@ fn pixels(
         ] {
             assert_eq!(count, 0, "{at}: {count} marked pixels {what}");
         }
+        if !long {
+            continue;
+        }
         // An ellipsis marks only the baseline. A letter or hyphen cut at the
         // box's edge reaches higher.
         let column = px(1. / scale);
-        let mut end = subtitle.right();
-        while marks(end - column, end, subtitle.top(), subtitle.bottom()) == 0 {
+        let mut end = title.right();
+        while marks(end - column, end, title.top(), title.bottom()) == 0 {
             end -= column;
         }
-        let high = marks(end - px(3.), end, subtitle.top(), subtitle.top() + px(9.));
-        assert_eq!(high, 0, "{at}: the target does not end in an ellipsis");
+        let high = marks(end - px(3.), end, title.top(), title.top() + px(10.));
+        assert_eq!(high, 0, "{at}: the title does not end in an ellipsis");
     }
     true
 }
@@ -221,163 +260,83 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         text.clone(),
     )));
     cx.update(workspace_ui::initialize);
-    let installation = "Sample installation for the second floor ".repeat(8);
-    let target = "sample-host-with-a-long-name-".repeat(12);
-    let program = format!(
-        "/Applications/{}/Macus.app/Contents/MacOS/macus",
-        "A folder with a long name ".repeat(6)
-    );
-    let obs = observe(&installation, &target, false);
-    let observed = obs.clone();
-    let answer = program.clone();
-    let opened = Rc::new(RefCell::new(None));
+    let mut built = None;
     let (_, w) = cx.add_window_view(|w, cx| {
-        let view = cx.new(|cx| {
-            let mut view = Workspace::new(obs, w, cx);
-            view.bind(w, cx, |_, _| {});
-            view.present(
-                Installation {
-                    location: Location::OutsideApplications,
-                    inspect: Some(Rc::new(move || {
-                        Box::pin(ready(Registration::Other(answer.clone())))
-                    })),
-                },
-                cx,
-            );
-            view
-        });
-        let desktop = cx.new(|cx| Desktop::new(view.clone(), WindowLayout::Sidebar, w, cx));
-        *opened.borrow_mut() = Some((view, desktop.clone()));
-        // `Root` sets the size Kit's relative text sizes start from.
-        gpui_kit::base::Root::new(desktop, w, cx)
+        let views = build(w, cx);
+        built = Some(views.clone());
+        Shell(views.2)
     });
-    let (workspace, desktop) = opened.take().unwrap();
+    let (workspace, desktop, _) = built.unwrap();
     w.simulate_accessibility_activation();
     w.simulate_scale_factor_change(scale);
     w.simulate_resize(size(px(width), px(height)));
-    tree(w);
-    w.simulate_keystrokes("end");
-    tree(w);
-    let button = bounds(w, "check-installation");
-    w.simulate_click(button.center(), Default::default());
+    let name = long_name();
+    let project: &'static str = Box::leak(format!("project-{name}").into_boxed_str());
     for choice in [Choice::Light, Choice::Dark] {
         w.update(|w, cx| desktop.update(cx, |d, cx| d.choose(choice, w, cx)));
-        w.simulate_keystrokes("home");
-        let labels = tree(w);
-        // The page title takes its shaped width at 20 px. Every Host Grotesk
-        // weight has the same advances, so this says nothing about weight.
-        let title = bounds(w, "page").size.width / px(1.);
-        let expected = shaped(w, 20., "Runtime overview");
+        tree(w);
+        // Every Host Grotesk weight has the same advances, so this says
+        // nothing about weight.
+        let title = bounds(w, "situation").size.width / px(1.);
+        let expected = shaped(w, 26., "Macus is ready");
         assert!((title - expected).abs() <= 1., "{at}: {title} {expected}");
-        assert_eq!(bounds(w, "Overview").size.height, px(32.), "{at}");
-        let row = bounds(w, "Overview");
+        let row = bounds(w, "go-now");
+        assert_eq!(row.size.height, px(32.), "{at}");
         let found = radii(w, row);
         assert!(found.contains(&8.), "{at}: sidebar row {found:?}");
 
-        // Long names wrap in full, and nothing covers its neighbor.
+        // Nothing covers its neighbor, and nothing leaves the page.
         let order = [
-            "context",
-            "connection-badge",
+            "title-bar",
+            "situation",
+            "situation-sentence",
             "location-warning",
-            "summary",
-            "Workspace",
-            "Installation",
-            "Target",
-            "Last verified scope",
-            "Inspect",
-            "card-1",
-            "card-2",
-            "App installation",
-            "Location",
-            "Registration",
-            "Registered executable",
-            "check-installation",
+            "instances-title",
+            "row-default/sample-web",
         ];
-        let left = px(theme::SIDEBAR + 16.);
-        let right = px(width - 16.);
         for id in order {
             let b = bounds(w, id);
-            if id != "context" {
-                assert!(b.left() >= left && b.right() <= right, "{at}: {id} {b:?}");
-            }
+            let inside = b.left() >= px(SIDEBAR) && b.right() <= px(width);
+            assert!(inside, "{at}: {id} {b:?}");
         }
         for pair in order.windows(2) {
-            if pair == ["card-1", "card-2"] {
-                continue;
-            }
             let (above, below) = (bounds(w, pair[0]), bounds(w, pair[1]));
             assert!(above.bottom() <= below.top(), "{at}: {pair:?}");
         }
-        for (id, value) in [
-            ("Installation", &installation),
-            ("Target", &target),
-            ("Registered executable", &program),
-        ] {
-            assert!(labels.contains(&format!("{id}: {value}")), "{at}: {id}");
-            let b = bounds(w, id);
-            let line = bounds(w, "Last verified scope").size.height;
-            let lines = (b.size.height / line).round();
-            let needs = shaped(w, 14., value);
-            assert!(
-                lines >= 2. && lines * (b.size.width / px(1.)) >= needs,
-                "{at}: {id} shows {lines} lines for {needs} px"
-            );
+        for id in [project, "go-history", "this-mac"] {
+            assert!(bounds(w, id).right() <= px(SIDEBAR - 10.), "{at}: {id}");
         }
-        // The header shortens the target, and its label keeps it whole.
-        assert!(labels.contains(&format!("Local workspace, Overview, {target}")));
-        header(w, width, &target, true, &at);
+    }
 
-        let (first, last) = (bounds(w, "card-1"), bounds(w, "card-2"));
-        assert_eq!((first.left(), last.right()), (left, right), "{at}");
-        if width == 960. {
-            assert_eq!(first.top(), last.top(), "{at}");
-            assert_eq!(last.left() - first.right(), px(12.), "{at}");
-        } else {
-            assert_eq!((first.left(), first.right()), (last.left(), last.right()));
-            assert_eq!(last.top() - first.bottom(), px(12.), "{at}");
-        }
-        w.simulate_keystrokes("end");
-        tree(w);
-        let area = bounds(w, "card-2");
-        let found = radii(w, area);
-        assert!(found.contains(&12.), "{at}: card {found:?}");
-        let button = bounds(w, "check-installation");
-        assert!(button.bottom() <= px(height), "{at}: {button:?}");
+    let row = bounds(w, project);
+    w.simulate_click(row.center(), Default::default());
+    // Assistive technology has the whole name.
+    assert!(tree(w).contains(&name));
+    let area = bounds(w, "title-bar");
+    let parts = [bounds(w, "page-title"), bounds(w, "page-subtitle")];
+    assert_eq!(
+        (area.left(), area.top(), area.right(), area.bottom()),
+        (px(SIDEBAR), px(0.), px(width), px(52.)),
+        "{at}"
+    );
+    let [title, subtitle] = parts;
+    assert_eq!(title.left(), subtitle.left(), "{at}");
+    assert!(title.top() >= area.top() && title.bottom() <= subtitle.top());
+    assert!(subtitle.bottom() <= area.bottom(), "{at}: {subtitle:?}");
+    for part in parts {
+        assert!(part.right() <= px(width - 14.), "{at}: {part:?}");
     }
-    // A retained target too. One of ordinary length shows in full.
-    let mut parts = None;
-    for (name, long) in [("sample-host-7", false), (target.as_str(), true)] {
-        let retained = format!("Last known · {name}");
-        workspace.update(w, |view, cx| {
-            view.replace(observe(&installation, name, true), cx)
-        });
-        let labels = tree(w);
-        assert!(labels.contains(&format!("Local workspace, Overview, {retained}")));
-        assert!(labels.contains(&format!("Target: {retained}")));
-        parts = Some(header(w, width, &retained, long, &at));
-    }
-    if !pixels(text, width, height, scale, &target, &parts.unwrap()) {
-        println!("no headless renderer: the header's pixels were not checked");
+    let needs = shaped(w, 15., &name);
+    let long = title.size.width / px(1.) < needs - 1.;
+    println!("{at}: {} of {needs} px", title.size.width / px(1.));
+    if !pixels(text, width, height, scale, row, parts, long) {
+        println!("no headless renderer: the pixels of the bar were not checked");
     }
     // No text is smaller than 12 px. Kit's key labels are 10.5 px unless told.
-    let tab = bounds(w, "Access history");
+    let tab = bounds(w, "go-history");
     w.simulate_click(tab.center(), Default::default());
     tree(w);
-    workspace.update(w, |view, cx| {
-        view.receive(
-            Update {
-                observation: observed,
-                detail: String::new(),
-                access: Some(Access {
-                    source: AccessSource::Saved,
-                    ..Default::default()
-                }),
-                instances: None,
-                opened: None,
-            },
-            cx,
-        )
-    });
+    workspace.update(w, |view, cx| view.receive(update(), cx));
     tree(w);
     for key in ["key-↑ ↓", "key-Esc"] {
         // Kit adds an eighth of the root text size above and below one line.
@@ -391,10 +350,10 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
 fn main() {
     // `initialize` registers the bundled fonts, as the launcher does.
     let text = gpui_kit::platform::current_platform(true).text_system();
-    for (width, height) in [(960., 640.), (800., 540.)] {
+    for (width, height) in [(1280., 820.), (960., 640.), (800., 540.)] {
         for scale in [1., 2.] {
             check(text.clone(), width, height, scale);
         }
     }
-    println!("sizes_long_names_and_cards ... ok");
+    println!("sizes_and_long_names ... ok");
 }

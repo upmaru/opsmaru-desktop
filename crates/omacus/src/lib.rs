@@ -347,6 +347,7 @@ impl<S: Service> Driver<S> {
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
             detail: detail.into(),
+            restricted: false,
             access: None,
             instances: None,
             opened: None,

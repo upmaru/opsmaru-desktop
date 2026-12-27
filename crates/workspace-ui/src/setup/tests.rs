@@ -260,6 +260,7 @@ impl<'a> App<'a> {
         let update = Update {
             observation,
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: None,
             opened: None,
@@ -587,7 +588,7 @@ fn each_other_answer_says_what_to_do(cx: &mut TestAppContext) {
             assert!(app.buttons().is_empty());
         } else {
             app.click("continue");
-            assert_eq!(app.page(), Some(Page::Instances));
+            assert_eq!(app.page(), Some(Page::Now));
             assert_eq!(app.product.asked(), (1, 0, 0));
         }
     }
@@ -606,7 +607,7 @@ fn a_setup_from_elsewhere_ends_the_questions(cx: &mut TestAppContext) {
             app.review();
         }
         app.change(published.clone());
-        assert_eq!(app.page(), Some(Page::Overview));
+        assert_eq!(app.page(), Some(Page::Now));
 
         let mut app = App::open(cx, Standing::default());
         if reviewed {
@@ -696,7 +697,7 @@ fn a_run_that_ends_well_leads_on(cx: &mut TestAppContext) {
     assert!(app.focused(|setup| &setup.page));
     app.key("tab");
     app.key("enter");
-    assert_eq!(app.page(), Some(Page::Instances));
+    assert_eq!(app.page(), Some(Page::Now));
     assert_eq!(app.product.asked(), (1, 1, 0));
 }
 
@@ -862,7 +863,7 @@ fn a_run_that_ended_well_unseen_changes_nothing(cx: &mut TestAppContext) {
         published: true,
         ..ready("b")
     });
-    assert_eq!(app.page(), Some(Page::Overview));
+    assert_eq!(app.page(), Some(Page::Now));
 }
 
 /// Setup was asked for, and another run failed before the answer.
@@ -922,7 +923,7 @@ fn an_answer_stays_when_a_server_appears(cx: &mut TestAppContext) {
     });
     assert_eq!(app.buttons(), ["Check Again", "Continue"]);
     app.click("continue");
-    assert_eq!(app.page(), Some(Page::Instances));
+    assert_eq!(app.page(), Some(Page::Now));
 }
 
 /// Macus reports seldom, and the seconds count on meanwhile.
@@ -1049,7 +1050,7 @@ fn a_connected_app_with_a_ready_runtime_leaves_the_failure(cx: &mut TestAppConte
     let mut app = App::open(cx, standing());
     app.product.enrolled.set(true);
     app.receive(live(Health::Ready));
-    assert_eq!(app.page(), Some(Page::Overview));
+    assert_eq!(app.page(), Some(Page::Now));
     assert_eq!(app.product.asked(), (0, 0, 0));
 
     // A run that goes on stays on screen.
@@ -1060,7 +1061,7 @@ fn a_connected_app_with_a_ready_runtime_leaves_the_failure(cx: &mut TestAppConte
 
     let mut app = App::open(cx, standing());
     app.click("continue");
-    assert_eq!(app.page(), Some(Page::Instances));
+    assert_eq!(app.page(), Some(Page::Now));
 }
 
 /// Tab goes from the page to its buttons in reading order.
@@ -1083,7 +1084,7 @@ fn the_keyboard_reaches_every_button(cx: &mut TestAppContext) {
     app.key("tab");
     assert!(app.focused(|setup| &setup.skip));
     app.key("enter");
-    assert_eq!(app.page(), Some(Page::Instances));
+    assert_eq!(app.page(), Some(Page::Now));
 }
 
 #[gpui_kit::test]

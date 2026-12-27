@@ -1,17 +1,19 @@
-//! The Instances page. The product supplies the list, the connect request and
-//! the reading of an open instance. Only `actions` can change an instance.
+//! The list of instances, and the page of one project with its part of that
+//! list. The product supplies the list, the connect request and the reading of
+//! an open instance. Only `actions` can change an instance.
 use super::*;
-use access::{UNDO, describe, known};
+use access::describe;
 use gpui_kit::{
     Focusable, SharedString, Subscription,
     component::{
-        Disableable, FocusableExt, Sizable,
-        button::{Button, ButtonVariants},
+        FocusableExt, Sizable,
+        button::Button,
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
 use observation::{
-    INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState, Instances, visible,
+    CREATION_PROJECT, INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState,
+    Instances, is_dockers, visible,
 };
 use parts::{Notice, heading, notice, text};
 use project::Projects;
@@ -24,10 +26,34 @@ const COLUMNS: [(&str, f32); 5] = [
     ("Status", 88.),
     ("Image", 186.),
 ];
-/// Room between the connect button and the outside of its focus ring.
-const RING_GAP: f32 = 4.;
 const CHANGES: &str =
     "Open an instance to start, stop or restart it. Use the incus command for other changes.";
+const DOCKERS: &str = "Docker manages the instances of this project. Use the docker command to create, start, stop or remove them.";
+
+/// By name, whatever the case. The projects that Docker manages come last.
+pub(super) fn sort_projects(names: &mut [String]) {
+    names.sort_by_cached_key(|name| (is_dockers(name), name.to_lowercase(), name.clone()));
+}
+
+/// The projects of the list. `default` always exists.
+fn projects(rows: &InstanceRows) -> Vec<String> {
+    let names: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .map(|row| row.project.as_str())
+        .chain([CREATION_PROJECT])
+        .collect();
+    let mut names: Vec<_> = names.into_iter().map(str::to_owned).collect();
+    sort_projects(&mut names);
+    names
+}
+
+/// The rows are the ones last sent or, after an outage, last known.
+fn has_rows(data: &Instances) -> bool {
+    matches!(
+        data.state,
+        InstanceState::Current | InstanceState::NotCurrent(_)
+    )
+}
 
 pub(super) fn cell(instance: &Instance, column: usize) -> String {
     let text = match column {
@@ -93,14 +119,21 @@ pub(super) struct List {
     /// Present once the product offers the page.
     pub(super) actions: Option<Actions>,
     pub(super) data: Option<Instances>,
+    /// The project whose page is open, or was open last.
+    project: String,
+    /// Of every instance that the product sent.
+    names: Vec<String>,
+    /// The rows of the project, and the list they are from.
+    part: Option<(InstanceRows, InstanceRows)>,
     /// The instance shown instead of the list.
     pub(super) opened: Option<instance::Open>,
     table: Option<(Entity<TableState<Rows>>, Subscription)>,
-    connect_focus: FocusHandle,
     open_focus: FocusHandle,
     /// The owner has come back from an instance. Once there are rows, the
     /// table selects that instance if it still exists, and takes focus.
     returning: Option<Option<InstanceKey>>,
+    /// The owner went on in the sidebar before the list was back.
+    away: bool,
 }
 
 impl List {
@@ -108,11 +141,51 @@ impl List {
         Self {
             actions: None,
             data: None,
+            project: CREATION_PROJECT.into(),
+            names: Vec::new(),
+            part: None,
             opened: None,
             table: None,
-            connect_focus: cx.focus_handle().tab_stop(true),
             open_focus: cx.focus_handle().tab_stop(true),
             returning: None,
+            away: false,
+        }
+    }
+
+    pub(super) fn project(&self) -> &str {
+        &self.project
+    }
+
+    /// Of the projects, in the order that the sidebar shows them.
+    pub(super) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The owner goes on elsewhere, so the list no longer takes the focus back.
+    pub(super) fn stay_away(&mut self) {
+        self.away = true;
+    }
+
+    /// The owner opened the page of this project.
+    pub(super) fn choose(&mut self, project: &str) {
+        if self.project != project {
+            self.project = project.to_owned();
+            self.part = None;
+            self.table = None;
+            self.returning = None;
+        }
+    }
+
+    /// The instances of the project, from all of these.
+    fn part_of(&mut self, all: &InstanceRows) -> InstanceRows {
+        match &self.part {
+            Some((from, part)) if Arc::ptr_eq(from, all) => part.clone(),
+            _ => {
+                let mine = |row: &&Arc<Instance>| row.project == self.project;
+                let part: InstanceRows = all.iter().filter(mine).cloned().collect();
+                self.part = Some((all.clone(), part.clone()));
+                part
+            }
         }
     }
 
@@ -127,11 +200,15 @@ impl List {
     pub(super) fn clear(&mut self) {
         self.close();
         self.hide();
+        self.names.clear();
     }
 
     /// Nobody sees the window. An open instance stays open without its data.
+    /// The names of the projects stay, so that the sidebar is whole when the
+    /// window shows again.
     pub(super) fn hide(&mut self) {
         self.data = None;
+        self.part = None;
         self.table = None;
         self.returning = None;
         if let Some(opened) = &mut self.opened {
@@ -161,6 +238,7 @@ impl List {
             table.update(cx, |state, cx| state.clear_selection(cx));
         }
         self.returning = Some(same);
+        self.away = false;
     }
 
     pub(super) fn row(&self, row: usize, cx: &App) -> Option<Arc<Instance>> {
@@ -190,20 +268,22 @@ impl List {
     }
 
     pub(super) fn update(&mut self, data: Option<Instances>, cx: &mut Context<Projects>) {
-        self.data = data;
-        let rows = match &self.data {
-            Some(data)
-                if matches!(
-                    data.state,
-                    InstanceState::Current | InstanceState::NotCurrent(_)
-                ) && !data.rows.is_empty() =>
-            {
-                data.rows.clone()
+        let old = std::mem::replace(&mut self.data, data);
+        let all = self.data.as_ref().filter(|data| has_rows(data));
+        let all = all.map(|data| data.rows.clone());
+        match &all {
+            Some(rows) => {
+                let same = |old: &Instances| has_rows(old) && Arc::ptr_eq(&old.rows, rows);
+                if self.names.is_empty() || !old.as_ref().is_some_and(same) {
+                    self.names = projects(rows);
+                }
             }
-            _ => {
-                self.table = None;
-                return;
-            }
+            None => self.names.clear(),
+        }
+        let rows = all.map(|all| self.part_of(&all));
+        let Some(rows) = rows.filter(|rows| !rows.is_empty()) else {
+            self.table = None;
+            return;
         };
         if let Some((table, _)) = &self.table
             && !Arc::ptr_eq(&table.read(cx).delegate().0, &rows)
@@ -237,9 +317,6 @@ impl List {
                 handles.push(self.open_focus.clone());
             }
         }
-        if self.can_connect() {
-            handles.push(self.connect_focus.clone());
-        }
         handles
     }
 
@@ -270,9 +347,23 @@ fn publish(state: &mut TableState<Rows>, rows: InstanceRows, cx: &mut Context<Ta
     cx.notify();
 }
 
+/// Only as many instances are here as the app reads.
+pub(super) fn more() -> String {
+    format!("Showing the first {INSTANCE_LIMIT} instances of this Mac. There are more.")
+}
+
+fn none_here(p: Palette) -> Notice {
+    notice(
+        panel::Tone::neutral(p),
+        icons::INSTANCE,
+        "No instances",
+        "There are no instances in this project.",
+    )
+}
+
 impl Projects {
-    /// The page for the current state, and what the live region says. Rows
-    /// that change are never announced.
+    /// The page of the project, or of what is open in it, and what the live
+    /// region says. Rows that change are never announced.
     pub(super) fn instances_panel(
         &mut self,
         facts: project::Facts,
@@ -287,41 +378,61 @@ impl Projects {
             return view;
         }
         let p = palette(cx);
-        let connection = self.connection;
-        let data = self.instances.data.clone();
-        let data = data.and_then(|data| known(connection, data));
-        let gone = data.is_none() && connection != Connection::Live;
-        let notice = if gone {
-            let body = format!("{} {}", status.message, facts.detail);
-            notice(status.tone, status.icon, status.connection, body.trim())
-        } else {
-            let Some(data) = &data else {
+        let Some(mut data) = self.list() else {
+            if self.connection == Connection::Live {
                 // The first update since the window shows is on its way.
                 return (div().flex_1().into_any_element(), String::new());
-            };
-            describe(data, p)
+            }
+            let body = format!("{} {}", status.message, facts.detail);
+            let notice = notice(status.tone, status.icon, status.connection, body.trim());
+            let page = self.instance_notice(&notice, facts, cx);
+            return (page, notice.words());
         };
-        let announcement = notice.words();
-        let rows = data
-            .filter(|data| !gone && !data.rows.is_empty())
-            .filter(|data| {
-                matches!(
-                    data.state,
-                    InstanceState::Current | InstanceState::NotCurrent(_)
-                )
-            });
-        let page = match rows {
-            Some(data) => self.instance_table(&notice, &data, window, cx),
-            None => self.instance_notice(&notice, !gone, window, cx),
+        if has_rows(&data) {
+            data.rows = self.instances.part_of(&data.rows);
+        }
+        let notice = match data.state {
+            InstanceState::Current if data.rows.is_empty() => none_here(p),
+            _ => describe(&data, p),
         };
-        (page, announcement)
+        let page = match has_rows(&data) && !data.rows.is_empty() {
+            true => self.instance_table(&notice, &data, facts, window, cx),
+            false => self.instance_notice(&notice, facts, cx),
+        };
+        (page, notice.words())
+    }
+
+    /// The instances of the open project, if a list is there.
+    pub(super) fn count(&mut self) -> Option<usize> {
+        let data = self.list().filter(has_rows)?;
+        Some(self.instances.part_of(&data.rows).len())
+    }
+
+    /// What every page of a project says above its instances: what became of a
+    /// creation or an action here, and what goes on with Macus.
+    fn project_news(
+        &self,
+        rows: Option<&InstanceRows>,
+        facts: project::Facts,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui_kit::AnyElement> {
+        let p = palette(cx);
+        let project = self.instances.project().to_owned();
+        let creation = (project == CREATION_PROJECT).then(|| self.creation_line(cx));
+        let action = self.action_line(actions::Among::Project(&project), rows, cx);
+        let dockers =
+            is_dockers(&project).then(|| text("project-docker", DOCKERS, p).into_any_element());
+        let detail = facts.news();
+        [creation.flatten(), action, detail, dockers]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     fn instance_notice(
         &mut self,
         notice: &Notice,
-        reachable: bool,
-        window: &mut Window,
+        facts: project::Facts,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         // No rows are shown, so the table and its selection go.
@@ -335,41 +446,14 @@ impl Projects {
         ) {
             self.instances.returning = None;
         }
-        let action = self.action_line(None, None, cx);
-        let creation = self.creation_line(cx);
+        let news = self.project_news(None, facts, cx);
         // The main button of the empty page.
-        let empty = reachable && state == Some(InstanceState::Current);
-        let create = self.create_button(empty, window, cx);
-        // Without rows, the page still says how to make changes.
-        let unlisted = reachable
-            && matches!(
-                state,
-                Some(InstanceState::Waiting | InstanceState::NotCurrent(_))
-            );
-        let connecting = reachable && state == Some(InstanceState::Connecting);
-        let ring = theme::focus_ring(&self.instances.connect_focus, window, cx);
-        let button = (reachable && (connecting || self.instances.can_connect())).then(|| {
-            div()
-                .debug_selector(|| "connect-workloads".into())
-                .relative()
-                // The ring goes around the fill, on the surface behind it.
-                .m(px(-RING_GAP))
-                .p(px(RING_GAP))
-                .children(ring)
-                .child(
-                    Button::new("connect-workloads")
-                        .label("Connect to workloads")
-                        .small()
-                        .primary()
-                        .loading(connecting)
-                        .disabled(connecting)
-                        .track_focus(&self.instances.connect_focus)
-                        // A filled button has no border for Kit's ring to color.
-                        .focus_ring(false)
-                        .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
-                )
-        });
-        let undo = (reachable && state == Some(InstanceState::NotConnected)).then_some(UNDO);
+        let live = self.connection == Connection::Live;
+        let empty = live && state == Some(InstanceState::Current);
+        let create = match empty && self.instances.project() == CREATION_PROJECT {
+            true => self.create_button(cx),
+            false => None,
+        };
         div()
             .id("workspace-panel")
             .flex()
@@ -379,10 +463,10 @@ impl Projects {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .p(px(theme::GUTTER))
+            .px(px(theme::PAGE))
+            .pb(px(theme::PAGE))
             .gap(px(theme::GAP))
-            .children(creation)
-            .children(action)
+            .children(news)
             .child(
                 panel::group("instances-state", p).child(
                     div()
@@ -392,9 +476,6 @@ impl Projects {
                         .gap_2()
                         .child(heading(notice))
                         .child(text("instances-reason", &notice.body, p))
-                        .children(undo.map(|undo| text("instances-undo", undo, p)))
-                        .when(unlisted, |s| s.child(text("instances-changes", CHANGES, p)))
-                        .children(button)
                         .children(create),
                 ),
             )
@@ -405,17 +486,17 @@ impl Projects {
         &mut self,
         notice: &Notice,
         data: &Instances,
+        facts: project::Facts,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = palette(cx);
         let current = data.state == InstanceState::Current;
-        let action = self.action_line(None, current.then_some(&data.rows), cx);
-        let creation = self.creation_line(cx);
-        let create = self.create_button(false, window, cx);
+        let news = self.project_news(current.then_some(&data.rows), facts, cx);
+        let changes = (!is_dockers(self.instances.project())).then_some(CHANGES);
         let returning = self.instances.returning.take();
         // Going back put focus there. The owner may have moved it since.
-        let waited = self.entry.is_focused(window);
+        let waited = self.entry.is_focused(window) && !self.instances.away;
         let (table, _) = self.instances.table.get_or_insert_with(|| {
             let rows = data.rows.clone();
             let table = cx.new(|cx| {
@@ -447,50 +528,34 @@ impl Projects {
             }
         }
         let ring = theme::focus_ring(&table.focus_handle(cx), window, cx);
-        let count = match data.rows.len() {
-            1 => "1 instance".to_owned(),
-            n => format!("{n} instances"),
-        };
         let selected = table.read(cx).selected_row().and_then(|i| {
             let instance = data.rows.get(i)?;
             let fields: Vec<_> = (0..COLUMNS.len()).map(|c| cell(instance, c)).collect();
             let open = format!("Open {} in project {}", fields[0], fields[1]);
             Some((i, format!("Selected {}", fields.join(" · ")), open))
         });
-        let more = data
-            .more
-            .then(|| format!("Showing the first {INSTANCE_LIMIT} instances. There are more."));
+        let more = data.more.then(more);
+        // The bar says whose instances these are, and how many.
+        let title = match current {
+            true => panel::section("Instances").into_any_element(),
+            false => heading(notice).into_any_element(),
+        };
         div()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
-            .p(px(theme::GUTTER))
+            .px(px(theme::PAGE))
+            .pb(px(theme::PAGE))
             .gap(px(theme::GAP))
-            .children(creation)
-            .children(action)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(heading(notice))
-                    .child(text("instances-count", &count, p)),
-            )
+            .children(news)
+            .child(title)
             .when(!notice.body.is_empty(), |s| {
                 s.child(text("instances-reason", &notice.body, p))
             })
             .children(more.map(|more| text("instances-more", &more, p)))
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .child(text("instances-changes", CHANGES, p).flex_1())
-                    .children(create),
-            )
+            .children(changes.map(|changes| text("instances-changes", changes, p)))
             .children(selected.map(|(row, selected, open)| {
                 div()
                     .flex()

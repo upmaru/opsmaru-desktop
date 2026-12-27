@@ -59,6 +59,7 @@ pub fn update(state: Option<InstanceState>) -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: state.map(|state| Instances {
             state,
@@ -94,6 +95,8 @@ pub enum Scene {
     ServerOutdated,
     Moved,
     LongPath,
+    /// Two agents have access.
+    Both,
 }
 
 /// The name of a scene and the keys that reach it, Connect first.
@@ -184,6 +187,10 @@ fn grants(scene: Scene) -> Result<Grants, Trouble> {
             active: false,
             ..token(Changes)
         }),
+        Scene::Both => vec![
+            (Agent::ClaudeCode, token(Changes)),
+            (Agent::Codex, token(LookOnly)),
+        ],
         Scene::Codex => vec![(Agent::Codex, token(LookOnly))],
         _ => Vec::new(),
     }

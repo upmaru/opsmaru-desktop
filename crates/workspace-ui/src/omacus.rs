@@ -431,7 +431,7 @@ impl Workspace {
 
 /// " at 14:02", with the date if it was on another day. Empty for a clock that
 /// is set outside the calendar.
-fn when(at: SystemTime, now: &ZonedDateTime) -> String {
+pub(super) fn when(at: SystemTime, now: &ZonedDateTime) -> String {
     let zone: TimeZone = now.time_zone().clone();
     let Ok(at) = jiff::Timestamp::try_from(at) else {
         return String::new();

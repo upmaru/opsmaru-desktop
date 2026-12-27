@@ -302,6 +302,7 @@ fn launch(
             let _ = out.force_send(Update {
                 observation: obs,
                 detail: "Invalid state directory selection".into(),
+                restricted: false,
                 access: None,
                 instances: None,
                 opened: None,
@@ -336,6 +337,8 @@ struct Driver {
     interest: Interest,
     obs: Observation,
     detail: String,
+    /// The detail tells of an upgrade or of closed instance access.
+    restricted: bool,
     history: History,
     access: Option<Access>,
     access_denied: Option<Endpoint>,
@@ -408,6 +411,7 @@ impl Driver {
             interest: Interest::default(),
             obs,
             detail: String::new(),
+            restricted: false,
             history: History::default(),
             access: None,
             access_denied: None,
@@ -616,6 +620,7 @@ impl Driver {
         let _ = self.out.force_send(Update {
             observation: self.obs.clone(),
             detail: self.detail.clone(),
+            restricted: self.restricted && self.obs.connection() == observation::Connection::Live,
             access: self.access.clone(),
             instances: self.instances(),
             opened: shown.map(Visit::snapshot),
@@ -1072,11 +1077,12 @@ impl Driver {
                 self.joined = false;
             }
             Frame::Runtime(value) => {
-                let (snapshot, detail) =
+                let (snapshot, detail, restricted) =
                     runtime::snapshot(&value, endpoint.url.as_str(), self.joined)
                         .ok_or(Failure::Protocol)?;
                 self.apply(Event::Authenticated(snapshot));
                 self.detail = detail;
+                self.restricted = restricted;
             }
             Frame::Pending | Frame::Unavailable => {
                 self.apply(Event::Offline);

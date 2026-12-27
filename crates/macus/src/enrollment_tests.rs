@@ -154,7 +154,7 @@ async fn one_click_enrolls_once_and_lists_instances() {
         let helper = Helper::default();
         let (client, updates, mut ws) = unconnected(&home, &peer, &helper).await;
         // Opening the app and its pages creates and sends nothing.
-        for page in [Page::Overview, Page::Instances] {
+        for page in [Page::Now, Page::Instances] {
             client.window(true, page);
         }
         ws.silent().await;
@@ -510,7 +510,7 @@ async fn a_removal_is_noticed_on_another_page_and_after_a_hidden_window() {
         let (home, peer) = home().await;
         assert!(home.account.store.load_or_create().is_ok());
         let (client, updates) = home.launch_with(unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
         live(&updates, InstanceState::Current).await;
@@ -558,10 +558,10 @@ async fn settings_keeps_the_status_and_reads_no_list() {
         until(&updates, Connection::Live).await;
         ws.silent().await;
         // The main window has the list, and only as long as it shows.
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         answer(&mut ws, "list").await;
         live(&updates, InstanceState::Current).await;
-        client.window(false, Page::Overview);
+        client.window(false, Page::Now);
         assert_eq!(ws.frame().await[3], "phx_leave");
         ws.silent().await;
         // Without any window the connection ends.
@@ -621,7 +621,7 @@ async fn an_old_answer_does_not_explain_a_later_removal() {
             client.connect();
             let mut stream = peer.stream().await;
             request(&mut stream).await;
-            client.window(true, Page::Overview);
+            client.window(true, Page::Now);
             respond(stream, status).await;
             let ws = admit(&peer).await;
             until(&updates, Connection::Live).await;
@@ -727,7 +727,7 @@ async fn a_click_counts_even_if_the_page_closes_at_once() {
         let helper = Helper::default();
         let (client, _updates, _ws) = unconnected(&home, &peer, &helper).await;
         client.connect();
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let mut stream = peer.stream().await;
         request(&mut stream).await;
         assert_eq!(helper.calls(), ["issue"]);
@@ -762,7 +762,7 @@ async fn repeated_closes_do_not_become_a_loop() {
         let (home, peer) = home().await;
         assert!(home.account.store.load_or_create().is_ok());
         let (client, _updates) = home.launch_with(unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         for wait in [0, 0, 1, 2] {
             let started = tokio::time::Instant::now();
             let ws = admit(&peer).await;

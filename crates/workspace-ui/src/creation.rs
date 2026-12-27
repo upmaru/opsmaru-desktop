@@ -21,7 +21,7 @@ use observation::{
     Unsent, visible,
 };
 use panel::Tone;
-use parts::text;
+use parts::{Action, text};
 use project::Projects;
 use std::rc::Rc;
 
@@ -408,6 +408,11 @@ impl Board {
         }
     }
 
+    /// The way back to the project.
+    pub(super) fn form_back(&self) -> Option<&FocusHandle> {
+        self.form.as_ref().map(|form| &form.back)
+    }
+
     /// The form takes the place of the list.
     pub(super) fn has_form(&self) -> bool {
         self.form.is_some()
@@ -516,7 +521,7 @@ impl Projects {
             self.scroll.set_offset(Default::default());
         }
         if closed {
-            let held = self.creation_handles();
+            let held = self.form_handles().unwrap_or_default();
             let focused = held.iter().any(|h| h.contains_focused(window, cx));
             self.creation.form = None;
             self.scroll.set_offset(Default::default());
@@ -558,7 +563,7 @@ impl Projects {
     }
 
     /// What can have focus here.
-    pub(super) fn creation_handles(&self) -> Vec<FocusHandle> {
+    pub(super) fn form_handles(&self) -> Option<Vec<FocusHandle>> {
         let board = &self.creation;
         if let Some(form) = &board.form {
             let mut handles = vec![form.back.clone()];
@@ -570,12 +575,20 @@ impl Projects {
                 handles.push(form.check.clone());
             }
             handles.extend([form.cancel.clone(), form.send.clone()]);
-            return handles;
+            return Some(handles);
         }
+        None
+    }
+
+    /// The button that opens the form, if a page shows it.
+    pub(super) fn create_handle(&self) -> Option<FocusHandle> {
+        self.can_create().then(|| self.creation.create.clone())
+    }
+
+    /// What can have focus in the line about a creation.
+    pub(super) fn creation_line_handles(&self) -> Vec<FocusHandle> {
+        let board = &self.creation;
         let mut handles = Vec::new();
-        if self.can_create() {
-            handles.push(board.create.clone());
-        }
         if let Some(run) = board.run() {
             if opens(run) {
                 handles.push(board.open.clone());
@@ -592,11 +605,16 @@ impl Projects {
 
     /// Where focus goes when a control of the form is gone.
     pub(super) fn creation_fallback(&self) -> Option<FocusHandle> {
-        self.creation.form.as_ref().map(|form| form.back.clone())
+        self.creation.form_back().cloned()
     }
 
     /// Open an empty form, or one with the entries of an earlier request.
-    fn open_form(&mut self, from: Option<Creation>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_form(
+        &mut self,
+        from: Option<Creation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let list = self.creation_list();
         let board = &mut self.creation;
         let Some(control) = &board.control else {
@@ -669,6 +687,9 @@ impl Projects {
             self.creation.read = true;
         }
         self.scroll.set_offset(Default::default());
+        // The form is on the page of the project that it creates in.
+        self.instances.choose(observation::CREATION_PROJECT);
+        cx.emit(project::Ask::Inside);
         input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
@@ -743,34 +764,24 @@ impl Projects {
         cx.notify();
     }
 
-    /// **Create instance**, for the page with the list.
-    pub(super) fn create_button(
-        &self,
-        main: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// **Create instance** as the main button of a page without instances.
+    pub(super) fn create_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.can_create().then(|| {
             let focus = &self.creation.create;
-            let button = Button::new("create-instance")
-                .label("Create instance")
-                .small()
-                .track_focus(focus)
-                .on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)));
-            let place = div()
-                .debug_selector(|| "create-instance".into())
-                .flex_shrink_0();
-            match main {
-                // A filled button has no border for Kit's ring to color.
-                true => place
-                    .relative()
-                    .m(px(-step::RING_GAP))
-                    .p(px(step::RING_GAP))
-                    .children(theme::focus_ring(focus, window, cx))
-                    .child(button.primary().focus_ring(false)),
-                false => place.child(button.outline()),
-            }
-            .into_any_element()
+            let create = Action::new("create-instance", "Create instance", focus).primary();
+            create
+                .on_press(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)))
+                .into_any_element()
+        })
+    }
+
+    /// The same in the bar above a list.
+    pub(super) fn create_control(&self, cx: &mut Context<Self>) -> Option<titlebar::Control> {
+        self.can_create().then(|| {
+            let focus = &self.creation.create;
+            titlebar::Control::text("create-instance", "Create instance", focus)
+                .with_icon(icons::ADD)
+                .on_press(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)))
         })
     }
 
@@ -1018,18 +1029,6 @@ impl Projects {
         let result = board.run().filter(|run| run.outcome.is_some());
         let result = result
             .map(|run| line(run, false, p).draw(["creation-line", "creation-detail"], None, [], p));
-        let back = div().flex().flex_shrink_0().child(
-            div().debug_selector(|| "back-to-instances".into()).child(
-                Button::new("back-to-instances")
-                    .icon(IconName::ArrowLeft)
-                    .label("Back to Instances")
-                    .small()
-                    .outline()
-                    .track_focus(&form.back)
-                    .on_click(cx.listener(|this, _, window, cx| this.leave_form(window, cx))),
-            ),
-        );
-
         // The buttons, which stay below the form
         let check = (hurdle == Some(Obstacle::Unread)).then(|| {
             div().debug_selector(|| "create-check".into()).child(
@@ -1086,7 +1085,7 @@ impl Projects {
             .gap_2()
             .border_t_1()
             .border_color(rgb(p.divider))
-            .px(px(theme::GUTTER))
+            .px(px(theme::PAGE))
             .py(px(theme::GAP))
             .child(
                 div()
@@ -1113,9 +1112,9 @@ impl Projects {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .p(px(theme::GUTTER))
+                    .px(px(theme::PAGE))
+                    .pb(px(theme::PAGE))
                     .gap(px(theme::GAP))
-                    .child(back)
                     .children(result)
                     .child(fields),
             )

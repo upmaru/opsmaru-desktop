@@ -159,11 +159,11 @@ impl<'a> Page<'a> {
     fn open(&mut self, key: &InstanceKey) -> String {
         let view = self.view.clone();
         let rows = self.product.borrow().roster.snapshot().rows;
-        let row = rows.iter().position(|row| row.key() == *key).unwrap();
+        let row = rows.iter().find(|row| row.key() == *key).unwrap().clone();
         self.w.update(|w, cx| {
             let view = view.read(cx).projects.clone();
             view.update(cx, |view, cx| {
-                view.open_instance(row, w, cx);
+                view.open_listed(row, w, cx);
             })
         });
         self.show()
@@ -183,6 +183,7 @@ impl<'a> Page<'a> {
         let update = Update {
             observation,
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(product.roster.snapshot()),
             opened: product
@@ -493,7 +494,7 @@ fn focus_moves_only_from_a_button_that_is_gone(cx: &mut TestAppContext) {
     assert!(page.focused(back));
     let overview = page
         .view
-        .read_with(page.w, |view, _| view.focus(crate::Page::Overview).clone());
+        .read_with(page.w, |view, _| view.focus(crate::Page::Now).clone());
     page.focus(|_| overview.clone());
     page.status("Stopped");
     assert!(page.focused(|_| overview));
@@ -661,7 +662,7 @@ fn only_the_confirm_button_confirms(cx: &mut TestAppContext) {
         let asked = Call::Ask(key("web"), Action::Stop);
         assert_eq!(page.calls(), [asked, Call::Dismiss], "{keys}");
         // The page is still open.
-        assert!(page.w.debug_bounds("back-to-instances").is_some());
+        assert!(page.w.debug_bounds("back").is_some());
     }
 
     // The check can be over before the page hears of it.
@@ -755,7 +756,7 @@ fn leaving_does_not_lose_that_nothing_was_sent(cx: &mut TestAppContext) {
     });
     assert!(!said(&page.settle()).contains("was stopped"));
     assert!(page.w.debug_bounds("action-line").is_none());
-    let left = page.click("back-to-instances");
+    let left = page.click("back");
     assert!(page.product.borrow().actions.ask.is_none());
     let expected = "web in project default was not stopped. The live list is no longer current. Nothing was sent.";
     assert_eq!(said(&left), expected);
@@ -791,9 +792,11 @@ fn a_result_stays_with_its_installation(cx: &mut TestAppContext) {
         let ready = page.ready("action-stop", "Running");
         assert!(!dialog(&ready).unwrap().1.contains("An earlier request"));
         page.click("action-cancel");
-        // The list says where it belongs, and nothing about its status now.
+        // Now says where it belongs, and nothing about its status today.
         page.status("Stopped");
-        let list = page.click("back-to-instances");
+        page.click("back");
+        assert!(page.w.debug_bounds("action-line").is_none());
+        let list = page.click("go-now");
         assert!(labels(&list, "Group").contains(&title.into()));
         assert!(list.contains(note) && !list.contains("It is stopped now."));
         page.click("action-dismiss");
@@ -1089,7 +1092,7 @@ fn hiding_the_window_closes_the_dialog(cx: &mut TestAppContext) {
 /// The product no longer sees that the page is gone, so the view says so.
 #[gpui_kit::test]
 fn another_page_withdraws_the_question(cx: &mut TestAppContext) {
-    for to in [crate::Page::Overview, crate::Page::History] {
+    for to in [crate::Page::Now, crate::Page::History] {
         let mut page = Page::new(cx, "Running");
         page.ready("action-stop", "Running");
         let view = page.view.clone();
@@ -1314,7 +1317,7 @@ fn the_list_shows_an_action_after_leaving(cx: &mut TestAppContext) {
     page.stopping();
     page.calls();
     // The other instance does not show it, but cannot be changed meanwhile.
-    page.click("back-to-instances");
+    page.click("back");
     let other = page.open(&key("other"));
     assert!(page.w.debug_bounds("action-line").is_none());
     let label = "Stop other in project default";
@@ -1323,7 +1326,7 @@ fn the_list_shows_an_action_after_leaving(cx: &mut TestAppContext) {
     page.click("action-stop");
     assert_eq!(page.calls(), []);
 
-    let list = page.click("back-to-instances");
+    let list = page.click("back");
     let title = "Stopping web in project default";
     assert!(labels(&list, "Group").contains(&title.into()));
     // A change from another client does not end it.
@@ -1414,7 +1417,7 @@ fn the_offer_to_force_ends(cx: &mut TestAppContext) {
     page.status("Running");
     page.stopping();
     page.finish(Outcome::OutOfTime { force: true });
-    page.click("back-to-instances");
+    page.click("back");
     assert!(!offered(&page.show()));
     assert!(!offered(&page.open(&key("web"))));
 

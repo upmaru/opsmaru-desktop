@@ -311,7 +311,6 @@ impl Ready {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn agent(&self) -> Agent {
         self.agent
     }

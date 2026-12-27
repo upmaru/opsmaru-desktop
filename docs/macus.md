@@ -16,7 +16,7 @@ The window and Mac menu share a runtime subscription. Close the window to keep t
 
 The client ends the connection itself when nothing shows it any more, for example after the window was hidden, and connects again when the window shows. Until Macus answers or an attempt fails, it reports that it checks again, not that the connection was lost. A server that closes, a network error and a failed attempt count as lost, with the time.
 
-Select **Access history** to focus the request filter once access is verified. If access is lost while you use the filter or table, focus moves to **Access history** in the sidebar and returns to the filter with access. Focus anywhere else stays where it is. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Overview.
+Open **History** to focus the request filter once access is verified. If access is lost while you use the filter or table, focus moves to **History** in the sidebar and returns to the filter with access. Focus anywhere else stays where it is. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Now.
 
 | Source | What you can see |
 | --- | --- |
@@ -84,7 +84,7 @@ It needs the same certificate as the list. While the app is joined, Macus runs a
 - The client joins only while an instance is open in a visible window, and only after a current list contains it. It holds one such topic at a time. Leaving the instance, also for another page, or hiding or closing the window, leaves the topic and drops the reading.
 - For the details of an instance beside a list, which no page shows yet, the client waits until the selection has rested for 300 ms. Moving through a list with an arrow key therefore asks for nothing. From the details to the page of the same instance the reading goes on.
 - A new reading replaces the last one. The client does not poll, and a reading never becomes old by its age.
-- If the topic or the connection is lost, the last reading stays as last known, with the reason and the time. The client joins again after 1 to 30 seconds, as for the list. The list and Overview continue.
+- If the topic or the connection is lost, the last reading stays as last known, with the reason and the time. The client joins again after 1 to 30 seconds, as for the list. The list and Now continue.
 - When the instance stops, its reading is cleared and the client stays joined, so that a start shows by itself. When the list reports it removed, the client leaves and does not follow a new instance with the same name.
 - **A replacement can go unnoticed.** Macus identifies an instance only by project and name. If one is replaced while the connection is down or the window is hidden, the client continues with the instance that has the name now.
 - Selecting another installation or losing access to workloads closes the instance. A restart of the same server does not.
@@ -221,7 +221,7 @@ Not covered: the packaged app, a native window, VoiceOver, a real Macus and real
 
 ### Create an instance
 
-[The form on the Instances page](overview.md#create-an-instance) uses the Incus API through the gateway, with the same certificate as the list. [Macus allows its app](https://github.com/upmaru/macus/tree/215cea4ac0b9e48c611cf6a8621611a93b976bcc) one creation from an image and source that the owner confirmed on one page. The [plan](../openspec/changes/add-macus-instance-creation/design.md) gives the reasons.
+[The form on the page of `default`](overview.md#create-an-instance) uses the Incus API through the gateway, with the same certificate as the list. [Macus allows its app](https://github.com/upmaru/macus/tree/215cea4ac0b9e48c611cf6a8621611a93b976bcc) one creation from an image and source that the owner confirmed on one page. The [plan](../openspec/changes/add-macus-instance-creation/design.md) gives the reasons.
 
 1. Opening the form reads the drivers of Incus, the default profile and the free space of its storage pool. The app keeps the root disk, the two limits, and the names of other settings and devices. The rest is dropped while reading, because it can hold secrets. The app also keeps the ETag of the profile, a hash that Incus makes of all its settings, its description and its devices. It stays in memory and is not shown, logged or saved.
 2. **Create and start** reads the profile and the space again and asks whether the name is free. If anything is not as the form showed it, nothing is sent. The same goes if the ETag differs or is missing, so a change that the form cannot show, such as another folder behind the same name, needs another click.
@@ -283,7 +283,7 @@ The requests, answers and ends follow the source of `opsmaru_incus` 0.2.11, whic
 
 ### Connect to workloads
 
-**Connect to workloads** on the [Instances page](overview.md#instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening the page and reconnecting never do. One click makes one attempt.
+**Connect to workloads** on [Now](overview.md#access-to-your-instances) asks the selected Macus to trust this app's own certificate. Starting the app, opening a page and reconnecting never do. One click makes one attempt.
 
 1. Load the app's identity, or create it the first time.
 2. Ask the [bundled helper](macus-helper.md#enrollment-token) for a token that only this certificate can redeem. It expires after five minutes.
@@ -299,7 +299,7 @@ The identity is a P-256 key and a self-signed certificate named `Macus.app`, val
 | Macus already had the certificate (409) | Revokes the token and connects again. If the list is refused, the certificate is trusted for Docker only, and the page says how to remove it. |
 | Any other answer | Revokes the token and reports the failure. |
 | No answer after sending | Revokes the token and connects again. It never sends the request twice. |
-| The app has no bundled helper, or the helper is too old | Says so. Overview and Access history continue. |
+| The app has no bundled helper, or the helper is too old | Says so. The other facts and History continue. |
 | Another installation was selected | Stops the attempt and ignores a late answer. If the helper is still working, it finishes and its token is revoked. |
 | The app quit during the attempt | The token expires after five minutes. A file left behind is deleted by a later attempt. |
 

@@ -24,7 +24,9 @@ use workspace_ui::{
     Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace,
 };
 
-const PAGES: [&str; 4] = ["Overview", "Instances", "Connection", "Access history"];
+/// Names in the sidebar of Macus, and their rows.
+const PAGES: [&str; 3] = ["Now", "History", "default"];
+const ROWS: [&str; 3] = ["go-now", "go-history", "project-default"];
 /// The choice of appearance, which only Omacus has on its pages.
 const OPTIONS: [&str; 3] = ["System", "Light", "Dark"];
 
@@ -93,7 +95,7 @@ type Sample = fn() -> observation::Update;
 fn listed() -> observation::Update {
     let mut roster = observation::Roster::default();
     roster.complete(vec![observation::Instance {
-        project: "sample".into(),
+        project: "default".into(),
         name: "sample-web".into(),
         kind: "container".into(),
         status: "Running".into(),
@@ -145,8 +147,14 @@ fn unconnected() -> observation::Update {
     }
 }
 
+/// The connection was lost, and nothing is known.
+fn offline() -> observation::Update {
+    sample::sample(sample::Scenario::Offline)
+}
+
 fn history_update() -> observation::Update {
     observation::Update {
+        instances: listed().instances,
         access: Some(observation::Access {
             source: observation::AccessSource::Live,
             ..sample::history(40)
@@ -163,6 +171,9 @@ fn build(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
         let mut view = Workspace::new(update.observation, window, cx);
         view.bind(window, cx, |_, _| {});
         view.offer_instances(|| {}, |_| {}, cx);
+        view.offer_try_again(|| {}, cx);
+        view.use_clock(sample::clock);
+        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
         let inspect = || Box::pin(ready(Registration::Current)) as workspace_ui::Reply;
         view.present(
             Installation {
@@ -357,21 +368,12 @@ impl Rig {
     /// The name of the focused control. The table shares that of its page.
     fn focused(&mut self) -> String {
         let name = self.exposed().0.expect("a focused control");
-        if name == "Instances" && self.on_table() {
-            return "Instances table".into();
+        match name.as_str() {
+            "Instances" => "Instances table".into(),
+            // Its access and the day when that ends follow.
+            _ if name.starts_with("Claude Code, ") => "Claude Code in the list".into(),
+            _ => name,
         }
-        name
-    }
-
-    fn on_table(&mut self) -> bool {
-        self.screen.run_until_parked();
-        let tree = self.screen.update(|w, cx| {
-            w.draw(cx).clear(cx);
-            w.debug_a11y_tree_json().expect("accessibility tree")
-        });
-        let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-        let focused = tree["gpui_focus"].as_str().expect("focus");
-        tree["nodes"][focused]["aria"]["role"] != "Button"
     }
 
     fn bounds(&mut self, selector: &'static str) -> Bounds<Pixels> {
@@ -394,20 +396,29 @@ impl Rig {
             return (area, own(radii[i]));
         }
         match name {
-            "Now" => (self.bounds("Now"), own([8.; 4])),
-            "Overview" => (self.bounds("Overview"), own([8.; 4])),
-            "Instances table" => (self.bounds("instances"), own([8.; 4])),
-            "Instances" => (self.bounds("Instances"), own([8.; 4])),
+            // Omacus names its row after the page.
+            "Now" if self.screen.debug_bounds("Now").is_some() => {
+                (self.bounds("Now"), own([8.; 4]))
+            }
+            "Now" => (self.bounds("go-now"), own([8.; 4])),
+            // The main button of Now has the ring around it.
+            "Connect to workloads" if self.screen.debug_bounds("situation").is_some() => (
+                self.bounds("connect-workloads").dilate(px(4.)),
+                own([12.; 4]),
+            ),
             "Connect to workloads" => (self.bounds("connect-workloads"), own([8.; 4])),
-            "Connection" => (self.bounds("Connection"), own([8.; 4])),
-            "Access history" => (self.bounds("Access history"), own([8.; 4])),
+            "History" => (self.bounds("go-history"), own([8.; 4])),
+            "default" => (self.bounds("project-default"), own([8.; 4])),
+            "Connect an agent" => (self.bounds("connect-agent"), own([16.; 4])),
+            "sample-web, default, Running" => {
+                (self.bounds("row-default/sample-web"), own([10.; 4]))
+            }
+            "Claude Code in the list" => (self.bounds("row-agent-0"), own([10.; 4])),
+            "Instances table" => (self.bounds("instances"), own([8.; 4])),
             "Requests" => (self.bounds("requests"), own([8.; 4])),
-            "View connection" => (self.bounds("View connection"), BORDER),
-            "View history" => (self.bounds("View history"), BORDER),
-            "Check installation" => (self.bounds("check-installation"), BORDER),
             "Filter requests" => (self.focused_border(focus), BORDER),
-            "Open sample-web in project sample" => (self.bounds("open-instance"), BORDER),
-            "Back to Instances" => (self.bounds("back-to-instances"), BORDER),
+            "Open sample-web in project default" => (self.bounds("open-instance"), BORDER),
+            "Back to default" => (self.bounds("back"), own([16.; 4])),
             "Processes" => (self.bounds("processes"), own([8.; 4])),
             "Show hidden values" => (self.bounds("hidden-values"), BORDER),
             // Its name holds the command line.
@@ -421,6 +432,10 @@ impl Rig {
             "Allow changes" => (self.bounds("allow-changes"), own([8.; 4])),
             "Codex" => (self.bounds("agent-1"), own([8.; 4])),
             "Remove Access" => (self.bounds("remove-access"), BORDER),
+            "Try Again" if self.screen.debug_bounds("try-again").is_some() => {
+                let area = self.bounds("try-again").dilate(px(4.));
+                (area, own([12.; 4]))
+            }
             "Try Again" => (self.bounds("repeat-access"), BORDER),
             "Copy the command for Claude Code" => (self.bounds("copy-command"), BORDER),
             _ => panic!("{name} is new. Give it a ring here."),
@@ -460,7 +475,7 @@ fn blank(row: Bounds<Pixels>) -> Bounds<Pixels> {
 
 /// How much of the row's label is inked, in full pixels.
 fn ink(frame: &Frame, row: Bounds<Pixels>, fill: u32, label: u32) -> f64 {
-    let icon = px(34.);
+    let icon = px(36.);
     let words = Bounds {
         origin: gpui_kit::point(row.left() + icon, row.top() + px(4.)),
         size: size(row.size.width - icon - px(24.), row.size.height - px(8.)),
@@ -475,47 +490,45 @@ fn ink(frame: &Frame, row: Bounds<Pixels>, fill: u32, label: u32) -> f64 {
 /// Tab reaches every control once per round, and each shows a whole ring.
 fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
     let (focus, _) = tokens.color("focus", appearance);
-    let overview = [
-        "View connection",
-        "View history",
-        "Check installation",
-        "Overview",
-        "Instances",
-        "Connection",
-        "Access history",
+    let bar = "Connect an agent";
+    let agent = "Claude Code in the list";
+    let now = ["Now", bar, "sample-web, default, Running", agent];
+    let connect = ["Now", bar, "Connect to workloads", agent];
+    let lost = ["Now", bar, "Try Again", agent];
+    let history = ["History", "Filter requests", "Requests"];
+    let list = ["default", "Instances table"];
+    let selected = [
+        "default",
+        "Open sample-web in project default",
+        "Instances table",
     ];
-    let history = [
-        "Requests",
-        "Overview",
-        "Instances",
-        "Connection",
-        "Access history",
-        "Filter requests",
-    ];
-    let sidebar = &history[1..5];
-    let list = [&["Instances table"], sidebar].concat();
-    let connect = [&["Connect to workloads"], sidebar].concat();
-    let selected = [&["Open sample-web in project sample"], &list[..]].concat();
     let instance = [
-        &[
-            "Back to Instances",
-            "Processes",
-            "Show hidden values",
-            "Command line: sample-web --port 8080 --password hidden value",
-        ],
-        sidebar,
-    ]
-    .concat();
+        "default",
+        "Back to default",
+        "Processes",
+        "Show hidden values",
+        "Command line: sample-web --port 8080 --password hidden value",
+    ];
+    // The pages of the previous appearance left other agents.
+    rig.both(|views, w, cx| {
+        views.workspace.update(cx, |view, cx| {
+            view.offer_agents(agents::host(agents::Scene::Both), w, cx);
+        });
+    });
     type Prepare = fn(&mut Rig);
-    let pages: [(&str, &[&str], Sample, Prepare); 6] = [
-        ("Overview", &overview, shown_on("Overview"), |_| ()),
-        ("Instances", &list, listed, |_| ()),
-        ("Instances", &selected, listed, select_instance),
-        ("Instances", &connect, unconnected, |_| ()),
-        ("Instances", &instance, listed, open_instance),
-        ("Access history", &history, history_update, |_| ()),
+    let pages: [(&str, &[&str], Sample, Prepare); 7] = [
+        ("Now", &now, listed, |_| ()),
+        ("Now", &connect, unconnected, |_| ()),
+        ("Now", &lost, offline, |_| ()),
+        ("default", &list, listed, |_| ()),
+        ("default", &selected, listed, select_instance),
+        ("default", &instance, listed, open_instance),
+        ("History", &history, history_update, |_| ()),
     ];
     for (page, controls, update, prepare) in pages {
+        // Every page is there with a list.
+        rig.receive(listed);
+        rig.exposed();
         let row = rig.control(page, focus).0;
         rig.click(row.center());
         rig.receive(update);
@@ -631,9 +644,8 @@ fn the_choice_of_omacus_shows_whole_rings(rig: &mut Rig, tokens: &Tokens, appear
 
 fn shown_on(page: &str) -> Sample {
     match page {
-        "Access history" => history_update,
-        "Instances" => listed,
-        _ => || sample::sample(sample::Scenario::Healthy),
+        "History" => history_update,
+        _ => listed,
     }
 }
 
@@ -641,10 +653,12 @@ fn shown_on(page: &str) -> Sample {
 /// opens a page without a ring, and the next key shows it.
 fn opening_a_page_moves_its_mark(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
     let color = |name: &str| tokens.color(name, appearance).0;
-    let [panel, focus, text, muted] = ["panel", "focus", "ink", "muted"].map(color);
+    let [panel, focus, text] = ["panel", "focus", "ink"].map(color);
     let full = tokens.page(1., appearance);
     let half = tokens.page(0.5, appearance);
-    let rows = PAGES.map(|page| rig.control(page, focus).0);
+    rig.receive(listed);
+    rig.exposed();
+    let rows = ROWS.map(|row| rig.bounds(row));
     let away = gpui_kit::point(px(1.), px(1.));
     // Coverage of each label when its page is open and when it is not.
     let mut weight = [[0.; 2]; PAGES.len()];
@@ -678,8 +692,7 @@ fn opening_a_page_moves_its_mark(rig: &mut Rig, tokens: &Tokens, appearance: &st
                 };
                 assert!(frame.within(edge).all(|c| same(c, fill)), "{at}: bar");
                 if pointed.is_none() {
-                    let label = if i == index { text } else { muted };
-                    let covered = ink(&frame, row, fill, label);
+                    let covered = ink(&frame, row, fill, text);
                     let slot = &mut weight[i][usize::from(i == index)];
                     assert!(*slot == 0. || (*slot - covered).abs() < 1., "{at}");
                     *slot = covered;
@@ -697,17 +710,17 @@ fn opening_a_page_moves_its_mark(rig: &mut Rig, tokens: &Tokens, appearance: &st
         }
     }
 
-    // The same page, focused by keyboard.
+    // The arrows move the ring, and the page stays.
     rig.click(rows[0].center());
     rig.key("down");
     assert_eq!(
         rig.exposed(),
-        (Some(PAGES[1].into()), vec![PAGES[1].into()])
+        (Some(PAGES[1].into()), vec![PAGES[0].into()])
     );
     if let Some(frame) = rig.frame() {
         let found = frame.measure(rows[1], own([8.; 4]), focus);
         assert!(found.is_ok(), "{appearance}: {found:?}");
-        assert!(frame.within(blank(rows[1])).all(|c| same(c, full)));
+        assert!(frame.within(blank(rows[0])).all(|c| same(c, full)));
         assert!(frame.within(rows[0]).all(|c| c != focus));
     }
     rig.key("up");
@@ -717,8 +730,7 @@ fn main() {
     // `initialize` registers the bundled fonts, as the launcher does.
     let text = gpui_kit::platform::current_platform(true).text_system();
     let tokens = Tokens::read();
-    // Tall enough to show the whole of Overview.
-    let mut rig = Rig::open(text.clone(), 960., 900., build);
+    let mut rig = Rig::open(text.clone(), 1280., 820., build);
     let mut omacus = Rig::open(text, 960., 640., build_omacus);
     for (choice, appearance) in [(Choice::Light, "light"), (Choice::Dark, "dark")] {
         rig.choose(choice);

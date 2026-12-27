@@ -1,6 +1,6 @@
 # Settings and the menus
 
-On macOS, choose **Settings…** in the Macus menu or press Command-comma. Settings is a window of its own. There is one at most, so the command brings it forward if it is open. Overview and Connection in the main window still show the same facts.
+On macOS, choose **Settings…** in the Macus menu or press Command-comma. Settings is a window of its own. There is one at most, so the command brings it forward if it is open. **This Mac** at the bottom of the sidebar opens it as well.
 
 | Tab | What it has |
 | --- | --- |
@@ -21,7 +21,7 @@ Settings goes with the main window. If Macus is in the menu bar, closing the mai
 | Menu | Items |
 | --- | --- |
 | Macus | **Settings…** Command-comma, **Quit Macus** Command-Q |
-| View | **Overview** Command-1, **Access history** Command-3 |
+| View | **Now** Command-1, **History** Command-3 |
 | Help | **Connect an Agent…** |
 
 The items work in both windows, and what they open shows in the main window. An item that can do nothing now is disabled. During setup and the pages after it, that is every item except **Quit Macus**.

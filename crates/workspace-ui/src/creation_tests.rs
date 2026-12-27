@@ -187,6 +187,7 @@ impl<'a> Page<'a> {
         let update = Update {
             observation,
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(list),
             opened: product
@@ -349,7 +350,7 @@ fn download(percent: u8, still: bool) -> CreationStage {
 fn an_empty_list_leads_to_the_first_instance(cx: &mut TestAppContext) {
     let mut page = Page::new(cx, &[]);
     let shown = page.show();
-    assert!(shown.contains("There are no instances yet."));
+    assert!(shown.contains("There are no instances in this project."));
     assert!(!shown.contains("Create them with the incus command"));
     page.click("create-instance");
     page.facts(Some(facts()));
@@ -565,13 +566,8 @@ fn each_obstacle_disables_the_button_with_its_reason(cx: &mut TestAppContext) {
     page.keys("enter space");
     assert_eq!(page.named(), "mine");
     let shown = page.change(|product| product.access = Some(InstanceState::NotConnected));
-    let denied = "Macus does not trust this app with workloads.";
-    assert_eq!(blocked(&shown).as_deref(), Some(denied));
-    page.click("create-send");
-    assert_eq!(page.named(), "mine");
-    page.change(|product| product.access = None);
-    let shown = page.change(|product| product.roster.complete(vec![listed("web")]));
-    assert_eq!(blocked(&shown), None);
+    // Now says that the access is gone.
+    assert!(!page.has("create-page") && shown.contains("Not connected to workloads"));
     assert_eq!(page.orders(), []);
 }
 
@@ -669,16 +665,18 @@ fn the_choices_are_named(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn leaving_the_form_sends_nothing_and_forgets_it(cx: &mut TestAppContext) {
     let mut page = Page::form(cx, facts());
-    for way in ["click", "back", "escape", "cmd-[", "Instances"] {
+    for way in ["click", "back", "escape", "cmd-[", "sidebar"] {
         page.name("mine");
         match way {
             "click" => page.click("create-cancel"),
-            "back" => page.click("back-to-instances"),
-            "Instances" => page.click("Instances"),
+            "back" => page.click("back"),
+            "sidebar" => page.click("project-default"),
             key => page.keys(key),
         };
         assert!(!page.has("create-page"), "{way}");
-        assert!(page.focused(|board| board.create.clone()), "{way}");
+        if way != "sidebar" {
+            assert!(page.focused(|board| board.create.clone()), "{way}");
+        }
         assert_eq!(page.calls(), [Call::Close], "{way}");
         page.click("create-instance");
         page.facts(Some(facts()));
@@ -688,7 +686,7 @@ fn leaving_the_form_sends_nothing_and_forgets_it(cx: &mut TestAppContext) {
     // Another page
     let view = page.view.clone();
     page.w.update(|w, cx| {
-        view.update(cx, |view, cx| view.select(crate::Page::Overview, w, cx));
+        view.update(cx, |view, cx| view.select(crate::Page::Now, w, cx));
     });
     page.show();
     assert_eq!(page.calls(), [Call::Close]);
@@ -751,7 +749,7 @@ fn a_click_without_an_answer_shows_once_there_is_one(cx: &mut TestAppContext) {
     page.click("create-send");
     assert_eq!(page.orders(), [debian()]);
     // The owner leaves and opens the form again before the product answers.
-    page.click("back-to-instances");
+    page.click("back");
     page.click("create-instance");
     let shown = page.change(|product| {
         let list = product.roster.snapshot();
@@ -793,7 +791,7 @@ fn an_older_state_changes_nothing(cx: &mut TestAppContext) {
     assert!(!page.has("creation-line"));
     assert_eq!(said(&shown), "");
     // The next form has to wait for its own facts.
-    page.click("back-to-instances");
+    page.click("back");
     tree(page.w);
     let create = page.w.debug_bounds("create-instance").unwrap().center();
     page.w.simulate_click(create, Default::default());
@@ -884,7 +882,7 @@ fn a_result_comes_into_view(cx: &mut TestAppContext) {
     assert!(scroll.offset().y > end);
     assert!(page.focused(|b| part(b, 0)));
     let name = page.w.debug_bounds("create-name").unwrap();
-    let top = page.w.debug_bounds("context").unwrap().bottom();
+    let top = page.w.debug_bounds("title-bar").unwrap().bottom();
     assert!(name.top() >= top, "{name:?}");
 }
 
@@ -980,7 +978,7 @@ fn the_line_is_there_after_leaving_the_page(cx: &mut TestAppContext) {
     let mut page = Page::sent(cx);
     page.stage(download(42, false));
     let view = page.view.clone();
-    for to in [crate::Page::Overview, crate::Page::Instances] {
+    for to in [crate::Page::Now, crate::Page::Instances] {
         page.w.update(|w, cx| {
             view.update(cx, |view, cx| view.select(to, w, cx));
         });
@@ -1236,6 +1234,7 @@ fn without_access_there_is_no_button(cx: &mut TestAppContext) {
         assert!(!page.has("create-instance"), "{state:?}");
     }
     page.change(|product| product.access = None);
+    page.click("project-default");
     assert!(page.has("create-instance"));
     // And none if the product does not offer it.
     let view = page.view.clone();

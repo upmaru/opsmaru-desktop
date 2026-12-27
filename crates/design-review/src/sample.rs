@@ -21,7 +21,7 @@ pub enum Scenario {
     Outdated,
     Denied,
     Upgrading,
-    // Healthy, with another state of the list on the Instances page.
+    // Healthy, with another state of the list.
     Unenrolled,
     Enrolling,
     DockerOnly,
@@ -29,20 +29,22 @@ pub enum Scenario {
     Pending,
     Empty,
     Closed,
+    /// Sixty projects, some with long names.
+    Many,
 }
 
 impl Scenario {
-    /// Whether it differs from Healthy only on the Instances page.
+    /// Whether it differs from Healthy only in the list.
     pub fn list_only(self) -> bool {
         use Scenario::*;
         matches!(
             self,
-            Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed
+            Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed | Many
         )
     }
 }
 
-pub const SCENARIOS: [(&str, Scenario); 18] = [
+pub const SCENARIOS: [(&str, Scenario); 19] = [
     ("Healthy", Scenario::Healthy),
     ("Starting", Scenario::Starting),
     ("Interrupted", Scenario::Interrupted),
@@ -61,6 +63,7 @@ pub const SCENARIOS: [(&str, Scenario); 18] = [
     ("Pending", Scenario::Pending),
     ("Empty", Scenario::Empty),
     ("Closed", Scenario::Closed),
+    ("Many", Scenario::Many),
 ];
 
 pub fn sample(scenario: Scenario) -> observation::Update {
@@ -90,12 +93,13 @@ pub fn sample(scenario: Scenario) -> observation::Update {
             Outdated => Event::Outdated,
             _ => verified(),
         };
-        observation.apply(&generation, event);
+        let at = clock() - Duration::from_secs(18 * 60);
+        observation.apply_at(&generation, event, at);
         if matches!(scenario, Interrupted | Recovered) {
-            observation.apply(&generation, Event::Offline);
+            observation.apply_at(&generation, Event::Offline, at);
             if scenario == Recovered {
                 let retry = observation.begin();
-                observation.apply(&retry, verified());
+                observation.apply_at(&retry, verified(), at);
             }
         }
     }
@@ -107,17 +111,18 @@ pub fn sample(scenario: Scenario) -> observation::Update {
     observation::Update {
         observation,
         detail: detail.into(),
+        restricted: scenario == Upgrading,
         access: None,
         instances: Some(instances(scenario)),
         opened: None,
     }
 }
 
-/// The list each scenario supplies. The workspace reads it only on its page.
+/// The list each scenario supplies.
 fn instances(scenario: Scenario) -> Instances {
     use Scenario::*;
     let state = match scenario {
-        Healthy | Recovered | Empty => InstanceState::Current,
+        Healthy | Recovered | Empty | Many => InstanceState::Current,
         Starting => InstanceState::NotCurrent(observation::Outdated::Unavailable),
         Interrupted => InstanceState::NotCurrent(observation::Outdated::Interrupted),
         Upgrading | Closed => InstanceState::NotCurrent(observation::Outdated::Closed),
@@ -131,6 +136,7 @@ fn instances(scenario: Scenario) -> Instances {
     };
     let rows = match scenario {
         Healthy | Recovered | Interrupted | Upgrading | Closed => instance_rows(),
+        Many => many_rows(),
         _ => Vec::new(),
     };
     Instances {
@@ -205,6 +211,26 @@ pub fn instance_rows() -> Vec<Instance> {
     .into()
 }
 
+/// More projects than the sidebar can show, and names as long as they can be.
+fn many_rows() -> Vec<Instance> {
+    let long = |start: &str| format!("{start}{}", "-with-a-long-name".repeat(8))[..63].to_owned();
+    let mut projects: Vec<_> = (1..60).map(|n| format!("sample-{n:02}")).collect();
+    projects.push(long("sample-project"));
+    let mut rows = instance_rows();
+    rows.extend(projects.into_iter().map(|project| Instance {
+        name: match project.len() {
+            63 => long("sample-instance"),
+            _ => "sample-web".into(),
+        },
+        project,
+        kind: "container".into(),
+        status: "Running".into(),
+        image: Some("Sample Linux 13".into()),
+    }));
+    rows.sort_by(|a, b| (&a.project, &a.name).cmp(&(&b.project, &b.name)));
+    rows
+}
+
 /// Synthetic access history. Its times have the gateway's form.
 pub fn history(rows: usize) -> observation::Access {
     let rows = (0..rows)
@@ -243,7 +269,7 @@ pub fn source(scenario: Scenario) -> AccessSource {
     use Scenario::*;
     match scenario {
         Healthy | Recovered | Upgrading => AccessSource::Live,
-        Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed => {
+        Unenrolled | Enrolling | DockerOnly | Untrusted | Pending | Empty | Closed | Many => {
             AccessSource::Live
         }
         Starting => AccessSource::CatchingUp,

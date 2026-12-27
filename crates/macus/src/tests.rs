@@ -131,7 +131,7 @@ async fn exercise_session() {
     let tokens = enrollment::tests::unused();
     let (client, updates) = launch(Ok(state.clone()), account.store.clone(), tokens);
     assert_eq!(client.selection(), Some(state.as_path()));
-    client.window(true, Page::Overview);
+    client.window(true, Page::Now);
     until(&updates, Connection::Missing).await;
     assert!(!state.exists());
     publish(&state, &endpoint);
@@ -168,7 +168,7 @@ async fn exercise_session() {
         }
         if attempt == 1 {
             client.menu(true);
-            client.window(false, Page::Overview);
+            client.window(false, Page::Now);
             // An update still reaches the menu. No second runtime join.
             ws.send(Message::text(
                 json!(["1",null,"runtime","unavailable",{"v":1,"reason":"runtime_unavailable"}])
@@ -208,7 +208,7 @@ async fn exercise_session() {
             assert!(removed.access.is_none());
             publish(&state, &endpoint);
             until(&updates, Connection::Denied).await;
-            client.window(false, Page::Overview);
+            client.window(false, Page::Now);
             client.window(true, Page::History);
             assert!(
                 timeout(Duration::from_millis(1200), listener.accept())
@@ -232,7 +232,7 @@ async fn ten_presses_of_try_again_make_one_attempt_at_a_time() {
         let (home, peer) = home().await;
         assert!(home.account.store.load_or_create().is_ok());
         let (client, updates) = home.launch_with(enrollment::tests::unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         // Three failures, so that the next wait is 4 seconds.
         for _ in 0..3 {
             drop(peer.listener.accept().await.unwrap());
@@ -257,7 +257,7 @@ async fn ten_presses_of_try_again_make_one_attempt_at_a_time() {
         press();
         ws.silent().await;
         no_attempt(&peer).await;
-        client.window(false, Page::Overview);
+        client.window(false, Page::Now);
         press();
         no_attempt(&peer).await;
     })
@@ -274,7 +274,7 @@ async fn try_again_does_not_repeat_what_was_refused() {
         bounded(async {
             let (home, peer) = home().await;
             let (client, updates) = home.launch_with(enrollment::tests::unused());
-            client.window(true, Page::Overview);
+            client.window(true, Page::Now);
             refuse_upgrade(&peer, status).await;
             until(&updates, state).await;
             client.try_again();
@@ -310,13 +310,13 @@ async fn a_window_shown_again_checks_until_macus_answers() {
         let (home, peer) = home().await;
         assert!(home.account.store.load_or_create().is_ok());
         let (client, updates) = home.launch_with(enrollment::tests::unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
         live(&updates, InstanceState::Current).await;
-        client.window(false, Page::Overview);
+        client.window(false, Page::Now);
         until(&updates, Connection::Stale).await;
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let mut ws = admit(&peer).await;
         loop {
             let update = updates.recv().await.unwrap();
@@ -337,10 +337,10 @@ async fn a_failed_attempt_after_a_hidden_window_is_a_loss() {
     bounded(async {
         let (home, peer) = home().await;
         let (client, updates) = home.launch_with(enrollment::tests::unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let _ws = admit(&peer).await;
         until(&updates, Connection::Live).await;
-        let attempt = shown_again(&peer, &client, &updates, Page::Overview).await;
+        let attempt = shown_again(&peer, &client, &updates, Page::Now).await;
         let before = SystemTime::now();
         drop(attempt);
         let lost = loop {
@@ -352,8 +352,8 @@ async fn a_failed_attempt_after_a_hidden_window_is_a_loss() {
         assert!(lost >= before);
         // The next attempts, and hiding the window again, keep that time.
         drop(peer.listener.accept().await.unwrap());
-        client.window(false, Page::Overview);
-        client.window(true, Page::Overview);
+        client.window(false, Page::Now);
+        client.window(true, Page::Now);
         let _held = peer.listener.accept().await.unwrap();
         client.menu(true);
         let mut last = None;
@@ -374,7 +374,7 @@ async fn a_server_that_closes_is_a_loss() {
             let (home, peer) = home().await;
             assert!(home.account.store.load_or_create().is_ok());
             let (client, updates) = home.launch_with(enrollment::tests::unused());
-            client.window(true, Page::Overview);
+            client.window(true, Page::Now);
             let ws = admit(&peer).await;
             until(&updates, Connection::Live).await;
             if closes {
@@ -398,12 +398,12 @@ async fn access_removed_while_the_window_was_hidden_is_denied() {
     bounded(async {
         let (home, peer) = home().await;
         let (client, updates) = home.launch_with(enrollment::tests::unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let _ws = admit(&peer).await;
         until(&updates, Connection::Live).await;
-        client.window(false, Page::Overview);
+        client.window(false, Page::Now);
         until(&updates, Connection::Stale).await;
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         refuse_upgrade(&peer, 403).await;
         let denied = until(&updates, Connection::Denied).await;
         assert!(denied.observation.snapshot().is_none());
@@ -417,12 +417,12 @@ async fn a_first_attempt_that_a_hidden_window_ends_has_not_failed() {
     bounded(async {
         let (home, peer) = home().await;
         let (client, updates) = home.launch_with(enrollment::tests::unused());
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let _held = peer.listener.accept().await.unwrap();
-        client.window(false, Page::Overview);
+        client.window(false, Page::Now);
         // The driver sees it before the window shows again.
         no_attempt(&peer).await;
-        client.window(true, Page::Overview);
+        client.window(true, Page::Now);
         let _ws = admit(&peer).await;
         loop {
             match updates.recv().await.unwrap().observation.connection() {

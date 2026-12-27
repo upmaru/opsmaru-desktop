@@ -28,6 +28,8 @@ pub const HEADER: f32 = 52.;
 pub const ROW: f32 = 32.;
 /// `space-4`: around a page.
 pub const GUTTER: f32 = 16.;
+/// At both sides of a page of Macus, where its title starts too.
+pub const PAGE: f32 = 20.;
 /// `space-3`: between the parts of a page.
 pub const GAP: f32 = 12.;
 /// `radius-lg`

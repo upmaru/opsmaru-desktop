@@ -475,6 +475,7 @@ impl History {
     pub(super) fn panel(
         &mut self,
         focus_filter: bool,
+        macus: bool,
         w: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<gpui_kit::Div> {
@@ -488,7 +489,10 @@ impl History {
             .min_h_0()
             .flex()
             .flex_col()
-            .p(px(theme::GUTTER))
+            .map(|s| match macus {
+                true => s.px(px(theme::PAGE)).pb(px(theme::PAGE)),
+                false => s.p(px(theme::GUTTER)),
+            })
             .gap(px(theme::GAP));
         if self.controls.is_none() {
             self.controls = Some(Controls::new(self.data.rows.clone(), focus_filter, w, cx));
@@ -522,7 +526,7 @@ impl History {
                     .child(key("↑ ↓"))
                     .child("Select request")
                     .child(key("Esc"))
-                    .child("Clear filter, then return to Overview"),
+                    .child("Clear filter, then return to Now"),
             );
         Some(if count == 0 {
             panel.child(Empty::new().child(status))

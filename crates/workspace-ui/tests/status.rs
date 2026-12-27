@@ -1,49 +1,48 @@
 //! Replays the design review's ten connection scenarios, then the first
-//! connection, in both appearances. Checks the text, icon and colors of each
-//! state, that the wording is the one the workspace had before the Upmaru
-//! colors, and that each change is announced once.
+//! connection, in both appearances. Checks the words, the icon and the color of
+//! each state of Macus, and that each change is announced once.
 //!
-//! Colors come from `tokens.json` rather than the palette. Painted quads are
-//! checked on every platform. Text and icon pixels need GPUI's headless
-//! renderer, so a machine without a GPU says that it skips them. macOS creates
+//! Colors come from `tokens.json` rather than the palette. The pixels of the
+//! icon need GPUI's headless renderer, so a machine without a GPU says that it skips them. macOS creates
 //! the text system only on the main thread, so this test has its own `main`.
 #[allow(dead_code)] // The history samples are for the review and its example.
 #[path = "../../design-review/src/sample.rs"]
 mod sample;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Bounds, Entity, HeadlessAppContext, Hsla, Keystroke, Pixels,
-    PlatformTextSystem, Rgba, TestAppContext, TestDispatcher, VisualTestContext, Window,
-    component::set_icon_resolver, px, size,
+    AnyWindowHandle, AppContext, Bounds, Entity, HeadlessAppContext, MouseButton, MouseDownEvent,
+    MouseUpEvent, Pixels, PlatformInput, PlatformTextSystem, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, base::Root, component::set_icon_resolver, px, size,
 };
 use observation::{Observation, Product, Update};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
 use workspace_ui::{Choice, Desktop, WindowLayout, Workspace};
 
-const OK: Tone = Tone("ok", "ok-tint", "ok-tint");
-const LIVE: Tone = Tone("live", "live-tint", "live-tint");
-const WARN: Tone = Tone("warn", "warn-tint", "warn-tint");
-const DANGER: Tone = Tone("danger", "danger-tint", "danger-tint");
-const NEUTRAL: Tone = Tone("muted", "panel", "line");
+const OK: Tone = Tone("ok");
+const LIVE: Tone = Tone("live");
+const WARN: Tone = Tone("warn");
+const DANGER: Tone = Tone("danger");
+const NEUTRAL: Tone = Tone("muted");
 
-const SUCCESS: &str = "icons/circle-check.svg";
-const INFO: &str = "icons/info.svg";
+const DONE: &str = "icons/check.svg";
+const PROGRESS: &str = "icons/loader.svg";
 const STALE: &str = "icons/clock-alert.svg";
 const FAILED: &str = "icons/circle-x.svg";
-/// Every icon that could stand for a connection state.
-const STATUS_ICONS: [&str; 5] = [SUCCESS, INFO, STALE, FAILED, "icons/triangle-alert.svg"];
+const NONE: &str = "icons/circle-dashed.svg";
+/// Every icon that stands for a state.
+const STATUS_ICONS: [&str; 5] = [DONE, PROGRESS, STALE, FAILED, NONE];
 
-const READY: &str = "Connected. Service health: Ready. Freshness: Current. Receiving authenticated observations from the selected installation.";
-
-/// The tokens of a badge's text and icon, fill and border.
+/// The token of the icon beside the state.
 #[derive(Clone, Copy)]
-struct Tone(&'static str, &'static str, &'static str);
+struct Tone(&'static str);
 
 struct State {
     scenario: &'static str,
-    label: &'static str,
-    freshness: &'static str,
-    /// The whole announcement, as it read at `e0e7434`.
+    /// Below This Mac.
+    word: &'static str,
+    /// Of Now.
+    heading: &'static str,
+    /// How the announcement goes on after the heading.
     announcement: &'static str,
     tone: Tone,
     icon: &'static str,
@@ -51,16 +50,16 @@ struct State {
 
 const fn state(
     scenario: &'static str,
-    label: &'static str,
-    freshness: &'static str,
+    word: &'static str,
+    heading: &'static str,
     announcement: &'static str,
     tone: Tone,
     icon: &'static str,
 ) -> State {
     State {
         scenario,
-        label,
-        freshness,
+        word,
+        heading,
         announcement,
         tone,
         icon,
@@ -70,87 +69,87 @@ const fn state(
 /// The review's connection scenarios in order, then the state none of them
 /// shows.
 const STATES: [State; 12] = [
-    state("Healthy", "Connected", "Current", READY, OK, SUCCESS),
+    state("Healthy", "Ready", "Macus is ready", "", OK, DONE),
     state(
         "Starting",
-        "Connected",
-        "Current",
-        "Connected. Service health: Starting. Freshness: Current. Receiving authenticated observations from the selected installation.",
-        OK,
-        SUCCESS,
+        "Starting",
+        "Macus is starting",
+        "Receiving authenticated observations from the selected installation.",
+        LIVE,
+        PROGRESS,
     ),
     state(
         "Interrupted",
-        "Connection lost",
-        "Stale",
-        "Connection lost. Last known health: Ready. Freshness: Stale. The service disconnected. Last known health is stale until a new verified response arrives.",
+        "Not answering",
+        "Macus isn't answering",
+        "This is what it looked like",
         WARN,
         STALE,
     ),
-    state("Recovered", "Connected", "Current", READY, OK, SUCCESS),
+    state("Recovered", "Ready", "Macus is ready", "", OK, DONE),
     state(
         "Missing",
-        "Setup required",
-        "Unavailable",
-        "Setup required. Service health: Unknown. Freshness: Unavailable. No service is configured for this installation. Complete setup in the host product.",
+        "Not set up",
+        "Macus isn't set up here",
+        "No service is configured for this installation. Complete setup in the host product.",
         NEUTRAL,
-        INFO,
+        NONE,
     ),
     state(
         "Offline",
-        "Offline",
-        "Unavailable",
-        "Offline. Service health: Unknown. Freshness: Unavailable. The local service is unreachable. Check its status on this machine.",
+        "Not answering",
+        "Macus isn't answering",
+        "The local service is unreachable. Check its status on this machine.",
         DANGER,
         FAILED,
     ),
     state(
         "Unavailable",
-        "Adapter unavailable",
-        "Unavailable",
-        "Adapter unavailable. Service health: Unknown. Freshness: Unavailable. This build has no live adapter. The local installation has not been checked.",
+        "Not available",
+        "This build can't look for Macus",
+        "This build has no live adapter. The local installation has not been checked.",
         NEUTRAL,
-        INFO,
+        NONE,
     ),
     state(
         "Incompatible",
-        "Incompatible version",
-        "Unavailable",
-        "Incompatible version. Service health: Unknown. Freshness: Unavailable. This client cannot read the service version. Check the installed versions.",
+        "Wrong version",
+        "This app can't read this version of Macus",
+        "This client cannot read the service version. Check the installed versions.",
         DANGER,
         FAILED,
     ),
     state(
         "Outdated",
-        "Update required",
-        "Unavailable",
-        "Update required. Service health: Unknown. Freshness: Unavailable. The service is running, but its version does not offer live status.",
+        "Update needed",
+        "Macus needs an update",
+        "The service is running, but its version does not offer live status.",
         DANGER,
         FAILED,
     ),
     state(
         "Denied",
-        "Access denied",
-        "Unavailable",
-        "Access denied. Service health: Unknown. Freshness: Unavailable. The service refused access. Check your permissions for this installation.",
+        "No access",
+        "Macus refused access",
+        "The service refused access. Check your permissions for this installation.",
         DANGER,
         FAILED,
     ),
     state(
         "Upgrading",
-        "Connected",
-        "Current",
-        "Connected. Service health: Ready. Freshness: Current. Receiving authenticated observations from the selected installation. Upgrade · verifying · Instance access closed · Resources unavailable",
+        "Ready",
+        "Macus is ready",
+        "Incus is closed to clients, for example during an upgrade.",
         OK,
-        SUCCESS,
+        DONE,
     ),
     state(
         "Connecting",
         "Connecting",
-        "Unavailable",
-        "Connecting. Service health: Unknown. Freshness: Unavailable. Waiting for a verified response from the selected installation.",
+        "Looking for Macus",
+        "Waiting for a verified response from the selected installation.",
         LIVE,
-        INFO,
+        PROGRESS,
     ),
 ];
 
@@ -170,6 +169,7 @@ fn update(state: &State) -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: None,
         opened: None,
@@ -192,13 +192,7 @@ impl Tokens {
     }
 }
 
-fn hex(color: Hsla) -> u32 {
-    let c = Rgba::from(color);
-    let channel = |v: f32| (v * 255.).round() as u32;
-    (channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b)
-}
-
-type Views = (Entity<Workspace>, Entity<Desktop<Workspace>>);
+type Views = (Entity<Workspace>, Entity<Desktop<Workspace>>, Entity<Root>);
 
 fn build(window: &mut Window, cx: &mut gpui_kit::App) -> Views {
     let workspace = cx.new(|cx| {
@@ -208,7 +202,8 @@ fn build(window: &mut Window, cx: &mut gpui_kit::App) -> Views {
         view
     });
     let desktop = cx.new(|cx| Desktop::new(workspace.clone(), WindowLayout::Sidebar, window, cx));
-    (workspace, desktop)
+    let root = cx.new(|cx| Root::new(desktop.clone(), window, cx));
+    (workspace, desktop, root)
 }
 
 /// A rendered frame at `SCALE`.
@@ -261,7 +256,7 @@ impl Renderer {
             .open_window(size(px(WIDTH), px(HEIGHT)), |window, cx| {
                 let built = build(window, cx);
                 views = Some(built.clone());
-                built.1
+                built.2
             })
             .expect("headless window")
             .into();
@@ -326,7 +321,7 @@ impl Screen {
         let (_, w) = cx.add_window_view(|w, cx| {
             let built = build(w, cx);
             views = Some(built.clone());
-            Root(built.1)
+            Shell(built.2)
         });
         w.simulate_accessibility_activation();
         w.simulate_scale_factor_change(SCALE);
@@ -383,9 +378,9 @@ impl Screen {
     }
 }
 
-struct Root(Entity<Desktop<Workspace>>);
+struct Shell(Entity<Root>);
 
-impl gpui_kit::Render for Root {
+impl gpui_kit::Render for Shell {
     fn render(
         &mut self,
         _: &mut Window,
@@ -414,114 +409,45 @@ impl Check<'_> {
         )
     }
 
-    /// Text, icons and the badge's painted fill and border.
+    /// The words and the icons.
     fn screen(&self, screen: &mut Screen) {
         let at = self.at();
         let (labels, icons) = screen.draw();
         let state = self.state;
-        let (device, device_icon) = if cfg!(target_os = "macos") {
-            ("This Mac", "icons/laptop.svg")
-        } else {
-            ("This device", "icons/monitor.svg")
+        let device_icon = "icons/laptop.svg";
+        let device = match cfg!(target_os = "macos") {
+            true => "This Mac",
+            false => "This device",
         };
-        let mut texts = vec![
-            format!("{device} · {}", state.label),
-            format!("Freshness: {}", state.freshness),
-        ];
-        if self.page == "Overview" {
-            texts.push(format!("Connection: {}", state.label));
-        }
-        for text in texts {
-            assert!(labels.contains(&text), "{at}: no {text:?} in {labels:?}");
-        }
-
+        let device = format!("{device}, {}", state.word);
+        assert!(labels.contains(&device), "{at}: {labels:?}");
+        let now = self.page == "Now";
+        assert_eq!(labels.contains(state.heading), now, "{at}: {labels:?}");
         let count = |path: &str| icons.iter().filter(|p| *p == path).count();
-        for path in STATUS_ICONS {
-            // Once in the badge and once beside the device.
-            let expected = if path == state.icon { 2 } else { 0 };
-            assert_eq!(count(path), expected, "{at}: {path} in {icons:?}");
-        }
         assert_eq!(count(device_icon), 1, "{at}: {icons:?}");
-        // The page in the sidebar, and its card on Overview.
-        let history = if self.page == "Overview" { 2 } else { 1 };
-        assert_eq!(count("icons/rotate-ccw-clock.svg"), history, "{at}");
-        assert_eq!(count("icons/boxes.svg"), 1, "{at}: {icons:?}");
-
-        // GPUI slices one rounded quad into several, each filling or bordering.
-        let badge = screen.bounds("connection-badge");
-        let scaled = |v: Pixels| (v / px(1.) * SCALE).round();
-        let (mut fills, mut borders) = (BTreeSet::new(), BTreeSet::new());
-        for quad in screen.w.update(|w, _| w.painted_quads()) {
-            let origin = quad.bounds.origin.map(|v| v.as_f32().round());
-            if (origin.x, origin.y) != (scaled(badge.left()), scaled(badge.top())) {
-                continue;
-            }
-            let fill = quad.background.as_solid().expect("solid fill");
-            if fill.a > 0. {
-                fills.insert(format!("{:06x}", hex(fill)));
-            }
-            if quad.border_widths.top.as_f32() > 0. && quad.border_color.a > 0. {
-                borders.insert(format!("{:06x}", hex(quad.border_color)));
+        // The rows of Now have the same icons.
+        if !now {
+            for path in STATUS_ICONS {
+                let expected = usize::from(path == state.icon);
+                assert_eq!(count(path), expected, "{at}: {path} in {icons:?}");
             }
         }
-        for (what, painted, token) in [
-            ("fill", fills, state.tone.1),
-            ("border", borders, state.tone.2),
-        ] {
-            let expected = BTreeSet::from([format!("{:06x}", self.token(token))]);
-            assert_eq!(painted, expected, "{at}: badge {what} is not {token}");
-        }
+        assert!(count(state.icon) > 0, "{at}: {icons:?}");
     }
 
-    /// The rendered pixels of the badge and of the icon beside the device.
+    /// The rendered pixels of the icon beside the state.
     fn pixels(&self, screen: &mut Screen, frame: &Frame) {
         let at = self.at();
-        let badge = screen.bounds("connection-badge");
-        let icon = screen.bounds("badge-icon");
-        let device = screen.bounds("device-status-icon");
-        let Tone(text, fill, border) = self.state.tone;
-        let [text, fill, border] = [text, fill, border].map(|t| self.token(t));
-        let mut words = badge;
-        words.origin.x = icon.right();
-        words.size.width = badge.right() - icon.right();
-        for (what, area) in [
-            ("badge icon", icon),
-            ("badge text", words),
-            ("device status icon", device),
-        ] {
-            let solid = frame.count(area, text);
-            assert!(solid >= 20, "{at}: {solid} px of {text:06x} in the {what}");
-            for other in ["ok", "live", "warn", "danger", "ask"] {
-                let color = self.token(other);
-                if color != text {
-                    assert_eq!(frame.count(area, color), 0, "{at}: {other} in the {what}");
-                }
-            }
-        }
-        // Freshness repeats the state's color on Overview.
-        let summary = screen.bounds("summary");
-        for other in ["ok", "live", "warn", "danger"] {
+        let icon = screen.bounds("this-mac-icon");
+        let own = self.token(self.state.tone.0);
+        // The icons are 12 px, and some are mostly gaps.
+        let solid = frame.count(icon, own);
+        assert!(solid >= 8, "{at}: {solid} px of {own:06x}");
+        for other in ["ok", "live", "warn", "danger", "ask"] {
             let color = self.token(other);
-            let shown = frame.count(summary, color) >= 20;
-            assert_eq!(shown, color == text, "{at}: {other} in the readings");
-        }
-        // The fill lies between the badge's edge and its icon, and the border
-        // runs along the top.
-        let patch = |x: Pixels, y: Pixels, width: f32| Bounds {
-            origin: gpui_kit::point(x, y),
-            size: size(px(width), px(1.)),
-        };
-        for (what, area, color) in [
-            (
-                "fill",
-                patch(badge.left() + px(4.), badge.center().y, 4.),
-                fill,
-            ),
-            ("border", patch(badge.center().x, badge.top(), 4.), border),
-        ] {
-            let seen: BTreeSet<_> = frame.within(area).map(|c| format!("{c:06x}")).collect();
-            let expected = BTreeSet::from([format!("{color:06x}")]);
-            assert_eq!(seen, expected, "{at}: rendered badge {what}");
+            if color != own {
+                assert_eq!(frame.count(icon, color), 0, "{at}: {other}");
+            }
         }
         // Nothing here waits for a person.
         for reserved in ["ask", "ask-tint"] {
@@ -548,15 +474,34 @@ fn main() {
     let tokens = Tokens::read();
     let mut renderer = Renderer::open(text.clone());
     let mut frames = 0;
-    for page in ["Overview", "Connection"] {
+    for page in ["Now", "History"] {
         let mut screen = Screen::open(text.clone());
-        if page == "Connection" {
-            // Past Instances.
-            screen.w.simulate_keystrokes("down down");
+        if page == "History" {
+            screen.draw();
+            let row = screen.bounds("go-history").center();
+            screen.w.simulate_click(row, Default::default());
+            screen.draw();
+            screen.announced.clear();
             if let Some(r) = &mut renderer {
                 r.window(|_, w, cx| {
-                    for _ in 0..2 {
-                        w.dispatch_keystroke(Keystroke::parse("down").unwrap(), cx);
+                    for (down, position) in [(true, row), (false, row)] {
+                        let button = MouseButton::Left;
+                        let click_count = 1;
+                        let event = match down {
+                            true => PlatformInput::MouseDown(MouseDownEvent {
+                                button,
+                                position,
+                                click_count,
+                                ..Default::default()
+                            }),
+                            false => PlatformInput::MouseUp(MouseUpEvent {
+                                button,
+                                position,
+                                click_count,
+                                ..Default::default()
+                            }),
+                        };
+                        w.dispatch_event(event, cx);
                     }
                 });
             }
@@ -565,7 +510,7 @@ fn main() {
         for (step, state) in STATES.iter().chain([&STATES[0]]).enumerate() {
             screen.receive(state);
             if let Some(r) = &mut renderer {
-                r.window(|(view, _), _, cx| view.update(cx, |v, cx| v.receive(update(state), cx)));
+                r.window(|(view, ..), _, cx| view.update(cx, |v, cx| v.receive(update(state), cx)));
             }
             for (choice, appearance) in APPEARANCES {
                 let check = Check {
@@ -580,7 +525,7 @@ fn main() {
                 });
                 check.screen(&mut screen);
                 if let Some(r) = &mut renderer {
-                    r.window(|(_, desktop), w, cx| {
+                    r.window(|(_, desktop, _), w, cx| {
                         desktop.update(cx, |d, cx| d.choose(choice, w, cx))
                     });
                     let frame = r.frame();
@@ -589,21 +534,27 @@ fn main() {
                 }
             }
             // A poll that reports the same state says nothing new.
+            let said = screen.announced.len();
             screen.receive(state);
             screen.draw();
-            assert_eq!(
-                screen.announced.len(),
-                step + 1,
-                "{} · {page}: {:?}",
-                state.scenario,
-                screen.announced
-            );
-            assert_eq!(screen.announced[step], state.announcement);
+            assert_eq!(screen.announced.len(), said, "{} · {page}", state.scenario);
+            if page == "Now" {
+                assert_eq!(said, step + 1, "{:?}", screen.announced);
+                let words = match state.announcement {
+                    "" => state.heading.to_owned(),
+                    more => format!("{}. {more}", state.heading),
+                };
+                let said = &screen.announced[step];
+                // The time of a loss follows, which depends on the time zone.
+                let same =
+                    said == &words || state.word == "Not answering" && said.starts_with(&words);
+                assert!(same, "{said:?} is not {words:?}");
+            }
         }
     }
     match renderer {
         Some(_) => println!("{frames} rendered frames checked"),
-        None => println!("no headless renderer: text and icon pixels were not checked"),
+        None => println!("no headless renderer: the pixels of the icon were not checked"),
     }
     println!("each_state_shows_its_text_icon_and_color_once ... ok");
 }

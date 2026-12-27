@@ -20,6 +20,7 @@ fn saved(rows: Requests, context: &observation::AccessContext) -> Update {
     Update {
         observation: observe(Event::Offline),
         detail: String::new(),
+        restricted: false,
         access: Some(Access {
             source: AccessSource::Saved,
             context: context.clone(),
@@ -89,7 +90,7 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
     let empty = tree(w);
     assert!(empty.contains("No requests recorded") && !empty.contains("No matching requests"));
     w.simulate_keystrokes("escape");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
 }
 
 // Start a real replacement search, then simulate a result already in flight
@@ -311,7 +312,7 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
         assert!(c.input.read(cx).value().is_empty() && c.input.focus_handle(cx).is_focused(w));
     });
     w.simulate_keystrokes("escape");
-    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Overview));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
 }
 
 fn feedback(tree: &str) -> String {
@@ -374,19 +375,14 @@ fn one_live_region_outlasts_history_access_and_page_changes(cx: &mut TestAppCont
     view.update(w, |v, cx| {
         v.receive(saved(prior(), &Default::default()), cx)
     });
-    for page in [
-        Page::Overview,
-        Page::Connection,
-        Page::History,
-        Page::Overview,
-    ] {
+    for page in [Page::Now, Page::History, Page::Now] {
         view.update_in(w, |v, w, cx| v.select(page, w, cx));
-        let expected = if page == Page::History {
-            "Checking access"
-        } else {
-            "Offline. "
+        let expected = match page {
+            Page::History => "Checking access",
+            _ => "Macus isn't answering.",
         };
-        assert!(heard(w, &mut node).starts_with(expected));
+        let heard = heard(w, &mut node);
+        assert!(heard.starts_with(expected), "{heard}");
     }
 }
 
@@ -753,29 +749,28 @@ fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn returning_history_leaves_a_page_the_owner_chose(cx: &mut TestAppContext) {
+fn returning_history_leaves_an_entry_the_owner_chose(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
-    let [overview, history] = [Page::Overview, Page::History].map(|i| page(&view, w, i));
-    // Focus follows the filter out, then the owner moves it.
+    let sidebar = page(&view, w, Page::History);
+    // Focus follows the filter out, then the owner goes on in the sidebar.
     block(&view, w, blocked().remove(1));
-    assert!(w.update(|w, _| history.is_focused(w)));
-    focus(w, &overview);
+    assert!(w.update(|w, _| sidebar.is_focused(w)));
+    w.simulate_keystrokes("up");
     allow(&view, w);
-    assert!(w.update(|w, _| overview.is_focused(w)));
-    // The owner moves to the open page, which holds focus for itself.
-    focus(w, &history);
+    assert!(w.update(|w, _| sidebar.is_focused(w)));
+    // The owner was there before the filter went.
     block(&view, w, blocked().remove(1));
-    assert!(w.update(|w, _| history.is_focused(w)));
+    assert!(w.update(|w, _| sidebar.is_focused(w)));
     allow(&view, w);
-    assert!(w.update(|w, _| history.is_focused(w)));
+    assert!(w.update(|w, _| sidebar.is_focused(w)));
 }
 
 #[gpui_kit::test]
 fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
     let (_, view, w) = open_below_selector(cx);
-    view.update_in(w, |v, w, cx| v.select(Page::Connection, w, cx));
+    view.update_in(w, |v, w, cx| v.select(Page::Now, w, cx));
     tree(w);
-    let [now, history] = [Page::Now, Page::History].map(|i| page(&view, w, i));
+    let history = page(&view, w, Page::History);
     focus(w, &history);
     view.update(w, |v, cx| {
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
@@ -783,7 +778,7 @@ fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
     assert!(!tree(w).contains("Access history"));
     w.update(|w, cx| {
         assert_eq!(view.read(cx).page, Page::Now);
-        assert!(now.is_focused(w));
+        assert!(view.read(cx).focus(Page::Now).is_focused(w));
     });
 }
 
@@ -791,19 +786,27 @@ fn focus_on_a_removed_page_moves_to_the_open_one(cx: &mut TestAppContext) {
 fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) {
     cx.update(crate::initialize);
     use observation::{Access, Update};
-    let (view, window) = cx.add_window_view(|w, cx| {
-        let mut view = Workspace::new(observe(Event::Offline), w, cx);
-        view.bind(w, cx, |_, _| {});
-        view
+    let mut slot = None;
+    let (_, window) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| {
+            let mut view = Workspace::new(observe(Event::Offline), w, cx);
+            view.bind(w, cx, |_, _| {});
+            view
+        });
+        slot = Some(view.clone());
+        crate::window_root(view, WindowLayout::Sidebar, w, cx)
     });
+    let view = slot.unwrap();
     window.simulate_accessibility_activation();
-    assert!(tree(window).contains("Access history"));
-    window.simulate_keystrokes("up");
+    assert!(tree(window).contains("History"));
+    window.simulate_keystrokes("down");
+    crate::tests::activate(window, "enter");
     view.update(window, |v, cx| {
         v.receive(
             Update {
                 observation: observe(Event::Offline),
                 detail: String::new(),
+                restricted: false,
                 access: Some(Access {
                     source: observation::AccessSource::Saved,
                     context: Default::default(),
@@ -848,6 +851,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
             Update {
                 observation: observe(Event::Denied),
                 detail: "Authorization refused".into(),
+                restricted: false,
                 access: None,
                 instances: None,
                 opened: None,
