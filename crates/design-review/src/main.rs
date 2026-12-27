@@ -897,8 +897,8 @@ mod interactions {
     fn every_scenario_on_now(cx: &mut TestAppContext) {
         use super::{SCENARIOS, sample::Scenario::*};
         let window = open_review(cx);
-        // As high as the smallest window with the controls of the review above.
-        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(700.)));
+        // As wide as the smallest window. The rows below the picture are in view.
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(1100.)));
         for (name, scenario) in SCENARIOS {
             let (heading, word) = match scenario {
                 Starting => ("Macus is starting", "Starting"),

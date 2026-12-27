@@ -2,13 +2,15 @@
 //! agents, the ring of setup, and the small picture of one instance.
 //!
 //! A drawing shows what it is given and nothing else. It never moves by itself,
-//! and a page gives every fact in it as text too. No page uses it yet.
+//! and a page gives every fact in it as text too. Now shows the ring.
 mod images;
 mod parts;
 mod plan;
 mod view;
 
 use gpui_kit::SharedString;
+#[cfg(test)]
+pub(crate) use images::Damaged;
 pub(crate) use images::FILES;
 use observation::InstanceKey;
 pub use parts::Pose;
@@ -85,20 +87,36 @@ impl Places {
     /// no longer has it. Running ones get a free place first, then the order
     /// of the list decides.
     pub fn update(&mut self, instances: &[Instance]) {
+        let runs = |i: &Instance| matches!(i.state, State::Running | State::Working);
+        let all = instances.iter();
+        self.follow(all.map(|i| (i.key.0.as_str(), i.key.1.as_str(), runs(i))));
+    }
+
+    /// The same from the project and the name of each, and whether it runs. A
+    /// list can have thousands, and only five are kept.
+    pub(crate) fn follow<'a>(
+        &mut self,
+        all: impl Iterator<Item = (&'a str, &'a str, bool)> + Clone,
+    ) {
         for place in &mut self.0 {
-            place.take_if(|key| !instances.iter().any(|i| i.key == *key));
+            place.take_if(|key| !all.clone().any(|(p, n, _)| key.0 == p && key.1 == n));
         }
-        let runs = |i: &&Instance| matches!(i.state, State::Running | State::Working);
-        let (running, others): (Vec<_>, Vec<_>) = instances.iter().partition(runs);
-        for instance in running.into_iter().chain(others) {
-            if self.0.iter().flatten().any(|key| *key == instance.key) {
-                continue;
+        for first in [true, false] {
+            for (project, name, _) in all.clone().filter(|(.., runs)| *runs == first) {
+                if self.has(project, name) {
+                    continue;
+                }
+                let Some(free) = self.0.iter_mut().find(|place| place.is_none()) else {
+                    return;
+                };
+                *free = Some((project.into(), name.into()));
             }
-            let Some(free) = self.0.iter_mut().find(|place| place.is_none()) else {
-                return;
-            };
-            *free = Some(instance.key.clone());
         }
+    }
+
+    pub(crate) fn has(&self, project: &str, name: &str) -> bool {
+        let mut taken = self.0.iter().flatten();
+        taken.any(|key| key.0 == project && key.1 == name)
     }
 
     /// The places that are taken, from back to front, each with its instance.

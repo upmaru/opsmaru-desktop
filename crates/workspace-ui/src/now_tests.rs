@@ -194,6 +194,10 @@ fn the_page_scrolls_to_the_list_in_use(cx: &mut TestAppContext) {
     app.w.simulate_resize(size(px(800.), px(540.)));
     app.focus_sidebar();
     app.keys("tab tab");
+    // It was below the picture.
+    let first = app.area("row-default/i-00");
+    assert!(first.bottom() <= px(540.), "{first:?}");
+    app.keys("down up");
     let first = app.area("row-default/i-00");
     app.keys("down");
     assert_eq!(app.area("row-default/i-00"), first, "Nothing had to move");

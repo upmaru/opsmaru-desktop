@@ -184,6 +184,10 @@ The picture has five places inside and three outside. When Now opens, running in
 | Less, as at 960 × 640 | Heading above, picture scaled to the width, one list below the other |
 | Less than 620 px, as at 800 × 540 | The same without name labels in the picture |
 
+In a wide window the heading also stands above the picture if its text does not fit beside the ring, or if the page first explains access to workloads. The main button then stays in view. Text that is scrolled ends at the bar, and only the dots reach behind it.
+
+Without an answer from Macus, or with a list that is not current, the picture is grey and the orb rests. While Macus starts, the ring is empty and the orb thinks. A label gives the state in the words of the list. In a small window it leaves out the time, which the heading and the list have.
+
 The orb stays at least 96 px wide. Below that the design rules ask for the flat mark, so the picture never gets that small. The page scrolls.
 
 The lists hold everything the picture holds, and more: every instance with its project, and every agent with its access. They are the way in for the keyboard and for VoiceOver. VoiceOver reads the picture as one image with a summary, and Tab skips it. A click in the picture opens the same small panel as the row: the facts of the list and **Show in shop**, or the access of the agent and **Manage…**. The small panel does not read the instance.
