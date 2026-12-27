@@ -618,7 +618,7 @@ impl Projects {
         }
         match question.to {
             Leave::Back => self.close_instance(window, cx),
-            Leave::Go(place) => cx.emit(project::Ask::Go(place)),
+            Leave::Go(place) => cx.emit(page::Ask::Go(place)),
             Leave::Quit => cx.quit(),
         }
     }

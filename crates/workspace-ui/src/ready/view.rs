@@ -1,9 +1,10 @@
 //! Draws Ready.
 use super::{Done, Known, News, Press, Ready, Shown, words};
 use crate::{
-    fonts,
+    access, fonts,
     panel::{group, section},
-    step::{Primary, RING_GAP, bar, column, frame, page, paragraph, title},
+    scroll::RING_GAP,
+    step::{Primary, bar, column, frame, page, paragraph, title},
     theme::{self, Palette},
 };
 use gpui_kit::{
@@ -62,7 +63,7 @@ impl Ready {
                     .child(Alert::warning("location-alert", warning).small()),
             ),
             (None, Known::Not(why), _) => {
-                column().child(self.not_known(words::trouble(*why), p, window, cx))
+                column().child(self.not_known(access::trouble(*why), p, window, cx))
             }
             (None, _, Some(standing)) => column()
                 .child(self.standing_group(standing, p, window, cx))
@@ -97,6 +98,7 @@ impl Ready {
             cx,
         );
         let step = frame("ready", self.said.clone())
+            .bg(rgb(p.canvas))
             .child(page(
                 &self.scroll,
                 column()
@@ -121,7 +123,7 @@ impl Ready {
     fn agents(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ring = window.last_input_was_keyboard();
         let tab = |agent: Agent| {
-            let label = words::tab(agent);
+            let label = access::agent_name(agent);
             let selected = self.agent == agent;
             Tab::new(label)
                 .debug_selector(move || format!("agent-{}", agent as usize))
@@ -310,7 +312,7 @@ impl Ready {
                 .flex_col()
                 .gap_2()
                 .child(heading(
-                    words::title(standing),
+                    access::standing(standing),
                     icon,
                     color,
                     Some((words::detail(self.agent, standing), p)),
@@ -375,7 +377,7 @@ impl Ready {
                                 .label(if copied { "Copied" } else { "Copy" })
                                 .accessibility_label(format!(
                                     "Copy the command for {}",
-                                    words::tab(self.agent)
+                                    access::agent_name(self.agent)
                                 ))
                                 .icon(if copied {
                                     IconName::Check

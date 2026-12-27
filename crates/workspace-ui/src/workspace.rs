@@ -1,12 +1,17 @@
 //! The frame: which page is open, what it shows of the observation, and what
 //! goes on in the window around it. Only the caller supplies observations.
 use super::*;
-use crate::{place::Place, project::Projects};
+use crate::{
+    page::{AnyPage, Can, Drawn, Facts},
+    place::Place,
+    project::Projects,
+};
+use gpui_kit::{Keystroke, component::WindowExt};
 use observation::{
     Action, Actions, Creations, Instance, InstanceKey, InstanceState, Order, ShellUser,
 };
 use std::{rc::Rc, sync::Arc};
-use titlebar::{Group, TitleBar};
+use titlebar::Group;
 
 pub(super) fn name(product: Product) -> &'static str {
     match product {
@@ -77,16 +82,25 @@ pub struct Workspace {
     pub(super) detail: String,
     /// The detail is something to show while Macus is ready too.
     pub(super) restricted: bool,
-    /// The first page of Omacus, and that of Macus.
+    /// The first page of Omacus. It is part of the frame.
     pub(super) now: omacus::Now,
-    pub(super) first: now::Page,
+    /// The first page of Macus.
+    pub(super) first: Entity<now::Now>,
     pub(super) side: sidebar::Side,
-    /// Of the control at the right of every bar.
-    find: FocusHandle,
-    pub(super) history: history::History,
+    /// Once it is ready.
+    pub(super) map: Option<Rc<dyn AnyPage>>,
+    pub(super) history: Entity<history::History>,
     /// The pages of instances, once the product offers them.
     pub(super) projects: Entity<Projects>,
     pub(super) offers_instances: bool,
+    /// Lies over the page, once it is ready.
+    pub(super) find: Option<Rc<dyn AnyPage>>,
+    /// Of the control at the right of every bar.
+    find_focus: FocusHandle,
+    /// Find is open, so the keys are not for the page.
+    finding: bool,
+    /// Tells the adapter to try the connection now.
+    pub(super) again: Option<Box<dyn Fn()>>,
     /// Opens a shell of the host, if it offers any.
     pub(super) opener: Option<shell::Opener>,
     /// The adapter, and the one product it observes.
@@ -97,10 +111,6 @@ pub struct Workspace {
     /// It outlives the controls until the next render, which moves focus if
     /// they had it.
     pub(super) page_focus: Vec<FocusHandle>,
-    /// The history page holds focus for a filter that is not there yet: the
-    /// owner has just opened the page, or the previous filter or table had
-    /// focus. Ends when focus moves elsewhere.
-    pub(super) awaiting_filter: bool,
     pub(super) scroll: gpui_kit::ScrollHandle,
     pub(super) embedded: bool,
     pub(super) check: installation::Check,
@@ -115,7 +125,7 @@ pub struct Workspace {
     /// The page that connects an agent, if the host offers it.
     pub(super) ready: Option<Entity<ready::Ready>>,
     /// What takes the whole window after setup.
-    pub(super) cover: Option<connect::Cover>,
+    pub(super) cover: Option<cover::Cover>,
     /// The main window, which shows this.
     pub(super) window: gpui_kit::AnyWindowHandle,
     /// Settings, if the host offers it.
@@ -128,18 +138,31 @@ impl Workspace {
         let focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
         let side = sidebar::Side::new(cx);
         let macus = observation.product() == Product::Macus;
-        let first = if macus { &side.focus } else { &focus[0] };
-        window.focus(first, cx);
+        let entry = if macus { &side.focus } else { &focus[0] };
+        window.focus(entry, cx);
         let identity = identity(&observation);
         let scroll = gpui_kit::ScrollHandle::default();
-        let entry = side.focus.clone();
-        let connection = observation.connection();
-        let projects = cx.new(|cx| Projects::new(connection, entry, scroll.clone(), cx));
-        cx.observe(&projects, |_, _, cx| cx.notify()).detach();
+        // Each page gets the facts of the moment before it is drawn.
+        let facts = Facts::new(observation.clone(), side.focus.clone(), scroll.clone());
+        let facts = Rc::new(facts);
+        let first = cx.new(|cx| now::Now::new(facts.clone(), cx));
+        Self::listen(&first, window, cx);
+        let history = cx.new(|_| history::History::new(facts.clone()));
+        Self::listen(&history, window, cx);
+        let map = map::READY.then(|| {
+            let map = cx.new(|cx| map::MapPage::new(facts.clone(), window, cx));
+            Self::listen(&map, window, cx);
+            Rc::new(map) as Rc<dyn AnyPage>
+        });
+        let find = find::READY.then(|| {
+            let find = cx.new(|cx| find::Find::new(facts.clone(), window, cx));
+            Self::listen(&find, window, cx);
+            Rc::new(find) as Rc<dyn AnyPage>
+        });
+        let projects = cx.new(|cx| Projects::new(facts, cx));
+        Self::listen(&projects, window, cx);
         cx.subscribe_in(&projects, window, |this, _, ask, window, cx| match ask {
-            project::Ask::Go(place) => this.go(place.clone(), window, cx),
             project::Ask::Inside => this.show_inside(cx),
-            project::Ask::Focus => window.focus(this.focus(this.page), cx),
             project::Ask::Shell(user) => this.start_shell(user.clone(), window, cx),
         })
         .detach();
@@ -151,18 +174,21 @@ impl Workspace {
             detail: String::new(),
             restricted: false,
             now: Default::default(),
-            first: now::Page::new(cx),
+            first,
             side,
-            find: cx.focus_handle().tab_stop(true),
-            history: history::History::default(),
+            map,
+            history,
             projects,
             offers_instances: false,
+            find,
+            find_focus: cx.focus_handle().tab_stop(true),
+            finding: false,
+            again: None,
             opener: None,
             observe: None,
             visible: true,
             removed: None,
             page_focus: Vec::new(),
-            awaiting_filter: false,
             scroll,
             embedded: false,
             check: Default::default(),
@@ -200,9 +226,9 @@ impl Workspace {
             this.visible = v.is_visible();
             this.interest();
             if !this.visible {
-                this.history = history::History::default();
-                this.projects
-                    .update(cx, |projects, cx| projects.hide(window, cx));
+                for view in this.views() {
+                    view.hidden(window, cx);
+                }
             }
             cx.notify();
         })
@@ -229,6 +255,13 @@ impl Workspace {
             projects.offer(connect, open);
             cx.notify();
         });
+    }
+
+    /// Offer to try the connection again at once. It must not start, stop or
+    /// change anything. Without this call there is no **Try Again**.
+    pub fn offer_try_again(&mut self, again: impl Fn() + 'static, cx: &mut Context<Self>) {
+        self.again = Some(Box::new(again));
+        cx.notify();
     }
 
     /// Offer to start, stop and restart an instance. `ask` reads it for a
@@ -407,7 +440,7 @@ impl Workspace {
         } else {
             let adapter = self.observe.is_some();
             let mut pages = vec![Now];
-            pages.extend((adapter && map::READY).then_some(Map));
+            pages.extend((adapter && self.map.is_some()).then_some(Map));
             pages.extend((adapter && self.offers_instances).then_some(Instances));
             pages.extend(adapter.then_some(History));
             pages
@@ -442,8 +475,7 @@ impl Workspace {
 
     /// Macus answers, and says that it is ready.
     pub(super) fn is_ready(&self) -> bool {
-        let health = self.observation.snapshot().map(|s| s.health);
-        self.observation.connection() == Connection::Live && health == Some(Health::Ready)
+        page::is_ready(&self.observation)
     }
 
     /// Read once in each launch which agents have access. Not before Macus is
@@ -478,7 +510,7 @@ impl Workspace {
         // nothing and loses nothing.
         if self.visible {
             self.projects.update(cx, |projects, cx| {
-                projects.receive(update.instances, update.opened, cx)
+                projects.update(update.instances, update.opened, cx)
             });
             self.give_way(cx);
         }
@@ -490,7 +522,8 @@ impl Workspace {
                 }),
                 _ => update.access,
             };
-            self.history.update(access, cx);
+            self.history
+                .update(cx, |history, cx| history.update(access, cx));
         }
     }
 
@@ -526,7 +559,7 @@ impl Workspace {
                 Connection::Denied | Connection::Incompatible
             )
         {
-            self.history = history::History::default();
+            self.history.update(cx, |history, _| history.clear());
             self.projects
                 .update(cx, |projects, _| projects.instances.clear());
             self.removed = None;
@@ -543,7 +576,7 @@ impl Workspace {
         let gone = !pages.contains(&self.page);
         if gone {
             self.removed = Some(self.page).filter(|page| *page != Page::Now);
-            self.page = Page::Now;
+            self.turn(Page::Now, cx);
             self.projects.update(cx, |projects, _| projects.leave());
             self.scroll.set_offset(Default::default());
         }
@@ -580,16 +613,9 @@ impl Workspace {
         );
         if ended {
             self.projects.update(cx, |projects, _| projects.leave());
-            self.arrive(Page::Now);
+            self.arrive(Page::Now, cx);
             cx.notify();
         }
-    }
-
-    fn escape_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.history.clear_filter(w, cx) {
-            self.select(Page::Now, w, cx);
-        }
-        cx.stop_propagation();
     }
 
     /// Go to this page. That of the instances shows the project that was open
@@ -613,6 +639,20 @@ impl Workspace {
         if !self.pages().contains(&page) {
             return;
         }
+        let projects = self.projects.read(cx);
+        let inside = projects.is_inside();
+        let shown = match &place {
+            Place::Instance(instance) => projects.shows(instance),
+            Place::NewInstance if !projects.can_create() => return,
+            Place::NewInstance => projects.creation.has_form(),
+            _ => false,
+        };
+        if shown {
+            if self.cover.as_ref().is_some_and(|cover| !cover.is_first()) {
+                self.leave_ready(window, cx);
+            }
+            return;
+        }
         let here = self.page == page && self.place(cx) == place;
         let back = page == Page::Instances && here;
         let stays = self.projects.update(cx, |projects, cx| {
@@ -622,6 +662,19 @@ impl Workspace {
             return;
         }
         self.uncover(cx);
+        if let Place::Instance(_) | Place::NewInstance = place {
+            // It opens on the page of its project, which then shows.
+            self.side.moved();
+            return self.projects.update(cx, |projects, cx| {
+                if inside {
+                    projects.leave();
+                }
+                match place {
+                    Place::Instance(instance) => projects.open_listed(instance, window, cx),
+                    _ => projects.open_form(None, window, cx),
+                }
+            });
+        }
         if back
             && self
                 .projects
@@ -630,7 +683,7 @@ impl Workspace {
             self.side.moved();
             return;
         }
-        self.arrive(page);
+        self.arrive(page, cx);
         self.projects.update(cx, |projects, _| {
             if !back {
                 projects.leave();
@@ -640,31 +693,40 @@ impl Workspace {
             }
         });
         window.focus(self.focus(page), cx);
-        self.awaiting_filter = page == Page::History;
+        if let Some(view) = self.view() {
+            view.await_focus(cx);
+        }
         // Without access there is no project to show.
         self.give_way(cx);
         cx.notify();
     }
 
     /// This page shows from now on, from its top.
-    fn arrive(&mut self, page: Page) {
+    fn arrive(&mut self, page: Page, cx: &mut Context<Self>) {
         self.removed = None;
         self.scroll.set_offset(Default::default());
-        if page != self.page {
-            self.first.opened();
-        }
-        self.page = page;
-        if page != Page::History {
-            self.history = history::History::default();
-        }
+        self.turn(page, cx);
         self.side.moved();
         self.interest();
+    }
+
+    /// Tell the pages which of them is open from now on.
+    fn turn(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page != self.page
+            && let Some(view) = self.view()
+        {
+            view.closed(cx);
+        }
+        self.page = page;
+        if let Some(view) = self.view() {
+            view.opened(cx);
+        }
     }
 
     /// An instance or the form opened. Its page shows it.
     fn show_inside(&mut self, cx: &mut Context<Self>) {
         if self.page != Page::Instances && self.projects.read(cx).is_inside() {
-            self.arrive(Page::Instances);
+            self.arrive(Page::Instances, cx);
         }
         cx.notify();
     }
@@ -682,11 +744,22 @@ impl Workspace {
 
     /// What the open page holds now that can go away.
     fn page_handles(&self, window: &Window, cx: &App) -> Vec<FocusHandle> {
-        match self.page {
-            Page::Instances => self.projects.read(cx).focus_handles(cx),
-            Page::History => self.history.focus_handles(window, cx),
-            Page::Now if self.is_macus() => self.first_handles(cx),
-            Page::Now | Page::Map => Vec::new(),
+        let Some(view) = self.top() else {
+            return Vec::new();
+        };
+        let mut handles = view.focus_handles(window, cx);
+        if self.page == Page::Now && !self.finding {
+            // The lines about an action or a creation, which Now shows.
+            handles.extend(self.projects.read(cx).line_handles());
+        }
+        handles
+    }
+
+    /// Keys that the page takes before any control gets them.
+    fn key_first(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.view().filter(|_| !self.finding);
+        if view.is_some_and(|view| view.key_first(key, window, cx)) {
+            cx.stop_propagation();
         }
     }
 
@@ -711,43 +784,155 @@ impl Workspace {
             self.scroll.set_offset(Default::default());
         }
         if content_gone || page_gone.is_some() {
-            let inside = match self.page {
-                Page::Instances if content_gone => self.projects.read(cx).fallback(window, cx),
-                _ => None,
-            };
+            let inside = self.top().filter(|_| content_gone);
+            let inside = inside.and_then(|view| view.fallback(window, cx));
             let target = inside.unwrap_or_else(|| self.focus(self.page).clone());
             window.focus(&target, cx);
-            self.awaiting_filter = self.page == Page::History;
+            if let Some(view) = self.view() {
+                view.await_focus(cx);
+            }
         }
-        // Once the filter exists, the page has focus for itself.
-        self.awaiting_filter &=
-            !self.history.shown() && self.focus(Page::History).is_focused(window);
     }
 }
 
+/// The pages, each in a view of its own. `page.rs` is all that they and the
+/// frame know of each other.
 impl Workspace {
-    /// The bar above the open page of Macus.
-    fn title_bar(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let bar = match self.page {
-            Page::Now => {
-                let focus = &self.first.connect_agent;
-                let connect = self.can_connect_agent().then(|| {
-                    let name = "Connect an agent";
-                    let plus = titlebar::Control::icon("connect-agent", icons::ADD, name, focus);
-                    Group::new([plus.on_press(
-                        cx.listener(|this, _, window, cx| this.connect_agent(window, cx)),
-                    )])
-                });
-                TitleBar::untitled().children(connect)
-            }
-            Page::Map => TitleBar::new("Map"),
-            Page::History => TitleBar::new("History").subtitle("Requests recorded on this Mac"),
-            Page::Instances => self
+    /// The open page. Now on Omacus is part of the frame.
+    pub(super) fn view(&self) -> Option<Rc<dyn AnyPage>> {
+        Some(match self.page {
+            Page::Now if !self.is_macus() => return None,
+            Page::Now => Rc::new(self.first.clone()),
+            Page::Map => return self.map.clone(),
+            Page::History => Rc::new(self.history.clone()),
+            Page::Instances => Rc::new(self.projects.clone()),
+        })
+    }
+
+    /// What has the keys: Find while it is open, and else the page.
+    fn top(&self) -> Option<Rc<dyn AnyPage>> {
+        match self.finding {
+            true => self.find.clone(),
+            false => self.view(),
+        }
+    }
+
+    fn views(&self) -> impl Iterator<Item = Rc<dyn AnyPage>> + use<> {
+        let pages: [Rc<dyn AnyPage>; 3] = [
+            Rc::new(self.first.clone()),
+            Rc::new(self.history.clone()),
+            Rc::new(self.projects.clone()),
+        ];
+        let later = [self.map.clone(), self.find.clone()];
+        pages.into_iter().chain(later.into_iter().flatten())
+    }
+
+    /// Draw when this page has something new, and do what it asks for.
+    pub(super) fn listen<P: page::PageView>(
+        page: &Entity<P>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.observe(page, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(page, window, |this, _, ask: &page::Ask, window, cx| {
+            this.answer(ask.clone(), window, cx)
+        })
+        .detach();
+    }
+
+    fn answer(&mut self, ask: page::Ask, window: &mut Window, cx: &mut Context<Self>) {
+        match ask {
+            page::Ask::Go(place) => self.go(place, window, cx),
+            page::Ask::Connect => self
                 .projects
-                .update(cx, |projects, cx| projects.title_bar(cx)),
+                .update(cx, |projects, cx| projects.connect(cx)),
+            page::Ask::TryAgain => {
+                if let Some(again) = &self.again {
+                    again();
+                }
+            }
+            page::Ask::ConnectAgent => self.connect_agent(window, cx),
+            page::Ask::Agent(agent) => self.manage_agent(agent, window, cx),
+            page::Ask::Settings(tab) => self.open_settings(tab, cx),
+            page::Ask::Focus => window.focus(self.focus(self.page), cx),
+        }
+    }
+
+    /// What the app knows now.
+    pub(super) fn facts(&self, cx: &App) -> Rc<Facts> {
+        let projects = self.projects.read(cx);
+        let known = self.agents(cx);
+        let entry = self.focus(self.page).clone();
+        Rc::new(Facts {
+            detail: self.detail.clone(),
+            restricted: self.restricted,
+            clock: self.clock,
+            offers_instances: self.offers_instances,
+            instances: projects.list(),
+            connected: projects.is_connected(),
+            agents: self.agents_with_access(cx),
+            agents_known: matches!(known, Some(ready::Known::Grants(_))),
+            can: Can {
+                connect: projects.instances.can_connect(),
+                create: projects.can_create(),
+                connect_agent: self.can_connect_agent(),
+                try_again: self.again.is_some(),
+                settings: self.can_open_settings(),
+            },
+            pages: self.pages(),
+            removal: self.removal(),
+            location: self.check.location().and_then(|at| at.warning()),
+            ..Facts::new(self.observation.clone(), entry, self.scroll.clone())
+        })
+    }
+
+    pub(super) fn can_find(&self) -> bool {
+        self.find.is_some() && !self.first_run()
+    }
+
+    /// Open Find over the page. Ready goes, because Find leads on from there.
+    pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // An open question comes first.
+        if !self.can_find() || window.has_active_dialog(cx) {
+            return;
+        }
+        if self.cover.is_some() {
+            self.leave_ready(window, cx);
+        }
+        if let Some(find) = &self.find {
+            find.clone().opened(cx);
+        }
+        cx.notify();
+    }
+
+    /// The bar above the open page of Macus.
+    fn title_bar(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let bar = self.view().map(|view| view.title_bar(cx));
+        let find = self
+            .find
+            .is_some()
+            .then(|| Group::new([titlebar::Control::find(&self.find_focus)]));
+        bar.unwrap_or_else(titlebar::TitleBar::untitled)
+            .children(find)
+            .into_any_element()
+    }
+
+    /// The open page, and what is said about it.
+    fn draw_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
+        let p = palette(cx);
+        let Some(view) = self.view() else {
+            return Drawn::new(self.now_panel(p), self.now.said());
         };
-        let find = find::READY.then(|| Group::new([titlebar::Control::find(&self.find)]));
-        bar.children(find).into_any_element()
+        if self.page != Page::Now {
+            return view.draw(window, cx);
+        }
+        let lines = self.projects.update(cx, |projects, cx| projects.lines(cx));
+        self.first.update(cx, |now, _| now.take_lines(lines));
+        let drawn = view.draw(window, cx);
+        let (said, news) = self
+            .projects
+            .update(cx, |projects, _| projects.announce(&drawn.said, p));
+        Drawn { said, ..drawn }.own(news)
     }
 }
 
@@ -765,9 +950,9 @@ impl Render for Workspace {
             let root = settings::menus(div(), &cx.entity(), self)
                 .size_full()
                 .text_color(rgb(p.text));
-            // In the first run it is the whole app.
+            // In the first run it is the whole app, with a ground of its own.
             if self.first_run() {
-                return root.bg(rgb(p.canvas)).child(cover).into_any_element();
+                return root.child(cover).into_any_element();
             }
             let sidebar = self.sidebar(window, cx);
             let page = div().flex_1().min_w_0().h_full().bg(rgb(p.canvas));
@@ -783,58 +968,32 @@ impl Render for Workspace {
                 .child(page.child(cover))
                 .into_any_element();
         }
+        let facts = self.facts(cx);
+        if let Some(view) = self.view() {
+            view.receive(facts.clone(), cx);
+        }
         self.keep_focus(window, cx);
         self.projects
             .update(cx, |projects, cx| projects.follow_question(window, cx));
         self.follow_now(cx);
         // With Settings in front, that window says what changes.
-        let mut front = !self.settings_in_front(cx);
-        let status = panel::Status::new(&self.observation, p);
-        let connection = self.observation.connection();
-        // Without access, the announcement is all that the page shows.
-        let (content, announcement) = if self.page == Page::Instances {
-            let facts = project::Facts {
-                status: &status,
-                detail: &self.detail,
-                restricted: self.restricted,
-                clock: self.clock,
-            };
-            let (panel, announcement, own) = self
-                .projects
-                .update(cx, |projects, cx| projects.draw(facts, window, cx));
-            front |= own;
-            (Some(panel), announcement)
-        } else if self.page == Page::Now && self.is_macus() {
-            let (page, words) = self.first_page(&status, window, cx);
-            let (words, news) = self
-                .projects
-                .update(cx, |projects, _| projects.announce(&words, p));
-            front |= news;
-            (Some(page), words)
-        } else if self.page == Page::Map {
-            let (page, words) = map::page(self, window, cx);
-            (Some(page), words)
-        } else if self.page == Page::Now {
-            let panel = self.now_panel(p).into_any_element();
-            (Some(panel), self.now.said())
-        } else if matches!(connection, Connection::Denied | Connection::Incompatible) {
-            let message = if self.detail.is_empty() {
-                diagnostic(connection).0.to_owned()
-            } else {
-                self.detail.clone()
-            };
-            (None, message)
-        } else {
-            let macus = self.is_macus();
-            let filter = self.awaiting_filter;
-            let panel = self.history.panel(filter, macus, window, cx);
-            let announcement = self.history.announcement(window, cx);
-            (panel.map(IntoElement::into_any_element), announcement)
+        let front = !self.settings_in_front(cx);
+        let drawn = self.draw_page(window, cx);
+        let over = self.find.clone().map(|find| {
+            find.receive(facts, cx);
+            find.draw(window, cx)
+        });
+        let over = over.filter(|over| over.page.is_some());
+        self.finding = over.is_some();
+        let (behind, words) = (drawn.behind, drawn.said);
+        let (speaks, own) = match &over {
+            Some(over) => (&over.said, over.own),
+            None => (&words, drawn.own),
         };
-        let said = self.voice.say(&announcement, front);
+        let said = self.voice.say(speaks, front || own);
         // The page still shows what it does not announce.
-        let shown = (content.is_none() && said != announcement).then(|| announcement.clone());
-        let content = content.or_else(|| {
+        let shown = (drawn.page.is_none() && said != words).then(|| words.clone());
+        let content = drawn.page.or_else(|| {
             shown.map(|text| {
                 div()
                     .id("workspace-reason")
@@ -857,7 +1016,26 @@ impl Render for Workspace {
         self.page_focus = self.page_handles(window, cx);
         let (sidebar, bar) = match self.is_macus() {
             true => (self.sidebar(window, cx), self.title_bar(cx)),
-            false => (self.navigation(window, cx), self.header(&status, p, cx)),
+            false => {
+                let status = panel::Status::new(&self.observation, p);
+                (self.navigation(window, cx), self.header(&status, p, cx))
+            }
+        };
+        let content = div()
+            .flex()
+            .min_h_0()
+            .min_w_0()
+            .child(live)
+            .children(content);
+        let page = div().flex().flex_1().min_w_0().bg(rgb(p.canvas)).flex_col();
+        let page = match behind {
+            false => page.child(bar).child(content.flex_1()),
+            // The bar is above the content: it takes the presses, and Tab still
+            // comes to it first.
+            true => page
+                .relative()
+                .child(content.absolute().size_full().tab_group().tab_index(1))
+                .child(div().relative().block_mouse_except_scroll().child(bar)),
         };
         settings::menus(div(), &cx.entity(), self)
             .size_full()
@@ -865,39 +1043,30 @@ impl Render for Workspace {
             .text_color(rgb(p.text))
             .text_size(px(theme::CONTROL))
             // A focused Kit table dispatches Cancel before raw key events.
-            // Use the same two-step Escape behavior as the search field.
             .capture_action(
-                cx.listener(|this, _: &gpui_kit::base::actions::Cancel, w, cx| {
-                    if this.page == Page::History {
-                        this.escape_history(w, cx);
-                    }
+                cx.listener(|this, _: &gpui_kit::base::actions::Cancel, window, cx| {
+                    let escape = Keystroke {
+                        key: "escape".into(),
+                        ..Default::default()
+                    };
+                    this.key_first(&escape, window, cx);
                 }),
             )
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.page != Page::History {
-                    return;
-                }
-                match event.keystroke.key.as_str() {
-                    "escape" => this.escape_history(window, cx),
-                    key @ ("up" | "down") if this.history.arrow(key, window, cx) => {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    }
-                    _ => {}
-                }
+                this.key_first(&event.keystroke, window, cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
-                let taken = this
-                    .projects
-                    .update(cx, |projects, cx| projects.key(key, window, cx));
-                if taken {
+                // What Find leaves of them is not for the page below it.
+                if this.finding {
+                    return;
+                }
+                let view = this.view();
+                if view.as_ref().is_some_and(|view| view.key(key, window, cx)) {
                     cx.stop_propagation();
                     return;
                 }
-                let projects = this.projects.read(cx);
-                let (inside, scrolls) = (projects.is_inside(), projects.scrolls_itself());
-                if this.page != Page::History && !scrolls {
+                if !view.is_some_and(|view| view.scrolls_itself(cx)) {
                     let scroll = &this.scroll;
                     let offset = scroll.offset();
                     let height = scroll.bounds().size.height;
@@ -925,6 +1094,7 @@ impl Render for Workspace {
                     return;
                 }
                 // Inside an instance or the form only the sidebar switches pages.
+                let inside = this.projects.read(cx).is_inside();
                 if inside && !this.focus.iter().any(|page| page.is_focused(window)) {
                     return;
                 }
@@ -936,24 +1106,8 @@ impl Render for Workspace {
                 cx.stop_propagation();
             }))
             .child(sidebar)
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .bg(rgb(p.canvas))
-                    .flex_col()
-                    .child(bar)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .min_w_0()
-                            .child(live)
-                            .children(content),
-                    ),
-            )
+            .child(page)
+            .children(over.and_then(|over| over.page))
             .into_any_element()
     }
 }

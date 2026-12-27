@@ -3,7 +3,7 @@
 //! crate knows no program and no token, and shows only access that the product
 //! reported. It asks when the owner opens the page or presses something on it,
 //! and once in each launch by itself, to know which agents have access.
-use crate::{Location, setup::Later, step, theme::palette};
+use crate::{Location, access, scroll, setup::Later, theme::palette};
 use gpui_kit::{
     ClipboardItem, Context, EventEmitter, FocusHandle, ScrollHandle, Task, WeakFocusHandle, Window,
     component::WindowExt, prelude::*,
@@ -13,7 +13,6 @@ use std::{rc::Rc, time::SystemTime};
 
 mod view;
 mod words;
-pub(crate) use words::{day, earlier, tab as agent_name, title as standing, trouble};
 
 // In the app's Help menu.
 gpui_kit::actions!(macus, [ConnectAgent]);
@@ -477,7 +476,7 @@ impl Ready {
             Ok(grants) => self.learn(grants),
             Err(why) => {
                 self.known = Known::Not(why);
-                self.said = words::trouble(why).into();
+                self.said = access::trouble(why).into();
                 self.lost = true;
             }
         }
@@ -590,7 +589,7 @@ impl Ready {
         // Kit's switch and tabs have handles of their own inside.
         handle
             .contains(wanted, window)
-            .then(|| step::bring_into_view(&self.scroll))
+            .then(|| scroll::bring_into_view(&self.scroll))
     }
 
     fn is_asking(&self, press: impl Fn(Press) -> bool) -> bool {
@@ -613,7 +612,7 @@ impl Render for Ready {
         let p = palette(cx);
         self.draw(p, window, cx)
             .on_key_down(cx.listener(|this, event, _, cx| {
-                if step::scroll_by_key(&this.scroll, event) {
+                if scroll::scroll_by_key(&this.scroll, event) {
                     cx.notify();
                     cx.stop_propagation();
                 }

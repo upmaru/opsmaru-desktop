@@ -910,17 +910,17 @@ fn the_end_of_the_first_run_opens_the_app(cx: &mut TestAppContext) {
 #[test]
 fn texts_name_the_day_and_never_more_than_is_known() {
     use jiff::tz::TimeZone;
-    let day = words::day(UNIX_EPOCH + Duration::from_secs(90 * DAY), TimeZone::UTC);
+    let day = crate::access::day(UNIX_EPOCH + Duration::from_secs(90 * DAY), TimeZone::UTC);
     assert_eq!(day.as_deref(), Some("1 April 1970"));
     let far = UNIX_EPOCH + Duration::from_secs(u64::MAX / 4);
-    assert_eq!(words::day(far, TimeZone::UTC), None);
+    assert_eq!(crate::access::day(far, TimeZone::UTC), None);
 }
 
 /// Whether the control and its ring are whole between the strip and the bar.
 fn is_whole(app: &mut App, control: &'static str) -> bool {
     let page = app.ready.read_with(app.w, |ready, _| ready.scroll.bounds());
     let control = app.w.debug_bounds(control).unwrap();
-    let ring = px(step::RING_GAP);
+    let ring = px(scroll::RING_GAP);
     control.top() - ring >= page.top() && control.bottom() + ring <= page.bottom()
 }
 

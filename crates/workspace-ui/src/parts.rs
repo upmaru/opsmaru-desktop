@@ -693,6 +693,12 @@ impl RenderOnce for DetailsPanel {
     }
 }
 
+/// What the product says that it does now, although it can be ready.
+pub(crate) fn restriction(detail: &str) -> AnyElement {
+    let title = "Not everything works right now";
+    NoticeLine::new("restriction", Meaning::Progress, title, detail.to_owned()).into_any_element()
+}
+
 #[cfg(test)]
 #[path = "parts_tests.rs"]
 mod tests;

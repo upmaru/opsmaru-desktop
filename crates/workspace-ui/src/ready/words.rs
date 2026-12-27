@@ -1,8 +1,9 @@
-//! The texts of Ready. Those about access follow the plan of Macus.
-use super::{News, Press, Trouble};
+//! The texts of Ready. `access.rs` has those that other pages show too. Those
+//! about access follow the plan of Macus.
+use super::{News, Press};
+use crate::access::{agent_name, day, earlier, standing as standing_words, trouble};
 use jiff::tz::TimeZone;
 use observation::pairing::{Access, Agent, Standing};
-use std::time::SystemTime;
 
 pub(super) const SWITCH: &str = "Allow changes";
 pub(super) const CHANGES: &str = "This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step.";
@@ -10,19 +11,11 @@ pub(super) const LOOK_ONLY: &str = "While this is off, the agent can look at eve
 pub(super) const REQUEST: &str = "List my Macus instances";
 pub(super) const NO_COMMAND: &str = "The path of Macus or of its folder has characters that cannot be shown, so there is no command to copy.";
 
-pub(crate) fn tab(agent: Agent) -> &'static str {
-    match agent {
-        Agent::ClaudeCode => "Claude Code",
-        Agent::Codex => "Codex",
-        Agent::Other => "Other MCP client",
-    }
-}
-
 /// At the start of a sentence.
 fn subject(agent: Agent) -> &'static str {
     match agent {
         Agent::Other => "The client",
-        agent => tab(agent),
+        agent => agent_name(agent),
     }
 }
 
@@ -48,23 +41,6 @@ pub(super) fn paste(agent: Agent) -> &'static str {
     }
 }
 
-/// The standing in a few words.
-pub(crate) fn title(standing: Standing) -> &'static str {
-    match standing {
-        Standing::NoAccess => "No access yet",
-        Standing::HasAccess {
-            access: Access::LookOnly,
-            ..
-        } => "Can only look",
-        Standing::HasAccess {
-            access: Access::Changes,
-            ..
-        } => "Can make changes",
-        Standing::Elsewhere(_) => "Cannot connect",
-        Standing::Ended => "Access has ended",
-    }
-}
-
 pub(super) fn detail(agent: Agent, standing: Standing) -> String {
     let who = subject(agent);
     match standing {
@@ -84,8 +60,8 @@ pub(super) fn detail(agent: Agent, standing: Standing) -> String {
 pub(super) fn status(agent: Agent, standing: Standing) -> String {
     let status = format!(
         "{}: {}. {}",
-        tab(agent),
-        title(standing),
+        agent_name(agent),
+        standing_words(standing),
         detail(agent, standing)
     );
     match warning(standing) {
@@ -101,38 +77,6 @@ pub(super) fn warning(standing: Standing) -> Option<String> {
         _ => "Copy and Remove Access both end it.",
     };
     earlier(standing).map(|works| format!("{works} {end}"))
-}
-
-/// A token that should not work any more, and what it allows.
-pub(crate) fn earlier(standing: Standing) -> Option<&'static str> {
-    let (Standing::HasAccess {
-        earlier: Some(access),
-        ..
-    }
-    | Standing::Elsewhere(access)) = standing
-    else {
-        return None;
-    };
-    Some(match access {
-        Access::LookOnly => "An earlier token still works. It can only look.",
-        Access::Changes => "An earlier token still works. It allows changes.",
-    })
-}
-
-pub(crate) fn trouble(why: Trouble) -> &'static str {
-    match why {
-        Trouble::NotPackaged => {
-            "Connecting an agent needs the packaged Macus app. Open Macus from Applications and try again."
-        }
-        Trouble::HelperOutdated => {
-            "The macus command in this app is too old to connect agents. Update Macus and try again."
-        }
-        Trouble::ServerOutdated => {
-            "The Macus that runs on this Mac is too old to connect agents. Update and restart it, then try again."
-        }
-        Trouble::NotRunning => "Macus did not answer. Check that it is running, then try again.",
-        Trouble::Unclear => "Macus gave no clear answer. Try again.",
-    }
 }
 
 /// What is under way, for the live region. The page shows a spinner.
@@ -174,10 +118,4 @@ pub(super) fn news(agent: Agent, news: News) -> String {
             trouble(why)
         ),
     }
-}
-
-pub(crate) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
-    let at = jiff::Timestamp::try_from(at).ok()?;
-    let at = at.to_zoned_datetime(zone);
-    Some(at.strftime("%-d %B %Y").to_string())
 }

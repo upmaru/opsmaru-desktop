@@ -2,7 +2,7 @@
 //! list. The product supplies the list, the connect request and the reading of
 //! an open instance. Only `actions` can change an instance.
 use super::*;
-use access::describe;
+use access::{describe, more};
 use gpui_kit::{
     Focusable, SharedString, Subscription,
     component::{
@@ -12,8 +12,8 @@ use gpui_kit::{
     },
 };
 use observation::{
-    CREATION_PROJECT, INSTANCE_LIMIT, Instance, InstanceKey, InstanceRows, InstanceState,
-    Instances, is_dockers, visible,
+    CREATION_PROJECT, Instance, InstanceKey, InstanceRows, InstanceState, Instances, is_dockers,
+    visible,
 };
 use parts::{Notice, heading, notice, text};
 use project::Projects;
@@ -347,11 +347,6 @@ fn publish(state: &mut TableState<Rows>, rows: InstanceRows, cx: &mut Context<Ta
     cx.notify();
 }
 
-/// Only as many instances are here as the app reads.
-pub(super) fn more() -> String {
-    format!("Showing the first {INSTANCE_LIMIT} instances of this Mac. There are more.")
-}
-
 fn none_here(p: Palette) -> Notice {
     notice(
         panel::Tone::neutral(p),
@@ -366,12 +361,12 @@ impl Projects {
     /// region says. Rows that change are never announced.
     pub(super) fn instances_panel(
         &mut self,
-        facts: project::Facts,
+        facts: &page::Facts,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (gpui_kit::AnyElement, String) {
-        let status = facts.status;
-        if let Some(view) = self.instance_view(status, facts.clock, window, cx) {
+        let status = panel::Status::new(&facts.observation, palette(cx));
+        if let Some(view) = self.instance_view(&status, facts.clock, window, cx) {
             return view;
         }
         if let Some(view) = self.creation_view(window, cx) {
@@ -413,7 +408,7 @@ impl Projects {
     fn project_news(
         &self,
         rows: Option<&InstanceRows>,
-        facts: project::Facts,
+        facts: &page::Facts,
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let p = palette(cx);
@@ -422,7 +417,8 @@ impl Projects {
         let action = self.action_line(actions::Among::Project(&project), rows, cx);
         let dockers =
             is_dockers(&project).then(|| text("project-docker", DOCKERS, p).into_any_element());
-        let detail = facts.news();
+        // An upgrade, or instances that nobody can reach now.
+        let detail = facts.restricted.then(|| parts::restriction(&facts.detail));
         [creation.flatten(), action, detail, dockers]
             .into_iter()
             .flatten()
@@ -432,7 +428,7 @@ impl Projects {
     fn instance_notice(
         &mut self,
         notice: &Notice,
-        facts: project::Facts,
+        facts: &page::Facts,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         // No rows are shown, so the table and its selection go.
@@ -486,7 +482,7 @@ impl Projects {
         &mut self,
         notice: &Notice,
         data: &Instances,
-        facts: project::Facts,
+        facts: &page::Facts,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {

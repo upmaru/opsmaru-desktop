@@ -1,7 +1,7 @@
 //! The first run: from Welcome to a Macus that runs. The product supplies the
 //! facts and the few requests that a button can make. This crate knows no
 //! file, process or command, and nothing here asks for anything by itself.
-use crate::{Location, step, theme::palette};
+use crate::{Location, scroll, theme::palette};
 use gpui_kit::{
     ClipboardItem, Context, EventEmitter, FocusHandle, KeyDownEvent, ScrollHandle, Task, Window,
     prelude::*,
@@ -422,7 +422,7 @@ impl Setup {
     }
 
     fn scroll_by_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        if step::scroll_by_key(&self.scroll, event) {
+        if scroll::scroll_by_key(&self.scroll, event) {
             cx.notify();
             cx.stop_propagation();
         }

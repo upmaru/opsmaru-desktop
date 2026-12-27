@@ -3,7 +3,7 @@
 //! Nothing reports what an agent does, asks for or last used, so no line and
 //! no word here suggests it.
 use super::graph::{Badge, Graph, Item, ItemId, Line, Link, Note, Place, Tone};
-use crate::{access, ready};
+use crate::access;
 use gpui_kit::assets::IconName;
 use jiff::tz::TimeZone;
 use observation::{
@@ -195,7 +195,7 @@ impl Facts {
     }
 
     fn agent(&self, agent: pairing::Agent, standing: Standing, host: &str) -> Option<(Item, Link)> {
-        let name = ready::agent_name(agent);
+        let name = access::agent_name(agent);
         let line = match standing {
             Standing::NoAccess | Standing::Ended => return None,
             Standing::HasAccess { .. } => match self.connection {
@@ -215,7 +215,7 @@ impl Facts {
         );
         let word = match more {
             true => "Earlier token works",
-            false => ready::standing(standing),
+            false => access::standing(standing),
         };
         let mut detail = match standing {
             Standing::HasAccess {
@@ -230,7 +230,7 @@ impl Facts {
                         "It can create, change and stop every instance and run commands in them."
                     }
                 };
-                match ready::day(expires, TimeZone::system()) {
+                match access::day(expires, TimeZone::system()) {
                     Some(day) if more => format!("{may} That token ends {day}."),
                     Some(day) => format!("{may} Access ends {day}."),
                     None => may.into(),
@@ -238,7 +238,7 @@ impl Facts {
             }
             _ => "It cannot connect with the token it has.".into(),
         };
-        if let Some(earlier) = ready::earlier(standing) {
+        if let Some(earlier) = access::earlier(standing) {
             detail.push_str(&format!(" {earlier}"));
         }
         let works = line != Line::NotWorking;

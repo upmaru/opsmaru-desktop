@@ -1,6 +1,7 @@
 //! Every fact here is invented. Nothing connects anywhere.
 use super::*;
 use crate::{
+    cover::Cover,
     ready::{ConnectAgent, Known, Trouble},
     tests::{activate, observe, tree},
 };
@@ -167,11 +168,25 @@ impl<'a> App<'a> {
         self.w.update(|w, cx| pick(view.read(cx)).is_focused(w))
     }
 
-    fn on(&mut self, pick: impl FnOnce(&Connect) -> &FocusHandle) -> bool {
-        self.focused(|view| match &view.cover {
-            Some(Cover::Connect(connect)) => pick(connect).clone(),
+    fn connect(&mut self) -> Entity<Connect> {
+        self.view.read_with(self.w, |view, _| match &view.cover {
+            Some(Cover::Connect(connect)) => connect.clone(),
             _ => panic!("Connect does not show"),
         })
+    }
+
+    fn on(&mut self, pick: impl FnOnce(&Connect) -> &FocusHandle) -> bool {
+        let connect = self.connect();
+        let handle = connect.read_with(self.w, |connect, _| pick(connect).clone());
+        self.focused(|_| handle)
+    }
+
+    /// Put the focus there.
+    fn put(&mut self, pick: impl FnOnce(&Connect) -> &FocusHandle) {
+        let connect = self.connect();
+        let handle = connect.read_with(self.w, |connect, _| pick(connect).clone());
+        self.w.update(|w, cx| w.focus(&handle, cx));
+        self.w.run_until_parked();
     }
 
     /// Whether the item in the menu can be chosen now, and choose it. If not,
@@ -308,11 +323,7 @@ fn every_failure_is_explained_and_can_be_tried_again(cx: &mut TestAppContext) {
     }
     // Trust that ends after it was given takes Continue back.
     app.tell(InstanceState::Current);
-    app.act(|view, w, cx| {
-        if let Some(Cover::Connect(connect)) = &view.cover {
-            w.focus(&connect.go_on, cx);
-        }
-    });
+    app.put(|connect| &connect.go_on);
     let tree = app.tell(InstanceState::Removed);
     assert_eq!(button(&tree, "Continue"), Some(false));
     assert!(app.on(|connect| &connect.page));
@@ -340,11 +351,7 @@ fn a_connection_moves_the_focus_from_the_buttons_that_go(cx: &mut TestAppContext
     for button in buttons {
         let mut app = App::new(cx);
         app.tell(InstanceState::NotConnected);
-        app.act(|view, w, cx| {
-            if let Some(Cover::Connect(connect)) = &view.cover {
-                w.focus(button(connect), cx);
-            }
-        });
+        app.put(button);
         assert!(app.on(button));
         app.tell(InstanceState::Connecting);
         assert!(app.on(button));

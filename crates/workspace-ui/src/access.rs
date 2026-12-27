@@ -1,12 +1,19 @@
-//! The words about access to workloads and about a list that is not current.
-//! Every page that depends on them takes them from here.
+//! The words about access to workloads, about a list that is not current and
+//! about the access of agents. Every page that depends on them takes them from
+//! here.
 use crate::{
     panel::Tone,
     parts::{Notice, notice},
+    ready::Trouble,
     theme::Palette,
 };
 use gpui_kit::assets::IconName;
-use observation::{ConnectFailure, Connection, InstanceState, Instances, Outdated};
+use jiff::tz::TimeZone;
+use observation::{
+    ConnectFailure, Connection, INSTANCE_LIMIT, InstanceState, Instances, Outdated,
+    pairing::{Access, Agent, Standing},
+};
+use std::time::SystemTime;
 
 /// How to take the access of this app back.
 pub(super) const UNDO: &str = "To undo it later, find Macus.app with incus config trust list and remove its fingerprint with incus config trust remove.";
@@ -114,4 +121,75 @@ fn failure(why: ConnectFailure) -> &'static str {
             "Macus did not accept this app. Check that Macus is running, then connect again."
         }
     }
+}
+
+/// Only as many instances are here as the app reads.
+pub(crate) fn more() -> String {
+    format!("Showing the first {INSTANCE_LIMIT} instances of this Mac. There are more.")
+}
+
+/// How the app calls an agent.
+pub(crate) fn agent_name(agent: Agent) -> &'static str {
+    match agent {
+        Agent::ClaudeCode => "Claude Code",
+        Agent::Codex => "Codex",
+        Agent::Other => "Other MCP client",
+    }
+}
+
+/// The standing in a few words.
+pub(crate) fn standing(standing: Standing) -> &'static str {
+    match standing {
+        Standing::NoAccess => "No access yet",
+        Standing::HasAccess {
+            access: Access::LookOnly,
+            ..
+        } => "Can only look",
+        Standing::HasAccess {
+            access: Access::Changes,
+            ..
+        } => "Can make changes",
+        Standing::Elsewhere(_) => "Cannot connect",
+        Standing::Ended => "Access has ended",
+    }
+}
+
+/// A token that should not work any more, and what it allows.
+pub(crate) fn earlier(standing: Standing) -> Option<&'static str> {
+    let (Standing::HasAccess {
+        earlier: Some(access),
+        ..
+    }
+    | Standing::Elsewhere(access)) = standing
+    else {
+        return None;
+    };
+    Some(match access {
+        Access::LookOnly => "An earlier token still works. It can only look.",
+        Access::Changes => "An earlier token still works. It allows changes.",
+    })
+}
+
+/// Why the access of agents is not known, or was not changed.
+pub(crate) fn trouble(why: Trouble) -> &'static str {
+    match why {
+        Trouble::NotPackaged => {
+            "Connecting an agent needs the packaged Macus app. Open Macus from Applications and try again."
+        }
+        Trouble::HelperOutdated => {
+            "The macus command in this app is too old to connect agents. Update Macus and try again."
+        }
+        Trouble::ServerOutdated => {
+            "The Macus that runs on this Mac is too old to connect agents. Update and restart it, then try again."
+        }
+        Trouble::NotRunning => "Macus did not answer. Check that it is running, then try again.",
+        Trouble::Unclear => "Macus gave no clear answer. Try again.",
+    }
+}
+
+/// Such as 3 January 2027.
+pub(crate) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
+    let at = jiff::Timestamp::try_from(at).ok()?;
+    let at = at.to_zoned_datetime(zone);
+    Some(at.strftime("%-d %B %Y").to_string())
 }

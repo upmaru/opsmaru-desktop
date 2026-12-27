@@ -1,47 +1,23 @@
 //! The pages of projects, in one view: the instances of one, an open instance
-//! with its shell, the form for a new one, and the actions. The frame passes on what
-//! the product says and shows what this draws. This never reaches into the
-//! frame. It asks with [`Ask`].
+//! with its shell, the form for a new one, and the actions. The frame passes on
+//! what the product says and shows what this draws. This never reaches into the
+//! frame. It asks with [`page::Ask`], as every page, and with [`Ask`].
 use super::*;
+use crate::page::{Drawn, Facts, PageView};
 use access::known;
 use gpui_kit::{AnyElement, EventEmitter, Keystroke, ScrollHandle};
 use observation::{
-    CREATION_PROJECT, InstanceKey, InstanceState, Instances, Opened, ShellUser, visible,
+    CREATION_PROJECT, Instance, InstanceKey, InstanceState, Instances, Opened, ShellUser, visible,
 };
-use parts::NoticeLine;
-use place::Place;
-use status::Meaning;
-use std::{rc::Rc, time::SystemTime};
+use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
-/// What only the frame can do.
+/// What only this page asks for.
 pub(super) enum Ask {
-    /// The owner goes on to this place.
-    Go(Place),
     /// An instance or the form opened, maybe from another page. Show it.
     Inside,
-    /// Nothing here can take the focus.
-    Focus,
     /// Open a shell for this user in the open instance.
     Shell(ShellUser),
-}
-
-/// What the frame knows when it draws the page.
-#[derive(Clone, Copy)]
-pub(super) struct Facts<'a> {
-    pub(super) status: &'a panel::Status,
-    pub(super) detail: &'a str,
-    /// The detail is something to show at every project.
-    pub(super) restricted: bool,
-    /// Tells how long ago an agent started.
-    pub(super) clock: fn() -> SystemTime,
-}
-
-impl Facts<'_> {
-    /// An upgrade, or instances that nobody can reach now.
-    pub(super) fn news(&self) -> Option<AnyElement> {
-        self.restricted.then(|| restriction(self.detail))
-    }
 }
 
 /// The keys that go up one level.
@@ -53,13 +29,8 @@ pub(super) fn is_back(key: &Keystroke) -> bool {
     }
 }
 
-/// What the product says that it does now, although it can be ready.
-pub(super) fn restriction(detail: &str) -> AnyElement {
-    let title = "Not everything works right now";
-    NoticeLine::new("restriction", Meaning::Progress, title, detail.to_owned()).into_any_element()
-}
-
 pub(super) struct Projects {
+    facts: Rc<Facts>,
     /// To the selected installation, as the frame observes it.
     pub(super) connection: Connection,
     /// The entries of the projects in the sidebar.
@@ -75,18 +46,15 @@ pub(super) struct Projects {
 }
 
 impl EventEmitter<Ask> for Projects {}
+impl EventEmitter<page::Ask> for Projects {}
 
 impl Projects {
-    pub(super) fn new(
-        connection: Connection,
-        entry: FocusHandle,
-        scroll: ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(super) fn new(facts: Rc<Facts>, cx: &mut Context<Self>) -> Self {
         Self {
-            connection,
-            entry,
-            scroll,
+            connection: facts.observation.connection(),
+            entry: facts.entry.clone(),
+            scroll: facts.scroll.clone(),
+            facts,
             instances: instances::List::new(cx),
             board: actions::Board::new(cx),
             creation: creation::Board::new(cx),
@@ -116,7 +84,7 @@ impl Projects {
         }
     }
 
-    pub(super) fn receive(
+    pub(super) fn update(
         &mut self,
         listed: Option<Instances>,
         opened: Option<Opened>,
@@ -128,27 +96,24 @@ impl Projects {
         self.instances.follow(state, opened, cx);
     }
 
+    /// The gateway sent the instances, or did before. That shows that it
+    /// trusts this app.
+    pub(super) fn is_connected(&self) -> bool {
+        use InstanceState::{Current, NotCurrent};
+        let data = self.instances.data.as_ref();
+        data.is_some_and(|data| matches!(data.state, Current | NotCurrent(_)))
+    }
+
+    /// Whether this instance is open.
+    pub(super) fn shows(&self, instance: &Instance) -> bool {
+        let opened = self.instances.opened.as_ref();
+        opened.is_some_and(|open| *open.key() == instance.key())
+    }
+
     /// The list as a page may show it.
     pub(super) fn list(&self) -> Option<Instances> {
         let data = self.instances.data.clone();
         data.and_then(|data| known(self.connection, data))
-    }
-
-    /// The page, what the live region says, and whether no other window says
-    /// that: news of an action, of the form, of an open instance or its shell.
-    /// Settings says when the connection is lost, but not that a shell ended.
-    pub(super) fn draw(
-        &mut self,
-        facts: Facts,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (AnyElement, String, bool) {
-        let (page, shown) = self.instances_panel(facts, window, cx);
-        let (said, news) = self.announce(&shown, palette(cx));
-        let shell = self.instances.opened.as_ref();
-        let shell = shell.is_some_and(|open| open.shell.shown());
-        let inside = self.is_inside() && self.connection == Connection::Live;
-        (page, said, news || shell || inside)
     }
 
     /// Each step of an action or a creation once, between what the page says,
@@ -185,8 +150,66 @@ impl Projects {
         }
     }
 
+    /// Of an open instance or the form.
+    pub(super) fn title(&self) -> Option<String> {
+        match &self.instances.opened {
+            Some(instance) => Some(instance.title()),
+            None if self.creation.has_form() => Some("Create an instance".into()),
+            None => None,
+        }
+    }
+
+    pub(super) fn has_open(&self) -> bool {
+        self.instances.opened.is_some()
+    }
+
+    /// An instance or the form shows instead of the list.
+    pub(super) fn is_inside(&self) -> bool {
+        self.has_open() || self.creation.has_form()
+    }
+
+    /// From an instance or the form to the list. False if that is open.
+    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let inside = self.is_inside();
+        if self.has_open() {
+            self.close_instance(window, cx);
+        } else if inside {
+            self.leave_form(window, cx);
+        }
+        inside
+    }
+
+    /// The owner is on another page. The product does not know that this ends
+    /// the shell, the form and the question, so each is ended here. The list
+    /// stays, because every page can show it.
+    pub(super) fn leave(&mut self) {
+        self.creation.drop_form();
+        self.instances.leave();
+        self.withdraw_action();
+    }
+
+    /// What the page holds now that can go away.
+    pub(super) fn handles(&self, cx: &App) -> Vec<FocusHandle> {
+        if let Some(handles) = self.form_handles() {
+            return handles;
+        }
+        let mut handles = self.instances.focus_handles(cx);
+        handles.extend(self.action_handles(false));
+        if !self.has_open() && self.instances.project() == CREATION_PROJECT {
+            handles.extend(self.create_handle());
+            handles.extend(self.creation_line_handles());
+        }
+        handles
+    }
+}
+
+impl PageView for Projects {
+    fn receive(&mut self, facts: Rc<Facts>) {
+        self.facts = facts;
+    }
+
     /// The bar above the project, or above what is open in it.
-    pub(super) fn title_bar(&mut self, cx: &mut Context<Self>) -> TitleBar {
+    fn title_bar(&mut self, cx: &mut Context<Self>) -> TitleBar {
         let project = visible(self.instances.project());
         let back = self.back().cloned().map(|focus| {
             let name = format!("Back to {project}");
@@ -216,64 +239,40 @@ impl Projects {
         bar.children(create.flatten().map(|create| Group::new([create])))
     }
 
-    /// Of an open instance or the form.
-    pub(super) fn title(&self) -> Option<String> {
-        match &self.instances.opened {
-            Some(instance) => Some(instance.title()),
-            None if self.creation.has_form() => Some("Create an instance".into()),
-            None => None,
-        }
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
+        let facts = self.facts.clone();
+        let (page, shown) = self.instances_panel(&facts, window, cx);
+        let (said, news) = self.announce(&shown, palette(cx));
+        // Settings says when the connection is lost, but not that a shell
+        // ended, and nothing about an open instance.
+        let shell = self.instances.opened.as_ref();
+        let shell = shell.is_some_and(|open| open.shell.shown());
+        let inside = self.is_inside() && self.connection == Connection::Live;
+        Drawn::new(page, said).own(news || shell || inside)
     }
 
-    pub(super) fn has_open(&self) -> bool {
-        self.instances.opened.is_some()
+    fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
+        self.handles(cx)
     }
 
-    /// An instance or the form shows instead of the list.
-    pub(super) fn is_inside(&self) -> bool {
-        self.has_open() || self.creation.has_form()
+    /// Where focus goes when a control that had it is gone, if not to the
+    /// page's own entry in the sidebar.
+    fn fallback(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        self.creation_fallback()
+            .or_else(|| self.action_fallback(window))
+            .or_else(|| self.instances.fallback(cx))
     }
 
-    /// A table scrolls itself, and so does a terminal.
-    pub(super) fn scrolls_itself(&self) -> bool {
-        let opened = self.instances.opened.as_ref();
-        opened.is_some_and(|open| open.shell.shown())
-            || self.instances.shows_rows() && !self.creation.has_form()
-    }
-
-    /// From an instance or the form to the list. False if that is open.
-    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let inside = self.is_inside();
-        if self.has_open() {
-            self.close_instance(window, cx);
-        } else if inside {
-            self.leave_form(window, cx);
-        }
-        inside
-    }
-
-    /// The owner is on another page. The product does not know that this ends
-    /// the shell, the form and the question, so each is ended here. The list
-    /// stays, because every page can show it.
-    pub(super) fn leave(&mut self) {
-        self.creation.drop_form();
-        self.instances.leave();
-        self.withdraw_action();
-    }
-
-    /// Nobody sees the window.
-    pub(super) fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn hidden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.instances.hide();
         self.cancel_action(window, cx);
     }
 
-    /// Whether this key did something here.
-    pub(super) fn key(
-        &mut self,
-        key: &Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    fn stay_away(&mut self) {
+        self.instances.stay_away();
+    }
+
+    fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let back = is_back(key);
         if key.key == "escape"
             && let Some(open) = &mut self.instances.opened
@@ -302,25 +301,10 @@ impl Projects {
         false
     }
 
-    /// What the page holds now that can go away.
-    pub(super) fn focus_handles(&self, cx: &App) -> Vec<FocusHandle> {
-        if let Some(handles) = self.form_handles() {
-            return handles;
-        }
-        let mut handles = self.instances.focus_handles(cx);
-        handles.extend(self.action_handles(false));
-        if !self.has_open() && self.instances.project() == CREATION_PROJECT {
-            handles.extend(self.create_handle());
-            handles.extend(self.creation_line_handles());
-        }
-        handles
-    }
-
-    /// Where focus goes when a control that had it is gone, if not to the
-    /// page's own entry in the sidebar.
-    pub(super) fn fallback(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
-        self.creation_fallback()
-            .or_else(|| self.action_fallback(window))
-            .or_else(|| self.instances.fallback(cx))
+    /// A table scrolls itself, and so does a terminal.
+    fn scrolls_itself(&self, _: &App) -> bool {
+        let opened = self.instances.opened.as_ref();
+        opened.is_some_and(|open| open.shell.shown())
+            || self.instances.shows_rows() && !self.creation.has_form()
     }
 }

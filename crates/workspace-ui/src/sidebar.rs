@@ -3,11 +3,8 @@
 //! and Return opens the entry that has the focus.
 use super::*;
 use crate::{
-    place::Place,
-    ready::{Known, agent_name},
-    rows::Rows,
+    access::agent_name, place::Place, ready::Known, rows::Rows, scroll::bring_into_view,
     status::State,
-    step::bring_into_view,
 };
 use gpui_kit::{
     AnyElement, App, ScrollHandle, SharedString, Task, WeakEntity,
@@ -28,6 +25,7 @@ const CHECK: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Entry {
+    /// A page or a project. Instances have no entry.
     Go(Place),
     Agent(Agent),
     ThisMac,
@@ -40,6 +38,8 @@ impl Entry {
             Self::Go(Place::Map) => "Map".into(),
             Self::Go(Place::History) => "History".into(),
             Self::Go(Place::Project(name)) => observation::visible(name).into(),
+            Self::Go(Place::Instance(instance)) => observation::visible(&instance.name).into(),
+            Self::Go(Place::NewInstance) => "Create an instance".into(),
             Self::Agent(agent) => agent_name(*agent).into(),
             Self::ThisMac => this_mac().into(),
         }
@@ -51,6 +51,7 @@ impl Entry {
             Self::Go(Place::Map) => icons::MAP,
             Self::Go(Place::History) => icons::HISTORY,
             Self::Go(Place::Project(_)) => icons::PROJECT,
+            Self::Go(Place::Instance(_) | Place::NewInstance) => icons::INSTANCE,
             Self::Agent(_) => icons::AGENT,
             Self::ThisMac => icons::THIS_MAC,
         }
@@ -63,6 +64,7 @@ impl Entry {
             Self::Go(Place::Map) => "go-map".into(),
             Self::Go(Place::History) => "go-history".into(),
             Self::Go(Place::Project(name)) => format!("project-{name}").into(),
+            Self::Go(Place::Instance(_) | Place::NewInstance) => "go-inside".into(),
             Self::Agent(agent) => format!("agent-{}", *agent as usize).into(),
             Self::ThisMac => "this-mac".into(),
         }
@@ -292,9 +294,9 @@ impl Workspace {
         };
         self.side.cursor = Some(entries[to].clone());
         self.side.follow = true;
-        self.projects
-            .update(cx, |projects, _| projects.instances.stay_away());
-        self.awaiting_filter = false;
+        if let Some(view) = self.view() {
+            view.stay_away(cx);
+        }
         cx.notify();
         true
     }

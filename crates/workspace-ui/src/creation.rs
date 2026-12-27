@@ -386,7 +386,7 @@ impl Form {
         part: usize,
         scroll: &gpui_kit::ScrollHandle,
     ) -> Option<impl IntoElement + use<>> {
-        (self.reveal == Some(part)).then(|| step::bring_into_view(scroll))
+        (self.reveal == Some(part)).then(|| scroll::bring_into_view(scroll))
     }
 }
 
@@ -1055,8 +1055,8 @@ impl Projects {
         let send = div()
             .debug_selector(|| "create-send".into())
             .relative()
-            .m(px(-step::RING_GAP))
-            .p(px(step::RING_GAP))
+            .m(px(-scroll::RING_GAP))
+            .p(px(scroll::RING_GAP))
             .children(theme::focus_ring(&form.send, window, cx))
             .child(
                 Button::new("create-send")

@@ -287,20 +287,20 @@ Its sidebar with the name row, folding, Now, appearance switch, words, sizes and
 
 The frame comes first, in small pull requests that each leave a working app. Two parts need no frame and are built beside it: the artwork, and the canvas of the map. Until the frame can use them, only the review app shows them. The old pages stay reachable until task 1.7 replaces them.
 
-After the frame, each page is its own view with a narrow connection to the frame: it receives the current facts, asks to go to a place, and gives its title, its title bar controls, its announcement and the controls that can take the focus. A track may change only the files in its row and its own section of `tasks.md`.
+After the frame, each page is its own view with a narrow connection to the frame: it receives the current facts, asks to go to a place, and gives its title, its title bar controls, its announcement and the controls that can take the focus. `page.rs` holds that connection, and the [guide for pages](../../../docs/workspace/README.md) explains it. A track may change only the files in its row and its own section of `tasks.md`.
 
 | Track | `crates/workspace-ui/src` | Review app and guide |
 | --- | --- | --- |
-| Frame | `lib.rs`, `workspace.rs`, `place.rs`, `status.rs`, `panel.rs`, `parts.rs`, `access.rs`, `icons.rs`, `sidebar.rs`, `titlebar.rs`, `settings.rs`, `settings/`, `installation.rs`, `appearance.rs`, `theme.rs`, `assets.rs`, `mark.rs`, `fonts.rs`, `omacus.rs`, `navigation.rs` | `main.rs`, `sample.rs`, `omacus.rs`, `scenes/settings.rs`, `examples/`, `docs/overview.md` |
+| Frame | `lib.rs`, `workspace.rs`, `page.rs`, `cover.rs`, `place.rs`, `status.rs`, `panel.rs`, `parts.rs`, `rows.rs`, `scroll.rs`, `access.rs`, `icons.rs`, `sidebar.rs`, `titlebar.rs`, `settings.rs`, `settings/`, `installation.rs`, `appearance.rs`, `theme.rs`, `assets.rs`, `mark.rs`, `fonts.rs`, `omacus.rs`, `navigation.rs`, `tests.rs` | `main.rs`, `sample.rs`, `omacus.rs`, `scenes/settings.rs`, `examples/`, `docs/overview.md`, `docs/workspace/README.md`, `docs/workspace/settings.md` |
 | Artwork, beside the frame | `scene/`: ring, orb, instances and setup scenes | Its scenes, the picture files and their entries in `scripts/candidate.py` |
 | Now | `now.rs`, `now/` | `scenes/now.rs`, `docs/workspace/now.md` |
 | Setup | `setup.rs`, `setup/`, `connect.rs`, `ready.rs`, `ready/`, `step.rs` | `scenes/setup.rs`, `scenes/ready.rs`, `docs/workspace/setup.md` |
 | Projects | `project.rs`, `project/`, `instances.rs`, `instance.rs`, `instance/`, `actions.rs`, `creation.rs`, `shell.rs` | `scenes/projects.rs`, `scenes/actions.rs`, `scenes/creation.rs`, `scenes/shell.rs`, `docs/workspace/projects.md` |
 | Map, Find and History | `map.rs`, `map/`, `find.rs`, `find/`, `history.rs` | `scenes/map.rs`, `scenes/find.rs`, `scenes/history.rs`, `docs/workspace/map.md` |
 
-`panel.rs` keeps the badges and fact lists that Omacus shares. `access.rs` holds the words about access to workloads and about a list that is not current. Now, Settings, Connect and the project pages all need them, and today they are in `instances.rs`. Now shows the line about a running action or creation that the Projects view hands to the frame, so it does not need the files of that track.
+`panel.rs` keeps the badges and fact lists that Omacus shares. `access.rs` holds the words about access to workloads, about a list that is not current and about the access of agents. Now, Settings, the map, Connect, Ready and the project pages need them. `cover.rs` decides when Connect and Ready lie over the pages, and those two draw only themselves. Now shows the line about a running action or creation that the Projects view hands to the frame, so it does not need the files of that track.
 
-Each `*_tests.rs` file belongs to the track of the file it tests. The other assets and `scripts`, the `Cargo` files, `crates/observation`, `crates/macus` and `crates/desktop` belong to the frame. A track that needs something there stops and asks for a frame pull request of its own.
+Each `*_tests.rs` file belongs to the track of the file it tests. The test of the focus rings has one file for each track in `crates/workspace-ui/tests/focus/`: `now.rs`, `setup.rs`, `projects.rs` and `history.rs`. The other assets and `scripts`, the `Cargo` files, `crates/observation`, `crates/macus` and `crates/desktop` belong to the frame. A track that needs something there stops and asks for a frame pull request of its own.
 
 `now.rs` belongs to Omacus today. The frame renames it to `omacus.rs` first. The canvas of the map starts beside the frame in `map/`. `map.rs` and `find.rs` start as small files that say "not ready", and the sidebar, title bar and menus leave out what is not ready. So the Map track can switch its pages on without touching the frame.
 

@@ -126,7 +126,7 @@ impl Settings {
         let state = State::of(&workspace.observation);
         let now = Row::new("state", "State")
             .beside(state.word())
-            .note(workspace.explanation(&status));
+            .note(status.explanation(&workspace.observation, &workspace.detail));
         let now = match workspace.detail.is_empty() {
             true => now,
             false => now.strong(workspace.detail.clone()),

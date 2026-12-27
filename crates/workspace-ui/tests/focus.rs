@@ -8,10 +8,19 @@
 #[allow(dead_code)] // These too.
 #[path = "../../design-review/src/agents.rs"]
 mod agents;
+// Each page has its controls in a file of its own.
+#[path = "focus/history.rs"]
+mod history;
+#[path = "focus/now.rs"]
+mod now;
+#[path = "focus/projects.rs"]
+mod projects;
 mod ring;
 #[allow(dead_code)] // The scenarios are for the review and its example.
 #[path = "../../design-review/src/sample.rs"]
 mod sample;
+#[path = "focus/setup.rs"]
+mod setup;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, Entity, HeadlessAppContext, Keystroke, MouseButton,
@@ -91,6 +100,20 @@ struct Views {
 }
 
 type Sample = fn() -> observation::Update;
+/// Where a control of a page is and the ring it must show, if it has one of
+/// this name.
+type Find = fn(&mut Rig, &str, u32) -> Option<(Bounds<Pixels>, Ring)>;
+
+/// A page in one state, and every control that Tab reaches in it.
+struct Scene {
+    /// Its name in the sidebar.
+    page: &'static str,
+    /// Without the one in the sidebar.
+    controls: &'static [&'static str],
+    update: Sample,
+    prepare: fn(&mut Rig),
+    find: Find,
+}
 
 fn listed() -> observation::Update {
     let mut roster = observation::Roster::default();
@@ -103,62 +126,6 @@ fn listed() -> observation::Update {
     }]);
     observation::Update {
         instances: Some(roster.snapshot()),
-        ..sample::sample(sample::Scenario::Healthy)
-    }
-}
-
-/// The listed instance, open with a process that has hidden values.
-fn opened() -> observation::Update {
-    let mut roster = observation::Roster::default();
-    roster.complete(sample::instance_rows());
-    let key = ("default".into(), "sample-web".into());
-    observation::Update {
-        instances: Some(roster.snapshot()),
-        opened: Some(sample::opened(sample::Scene::Live, &key)),
-        ..sample::sample(sample::Scenario::Healthy)
-    }
-}
-
-/// As the owner does: select the row and open it, then select a process.
-fn select_instance(rig: &mut Rig) {
-    while rig.focused() != "Instances table" {
-        rig.key("tab");
-    }
-    rig.key("down");
-}
-
-fn open_instance(rig: &mut Rig) {
-    rig.receive(opened);
-    select_instance(rig);
-    for _ in 0..3 {
-        rig.key("down");
-    }
-    rig.key("enter");
-    rig.receive(opened);
-    rig.key("tab");
-    rig.key("down");
-    rig.key("down");
-}
-
-fn unconnected() -> observation::Update {
-    observation::Update {
-        instances: Some(Default::default()),
-        ..sample::sample(sample::Scenario::Healthy)
-    }
-}
-
-/// The connection was lost, and nothing is known.
-fn offline() -> observation::Update {
-    sample::sample(sample::Scenario::Offline)
-}
-
-fn history_update() -> observation::Update {
-    observation::Update {
-        instances: listed().instances,
-        access: Some(observation::Access {
-            source: observation::AccessSource::Live,
-            ..sample::history(40)
-        }),
         ..sample::sample(sample::Scenario::Healthy)
     }
 }
@@ -380,8 +347,9 @@ impl Rig {
         self.screen.debug_bounds(selector).expect(selector)
     }
 
-    /// Where a control is and the ring it must show.
-    fn control(&mut self, name: &str, focus: u32) -> (Bounds<Pixels>, Ring) {
+    /// Where a control is and the ring it must show. `find` knows those of
+    /// the page.
+    fn control(&mut self, name: &str, focus: u32, find: Find) -> (Bounds<Pixels>, Ring) {
         if let Some(i) = OPTIONS.iter().position(|o| *o == name) {
             let mut area = self.bounds("appearance-buttons");
             area.size.width /= 3.;
@@ -401,44 +369,11 @@ impl Rig {
                 (self.bounds("Now"), own([8.; 4]))
             }
             "Now" => (self.bounds("go-now"), own([8.; 4])),
-            // The main button of Now has the ring around it.
-            "Connect to workloads" if self.screen.debug_bounds("situation").is_some() => (
-                self.bounds("connect-workloads").dilate(px(4.)),
-                own([12.; 4]),
-            ),
-            "Connect to workloads" => (self.bounds("connect-workloads"), own([8.; 4])),
             "History" => (self.bounds("go-history"), own([8.; 4])),
             "default" => (self.bounds("project-default"), own([8.; 4])),
-            "Connect an agent" => (self.bounds("connect-agent"), own([16.; 4])),
-            "sample-web, default, Running" => {
-                (self.bounds("row-default/sample-web"), own([10.; 4]))
-            }
-            "Claude Code in the list" => (self.bounds("row-agent-0"), own([10.; 4])),
-            "Instances table" => (self.bounds("instances"), own([8.; 4])),
-            "Requests" => (self.bounds("requests"), own([8.; 4])),
-            "Filter requests" => (self.focused_border(focus), BORDER),
-            "Open sample-web in project default" => (self.bounds("open-instance"), BORDER),
-            "Back to default" => (self.bounds("back"), own([16.; 4])),
-            "Processes" => (self.bounds("processes"), own([8.; 4])),
-            "Show hidden values" => (self.bounds("hidden-values"), BORDER),
-            // Its name holds the command line.
-            "Command line: sample-web --port 8080 --password hidden value" => {
-                (self.bounds("process-command"), own([8.; 4]))
-            }
-            "Continue" => (self.bounds("continue"), own([8.; 4])),
-            "Not Now" => (self.bounds("not-now"), BORDER),
-            "Open Macus" | "Done" => (self.bounds("ready-done"), own([8.; 4])),
-            "Claude Code" => (self.bounds("agent-0"), own([8.; 4])),
-            "Allow changes" => (self.bounds("allow-changes"), own([8.; 4])),
-            "Codex" => (self.bounds("agent-1"), own([8.; 4])),
-            "Remove Access" => (self.bounds("remove-access"), BORDER),
-            "Try Again" if self.screen.debug_bounds("try-again").is_some() => {
-                let area = self.bounds("try-again").dilate(px(4.));
-                (area, own([12.; 4]))
-            }
-            "Try Again" => (self.bounds("repeat-access"), BORDER),
-            "Copy the command for Claude Code" => (self.bounds("copy-command"), BORDER),
-            _ => panic!("{name} is new. Give it a ring here."),
+            _ => find(self, name, focus).unwrap_or_else(|| {
+                panic!("{name} is new. Give it a ring in the file of its page.")
+            }),
         }
     }
 
@@ -490,51 +425,24 @@ fn ink(frame: &Frame, row: Bounds<Pixels>, fill: u32, label: u32) -> f64 {
 /// Tab reaches every control once per round, and each shows a whole ring.
 fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
     let (focus, _) = tokens.color("focus", appearance);
-    let bar = "Connect an agent";
-    let agent = "Claude Code in the list";
-    let now = ["Now", bar, "sample-web, default, Running", agent];
-    let connect = ["Now", bar, "Connect to workloads", agent];
-    let lost = ["Now", bar, "Try Again", agent];
-    let history = ["History", "Filter requests", "Requests"];
-    let list = ["default", "Instances table"];
-    let selected = [
-        "default",
-        "Open sample-web in project default",
-        "Instances table",
-    ];
-    let instance = [
-        "default",
-        "Back to default",
-        "Processes",
-        "Show hidden values",
-        "Command line: sample-web --port 8080 --password hidden value",
-    ];
     // The pages of the previous appearance left other agents.
     rig.both(|views, w, cx| {
         views.workspace.update(cx, |view, cx| {
             view.offer_agents(agents::host(agents::Scene::Both), w, cx);
         });
     });
-    type Prepare = fn(&mut Rig);
-    let pages: [(&str, &[&str], Sample, Prepare); 7] = [
-        ("Now", &now, listed, |_| ()),
-        ("Now", &connect, unconnected, |_| ()),
-        ("Now", &lost, offline, |_| ()),
-        ("default", &list, listed, |_| ()),
-        ("default", &selected, listed, select_instance),
-        ("default", &instance, listed, open_instance),
-        ("History", &history, history_update, |_| ()),
-    ];
-    for (page, controls, update, prepare) in pages {
+    let scenes = [now::SCENES, projects::SCENES, history::SCENES];
+    for scene in scenes.into_iter().flatten() {
+        let page = scene.page;
         // Every page is there with a list.
         rig.receive(listed);
         rig.exposed();
-        let row = rig.control(page, focus).0;
+        let row = rig.control(page, focus, scene.find).0;
         rig.click(row.center());
-        rig.receive(update);
+        rig.receive(scene.update);
         // Move off the row, so nothing is hovered.
         rig.point(gpui_kit::point(px(1.), px(1.)));
-        prepare(rig);
+        (scene.prepare)(rig);
         let start = rig.focused();
         let mut seen = BTreeSet::new();
         loop {
@@ -543,7 +451,7 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
             let name = rig.focused();
             assert_eq!(open, [page]);
             assert!(seen.insert(name.clone()), "{appearance} {page}: {name}");
-            let (area, ring) = rig.control(&name, focus);
+            let (area, ring) = rig.control(&name, focus, scene.find);
             if let Some(frame) = rig.frame() {
                 match frame.measure(area, ring, focus) {
                     Ok(ratio) => println!("{appearance} · {page} · {name}: {ratio:.2}"),
@@ -554,30 +462,16 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
                 break;
             }
         }
-        assert_eq!(seen, controls.iter().map(|c| c.to_string()).collect());
+        let controls = scene.controls.iter().chain([&scene.page]);
+        assert_eq!(seen, controls.map(|c| c.to_string()).collect());
     }
 }
 
 /// The same for the pages after setup, which take the whole window.
 fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance: &str) {
     let (focus, _) = tokens.color("focus", appearance);
-    let scenes: [(&str, &[&str]); 3] = [
-        ("ConnectNotConnected", &["Connect to workloads", "Not Now"]),
-        ("ConnectConnected", &["Continue"]),
-        (
-            "ReadyEarlierToken",
-            &[
-                "Claude Code",
-                "Allow changes",
-                "Try Again",
-                "Remove Access",
-                "Copy the command for Claude Code",
-                "Done",
-            ],
-        ),
-    ];
-    for (scene, controls) in scenes {
-        let index = (0..).map_while(agents::scene).position(|s| s.0 == scene);
+    for (scene, controls, leave) in setup::SCENES {
+        let index = (0..).map_while(agents::scene).position(|s| s.0 == *scene);
         rig.both(|views, w, cx| {
             views.workspace.update(cx, |view, cx| {
                 agents::show(index.unwrap(), view, w, cx);
@@ -596,7 +490,7 @@ fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance
             }
             let at = format!("{appearance} · {scene} · {short}");
             if let Some(frame) = rig.frame() {
-                let (area, ring) = rig.control(short, focus);
+                let (area, ring) = rig.control(short, focus, setup::find);
                 match frame.measure(area, ring, focus) {
                     Ok(ratio) => println!("{at}: {ratio:.2}"),
                     Err(wrong) => panic!("{at}: {wrong}"),
@@ -606,11 +500,6 @@ fn connect_and_ready_show_whole_rings(rig: &mut Rig, tokens: &Tokens, appearance
         let expected = controls.iter().map(|c| c.to_string());
         assert_eq!(seen, expected.collect(), "{appearance} {scene}");
         // Back to the pages.
-        let leave: &[&'static str] = match scene {
-            "ConnectNotConnected" => &["not-now"],
-            "ConnectConnected" => &["continue", "ready-done"],
-            _ => &["ready-done"],
-        };
         for button in leave.iter().copied() {
             let button = rig.bounds(button);
             rig.click(button.center());
@@ -630,7 +519,7 @@ fn the_choice_of_omacus_shows_whole_rings(rig: &mut Rig, tokens: &Tokens, appear
         if !seen.insert(name.clone()) {
             break;
         }
-        let (area, ring) = rig.control(&name, focus);
+        let (area, ring) = rig.control(&name, focus, |_, _, _| None);
         if let Some(frame) = rig.frame() {
             match frame.measure(area, ring, focus) {
                 Ok(ratio) => println!("{appearance} · Omacus · {name}: {ratio:.2}"),
@@ -644,7 +533,7 @@ fn the_choice_of_omacus_shows_whole_rings(rig: &mut Rig, tokens: &Tokens, appear
 
 fn shown_on(page: &str) -> Sample {
     match page {
-        "History" => history_update,
+        "History" => history::update,
         _ => listed,
     }
 }

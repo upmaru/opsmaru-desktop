@@ -95,6 +95,15 @@ impl Status {
             icon,
         }
     }
+
+    /// What the state means, in a sentence.
+    pub(super) fn explanation(&self, obs: &Observation, detail: &str) -> &'static str {
+        match page::is_ready(obs) && detail.is_empty() {
+            true if cfg!(target_os = "macos") => "The local service is ready on this Mac.",
+            true => "The local service is ready on this device.",
+            false => self.message,
+        }
+    }
 }
 
 pub(super) fn group(id: &'static str, p: Palette) -> GroupBox {
@@ -211,21 +220,6 @@ impl Workspace {
             None => "Unavailable",
             Some(s) if s.access_history => "Status and access history",
             Some(_) => "Status only",
-        }
-    }
-
-    /// What the state means, in a sentence.
-    pub(super) fn explanation(&self, status: &Status) -> &'static str {
-        let health = self.observation.snapshot().map(|s| s.health);
-        match (self.observation.connection(), health) {
-            (Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
-                if cfg!(target_os = "macos") {
-                    "The local service is ready on this Mac."
-                } else {
-                    "The local service is ready on this device."
-                }
-            }
-            _ => status.message,
         }
     }
 }

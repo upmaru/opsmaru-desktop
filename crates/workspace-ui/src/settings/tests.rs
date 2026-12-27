@@ -2,11 +2,10 @@
 use super::*;
 use crate::{
     Desktop, Installation, Location, Registration, WindowLayout,
-    connect::Cover,
-    instance::tests::{announced, buttons, labels},
+    cover::Cover,
     ready::{ConnectAgent, Host},
     setup,
-    tests::{activate, observe, tree},
+    tests::{activate, announced, buttons, labels, observe, tree},
 };
 use gpui_kit::{
     Action as MenuAction, TestAppContext, VisualTestContext, WindowVisibility,

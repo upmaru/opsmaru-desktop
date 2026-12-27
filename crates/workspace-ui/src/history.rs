@@ -1,7 +1,9 @@
+//! The requests recorded on this Mac, on a page of their own. Omacus has the
+//! same page.
 use super::*;
-use gpui_kit::Focusable;
+use crate::page::{Ask, Drawn, Facts, PageView};
 use gpui_kit::{
-    SharedString, Subscription,
+    EventEmitter, Focusable, Keystroke, SharedString, Subscription,
     component::{
         FocusableExt, Icon, IconName,
         empty::Empty,
@@ -11,10 +13,15 @@ use gpui_kit::{
     },
 };
 use observation::{Access, AccessSource, RequestFields, Requests};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use place::Place;
+use std::{
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
+use titlebar::TitleBar;
 
 struct Results {
     rows: Requests,
@@ -145,7 +152,7 @@ struct Controls {
 }
 
 impl Controls {
-    fn new(rows: Requests, focus: bool, w: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    fn new(rows: Requests, focus: bool, w: &mut Window, cx: &mut Context<History>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(w, cx)
                 .placeholder("Filter requests")
@@ -166,13 +173,9 @@ impl Controls {
         });
         let changes = cx.subscribe(&input, |view, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change)
-                && view
-                    .history
-                    .controls
-                    .as_ref()
-                    .is_some_and(|c| c.input == input)
+                && view.controls.as_ref().is_some_and(|c| c.input == input)
             {
-                view.history.filter_changed(cx);
+                view.filter_changed(cx);
             }
         });
         let selection = cx.subscribe(&table, |_, _, event: &TableEvent, cx| {
@@ -190,7 +193,7 @@ impl Controls {
             _selection: selection,
         }
     }
-    fn publish(&self, rows: Requests, cx: &mut Context<Workspace>) {
+    fn publish(&self, rows: Requests, cx: &mut Context<History>) {
         self.table.update(cx, |state, cx| {
             // Kit selects by index. Reconcile against the selection at publication
             // time, since the user can navigate while filtering.
@@ -227,8 +230,12 @@ enum Feedback {
     Silent,
 }
 
-#[derive(Default)]
 pub(super) struct History {
+    facts: Rc<Facts>,
+    /// The page holds focus for a filter that is not there yet: the owner has
+    /// just opened the page, or the previous filter or table had focus. Ends
+    /// when focus moves elsewhere.
+    awaiting: bool,
     feedback: Feedback,
     filter_timer: Option<gpui_kit::Task<()>>,
     data: Access,
@@ -249,6 +256,8 @@ fn filter(rows: &Requests, query: &str, cancelled: &AtomicBool) -> Option<Reques
     }
     Some(matches.into())
 }
+
+impl EventEmitter<Ask> for History {}
 
 impl Drop for History {
     fn drop(&mut self) {
@@ -275,28 +284,32 @@ fn key(name: &'static str) -> impl IntoElement {
 }
 
 impl History {
+    pub(super) fn new(facts: Rc<Facts>) -> Self {
+        Self {
+            facts,
+            awaiting: false,
+            feedback: Feedback::default(),
+            filter_timer: None,
+            data: Access::default(),
+            controls: None,
+            pending: None,
+        }
+    }
+
+    /// Forget every request, and the filter.
+    pub(super) fn clear(&mut self) {
+        self.cancel();
+        self.feedback = Feedback::default();
+        self.filter_timer = None;
+        self.data = Access::default();
+        self.controls = None;
+    }
+
     pub(super) fn blocked(&self) -> bool {
         !matches!(
             self.data.source,
             AccessSource::Saved | AccessSource::CatchingUp | AccessSource::Live
         )
-    }
-
-    /// Whether the filter and table exist.
-    pub(super) fn shown(&self) -> bool {
-        self.controls.is_some()
-    }
-
-    /// The filter, the table and, while it has focus, a menu of the filter.
-    pub(super) fn focus_handles(&self, w: &Window, cx: &App) -> Vec<FocusHandle> {
-        let Some(c) = &self.controls else {
-            return Vec::new();
-        };
-        let mut handles = vec![c.input.focus_handle(cx), c.table.focus_handle(cx)];
-        if c.input.read(cx).has_selection_focus(w, cx) {
-            handles.extend(w.focused(cx));
-        }
-        handles
     }
 
     fn cancel(&mut self) {
@@ -305,11 +318,12 @@ impl History {
         }
     }
 
-    pub(super) fn update(&mut self, data: Option<Access>, cx: &mut Context<Workspace>) {
+    /// The requests that the product sent for this page, while it is open.
+    pub(super) fn update(&mut self, data: Option<Access>, cx: &mut Context<Self>) {
         let data = data.unwrap_or_default();
         let changed = !Arc::ptr_eq(&self.data.rows, &data.rows);
         if !self.data.context.same_reader(&data.context) {
-            *self = Self::default();
+            self.clear();
         }
         let source_changed = self.data.source != data.source;
         self.data = data;
@@ -338,28 +352,28 @@ impl History {
         }
     }
 
-    fn filter_changed(&mut self, cx: &mut Context<Workspace>) {
+    fn filter_changed(&mut self, cx: &mut Context<Self>) {
         self.feedback = Feedback::Silent;
         self.schedule_filter_feedback(cx);
         self.search(cx);
     }
 
     // Orca coalesces rapid announcements. Delay only the spoken count.
-    fn schedule_filter_feedback(&mut self, cx: &mut Context<Workspace>) {
+    fn schedule_filter_feedback(&mut self, cx: &mut Context<Self>) {
         let delay = cx
             .background_executor()
             .timer(std::time::Duration::from_millis(250));
         self.filter_timer = Some(cx.spawn(async move |view, cx| {
             delay.await;
             let _ = view.update(cx, |view, cx| {
-                view.history.filter_timer = None;
-                view.history.feedback = Feedback::Filter;
+                view.filter_timer = None;
+                view.feedback = Feedback::Filter;
                 cx.notify();
             });
         }));
     }
 
-    fn search(&mut self, cx: &mut Context<Workspace>) {
+    fn search(&mut self, cx: &mut Context<Self>) {
         self.cancel();
         let Some(controls) = &self.controls else {
             return;
@@ -377,13 +391,13 @@ impl History {
         let job = cx.background_spawn(async move { filter(&rows, &query, &cancel) });
         cx.spawn(async move |view, cx| {
             if let Some(rows) = job.await {
-                let _ = view.update(cx, |view, cx| view.history.finish(&ticket, rows, cx));
+                let _ = view.update(cx, |view, cx| view.finish(&ticket, rows, cx));
             }
         })
         .detach();
     }
 
-    fn finish(&mut self, ticket: &Arc<AtomicBool>, rows: Requests, cx: &mut Context<Workspace>) {
+    fn finish(&mut self, ticket: &Arc<AtomicBool>, rows: Requests, cx: &mut Context<Self>) {
         if self
             .pending
             .as_ref()
@@ -397,7 +411,7 @@ impl History {
         }
     }
 
-    pub(super) fn clear_filter(&mut self, w: &mut Window, cx: &mut Context<Workspace>) -> bool {
+    fn clear_filter(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(c) = &self.controls else {
             return false;
         };
@@ -410,7 +424,7 @@ impl History {
         true
     }
 
-    pub(super) fn arrow(&mut self, key: &str, w: &mut Window, cx: &mut Context<Workspace>) -> bool {
+    fn arrow(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(c) = &self.controls else {
             return false;
         };
@@ -435,9 +449,9 @@ impl History {
         true
     }
 
-    /// What the workspace's live region says on this page. Without access it
-    /// is also the page's only text.
-    pub(super) fn announcement(&self, w: &Window, cx: &App) -> String {
+    /// What the live region says. Without access it is also the page's only
+    /// text.
+    fn announcement(&self, w: &Window, cx: &App) -> String {
         let source = label(self.data.source).to_owned();
         let Some(controls) = &self.controls else {
             return source;
@@ -472,13 +486,7 @@ impl History {
     }
 
     /// None without access.
-    pub(super) fn panel(
-        &mut self,
-        focus_filter: bool,
-        macus: bool,
-        w: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> Option<gpui_kit::Div> {
+    fn panel(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
         if self.blocked() {
             return None;
         }
@@ -489,13 +497,14 @@ impl History {
             .min_h_0()
             .flex()
             .flex_col()
-            .map(|s| match macus {
+            .map(|s| match self.facts.is_macus() {
                 true => s.px(px(theme::PAGE)).pb(px(theme::PAGE)),
                 false => s.p(px(theme::GUTTER)),
             })
             .gap(px(theme::GAP));
+        let awaiting = std::mem::take(&mut self.awaiting);
         if self.controls.is_none() {
-            self.controls = Some(Controls::new(self.data.rows.clone(), focus_filter, w, cx));
+            self.controls = Some(Controls::new(self.data.rows.clone(), awaiting, w, cx));
         }
         let controls = self.controls.as_ref()?;
         let table = controls.table.read(cx);
@@ -563,6 +572,86 @@ impl History {
                         .children(ring),
                 )
         })
+    }
+}
+
+impl PageView for History {
+    fn receive(&mut self, facts: Rc<Facts>) {
+        self.facts = facts;
+    }
+
+    fn title_bar(&mut self, _: &mut Context<Self>) -> TitleBar {
+        TitleBar::new("History").subtitle("Requests recorded on this Mac")
+    }
+
+    fn draw(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Drawn {
+        self.awaiting &= self.facts.entry.is_focused(w);
+        let connection = self.facts.observation.connection();
+        // Without access, the words are all that the page shows.
+        if matches!(connection, Connection::Denied | Connection::Incompatible) {
+            return Drawn::only(match self.facts.detail.is_empty() {
+                true => diagnostic(connection).0,
+                false => &self.facts.detail,
+            });
+        }
+        let panel = self.panel(w, cx);
+        let said = self.announcement(w, cx);
+        match panel {
+            Some(panel) => Drawn::new(panel, said),
+            None => Drawn::only(said),
+        }
+    }
+
+    /// The filter, the table and, while it has focus, a menu of the filter.
+    fn focus_handles(&self, w: &Window, cx: &App) -> Vec<FocusHandle> {
+        let Some(c) = &self.controls else {
+            return Vec::new();
+        };
+        let mut handles = vec![c.input.focus_handle(cx), c.table.focus_handle(cx)];
+        if c.input.read(cx).has_selection_focus(w, cx) {
+            handles.extend(w.focused(cx));
+        }
+        handles
+    }
+
+    fn closed(&mut self, _: &mut Context<Self>) {
+        self.clear();
+        self.awaiting = false;
+    }
+
+    fn hidden(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.clear();
+    }
+
+    fn await_focus(&mut self) {
+        self.awaiting = true;
+    }
+
+    fn stay_away(&mut self) {
+        self.awaiting = false;
+    }
+
+    /// Escape clears the filter first, wherever the focus is. The arrow keys
+    /// select a request while the filter has it.
+    fn key_first(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        match key.key.as_str() {
+            "escape" => {
+                if !self.clear_filter(w, cx) {
+                    cx.emit(Ask::Go(Place::Now));
+                }
+                true
+            }
+            key @ ("up" | "down") if self.arrow(key, w, cx) => {
+                w.prevent_default();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The table does.
+    fn scrolls_itself(&self, _: &App) -> bool {
+        true
     }
 }
 
