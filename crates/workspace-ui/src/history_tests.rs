@@ -31,11 +31,35 @@ fn saved(rows: Requests, context: &observation::AccessContext) -> Update {
     }
 }
 
-fn selected(table: &Entity<TableState<Results>>, cx: &App) -> Option<String> {
-    let state = table.read(cx);
-    state
-        .selected_row()
-        .map(|i| state.delegate().rows[i].fields().id.clone())
+/// The filter, the list and the details. None without access.
+fn controls<T>(
+    view: &Entity<Workspace>,
+    w: &mut VisualTestContext,
+    read: impl FnOnce(&Controls, &App) -> T,
+) -> T {
+    w.update(|_, cx| {
+        read(
+            view.read(cx).history.read(cx).controls.as_ref().unwrap(),
+            cx,
+        )
+    })
+}
+
+fn chosen(c: &Controls) -> Option<String> {
+    c.selected().map(|row| row.id.clone())
+}
+
+fn selected(view: &Entity<Workspace>, w: &mut VisualTestContext) -> Option<String> {
+    controls(view, w, |c, _| chosen(c))
+}
+
+/// The rows that the last frame drew.
+fn drawn(view: &Entity<Workspace>, w: &mut VisualTestContext) -> Vec<usize> {
+    controls(view, w, |c, _| c.drawn.borrow().clone())
+}
+
+fn found(rows: Requests) -> Found {
+    Found::new(rows, "prior".into(), TimeZone::UTC)
 }
 
 fn many() -> Requests {
@@ -45,7 +69,7 @@ fn many() -> Requests {
 }
 
 #[gpui_kit::test]
-fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAppContext) {
+fn virtual_list_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAppContext) {
     let (view, w) = open(cx);
     let rows = many();
     let context = Default::default();
@@ -53,39 +77,24 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
     let labels = tree(w);
     assert!(labels.contains("50000 requests") && labels.contains("/instances/0"));
     assert!(!labels.contains("/instances/49999"));
-    let table = w.update(|_, cx| {
-        view.read(cx)
-            .history
-            .read(cx)
-            .controls
-            .as_ref()
-            .unwrap()
-            .table
-            .clone()
-    });
-    w.update(|_, cx| {
-        let state = table.read(cx);
-        assert!((1..100).contains(&state.visible_range().rows().len()));
-        assert!((1..2000).contains(&state.delegate().rendered));
-    });
+    assert!((1..100).contains(&drawn(&view, w).len()));
     w.simulate_keystrokes("down down down up");
-    w.update(|_, cx| assert_eq!(selected(&table, cx).as_deref(), Some("1")));
+    assert_eq!(selected(&view, w).as_deref(), Some("1"));
     for offset in 1..=2 {
         let mut batch = rows[offset..].to_vec();
         batch.push(sample_row("new", "GET", "/new"));
         view.update(w, |v, cx| v.receive(saved(batch.into(), &context), cx));
         tree(w);
-        w.update(|_, cx| {
-            assert_eq!(
-                selected(&table, cx).as_deref(),
-                (offset == 1).then_some("1")
-            );
-            assert_eq!(table.read(cx).selected_row(), (offset == 1).then_some(0));
-        });
+        let kept = (offset == 1).then_some("1");
+        assert_eq!(selected(&view, w).as_deref(), kept);
+        let row = controls(&view, w, |c, _| c.selected);
+        assert_eq!(row, (offset == 1).then_some(0));
+        // The details go with the request.
+        assert_eq!(w.debug_bounds("details-panel").is_some(), offset == 1);
     }
     w.simulate_keystrokes("down z");
     assert!(tree(w).contains("No matching requests"));
-    w.update(|_, cx| assert_eq!(selected(&table, cx), None));
+    assert_eq!(selected(&view, w), None);
     w.simulate_keystrokes("escape");
     view.update(w, |v, cx| v.receive(saved(Arc::default(), &context), cx));
     let empty = tree(w);
@@ -99,7 +108,7 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
 fn pending(view: &mut Workspace, cx: &mut Context<Workspace>) -> Arc<AtomicBool> {
     let c = view.history.read(cx).controls.as_ref().unwrap();
     assert_eq!(c.input.read(cx).value().as_ref(), "prior");
-    assert_eq!(selected(&c.table, cx).as_deref(), Some("id"));
+    assert_eq!(chosen(c).as_deref(), Some("id"));
     view.history.update(cx, |history, cx| {
         history.search(cx);
         history.pending.clone().unwrap()
@@ -135,7 +144,8 @@ fn unauthorized_sources_discard_rows_controls_and_delayed_results(cx: &mut TestA
             v.receive(update, cx);
             assert!(ticket.load(Ordering::Relaxed));
             assert!(filter(&prior(), "prior", &ticket).is_none());
-            v.history.update(cx, |h, cx| h.finish(&ticket, prior(), cx));
+            v.history
+                .update(cx, |h, cx| h.finish(&ticket, found(prior()), cx));
             assert!(
                 v.history.read(cx).controls.is_none() && v.history.read(cx).data.rows.is_empty()
             );
@@ -179,7 +189,8 @@ fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search
                 cx,
             );
             assert!(ticket.load(Ordering::Relaxed));
-            v.history.update(cx, |h, cx| h.finish(&ticket, prior(), cx));
+            v.history
+                .update(cx, |h, cx| h.finish(&ticket, found(prior()), cx));
         });
         let labels = tree(w);
         assert!(labels.contains("/fresh-record"));
@@ -191,7 +202,7 @@ fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search
         w.update(|_, cx| {
             let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
             assert!(c.input.read(cx).value().is_empty());
-            assert_eq!(selected(&c.table, cx), None);
+            assert_eq!(chosen(c), None);
         });
     }
 }
@@ -242,30 +253,12 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
     tree(w);
     w.simulate_keystrokes("g e t");
     assert!(tree(w).contains("50000 requests"));
-    let table = w.update(|_, cx| {
-        let table = view
-            .read(cx)
-            .history
-            .read(cx)
-            .controls
-            .as_ref()
-            .unwrap()
-            .table
-            .clone();
-        table.update(cx, |state, cx| {
-            state.set_selected_row(25_000, cx);
-            state.scroll_to_row(25_000, cx);
-        });
-        table
-    });
+    let history = view.read_with(w, |v, _| v.history.clone());
+    history.update(w, |h, _| h.controls.as_mut().unwrap().select(25_000));
     tree(w);
-    let visible = w.update(|_, cx| table.read(cx).visible_range().rows().clone());
-    assert!(
-        visible.start > 0 && visible.contains(&25_000),
-        "{visible:?}"
-    );
+    let visible = drawn(&view, w);
+    assert!(visible[0] > 0 && visible.contains(&25_000), "{visible:?}");
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
-        let history = view.read_with(w, |v, _| v.history.clone());
         let old = history.update(w, |h, cx| {
             h.search(cx);
             let old = h.pending.clone().unwrap();
@@ -274,7 +267,7 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
             theme::apply(cx, mode, None);
             assert_eq!(Theme::global(cx).mode, mode);
             assert!(!current.load(Ordering::Relaxed));
-            h.finish(&old, Arc::default(), cx);
+            h.finish(&old, found(Arc::default()), cx);
             assert!(Arc::ptr_eq(h.pending.as_ref().unwrap(), &current));
             old
         });
@@ -287,12 +280,11 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
             let c = h.controls.as_ref().unwrap();
             assert!(c.input.focus_handle(cx).is_focused(w));
             assert_eq!(c.input.read(cx).value().as_ref(), "get");
-            assert_eq!(c.table, table);
-            assert_eq!(selected(&table, cx).as_deref(), Some("25000"));
-            assert_eq!(table.read(cx).visible_range().rows(), &visible);
+            assert_eq!(chosen(c).as_deref(), Some("25000"));
+            assert_eq!(*c.drawn.borrow(), visible);
         });
     }
-    w.simulate_keystrokes("escape 4 9 9 9 9");
+    w.simulate_keystrokes("escape escape 4 9 9 9 9");
     let last = tree(w);
     assert!(last.contains("1 request") && last.contains("/instances/49999"));
     assert!(!last.contains("Selected 25001"));
@@ -310,13 +302,24 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
     let cell = w.debug_bounds("history-time-0").unwrap().center();
     w.simulate_click(cell, Default::default());
     assert!(tree(w).contains("Selected 1"));
+    // Step by step: the details, the filter, the page.
     w.simulate_keystrokes("escape");
     let labels = tree(w);
-    assert!(labels.contains("Saved history") && labels.contains("Selected 1"));
-    w.update(|w, cx| {
-        let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
-        assert!(c.input.read(cx).value().is_empty() && c.input.focus_handle(cx).is_focused(w));
+    assert!(!labels.contains("Selected 1") && w.debug_bounds("details-panel").is_none());
+    controls(&view, w, |c, cx| {
+        assert_eq!(c.input.read(cx).value().as_ref(), "prior");
     });
+    assert!(w.update(|w, cx| {
+        let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
+        c.list.is_focused(w)
+    }));
+    w.simulate_keystrokes("escape");
+    assert!(tree(w).contains("Saved history"));
+    controls(&view, w, |c, cx| {
+        assert!(c.input.read(cx).value().is_empty());
+    });
+    assert!(filter_focused(&view, w));
+    w.update(|_, cx| assert_eq!(view.read(cx).page, Page::History));
     w.simulate_keystrokes("escape");
     w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
 }
@@ -532,24 +535,10 @@ fn loss_markers_keep_search_text_order_selection_and_bounded_rendering(cx: &mut 
             v.receive(saved(rows.clone(), &Default::default()), cx)
         });
         let labels = tree(w);
-        let table = w.update(|_, cx| {
-            view.read(cx)
-                .history
-                .read(cx)
-                .controls
-                .as_ref()
-                .unwrap()
-                .table
-                .clone()
-        });
-        let visible = w.update(|_, cx| {
-            let state = table.read(cx);
-            assert!((1..2000).contains(&state.delegate().rendered));
-            state.visible_range().rows().clone()
-        });
+        let visible = drawn(&view, w);
         assert!((4..100).contains(&visible.len()), "{visible:?}");
         // One labelled marker per visible request that follows lost records.
-        let lost = visible.clone().filter(|i| i % 4 != 0).count();
+        let lost = visible.iter().filter(|i| *i % 4 != 0).count();
         assert_eq!(labels.matches(LOSS_LABEL).count(), lost);
         assert!(labels.contains("2026-11-23T10:00:00.003Z"));
         assert!(!labels.contains("/instances/49999"));
@@ -557,25 +546,28 @@ fn loss_markers_keep_search_text_order_selection_and_bounded_rendering(cx: &mut 
         w.simulate_keystrokes("d r o p p e d");
         let filtered = tree(w);
         assert!(filtered.contains("25000 requests"), "{width}");
-        w.update(|_, cx| {
-            let state = table.read(cx);
-            let ids: Vec<_> = state.delegate().rows[..4]
-                .iter()
-                .map(|r| r.fields().id.clone())
-                .collect();
-            assert_eq!(ids, ["1", "3", "5", "7"]);
+        let ids = controls(&view, w, |c, _| {
+            let first = c.rows[..4].iter();
+            first.map(|r| r.fields().id.clone()).collect::<Vec<_>>()
         });
+        assert_eq!(ids, ["1", "3", "5", "7"]);
         w.simulate_keystrokes("down down");
-        assert!(tree(w).contains(
-            "Selected 2 · 2026-11-23T10:00:00.003Z   —   GET   /instances/3   — · 3 dropped before · Sequence gap: 7"
-        ));
-        w.update(|_, cx| assert_eq!(selected(&table, cx).as_deref(), Some("3")));
+        let labels = tree(w);
+        for part in [
+            "Selected 2 of 25000",
+            "Lost: 3 dropped before · Sequence gap: 7",
+            "Recorded: 2026-11-23T10:00:00.003Z",
+        ] {
+            assert!(labels.contains(part), "{part}");
+        }
+        assert_eq!(selected(&view, w).as_deref(), Some("3"));
         // A marker label is not searchable.
-        w.simulate_keystrokes("escape r e c o r d s");
+        w.simulate_keystrokes("escape escape r e c o r d s");
         assert!(tree(w).contains("No matching requests"));
-        w.update(|_, cx| assert_eq!(selected(&table, cx), None));
+        assert_eq!(selected(&view, w), None);
         w.simulate_keystrokes("escape");
-        w.update(|_, cx| assert!(table.read(cx).delegate().rendered < 4000));
+        tree(w);
+        assert!((4..100).contains(&drawn(&view, w).len()));
     }
 }
 
@@ -674,7 +666,7 @@ fn access_changes_leave_focus_on_the_appearance_selector(cx: &mut TestAppContext
     }
     let option = &options[1];
     focus(w, option);
-    // Another reader replaces the filter and table in one update.
+    // Another reader replaces the filter and the list in one update.
     view.update(w, |v, cx| {
         let mut update = saved(prior(), &Default::default());
         update.observation = Observation::new(Product::Macus, "Other");
@@ -716,14 +708,19 @@ fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppConte
     let (_, view, w) = open_below_selector(cx);
     let history = page(&view, w, Page::History);
     let menu = w.update(|_, cx| cx.focus_handle());
-    for part in ["filter", "table", "filter menu"] {
+    for part in ["filter", "list", "details", "filter menu"] {
         for (i, update) in blocked().into_iter().enumerate() {
+            if part == "details" {
+                w.simulate_keystrokes("down");
+                tree(w);
+            }
             let handle = w.update(|_, cx| {
                 let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
-                let (input, table) = (c.input.clone(), c.table.clone());
+                let input = c.input.clone();
                 match part {
                     "filter" => input.focus_handle(cx),
-                    "table" => table.focus_handle(cx),
+                    "list" => c.list.clone(),
+                    "details" => c.copy.clone(),
                     // Kit links a menu that it draws itself to the filter.
                     _ => {
                         input.update(cx, |input, cx| {
@@ -740,7 +737,7 @@ fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppConte
             assert!(filter_focused(&view, w), "{part}, {i}");
         }
     }
-    // Other rows replace the filter and table in one update.
+    // Other rows replace the filter and the list in one update.
     view.update(w, |v, cx| {
         let mut update = saved(prior(), &Default::default());
         update.observation = Observation::new(Product::Macus, "Other");
@@ -869,4 +866,312 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     let denied = tree(window);
     assert!(!denied.contains("/images") && !denied.contains("post"));
     assert!(denied.contains("Authorization refused"));
+}
+
+/// The clock and the time zone of the computer, which a test moves.
+mod computer {
+    use super::*;
+    use std::{cell::Cell, time::SystemTime};
+
+    thread_local! {
+        static HOURS: Cell<i8> = const { Cell::new(0) };
+        static NOW: Cell<u64> = const { Cell::new(0) };
+    }
+
+    pub(super) fn travel(hours: i8) {
+        HOURS.set(hours);
+    }
+
+    pub(super) fn wait_until(time: &str) {
+        let at: jiff::Timestamp = time.parse().unwrap();
+        NOW.set(at.as_second() as u64);
+    }
+
+    pub(super) fn zone() -> TimeZone {
+        TimeZone::fixed(jiff::tz::Offset::constant(HOURS.get()))
+    }
+
+    pub(super) fn now() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(NOW.get())
+    }
+}
+
+fn timed(id: &str, time: &str) -> Arc<observation::Request> {
+    let mut row = sample_row(id, "GET", &format!("/{id}")).fields().clone();
+    row.time = (!time.is_empty()).then(|| time.into());
+    row.into_shared()
+}
+
+/// History with these requests, on a computer that a test moves.
+fn on_computer<'a>(
+    cx: &'a mut TestAppContext,
+    rows: &[(&str, &str)],
+) -> (Entity<Workspace>, TestWindow<'a>) {
+    let (view, w) = open(cx);
+    view.update(w, |v, cx| {
+        v.use_clock(computer::now);
+        v.history.update(cx, |h, _| h.zone = computer::zone);
+        let rows: Vec<_> = rows.iter().map(|(id, time)| timed(id, time)).collect();
+        v.receive(saved(rows.into(), &Default::default()), cx);
+    });
+    tree(w);
+    (view, w)
+}
+
+const WEEK: [(&str, &str); 6] = [
+    ("old", "2026-11-20T08:00:00.000Z"),
+    ("late", "2026-11-22T23:59:59.999Z"),
+    ("early", "2026-11-23T00:00:00.000Z"),
+    ("noon", "2026-11-23T12:00:00.000Z"),
+    ("unread", "yesterday"),
+    ("none", ""),
+];
+
+fn headings(w: TestWindow) -> Vec<String> {
+    let dump: serde_json::Value = serde_json::from_str(&tree(w)).unwrap();
+    let nodes = dump["nodes"].as_object().unwrap().values();
+    let mut days: Vec<_> = nodes
+        .filter(|n| n["aria"]["role"] == "Heading" && n["aria"]["level"] == 2)
+        .map(|n| n["aria"]["label"].as_str().unwrap().to_owned())
+        // The title of the details.
+        .filter(|name| !name.starts_with("GET "))
+        .collect();
+    days.sort();
+    days
+}
+
+#[gpui_kit::test]
+fn requests_are_below_the_day_on_which_they_ended(cx: &mut TestAppContext) {
+    computer::travel(0);
+    computer::wait_until("2026-11-23T13:00:00Z");
+    let (view, w) = on_computer(cx, &WEEK);
+    let of = |days: &[Day]| days.iter().map(|day| day.first).collect::<Vec<_>>();
+    assert_eq!(
+        headings(w),
+        ["20 November 2026", "Today", "Unknown day", "Yesterday"]
+    );
+    assert_eq!(controls(&view, w, |c, _| of(c.places.days())), [0, 1, 2, 4]);
+    // Each heading is right above the first request of its day.
+    for (day, row) in [(0, 0), (1, 1), (2, 2), (3, 4)] {
+        let name = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let day = w.debug_bounds(name(format!("history-day-{day}"))).unwrap();
+        let row = w.debug_bounds(name(format!("history-row-{row}"))).unwrap();
+        assert_eq!(day.bottom(), row.top());
+    }
+    // The filter leaves out the days that have nothing.
+    w.simulate_keystrokes("n o o n");
+    assert_eq!(headings(w), ["Today"]);
+}
+
+#[gpui_kit::test]
+fn the_days_follow_midnight_and_the_time_zone(cx: &mut TestAppContext) {
+    computer::travel(0);
+    computer::wait_until("2026-11-23T23:59:30Z");
+    let (view, w) = on_computer(cx, &WEEK[..4]);
+    w.simulate_keystrokes("down down");
+    assert_eq!(headings(w), ["20 November 2026", "Today", "Yesterday"]);
+    computer::wait_until("2026-11-24T00:00:30Z");
+    // Nothing else happens on the page.
+    w.executor().advance_clock(MINUTE);
+    assert_eq!(
+        headings(w),
+        ["20 November 2026", "22 November 2026", "Yesterday"]
+    );
+    // Two hours further east, 22 November ended two hours earlier.
+    computer::travel(2);
+    w.executor().advance_clock(MINUTE);
+    assert_eq!(headings(w), ["20 November 2026", "Yesterday"]);
+    let labels = tree(w);
+    assert!(labels.contains("Time: 23 November 2026, 1:59:59"));
+    // The record itself does not change.
+    assert!(labels.contains("Recorded: 2026-11-22T23:59:59.999Z"));
+    assert_eq!(selected(&view, w).as_deref(), Some("late"));
+}
+
+#[test]
+fn fifty_thousand_requests_get_their_days() {
+    let zone = TimeZone::fixed(jiff::tz::offset(-11));
+    let rows = gateway_rows();
+    let days = days::days(&rows, &zone);
+    assert_eq!(days.len(), 1);
+    assert_eq!(days::name(days[0].date, None), "22 November 2026");
+    // A clock that was set back gives a day a second time, in the order of
+    // the record.
+    let times = [
+        "2026-11-23T01:00:00Z",
+        "2026-11-22T01:00:00Z",
+        "2026-11-23T02:00:00Z",
+    ];
+    let rows: Requests = times.iter().map(|time| timed(time, time)).collect();
+    assert_eq!(days::days(&rows, &TimeZone::UTC).len(), 3);
+}
+
+#[gpui_kit::test]
+fn a_selected_request_that_leaves_gives_the_focus_to_the_list(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let context = Default::default();
+    let rows = |ids: &[&str]| -> Requests {
+        let row = |id: &&str| sample_row(id, "GET", &format!("/{id}"));
+        ids.iter().map(row).collect()
+    };
+    let on_button = |w: TestWindow| {
+        w.simulate_keystrokes("down");
+        tree(w);
+        let copy = controls(&view, w, |c, _| c.copy.clone());
+        focus(w, &copy);
+    };
+    view.update(w, |v, cx| v.receive(saved(rows(&["a", "b"]), &context), cx));
+    tree(w);
+    on_button(w);
+    view.update(w, |v, cx| v.receive(saved(rows(&["b"]), &context), cx));
+    tree(w);
+    assert!(w.debug_bounds("details-panel").is_none());
+    let list = controls(&view, w, |c, _| c.list.clone());
+    assert!(w.update(|w, _| list.is_focused(w)));
+    // Without any request there is no list either.
+    on_button(w);
+    view.update(w, |v, cx| v.receive(saved(rows(&[]), &context), cx));
+    tree(w);
+    assert!(filter_focused(&view, w));
+}
+
+#[gpui_kit::test]
+fn the_details_have_the_whole_record_to_copy(cx: &mut TestAppContext) {
+    computer::travel(1);
+    let (view, w) = on_computer(cx, &[]);
+    let row = RequestFields {
+        id: "one".into(),
+        time: Some("2026-11-23T10:15:02.412Z".into()),
+        protocol: Some("http".into()),
+        method: Some("POST".into()),
+        path: Some("/sample-path".into()),
+        status: Some(403),
+        admitted_as: None,
+        outcome: Some("not_sent".into()),
+        dropped_before: Some(2),
+        sequence_gap: None,
+    };
+    let rows: Requests = vec![row.into_shared()].into();
+    view.update(w, |v, cx| v.receive(saved(rows, &Default::default()), cx));
+    tree(w);
+    w.simulate_keystrokes("down");
+    let labels = tree(w);
+    for part in [
+        "Selected 1 of 1",
+        "POST /sample-path",
+        "Time: 23 November 2026, 11:15:02",
+        "Recorded: 2026-11-23T10:15:02.412Z",
+        "Outcome: not_sent",
+        "Protocol: http",
+        "Admitted as: —",
+        "Lost: 2 dropped before",
+    ] {
+        assert!(labels.contains(part), "{part}");
+    }
+    let copy = w.debug_bounds("copy-record").unwrap().center();
+    w.simulate_click(copy, Default::default());
+    let text = w.read_from_clipboard().and_then(|item| item.text());
+    let expected = "Recorded: 2026-11-23T10:15:02.412Z\nMethod: POST\n\
+        Path: /sample-path\nStatus: 403\nOutcome: not_sent\nProtocol: http\n\
+        Admitted as: —\nLost: 2 dropped before";
+    assert_eq!(text.as_deref(), Some(expected));
+}
+
+#[gpui_kit::test]
+fn the_list_takes_every_key_that_moves_in_it(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    view.update(w, |v, cx| v.receive(saved(many(), &Default::default()), cx));
+    tree(w);
+    // In the filter, these move the cursor.
+    w.simulate_keystrokes("home end pagedown");
+    assert_eq!(selected(&view, w), None);
+    let list = controls(&view, w, |c, _| c.list.clone());
+    focus(w, &list);
+    let mut press = |key: &'static str| {
+        w.simulate_keystrokes(key);
+        tree(w);
+        let row = controls(&view, w, |c, _| c.selected).unwrap();
+        // The selected request is whole.
+        let name: &'static str = Box::leak(format!("history-row-{row}").into_boxed_str());
+        let (row_at, area) = (
+            w.debug_bounds(name).unwrap(),
+            w.debug_bounds("requests").unwrap(),
+        );
+        assert!(
+            row_at.top() >= area.top() && row_at.bottom() <= area.bottom(),
+            "{key}"
+        );
+        row
+    };
+    assert_eq!(press("end"), 49_999);
+    assert_eq!(press("down"), 49_999);
+    let up = press("pageup");
+    assert!((49_900..49_999).contains(&up), "{up}");
+    assert_eq!(press("pagedown"), 49_999);
+    assert_eq!(press("home"), 0);
+    assert_eq!(press("up"), 0);
+    // The heading of its day is above it.
+    assert!(w.debug_bounds("history-day-0").is_some());
+}
+
+#[gpui_kit::test]
+fn requests_that_leave_the_record_do_not_move_the_others(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let (rows, context) = (many(), Default::default());
+    view.update(w, |v, cx| v.receive(saved(rows.clone(), &context), cx));
+    tree(w);
+    let places = |w: TestWindow, view: &Entity<Workspace>| {
+        controls(view, w, |c, _| {
+            let top = -c.scroll.offset().y.as_f32();
+            let first = c.places.at(top);
+            (c.rows[first].fields().id.clone(), top - c.places.top(first))
+        })
+    };
+    let to = point(px(0.), px(-100_010.));
+    controls(&view, w, |c, _| c.scroll.set_offset(to));
+    tree(w);
+    let before = places(w, &view);
+    // What the pointer is on, before the list moves below it.
+    let at = w.debug_bounds("requests").unwrap().center();
+    view.update(w, |v, cx| v.receive(saved(rows[7..].into(), &context), cx));
+    tree(w);
+    assert_eq!(places(w, &view), before);
+    w.simulate_click(at, Default::default());
+    let chosen = selected(&view, w).unwrap();
+    assert!(tree(w).contains(&format!("GET /instances/{chosen}")));
+}
+
+/// Omacus has no title bar for the filter.
+#[gpui_kit::test]
+fn the_filter_of_omacus_is_on_the_page(cx: &mut TestAppContext) {
+    let (view, w) = open(cx);
+    let mut omacus = Observation::new(Product::Omacus, "Sample");
+    let generation = omacus.begin();
+    let ready = observation::Snapshot {
+        principal: "owner".into(),
+        target: "sample-host".into(),
+        protocol: observation::PROTOCOL,
+        health: observation::Health::Ready,
+        access_history: true,
+    };
+    assert!(omacus.apply(&generation, Event::Authenticated(ready)));
+    view.update(w, |v, cx| {
+        v.now.places = &[crate::omacus::Place {
+            page: Page::History,
+            supported: |snapshot| snapshot.access_history,
+        }];
+        v.replace(omacus.clone(), cx)
+    });
+    view.update_in(w, |v, w, cx| v.select(Page::History, w, cx));
+    let mut update = saved(prior(), &Default::default());
+    update.observation = omacus;
+    view.update(w, |v, cx| v.receive(update, cx));
+    assert!(tree(w).contains("/prior-record"));
+    let bounds = |w: TestWindow, name| w.debug_bounds(name).unwrap();
+    let (field, list) = (bounds(w, "title-field"), bounds(w, "requests"));
+    assert!(field.left() >= list.left() && field.bottom() <= list.top());
+    let input = controls(&view, w, |c, cx| c.input.focus_handle(cx));
+    focus(w, &input);
+    w.simulate_keystrokes("z");
+    assert!(tree(w).contains("No matching requests"));
 }

@@ -1,6 +1,7 @@
-//! Opt-in, offline pictures of the page Map, and of Find over the page Now, in
-//! the window of Macus through GPUI's platform renderer. No screen capture.
-//! `cargo run -p design-review --example map -- <folder> [width]`
+//! Opt-in, offline pictures of the page Map, of Find over the page Now and of
+//! the page History, in the window of Macus through GPUI's platform renderer.
+//! No screen capture.
+//! `TZ=UTC cargo run -p design-review --example map -- <folder> [width]`
 #[path = "../src/agents.rs"]
 #[allow(dead_code)] // The review names the scenes.
 mod agents;
@@ -16,7 +17,7 @@ use gpui_kit::{
     Keystroke, PlatformInput, Render, Window, div, prelude::*, px, rgb, size,
 };
 use map::{SCENES, Scene};
-use observation::Update;
+use observation::{Access, AccessSource, RequestFields, Update};
 use sample::Scenario;
 use std::{path::PathBuf, sync::Arc};
 use workspace_ui::{
@@ -39,6 +40,55 @@ impl Render for Preview {
                 .text_color(rgb(theme::palette(cx).text))
                 .child("SAMPLE DATA"),
         )
+    }
+}
+
+/// Requests of three days, the last of which is that of the sample's clock.
+fn requests() -> Access {
+    let rows = "
+        11-21T09:12:40 GET /1.0/instances 200 sent caller
+        11-21T09:12:41 GET /1.0/events 101 sent caller
+        11-22T16:03:10 PUT /1.0/instances/sample-web/state 202 sent caller
+        11-22T16:03:12 GET /1.0/operations/sample-operation/wait 200 sent caller
+        11-22T17:40:55 DELETE /1.0/images/sample-image 403 not_sent caller
+        11-23T08:01:07 GET /1.0 200 sent anonymous
+        11-23T08:01:09 POST /1.0/instances?project=default 202 sent caller
+        11-23T08:02:30 GET /containers/json 200 sent docker
+        11-23T08:02:31 POST /containers/sample-database/start 204 sent docker
+        11-23T08:15:00 GET /1.0/instances/sample-web/logs/console.log 404 sent caller
+        11-23T09:30:12 GET /1.0/instances?recursion=2 200 sent caller
+        11-23T09:58:04 POST /1.0/instances/sample-web/exec 202 sent caller
+    ";
+    let rows = rows.lines().filter(|line| !line.trim().is_empty());
+    let rows = rows.enumerate().map(|(i, line)| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let [time, method, path, status, outcome, admitted] = fields[..] else {
+            panic!("Six fields: {line}");
+        };
+        let status = status.parse().expect("A status");
+        let protocol = match (admitted, status) {
+            ("docker", _) => "docker",
+            (_, 101) => "websocket",
+            _ => "http",
+        };
+        RequestFields {
+            id: format!("sample-{i}"),
+            time: Some(format!("2026-{time}.250Z")),
+            protocol: Some(protocol.into()),
+            method: Some(method.into()),
+            path: Some(path.into()),
+            status: Some(status),
+            outcome: Some(outcome.into()),
+            admitted_as: Some(admitted.into()),
+            dropped_before: (i == 5).then_some(3),
+            sequence_gap: (i == 5).then_some(4),
+        }
+        .into_shared()
+    });
+    Access {
+        source: AccessSource::Live,
+        rows: rows.collect(),
+        ..Access::default()
     }
 }
 
@@ -65,6 +115,18 @@ impl Stage {
         let mut stage = Self::on_now(width, height, first);
         // Past Find in the bar.
         stage.press("down enter tab tab");
+        stage
+    }
+
+    /// The app on History, with the focus on its filter.
+    fn on_history(width: f32, height: f32, access: Access) -> Self {
+        let healthy = || sample::sample(Scenario::Healthy);
+        let mut stage = Self::on_now(width, height, healthy());
+        stage.press("cmd-3");
+        stage.receive(Update {
+            access: Some(access),
+            ..healthy()
+        });
         stage
     }
 
@@ -226,6 +288,25 @@ fn main() {
                 stage.receive(sample::sample(Scenario::Empty));
                 stage.save(&out, &format!("Find-Gone-{width}"));
             }
+        }
+        for (name, access, keys) in [
+            ("List", requests(), ""),
+            ("Selected", requests(), "tab tab end"),
+            ("Lost", requests(), "tab tab home down down down down down"),
+            ("Filtered", requests(), "p o s t"),
+            ("Nothing", requests(), "z e b r a"),
+            ("Many", sample::history(50_000), ""),
+            ("Empty", Access::default(), ""),
+            ("Denied", Access::default(), ""),
+        ] {
+            let source = match name {
+                "Denied" => AccessSource::Denied,
+                "Empty" => AccessSource::Saved,
+                _ => AccessSource::Live,
+            };
+            let mut stage = Stage::on_history(width, height, Access { source, ..access });
+            stage.press(keys);
+            stage.save(&out, &format!("History-{name}-{width}"));
         }
     }
 }
