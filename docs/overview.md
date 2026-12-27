@@ -165,9 +165,11 @@ A dash marks a missing value. Control and invisible characters are left out. The
 
 If the list is not current, a line above it says **Last known list** and why. That is so when Incus is closed to clients, for example during an upgrade, when Macus cannot read the instances, when the live list or the connection is interrupted, or when Macus sends a list this app cannot read or one that is too large. The last known rows stay, with the selection. Only a complete new list makes it current again.
 
-Opening the page keeps the focus in the sidebar. Tab to the table or click a row to use it. In the table, Up and Down select a row, and its values appear above the table. The selection follows the instance when rows around it change, and ends if the instance is removed. Escape clears the selection and stays on the page. Hiding the window clears the list and the selection.
+Opening the page keeps the focus in the sidebar. Tab to the instances or click one to use them. The arrow keys select an instance, and its details open at the right. The selection follows the instance when others around it change. If the instance is removed, the details say so. Escape closes the details and stays on the page. Hiding the window clears the list and what the details have read, and the selection comes back with the window.
 
-The list itself changes nothing. Open an instance to [start, stop or restart it](#start-stop-and-restart), or [create one](#create-an-instance). Use the `incus` command for other changes. Now and the page of the project show the progress and result of an action after you leave the instance.
+The details show the type, image, address, CPU use, memory and [coding agents](#coding-agents) of the instance. Below are **Open terminal**, **Open** and the actions that fit now, or the reason why there is none. **While the details show, Macus runs its small script inside the running instance**, as it does for [an open instance](#one-instance). It starts when the selection has rested for a moment, so moving through the list with an arrow key asks for nothing.
+
+The list itself changes nothing. Select an instance to [start, stop or restart it](#start-stop-and-restart), or [create one](#create-an-instance). Use the `incus` command for other changes. Now and the page of the project show the progress and result of an action after you leave the instance.
 
 ### Create an instance
 
@@ -212,9 +214,9 @@ See [how it works and what the access history shows](macus.md#create-an-instance
 
 ### One instance
 
-Select an instance and choose **Open**, press Enter in the table or double-click the row. The view shows what runs inside that instance. The way back in the bar, Escape, Command-[ or the project in the sidebar returns to the list with the same row selected.
+Select an instance and choose **Open**, press Enter or double-click it. The view shows what runs inside that instance. The way back in the bar, Escape, Command-[ or the project in the sidebar returns to the project with the same instance selected.
 
-**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
+**While the view is open, or the details of a selected instance show, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Opening another page, closing the details, or hiding or closing the window ends that. Going back to the project shows the details again, which read the instance until you press Escape there. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
 
 | Part | What it shows |
 | --- | --- |
@@ -270,9 +272,9 @@ The rules follow packages, source code and documentation, and were not checked o
 
 #### Start, stop and restart
 
-The buttons are at the right of the tabs. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
+The buttons are in the details of a selected instance and at the right of the tabs of an open one. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
 
-| Status or place | What the view offers |
+| Status or place | What is offered |
 | --- | --- |
 | Running or Ready | **Restart** and **Stop** |
 | Stopped | **Start** |

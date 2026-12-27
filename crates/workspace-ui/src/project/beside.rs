@@ -10,7 +10,7 @@ use crate::{
     status::Meaning,
 };
 use gpui_kit::{MouseButton, MouseDownEvent, assets::IconName, component::Icon};
-use observation::{InstanceRows, Missing, ReadingState};
+use observation::{InstanceRows, Missing, NoShell, ReadingState};
 use std::{collections::BTreeMap, sync::Arc};
 use tiles::Condition;
 
@@ -349,7 +349,10 @@ impl Projects {
             panel = panel.child(question);
         } else {
             if !gone {
-                panel = panel.child(self.panel_buttons(&listed, &place, p, cx));
+                // The words below the buttons say it.
+                let stopped =
+                    data.state == ReadingState::NotRunning && self.connection == Connection::Live;
+                panel = panel.child(self.panel_buttons(&listed, (list, stopped), &place, p, cx));
             }
             panel = panel.children(state.map(|state| {
                 let since = data.since.filter(|_| data.reading.is_some());
@@ -366,22 +369,30 @@ impl Projects {
     }
 
     /// **Open terminal**, **Open** and the actions, with why they cannot be
-    /// used and what became of the last one.
+    /// used and what became of the last one. `stopped` if the details already
+    /// say that the instance is not running.
     fn panel_buttons(
         &self,
         listed: &Arc<Instance>,
+        (list, stopped): (InstanceState, bool),
         place: &impl Fn(&FocusHandle, Action) -> AnyElement,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let who = actions::who(&listed.key(), true);
         let [terminal, open] = &self.instances.panel;
+        let no_shell = self.no_shell().filter(|_| self.shells.offered);
         let to_terminal = self.shells.offered.then(|| {
             let instance = listed.clone();
+            // The button itself has the reason for assistive technology.
+            let name = match &no_shell {
+                Some((_, why)) => format!("Open terminal of {who}. {why}"),
+                None => format!("Open terminal of {who}"),
+            };
             let action = Action::new("open-terminal", "Open terminal", terminal)
-                .name(format!("Open terminal of {who}"))
+                .name(name)
                 .icon(icons::TERMINAL)
-                .disabled(self.no_shell())
+                .disabled(no_shell.is_some())
                 .on_press(cx.listener(move |this, _, window, cx| {
                     this.open_terminal(instance.clone(), window, cx)
                 }));
@@ -394,6 +405,18 @@ impl Projects {
                 this.open_listed(instance.clone(), window, cx)
             }));
         let Offer { buttons, why, line } = self.panel_offer(cx);
+        // The same reason shows once.
+        let no_shell = no_shell.filter(|(shell, _)| match shell {
+            NoShell::NotRunning => !stopped,
+            shell => !why
+                .as_ref()
+                .is_some_and(|why| actions::explains(why, *shell, list)),
+        });
+        let reason = |id, why: &str| {
+            text(id, why, p)
+                .text_size(px(theme::RECORD))
+                .line_height(px(18.))
+        };
         let buttons = buttons
             .into_iter()
             .map(|(focus, action)| place(&focus, action));
@@ -431,11 +454,10 @@ impl Projects {
                     .child(place(open, to_page))
                     .children(buttons),
             )
-            .children(why.map(|why| {
-                text("action-reason", &why, p)
-                    .text_size(px(theme::RECORD))
-                    .line_height(px(18.))
-            }))
+            .children(
+                no_shell.map(|(_, why)| reason("terminal-reason", &format!("No terminal. {why}"))),
+            )
+            .children(why.map(|why| reason("action-reason", &why)))
             .children(line)
             .into_any_element()
     }

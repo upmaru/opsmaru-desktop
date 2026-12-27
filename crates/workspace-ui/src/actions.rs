@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use observation::{
     Action, Actions, AskState, Blocked, Instance, InstanceKey, InstanceRows, InstanceState,
-    Message, Outcome, Run, Subject, Withheld, offered, visible,
+    Message, NoShell, Outcome, Run, Subject, Withheld, offered, visible,
 };
 use panel::Tone;
 use parts::text;
@@ -211,6 +211,18 @@ fn withheld(why: Withheld) -> String {
         Withheld::UnknownStatus => "This app does not know this status.",
     }
     .into()
+}
+
+/// Whether `why`, which the buttons of the actions give, is also the reason
+/// that no shell can open.
+pub(super) fn explains(why: &str, shell: NoShell, list: InstanceState) -> bool {
+    let same = match (shell, list) {
+        (NoShell::Paused, _) => Withheld::Paused,
+        (NoShell::Creating, _) => Withheld::Creating,
+        (NoShell::NotCurrent, InstanceState::NotCurrent(why)) => Withheld::NotCurrent(Some(why)),
+        _ => return false,
+    };
+    why == withheld(same)
 }
 
 /// What the owner confirms: which instance, and what happens to it.

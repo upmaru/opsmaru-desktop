@@ -870,6 +870,50 @@ fn open_terminal_leads_to_the_tab_and_starts_no_shell(cx: &mut TestAppContext) {
     assert_eq!(page.calls(), []);
 }
 
+/// The button says it to assistive technology, and the panel shows it once.
+#[gpui_kit::test]
+fn a_disabled_open_terminal_says_why(cx: &mut TestAppContext) {
+    let name = |shown: &str| {
+        let mut found = offered(shown);
+        found.retain(|label| label.starts_with("Open terminal of"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.remove(0)
+    };
+    let mut page = Page::new(cx, &["web"]);
+    assert_eq!(name(&page.select("web")), format!("Open terminal of {WEB}"));
+    assert_eq!(page.area("terminal-reason"), None);
+    for (status, why, area) in [
+        // The state of the reading says it.
+        (
+            "Stopped",
+            "The instance is not running. Its status is Stopped.",
+            "panel-reading",
+        ),
+        // The reason for the missing actions says it.
+        ("Frozen", "The instance is paused.", "action-reason"),
+    ] {
+        let row = listed("default", "web", status);
+        let shown = page.change(|product| product.roster.upsert(vec![row]));
+        assert_eq!(name(&shown), format!("Open terminal of {WEB}. {why}"));
+        assert!(page.area(area).is_some(), "{status}");
+        assert_eq!(page.area("terminal-reason"), None, "{status}");
+    }
+    // Nothing else says it: the actions are missing for another reason.
+    let mut row = listed("default", "web", "Frozen");
+    row.kind = "other".into();
+    let shown = page.change(|product| product.roster.upsert(vec![row]));
+    let why = "No terminal. The instance is paused.";
+    assert!(labels(&shown, "Group").contains(&why.into()), "{shown}");
+    assert!(page.area("terminal-reason").is_some());
+    let row = listed("default", "web", "Running");
+    page.change(|product| product.roster.upsert(vec![row]));
+    let lost = page.change(|product| product.roster.outdated(observation::Outdated::Interrupted));
+    let why = "The list of instances is not current.";
+    assert_eq!(name(&lost), format!("Open terminal of {WEB}. {why}"));
+    assert!(page.area("action-reason").is_some());
+    assert_eq!(page.area("terminal-reason"), None);
+}
+
 #[gpui_kit::test]
 fn tab_goes_from_the_instances_to_the_details(cx: &mut TestAppContext) {
     let mut page = Page::new(cx, &["db", "web"]);

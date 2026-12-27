@@ -522,9 +522,13 @@ impl Projects {
         open.then(|| self.open_shell(window, cx)).flatten()
     }
 
-    /// Whether it is known that no shell can open in the instance that shows.
-    pub(super) fn no_shell(&self) -> bool {
-        matches!(self.shell_closed(), Some(Closed::No(..)))
+    /// Why no shell can open in the instance that shows, if that is known, and
+    /// the words of the Terminal tab for it.
+    pub(super) fn no_shell(&self) -> Option<(NoShell, String)> {
+        match self.shell_closed()? {
+            Closed::No(why, status) => Some((why, reason(why, &status))),
+            Closed::Unknown => None,
+        }
     }
 
     /// Open the page of this instance on the Terminal tab. No shell starts

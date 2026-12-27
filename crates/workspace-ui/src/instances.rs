@@ -34,7 +34,7 @@ const COLUMNS: [(&str, usize, f32); 4] = [
 const NAME: f32 = 96.;
 const STATUS: usize = 3;
 const CHANGES: &str =
-    "Open an instance to start, stop or restart it. Use the incus command for other changes.";
+    "Select an instance to start, stop or restart it. Use the incus command for other changes.";
 const DOCKERS: &str = "Docker manages the instances of this project. Use the docker command to create, start, stop or remove them.";
 
 /// By name, whatever the case. The projects that Docker manages come last.
