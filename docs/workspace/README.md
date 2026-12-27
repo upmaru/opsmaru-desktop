@@ -4,7 +4,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 
 | Page | View | Guide |
 | --- | --- | --- |
-| Now | `now::Now` | [Overview](../overview.md#now-on-macus) |
+| Now | `now::Now` | [Now](now.md) |
 | Map | `map::MapPage` | [Map](map.md) |
 | A project, with an open instance or the form for a new one | `project::Projects` | [Overview](../overview.md#projects) |
 | History | `history::History` | [The Mac app](../macus.md) |
