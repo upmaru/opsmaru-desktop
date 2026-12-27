@@ -102,8 +102,9 @@ impl Projects {
         data.and_then(|data| known(self.connection, data))
     }
 
-    /// The page, what the live region says, and whether that is news of an
-    /// action or of the form, which no other window says.
+    /// The page, what the live region says, and whether no other window says
+    /// that: news of an action, of the form, of an open instance or its shell.
+    /// Settings says when the connection is lost, but not that a shell ended.
     pub(super) fn draw(
         &mut self,
         facts: Facts,
@@ -114,7 +115,10 @@ impl Projects {
         let (page, shown) = self.instances_panel(facts, window, cx);
         let said = self.board.announce(shown.clone(), p);
         let said = self.creation.announce(said, p);
-        let own = said != shown;
+        let shell = self.instances.opened.as_ref();
+        let shell = shell.is_some_and(|open| open.shell.shown());
+        let inside = self.is_inside() && self.connection == Connection::Live;
+        let own = said != shown || shell || inside;
         (page, said, own)
     }
 

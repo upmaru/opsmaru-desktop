@@ -1063,6 +1063,25 @@ fn settings_leaves_a_used_shell_and_its_question_alone(cx: &mut TestAppContext) 
     }
 }
 
+/// Settings does not know about shells, so the main window says it.
+#[gpui_kit::test]
+fn a_shell_that_ends_behind_settings_is_announced(cx: &mut TestAppContext) {
+    let mut page = Fixture::open(cx);
+    let main = page.w.update(|w, _| w.window_handle());
+    page.act(|view, _, cx| {
+        view.offer_settings(|_| {}, cx);
+        view.open_settings(None, cx);
+    });
+    let windows = page.w.windows();
+    let settings = windows.into_iter().find(|window| *window != main).unwrap();
+    let front = settings.update(&mut **page.w, |_, w, _| w.activate_window());
+    front.unwrap();
+    page.w.run_until_parked();
+    page.act(|view, _, cx| assert!(view.settings_in_front(cx)));
+    let tree = page.tell(ended(ShellEnd::Exited(Some(0))));
+    assert_eq!(said(&tree), "Shell ended.");
+}
+
 /// The keys of the pages behind it do nothing, there is nothing to ask before
 /// quitting, and afterwards a shell opens and is protected as ever.
 #[gpui_kit::test]
