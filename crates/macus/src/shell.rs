@@ -488,6 +488,7 @@ impl Work {
             Some(Reply {
                 status: 202,
                 body: Some(body),
+                ..
             }) => prepared(&body).ok_or(ShellEnd::NotOpened)?,
             Some(Reply { status: 404, .. }) => return Err(ShellEnd::Gone),
             Some(Reply { status: 503, .. }) => return Err(ShellEnd::Busy),
@@ -650,6 +651,7 @@ impl Work {
             Reply {
                 status: 200,
                 body: Some(body),
+                ..
             } => status(&body, id),
             _ => None,
         }

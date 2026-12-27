@@ -39,17 +39,17 @@ Focus starts on Now. Tab moves to the appearance choice. Page Up, Page Down, Hom
 
 The first run takes the whole window. It is there when no Macus has published its address in the default folder `~/.tama/incus-mac`, and when the last setup is under way, failed or was interrupted, even if Macus can be reached. The app decides this from two files and runs nothing. With another folder selected there is no first run.
 
-1. **Welcome** has one button, **Get Started**. It looks at this Mac and changes nothing. A copy of the app outside Applications has a request to move it instead of the button.
+1. **Welcome** has one button, **Set up this Mac**. It looks at this Mac and changes nothing. A copy of the app outside Applications has a request to move it instead of the button.
 2. **Set up Macus** shows the size of the download, the processors, memory and disk of the virtual machine, the folder, and the eight steps. Steps without work say **Already done**.
 3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
-4. **Setting up Macus** shows a bar for the whole setup, about how long it still takes, and each step with its time. The step under way has an explanation. The download has its own bar with size and speed. You can quit the app: setup goes on, and the page is there when you open the app again.
+4. While setup runs, the heading names the step. Below it are what the step does, a bar for the whole setup, five marks and about how long it still takes. The download also has its size and speed. **Show all steps** lists the eight steps with their times. You can quit the app: setup goes on, and the page is there when you open the app again.
 5. **Macus is running** ends it. **Continue** goes on.
 6. **Connect this app** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Instances](#instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Overview, and you can connect later on Instances.
 7. **Macus is ready** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
 
 The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
 
-| Get Started finds | The page says |
+| The check finds | The page says |
 | --- | --- |
 | Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Connect this app**. |
 | Services of a copy that is gone | Where it was, and the command that removes them |
@@ -61,7 +61,7 @@ The last four have **Check Again**. If Macus can be reached, they also have **Co
 
 After a failure, the page names the step, gives the message from Macus and says what was kept. **Try Again** looks at this Mac again and starts setup. It never happens without a press. An unfinished download starts from the beginning. **Copy Diagnostics** puts the status of Macus and the end of its setup log on the clipboard, without your home folder and without values that look like secrets. Read it before you share it. If setup starts and reports nothing, the app says so and offers **Check Again**, because it may still be running. The page goes away by itself when the app is connected to workloads and Macus is ready.
 
-Tab reaches every button, and Page Up, Page Down, Home and End scroll. When a page opens, the focus is on its title, so a second Enter starts nothing. On Welcome it is on **Get Started**.
+Tab reaches every button, and Page Up, Page Down, Home and End scroll. When a page opens, the focus is on its title, so a second Enter starts nothing. On Welcome it is on **Set up this Mac**. See [how these pages are laid out](workspace/setup.md).
 
 ## Connect an agent
 
@@ -174,11 +174,12 @@ The list itself changes nothing. Open an instance to [start, stop or restart it]
 | Image | Debian 13, Ubuntu 26.04 LTS or Alpine 3.25. Alpine is offered as a container only. |
 | Size | 5 GiB of disk for a container. 10 GiB, 2 CPUs and 1 GiB of memory for a virtual machine. |
 | Space | How much is free in Macus. It must be at least the disk of the new instance. The image needs space as well, and the app does not know how much. |
-| Profile | The names of other devices and settings that your default profile adds. Shown only if there are any. |
+| Profile | The names of other devices and settings that your default profile adds, without their values. Shown only if there are any. |
 | Source | The server that the image comes from |
 | Project | Always `default` |
 
 - **Limits of your default profile come first.** If it sets `limits.cpu` or `limits.memory`, the new instance gets that value, and the form shows it.
+- **If your default profile changes while the form is open**, nothing is sent and the form asks for another click. This can be a value that the form does not show, such as the folder of a disk, and then it looks the same as before. `incus profile show default` shows everything.
 - **A disk can grow later.** Use `incus config device set NAME root size=20GiB`. `root` is the name of the disk in most default profiles. If yours has another one, use that. A smaller disk is not always possible.
 - **Enter in the form sends nothing**, and the button has no shortcut. **Cancel**, **Back to Instances**, Escape, Command-[ and opening another page leave the form and forget it.
 - The button is disabled with the reason while the list is not current, while another instance is being created, if there is too little space or if the profile has no root disk. If the app could not read all this, choose **Check again**.
@@ -349,7 +350,7 @@ The frames use the solid sidebar fallback and exclude native window controls. Ch
 
 It writes 168 PNGs of the actions: each status and reason, question, result and force, and the line on the Instances page. Another 276 show how an instance is created: the button, the form with each reason, each step and each result.
 
-It also writes 134 PNGs of Omacus: every situation at those three sizes and at 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 142 show the first run in 23 situations, and the end of the plan and of a failure at 800 × 540. The last 180 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
+It also writes 134 PNGs of Omacus: every situation at those three sizes and at 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 142 show the first run in 23 situations, and two of them with all steps at 800 × 540. The last 180 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

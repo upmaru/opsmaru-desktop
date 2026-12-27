@@ -1,7 +1,7 @@
 //! What the first run says. The titles and explanations of the steps are the
 //! app's own.
 use super::{Answer, Asked, Screen, Setup};
-use observation::setup::{Phase, Progress, Run, Stage};
+use observation::setup::{Phase, Progress, Run, Stage, StepState};
 use std::borrow::Cow;
 
 type Text = Cow<'static, str>;
@@ -16,6 +16,75 @@ pub(super) fn title(stage: Stage) -> &'static str {
         Stage::Machine => "Create the virtual machine",
         Stage::FirstBoot => "Start Linux for the first time",
         Stage::Readiness => "Check that everything works",
+    }
+}
+
+/// The heading while a step runs.
+fn doing(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Checks => "Checking this Mac",
+        Stage::Download => "Downloading Linux",
+        Stage::Verification => "Verifying Linux",
+        Stage::Preparation => "Preparing the disk",
+        Stage::Services => "Starting the Macus services",
+        Stage::Machine => "Creating the virtual machine",
+        Stage::FirstBoot => "Starting Linux",
+        Stage::Readiness => "Checking that everything works",
+    }
+}
+
+/// A mark below the bar, for one step or more.
+pub(super) struct Mark {
+    /// True before its steps and after a failure.
+    pub name: &'static str,
+    going: &'static str,
+    done: &'static str,
+    pub stages: &'static [Stage],
+}
+
+/// Creating the virtual machine makes its disks.
+pub(super) const MARKS: [Mark; 5] = [
+    Mark {
+        name: "Download",
+        going: "Downloading",
+        done: "Downloaded",
+        stages: &[Stage::Checks, Stage::Download],
+    },
+    Mark {
+        name: "Check",
+        going: "Checking",
+        done: "Checked",
+        stages: &[Stage::Verification],
+    },
+    Mark {
+        name: "Disk",
+        going: "Preparing disk",
+        done: "Disk ready",
+        stages: &[Stage::Preparation, Stage::Services, Stage::Machine],
+    },
+    Mark {
+        name: "Start",
+        going: "Starting",
+        done: "Started",
+        stages: &[Stage::FirstBoot],
+    },
+    Mark {
+        name: "Gate",
+        going: "Gate",
+        done: "Gate",
+        stages: &[Stage::Readiness],
+    },
+];
+
+impl Mark {
+    /// `at` is the step under way.
+    pub fn word(&self, state: StepState, at: Option<Stage>) -> &'static str {
+        match state {
+            StepState::Done | StepState::AlreadyDone => self.done,
+            // These two steps neither download nor touch the disk.
+            StepState::Active if !matches!(at, Some(Stage::Checks | Stage::Services)) => self.going,
+            _ => self.name,
+        }
     }
 }
 
@@ -43,6 +112,10 @@ pub(super) fn phase(phase: Phase) -> &'static str {
     }
 }
 
+pub(super) const BEGIN: &str = "Set up this Mac";
+/// Below the button, because it only starts a look at this Mac.
+pub(super) const PROMISE: &str = "You see the size and every change first. No account needed.";
+pub(super) const ADVICE: &str = "Copy Diagnostics copies the status of Macus and the end of its setup log. It sends nothing. Read the text before you share it.";
 pub(super) const CHANGED: &str = "This has changed since you last saw it. Nothing was started.";
 
 /// What happens to the data after a run that did not succeed.
@@ -60,7 +133,7 @@ pub(super) fn kept(run: &Run) -> &'static str {
 impl Setup {
     pub(super) fn heading(&self) -> &'static str {
         match &self.screen {
-            Screen::Welcome => "Welcome to Macus",
+            Screen::Welcome => "A safe place for your agents",
             Screen::Review { .. } => "Set up Macus",
             Screen::Answered(answer) => match answer {
                 Answer::Homebrew(_) | Answer::Other(_) => "Macus is already set up",
@@ -72,7 +145,7 @@ impl Setup {
                 Answer::Review(_) | Answer::Moved(_) => "",
             },
             Screen::Run(run) => match run.progress {
-                Progress::Going => "Setting up Macus",
+                Progress::Going => Self::current(run).map_or("Setting up Macus", doing),
                 Progress::Ready => "Macus is running",
                 Progress::Failed(_) => "Setup failed",
                 Progress::Interrupted(_) => "Setup was interrupted",
@@ -85,7 +158,7 @@ impl Setup {
     pub(super) fn sentence(&self) -> Text {
         match &self.screen {
             Screen::Welcome => {
-                "Macus runs containers and virtual machines on this Mac, in a small Linux system of its own."
+                "Macus keeps a small Linux system on this Mac. Agents work inside it, by rules you set."
             }
             Screen::Review { plan, .. } if plan.existing => {
                 "Macus was set up on this Mac before. Setup keeps its disk and your instances."
@@ -110,7 +183,7 @@ impl Setup {
                 Answer::Review(_) | Answer::Moved(_) => "",
             },
             Screen::Run(run) => match &run.progress {
-                Progress::Going => "You can quit this app. Setup goes on without it.",
+                Progress::Going => "You can close this window. Setup carries on.",
                 Progress::Ready => "Setup is complete.",
                 Progress::Failed(_) => kept(run),
                 Progress::Interrupted(_) => {
@@ -146,10 +219,8 @@ impl Setup {
         };
         let step = Self::current(run);
         match &run.progress {
-            Progress::Going => match step {
-                Some(stage) => format!("{heading}. {}", title(stage)),
-                None => heading.into(),
-            },
+            // It names the step.
+            Progress::Going => heading.into(),
             Progress::Ready => format!("{heading}. {}", self.sentence()),
             Progress::Failed(why) | Progress::Interrupted(why) => {
                 let mut text = heading.to_owned();

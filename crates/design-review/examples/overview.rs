@@ -817,7 +817,7 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     }
 }
 
-/// Every page of the first run, then the end of those that scroll.
+/// Every page of the first run, then two with all steps shown.
 fn first_run(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     use setup::Scene;
     for (width, height) in SIZES {
@@ -834,9 +834,9 @@ fn first_run(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
                 .unwrap();
             stage.press(keys);
             stage.save(out, &format!("{name}-{width}"));
-            if width == 800 && matches!(scene, Scene::Review | Scene::BootFailed) {
-                stage.press("end");
-                stage.save(out, &format!("{name}-end-{width}"));
+            if width == 800 && matches!(scene, Scene::Downloading | Scene::FirstBoot) {
+                stage.press("tab enter");
+                stage.save(out, &format!("{name}-steps-{width}"));
             }
         }
     }

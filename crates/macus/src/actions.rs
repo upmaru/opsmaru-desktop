@@ -278,6 +278,7 @@ pub(crate) async fn follow(
             Some(Reply {
                 status: 200,
                 body: Some(body),
+                ..
             }) => match progress(&body, id) {
                 Some(Progress::Running) => {
                     if let Some(more) = renewed {
@@ -319,6 +320,7 @@ async fn read(
         Some(Reply {
             status: 200,
             body: Some(body),
+            ..
         }) => subject(&body, &key.1).ok_or(Blocked::Unreadable),
         Some(Reply { status: 404, .. }) => Err(Blocked::Gone),
         _ => Err(Blocked::Unreadable),
@@ -382,10 +384,12 @@ impl Work {
             Some(Reply {
                 status: 202,
                 body: Some(body),
+                ..
             }) => accepted(&body),
             Some(Reply {
                 status: status @ 400..500,
                 body,
+                ..
             }) => {
                 return Outcome::Refused {
                     gone: status == 404,

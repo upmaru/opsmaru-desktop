@@ -1522,7 +1522,7 @@ mod interactions {
             let mut pages = std::collections::BTreeSet::new();
             for (name, scene, keys) in SCENES {
                 let heading = match scene {
-                    Welcome | Moved | Checking => "Welcome to Macus",
+                    Welcome | Moved | Checking => "A safe place for your agents",
                     Review | Existing | Changed => "Set up Macus",
                     Homebrew | Other => "Macus is already set up",
                     Missing => "The copy of Macus that was set up is missing",
@@ -1531,7 +1531,9 @@ mod interactions {
                     Unclear => "This Mac could not be checked",
                     Refused => "Setup could not start",
                     Silent => "Setup has not reported anything yet",
-                    Downloading | Stalled | Unpacking | FirstBoot | SecondRun => "Setting up Macus",
+                    Downloading | Stalled | Unpacking => "Downloading Linux",
+                    FirstBoot => "Starting Linux",
+                    SecondRun => "Starting the Macus services",
                     DownloadFailed | BootFailed => "Setup failed",
                     Interrupted => "Setup was interrupted",
                     Ready => "Macus is running",
