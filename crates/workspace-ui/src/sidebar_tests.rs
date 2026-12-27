@@ -659,7 +659,7 @@ fn the_state_of_macus_is_announced_once(cx: &mut TestAppContext) {
     lost.apply(&generation, Event::Offline);
     let shown = app.receive(lost.clone(), list.clone());
     let said = announced(&shown);
-    assert_eq!(said.matches("Macus isn't answering").count(), 1, "{said}");
+    assert_eq!(said.matches("Macus isn’t answering").count(), 1, "{said}");
     assert!(labels(&shown, "Button").contains(&format!("{}, Not answering", this_mac())));
     for _ in 0..3 {
         // The next attempt.

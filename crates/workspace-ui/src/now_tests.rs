@@ -96,7 +96,7 @@ fn a_lost_connection_keeps_the_list_with_its_time(cx: &mut TestAppContext) {
     let mut app = App::new(cx, &SOME);
     let list = app.roster.snapshot();
     let shown = app.receive(lost(), list);
-    assert_eq!(heading(&shown), "Macus isn't answering");
+    assert_eq!(heading(&shown), "Macus isn’t answering");
     assert!(shown.contains("This is what it looked like"));
     assert!(shown.contains("Work may still be going on inside."));
     let rows = labels(&shown, "Button").into_iter();

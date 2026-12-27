@@ -902,10 +902,10 @@ mod interactions {
         for (name, scenario) in SCENARIOS {
             let (heading, word) = match scenario {
                 Starting => ("Macus is starting", "Starting"),
-                Interrupted | Offline => ("Macus isn't answering", "Not answering"),
-                Missing => ("Macus isn't set up here", "Not set up"),
-                Unavailable => ("This build can't look for Macus", "Not available"),
-                Incompatible => ("This app can't read this version of Macus", "Wrong version"),
+                Interrupted | Offline => ("Macus isn’t answering", "Not answering"),
+                Missing => ("Macus isn’t set up here", "Not set up"),
+                Unavailable => ("This build can’t look for Macus", "Not available"),
+                Incompatible => ("This app can’t read this version of Macus", "Wrong version"),
                 Outdated => ("Macus needs an update", "Update needed"),
                 Denied => ("Macus refused access", "No access"),
                 Empty => ("Nothing here yet", "Ready"),

@@ -90,7 +90,7 @@ impl Case {
 }
 
 const READY: &str = "Macus is ready";
-const LOST: &str = "Macus isn't answering";
+const LOST: &str = "Macus isn’t answering";
 /// What the product says about its state.
 const DETAIL: &str = "Runtime · sample";
 const LAST: &str = "db, default, Running, last known";
@@ -169,7 +169,7 @@ fn states() -> Vec<Case> {
         .main(LOOK),
         Case::other(
             observe(Event::Missing),
-            "Macus isn't set up here",
+            "Macus isn’t set up here",
             "No service is configured for this installation. Complete setup in the host product.",
         ),
         Case::other(
@@ -179,7 +179,7 @@ fn states() -> Vec<Case> {
         ),
         Case::other(
             observe(Event::Incompatible),
-            "This app can't read this version of Macus",
+            "This app can’t read this version of Macus",
             "This client cannot read the service version. Check the installed versions.",
         ),
         Case::other(
@@ -189,7 +189,7 @@ fn states() -> Vec<Case> {
         ),
         Case::other(
             Observation::new(Product::Macus, "Sample"),
-            "This build can't look for Macus",
+            "This build can’t look for Macus",
             "This build has no live adapter. The local installation has not been checked.",
         ),
     ]
