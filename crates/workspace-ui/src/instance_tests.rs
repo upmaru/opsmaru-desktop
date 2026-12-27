@@ -595,7 +595,7 @@ fn losing_access_closes_the_instance(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_long_name_ends_before_the_appearance_selector(cx: &mut TestAppContext) {
+fn a_long_name_ends_at_the_gutter(cx: &mut TestAppContext) {
     let name = "w".repeat(63);
     let mut page = Fixture::new(cx, &[("default", &name)]);
     for (width, height) in [(960., 640.), (800., 540.)] {
@@ -604,8 +604,7 @@ fn a_long_name_ends_before_the_appearance_selector(cx: &mut TestAppContext) {
         // The heading has the whole name for assistive technology.
         assert!(labels(&opened, "Heading").contains(&name));
         let title = page.w.debug_bounds("page").unwrap();
-        let end = width - theme::GUTTER - appearance::SELECTOR - theme::GAP;
-        assert_eq!(title.right(), px(end));
+        assert_eq!(title.right(), px(width - theme::GUTTER));
         page.keys("escape");
     }
 }

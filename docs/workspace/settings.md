@@ -4,7 +4,7 @@ On macOS, choose **Settings…** in the Macus menu or press Command-comma. Setti
 
 | Tab | What it has |
 | --- | --- |
-| General | **Appearance**: System, Light or Dark for every window of Macus. The app does not keep the choice, so the next launch starts in System. |
+| General | **Appearance**: System, Light or Dark for every window of Macus. The pages have no such choice. The app does not keep it, so the next launch starts in System, and so does setup, during which Settings does not open. |
 | Agents | Claude Code, Codex and other MCP clients, each with its access and its end as Macus reported them last. **Manage…**, or **Connect…** for an agent without access, opens [the page that connects an agent](../overview.md#connect-an-agent) for that agent, in the main window. **Connect an Agent…** opens the same page. |
 | This Mac | The state of Macus with its explanation and the phase of an upgrade, the health, the connection, whether the information is up to date, the selected installation, its target and what this app may see. Then the app's [access to workloads](../macus.md#connect-to-workloads) with **Connect to workloads**, and the location and registration of this copy with **Check installation**. A copy that should move has a warning at the top. |
 

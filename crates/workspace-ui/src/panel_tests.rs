@@ -224,7 +224,7 @@ fn long_identities_are_readable_and_reachable(cx: &mut TestAppContext) {
             let nav = w.debug_bounds("Connection").unwrap();
             let summary = w.debug_bounds("summary").unwrap();
             assert!(nav.right() < summary.left() && summary.right() <= px(width));
-            assert!(summary.top() >= w.debug_bounds("appearance-buttons").unwrap().bottom());
+            assert!(summary.top() >= w.debug_bounds("context").unwrap().bottom());
             assert!(summary.bottom() < w.debug_bounds("Installation").unwrap().top());
             let target_bounds = w.debug_bounds("Target").unwrap();
             assert!(
@@ -476,16 +476,17 @@ fn one_header_names_every_page_and_keeps_its_height(cx: &mut TestAppContext) {
             assert_eq!(named("Heading", None), ["Macus"], "{at}");
             let groups = named("Group", None);
             let context = format!("Local workspace, {page}, {target}");
-            for name in [context.as_str(), "Appearance"] {
+            // The choice of appearance is in Settings.
+            for (name, expected) in [(context.as_str(), 1), ("Appearance", 0)] {
                 let count = groups.iter().filter(|g| **g == name).count();
-                assert_eq!(count, 1, "{at}: {name} in {groups:?}");
+                assert_eq!(count, expected, "{at}: {name} in {groups:?}");
             }
             let header = bounds(
                 point(px(crate::theme::SIDEBAR), px(0.)),
                 size(px(800. - crate::theme::SIDEBAR), px(52.)),
             );
             assert_eq!(w.debug_bounds("context").unwrap(), header, "{at}");
-            for id in ["page", "subtitle", "appearance-buttons"] {
+            for id in ["page", "subtitle"] {
                 let part = w.debug_bounds(id).unwrap();
                 assert!(header.contains(&part.origin), "{at}: {id}");
                 assert!(header.contains(&part.bottom_right()), "{at}: {id}");
@@ -509,7 +510,7 @@ fn the_header_stays_in_place_while_a_page_scrolls(cx: &mut TestAppContext) {
     for keys in ["home", "down"] {
         w.simulate_keystrokes(keys);
         tree(w);
-        let parts = ["context", "page", "subtitle", "appearance-buttons"];
+        let parts = ["context", "page", "subtitle"];
         let before = parts.map(|id| w.debug_bounds(id).unwrap());
         let summary = w.debug_bounds("summary").unwrap();
         w.simulate_keystrokes("end");

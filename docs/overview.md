@@ -2,7 +2,7 @@
 
 Macus opens on [Overview](#overview) and Omacus on [Now](#now-on-omacus). On a Mac without Macus, or after a setup that did not finish, it opens on [the first run](#first-run). On macOS, [Settings and the menus](workspace/settings.md) have a guide of their own.
 
-The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its state at the bottom. One header above the page has the System, Light and Dark choice. On Macus it also gives the page's title, the local workspace and target. It has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
+The sidebar shows the Upmaru mark and the product name, marks the open page with a gray fill and bold text, and shows the local device and its state at the bottom. One header is above the page. On Macus it gives the page's title, the local workspace and target. On Omacus it has the System, Light and Dark choice, which Macus has in [Settings](workspace/settings.md). The header has the page's color and stays in place while you scroll. The sidebar fills the height of the window. On macOS it continues behind the window buttons in both appearances, and you can drag the window by the empty part of the header. The sidebar uses a solid tint on Linux and when macOS requests reduced transparency or increased contrast. The content pane stays opaque.
 
 ## Now on Omacus
 

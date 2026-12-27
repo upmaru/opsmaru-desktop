@@ -462,9 +462,6 @@ fn a_denied_page_keeps_its_reason_while_settings_announces_it(cx: &mut TestAppCo
 fn the_menus_work_in_both_windows_and_not_during_the_first_run(cx: &mut TestAppContext) {
     let mut app = App::new(cx);
     assert_eq!(menu(app.w), [true; 4]);
-    // The appearance choice is beside the page and not inside it.
-    click(app.w, "appearance-buttons");
-    assert_eq!(menu(app.w), [true; 4]);
     let mut s = app.open(Tab::General);
     bring_forward(&mut s);
     assert_eq!(menu(&mut s), [true; 4]);
@@ -489,6 +486,8 @@ fn the_menus_work_in_both_windows_and_not_during_the_first_run(cx: &mut TestAppC
     // During setup, and on the pages after it.
     app.act(|view, w, cx| view.offer_setup(homebrew(), w, cx));
     assert_eq!(menu(app.w), [false; 4]);
+    // The app follows the system meanwhile, because nothing offers a choice.
+    assert!(app.w.debug_bounds("appearance-buttons").is_none());
     app.act(|view, _, cx| view.open_settings(None, cx));
     assert!(app.others().is_empty());
     click(app.w, "get-started");

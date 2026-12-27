@@ -30,7 +30,7 @@ The production entry point opens Macus on macOS and Omacus on Linux. On macOS th
 
 ### Appearance
 
-Both executables start in **System**. The appearance choice at the top right follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice. On macOS, [Settings](docs/workspace/settings.md) has the same choice, and it holds for both windows.
+Both executables start in **System**, which follows the window's light or dark appearance, with a light fallback if unknown. On macOS the choice is in [Settings](docs/workspace/settings.md), under **General**, and holds for both windows. On Linux it is at the top right of the window. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to the choice and press Enter or Space, or click it. A checkmark indicates the active one.
 
 On macOS the frosted sidebar continues behind the native window buttons in both Light and Dark. Only the sidebar shows the blurred backdrop. Launch with Reduce Transparency or Increase Contrast enabled for a solid sidebar. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux uses a solid sidebar and keeps its platform window decorations.
 

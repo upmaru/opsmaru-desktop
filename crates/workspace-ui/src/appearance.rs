@@ -1,5 +1,5 @@
 use crate::{
-    settings::menus,
+    Workspace,
     theme::{self, DesktopTheme, palette},
 };
 use gpui_kit::{
@@ -95,7 +95,8 @@ pub(crate) const SELECTOR: f32 = CHOICE * OPTIONS.len() as f32;
 #[derive(Clone, Copy, PartialEq)]
 pub enum WindowLayout {
     /// The content fills the window. Its sidebar lies under the native window
-    /// buttons and its own header under the selector.
+    /// buttons and its own header under the selector. The pages of Macus have
+    /// no selector, because its Settings has the choice.
     Sidebar,
     /// A toolbar above the content, for content that has no such header.
     Toolbar,
@@ -134,6 +135,53 @@ impl<V: Render> Desktop<V> {
 impl<V: Render> Render for Desktop<V> {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        // The space above still moves the window.
+        let offered = self.layout == WindowLayout::Toolbar || self.offers_choice(cx);
+        let controls = match offered {
+            true => self.selector(w, cx).into_any_element(),
+            false => div().flex_1().h_full().into_any_element(),
+        };
+
+        // Kit moves the window from the empty space and follows the system's
+        // double-click setting. AppKit owns the actual traffic lights.
+        #[cfg(target_os = "macos")]
+        let bar = gpui_kit::component::TitleBar::new()
+            .bg(gpui_kit::transparent_black())
+            .border_b_0()
+            .h(px(theme::HEADER))
+            .child(controls);
+        // The window manager's decorations move the window.
+        #[cfg(not(target_os = "macos"))]
+        let bar = div().flex().h(px(theme::HEADER)).child(controls);
+
+        let content = div().flex().flex_1().min_h_0().child(self.content.clone());
+        let desktop = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_color(rgb(p.text));
+        match self.layout {
+            // The bar has no fill, so the page's header shows through it.
+            WindowLayout::Sidebar => desktop
+                .child(content)
+                .child(div().absolute().top_0().left_0().right_0().child(bar)),
+            WindowLayout::Toolbar => desktop
+                .child(div().flex_shrink_0().bg(rgb(p.sidebar)).child(bar))
+                .child(content),
+        }
+    }
+}
+
+impl<V: Render> Desktop<V> {
+    /// Whether the pages leave room for the selector. Other content does.
+    fn offers_choice(&self, cx: &App) -> bool {
+        let content = self.content.clone().into_any();
+        let view = content.downcast::<Workspace>();
+        view.map_or(true, |view| view.read(cx).offers_appearance())
+    }
+
+    fn selector(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<V> {
         let now = Choice::now(cx);
         let buttons = OPTIONS.iter().enumerate().map(|(i, &choice)| {
             let selected = now == choice;
@@ -168,7 +216,7 @@ impl<V: Render> Render for Desktop<V> {
                     this.choose(OPTIONS[i], w, cx);
                 }
             }));
-        let controls = div()
+        div()
             .id("appearance")
             .role(Role::Group)
             .aria_label("Appearance")
@@ -179,47 +227,13 @@ impl<V: Render> Render for Desktop<V> {
             .justify_end()
             .pr(px(theme::GUTTER))
             .text_size(px(theme::CONTROL))
-            // The menus work while this has the focus, as they do on a page.
-            .map(|s| match self.content.clone().into_any().downcast() {
-                Ok(view) => menus(s, &view, view.read(cx)),
-                Err(_) => s,
-            })
             .child(
                 div()
                     .debug_selector(|| "appearance-buttons".into())
                     .relative()
                     .child(selector)
                     .children(ring),
-            );
-
-        // Kit moves the window from the empty space and follows the system's
-        // double-click setting. AppKit owns the actual traffic lights.
-        #[cfg(target_os = "macos")]
-        let bar = gpui_kit::component::TitleBar::new()
-            .bg(gpui_kit::transparent_black())
-            .border_b_0()
-            .h(px(theme::HEADER))
-            .child(controls);
-        // The window manager's decorations move the window.
-        #[cfg(not(target_os = "macos"))]
-        let bar = div().flex().h(px(theme::HEADER)).child(controls);
-
-        let content = div().flex().flex_1().min_h_0().child(self.content.clone());
-        let desktop = div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_color(rgb(p.text));
-        match self.layout {
-            // The bar has no fill, so the page's header shows through it.
-            WindowLayout::Sidebar => desktop
-                .child(content)
-                .child(div().absolute().top_0().left_0().right_0().child(bar)),
-            WindowLayout::Toolbar => desktop
-                .child(div().flex_shrink_0().bg(rgb(p.sidebar)).child(bar))
-                .child(content),
-        }
+            )
     }
 }
 
@@ -324,12 +338,11 @@ mod tests {
                         );
                     }
                 }
-                // Only the selector draws a border there.
+                // Nothing draws a border there.
                 let header = gpui_kit::Bounds {
                     origin: gpui_kit::point(px(theme::SIDEBAR), px(0.)),
                     size: gpui_kit::size(
-                        w.viewport_size().width
-                            - px(theme::SIDEBAR + SELECTOR + theme::GUTTER + 1.),
+                        w.viewport_size().width - px(theme::SIDEBAR),
                         px(theme::HEADER),
                     ),
                 }
@@ -534,13 +547,13 @@ mod tests {
     #[cfg(debug_assertions)]
     fn drag(
         cx: &mut TestAppContext,
+        product: observation::Product,
         spot: fn(&mut gpui_kit::VisualTestContext) -> gpui_kit::Point<gpui_kit::Pixels>,
     ) {
-        use observation::{Observation, Product};
         cx.update(crate::initialize);
         let (_, window) = cx.add_window_view(|w, cx| {
-            let workspace = cx
-                .new(|cx| crate::Workspace::new(Observation::new(Product::Macus, "Local"), w, cx));
+            let observation = observation::Observation::new(product, "Local");
+            let workspace = cx.new(|cx| crate::Workspace::new(observation, w, cx));
             crate::window_root(workspace, WindowLayout::Sidebar, w, cx)
         });
         window.simulate_resize(gpui_kit::size(px(800.), px(540.)));
@@ -566,25 +579,26 @@ mod tests {
     #[gpui_kit::test]
     #[should_panic(expected = "not implemented")]
     fn dragging_the_empty_header_moves_the_window(cx: &mut TestAppContext) {
-        drag(cx, beside_the_title);
+        drag(cx, observation::Product::Macus, beside_the_title);
     }
 
     #[cfg(all(not(target_os = "macos"), debug_assertions))]
     #[gpui_kit::test]
     fn dragging_the_header_leaves_the_window_to_its_manager(cx: &mut TestAppContext) {
-        drag(cx, beside_the_title);
+        drag(cx, observation::Product::Macus, beside_the_title);
     }
 
     #[cfg(debug_assertions)]
     #[gpui_kit::test]
     fn controls_and_the_page_do_not_move_the_window(cx: &mut TestAppContext) {
-        drag(cx, |window| {
+        use observation::Product;
+        drag(cx, Product::Macus, |window| {
             gpui_kit::point(
                 px(700.),
                 window.debug_bounds("context").unwrap().bottom() + px(4.),
             )
         });
-        drag(cx, |window| {
+        drag(cx, Product::Omacus, |window| {
             let selector = window.debug_bounds("appearance-buttons").unwrap();
             gpui_kit::point(selector.right() - px(20.), selector.center().y)
         });
@@ -593,7 +607,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn toolbar_repaints_in_place_and_follows_system_again(cx: &mut TestAppContext) {
+    fn the_selector_repaints_in_place_and_follows_system_again(cx: &mut TestAppContext) {
         use crate::Workspace;
         use observation::{Observation, Product};
         cx.update(crate::initialize);
@@ -602,7 +616,7 @@ mod tests {
         let (desktop, window) = cx.add_window_view(|w, cx| {
             let content = cx.new(|cx| {
                 let mut workspace =
-                    Workspace::new(Observation::new(Product::Macus, "Local"), w, cx);
+                    Workspace::new(Observation::new(Product::Omacus, "Local"), w, cx);
                 workspace.bind(w, cx, move |_, _| record.set(record.get() + 1));
                 workspace
             });
@@ -633,8 +647,8 @@ mod tests {
         window.update(|w, cx| {
             assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
             assert_eq!(palette(cx).canvas, 0x0e131f);
-            assert_eq!(content.read(cx).page, Page::Connection);
-            assert!(content.read(cx).focus(Page::Connection).is_focused(w));
+            assert_eq!(content.read(cx).page, Page::Now);
+            assert!(content.read(cx).focus(Page::Now).is_focused(w));
         });
         for (i, expected) in [(1, Choice::Light), (2, Choice::Dark), (0, Choice::System)] {
             window.update(|w, cx| w.focus(&desktop.read(cx).focus[i].clone(), cx));
@@ -662,8 +676,30 @@ mod tests {
                     expected.resolve(Some(w.appearance()))
                 );
                 assert_eq!(view.content, content);
-                assert_eq!(content.read(cx).page, Page::Connection);
+                assert_eq!(content.read(cx).page, Page::Now);
             });
+        }
+    }
+
+    /// Its Settings has the choice, and no page keeps room for it.
+    #[gpui_kit::test]
+    fn no_page_of_macus_has_the_selector(cx: &mut TestAppContext) {
+        use crate::tests::tree;
+        use observation::{Observation, Product};
+        cx.update(crate::initialize);
+        for (product, shown) in [(Product::Macus, false), (Product::Omacus, true)] {
+            let (_, window) = cx.add_window_view(|w, cx| {
+                let view = Observation::new(product, "Local");
+                let view = cx.new(|cx| crate::Workspace::new(view, w, cx));
+                crate::window_root(view, WindowLayout::Sidebar, w, cx)
+            });
+            window.simulate_accessibility_activation();
+            let tree = tree(window);
+            for label in ["Appearance", "System", "Light", "Dark"] {
+                let found = tree.contains(&format!("\"label\": \"{label}\""))
+                    || tree.contains(&format!("\"label\":\"{label}\""));
+                assert_eq!(found, shown, "{product:?}: {label}");
+            }
         }
     }
 }

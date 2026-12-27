@@ -222,9 +222,15 @@ pub(super) fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
 }
 
 impl Workspace {
+    /// Whether the pages have the choice of appearance. On Macus it is in
+    /// Settings.
+    pub(crate) fn offers_appearance(&self) -> bool {
+        self.observation.product() != Product::Macus
+    }
+
     /// The title and context of the open page, on the page's own surface. It
-    /// stays outside the scrolled content, and `Desktop` places the appearance
-    /// selector in the space kept at its right.
+    /// stays outside the scrolled content. On Omacus, `Desktop` places the
+    /// appearance selector in the space kept at its right.
     pub(super) fn header(&self, status: &Status, p: Palette, cx: &App) -> gpui_kit::AnyElement {
         // Now shows its heading with its content, which has the full width.
         if self.page == Page::Now {
@@ -235,7 +241,7 @@ impl Workspace {
                 .into_any_element();
         }
         let title = self.title(cx);
-        let selector = if self.embedded {
+        let selector = if self.embedded || !self.offers_appearance() {
             0.
         } else {
             theme::GAP + appearance::SELECTOR
