@@ -8,6 +8,7 @@ mod connect;
 mod creation;
 pub mod fonts;
 mod history;
+pub mod icons;
 mod installation;
 mod instance;
 mod instances;
@@ -17,7 +18,7 @@ pub use installation::{Inspect, Installation, Location, Registration, Reply, Una
 mod navigation;
 mod omacus;
 mod panel;
-mod parts;
+pub mod parts;
 mod project;
 pub mod ready;
 pub mod scene;
@@ -25,7 +26,9 @@ pub mod setup;
 mod shell;
 mod step;
 pub use shell::{Console, ShellNews};
+pub mod status;
 pub mod theme;
+pub mod titlebar;
 mod workspace;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, TitlebarOptions,

@@ -972,10 +972,10 @@ async fn one_confirmation_sends_one_request() {
 #[tokio::test]
 async fn a_dismissed_or_hidden_confirmation_sends_nothing() {
     type Closing = fn(&Client);
-    let closings: [Closing; 4] = [
+    // The host dismisses it when the owner opens another page.
+    let closings: [Closing; 3] = [
         Client::dismiss,
         |client| client.window(false, Page::Instances),
-        |client| client.window(true, Page::Overview),
         |client| client.open(Some(("macus-containers".into(), "docker-engine".into()))),
     ];
     for close in closings {

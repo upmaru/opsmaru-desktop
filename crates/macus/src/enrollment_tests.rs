@@ -114,7 +114,7 @@ async fn respond(mut stream: Stream, status: u16) {
 }
 
 /// Answer a request for the live channel without one.
-async fn refuse_upgrade(peer: &Peer, status: u16) {
+pub(crate) async fn refuse_upgrade(peer: &Peer, status: u16) {
     let mut stream = peer.stream().await;
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -504,7 +504,23 @@ async fn a_removed_certificate_clears_the_list_and_waits_for_the_owner() {
 }
 
 #[tokio::test]
-async fn a_removal_is_noticed_behind_another_page() {
+async fn a_removal_is_noticed_on_another_page_and_after_a_hidden_window() {
+    // Every page has the list.
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(unused());
+        client.window(true, Page::Overview);
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+        ws.close().await;
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "unauthorized").await;
+        let update = live(&updates, InstanceState::Removed).await;
+        assert!(update.instances.unwrap().rows.is_empty());
+    })
+    .await;
     bounded(async {
         let (home, peer) = home().await;
         assert!(home.account.store.load_or_create().is_ok());
@@ -513,7 +529,8 @@ async fn a_removal_is_noticed_behind_another_page() {
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
         live(&updates, InstanceState::Current).await;
-        client.window(true, Page::Overview);
+        client.menu(true);
+        client.window(false, Page::Instances);
         assert_eq!(ws.frame().await[3], "phx_leave");
 
         ws.close().await;
@@ -617,7 +634,8 @@ async fn a_failure_stays_explained_after_a_reconnect() {
             .await;
         until(&updates, Connection::Stale).await;
         while updates.try_recv().is_ok() {}
-        client.window(true, Page::Overview);
+        client.menu(true);
+        client.window(false, Page::Instances);
         client.window(true, Page::Instances);
         ws.silent().await;
         shown(&updates, state(docker)).await;

@@ -85,7 +85,7 @@ The command names a file on this Mac that holds the agent's token. The token its
 
 **Allow changes** and **Remove Access** apply to one agent. A change gives that agent a new token, and the switch moves after Macus has reported it. The agent needs no new setup. After **Remove Access** the agent's requests fail, and **Copy** gives access again. All clients that use the command under **Other MCP client** share one access.
 
-The app asks Macus only when you open the page or press something on it. If you leave while a change is under way, it still finishes, and the page shows the result the next time you open it.
+The app asks Macus when you open the page or press something on it. It also reads once after each start which agents have access, when Macus is ready, the window is visible and the first run is over. That changes nothing, no page shows it yet, and the app does not repeat it, also after a failure. If you leave while a change is under way, it still finishes, and the page shows the result the next time you open it.
 
 **Keep the app where it is.** The command names the `macus` command inside the app, so the page gives none until the app is in an Applications folder. If you move the app later, run the new command. The app does not install `macus` as a command line tool.
 

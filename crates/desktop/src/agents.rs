@@ -1,5 +1,6 @@
-//! Binds the page that connects an agent to the bundled helper. Nothing here
-//! runs until the owner opens that page or presses something on it.
+//! Binds the page that connects an agent to the bundled helper. A list runs
+//! when the owner opens that page, and once in each launch after Macus is
+//! ready. A change runs only when the owner presses something on the page.
 use crate::installation;
 use macus_helper::{AgentRequest, Error, Failure, Operation, Outcome};
 use macus_observer::Client;

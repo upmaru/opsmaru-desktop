@@ -255,19 +255,18 @@ pub(crate) async fn home() -> (Home, Peer) {
 }
 
 #[tokio::test]
-async fn the_list_is_joined_only_while_its_page_is_visible() {
+async fn the_list_is_joined_once_while_the_window_is_visible() {
     bounded(async {
         let (home, peer) = home().await;
         let messages = fixture();
         let (client, updates) = home.launch(true);
-        client.window(true, Page::Overview);
         client.menu(true);
         let mut ws = admit(&peer).await;
         until(&updates, Connection::Live).await;
-        // Neither Overview nor the menu asks for instances.
+        // The menu does not ask for instances.
         ws.silent().await;
 
-        client.window(true, Page::Instances);
+        client.window(true, Page::Overview);
         assert_eq!(
             ws.frame().await,
             json!(["2", "2", "instances", "phx_join", {}])
@@ -285,27 +284,42 @@ async fn the_list_is_joined_only_while_its_page_is_visible() {
         assert_eq!(update.instances.unwrap().rows.len(), 2);
         assert_eq!(update.observation.connection(), Connection::Live);
 
-        // Another page leaves, and the list does not outlive it.
-        client.window(true, Page::Connection);
+        // Every page has the same subscription. Only the access history is
+        // read for its own page.
+        for page in [Page::Instances, Page::Connection, Page::Overview] {
+            client.window(true, page);
+        }
+        ws.silent().await;
+        client.window(true, Page::History);
         assert_eq!(
             ws.frame().await,
-            json!(["2", "3", "instances", "phx_leave", {}])
+            json!(["3", "3", "access", "phx_join", {}])
         );
+        let update = until(&updates, Connection::Live).await;
+        let list = update.instances.unwrap();
+        assert_eq!((list.state, list.rows.len()), (InstanceState::Current, 2));
         client.window(true, Page::Instances);
         assert_eq!(
             ws.frame().await,
-            json!(["4", "4", "instances", "phx_join", {}])
+            json!(["3", "4", "access", "phx_leave", {}])
         );
-        let update = shown(&updates, state(InstanceState::Waiting)).await;
-        assert!(update.instances.unwrap().rows.is_empty());
+        ws.silent().await;
 
-        // A hidden window leaves while the menu keeps the connection.
+        // A hidden window leaves while the menu keeps the connection, and the
+        // list does not outlive it.
         client.window(false, Page::Instances);
         assert_eq!(
             ws.frame().await,
-            json!(["4", "5", "instances", "phx_leave", {}])
+            json!(["2", "5", "instances", "phx_leave", {}])
         );
         ws.silent().await;
+        client.window(true, Page::Overview);
+        assert_eq!(
+            ws.frame().await,
+            json!(["6", "6", "instances", "phx_join", {}])
+        );
+        let update = shown(&updates, state(InstanceState::Waiting)).await;
+        assert!(update.instances.unwrap().rows.is_empty());
     })
     .await;
 }
@@ -318,8 +332,9 @@ async fn an_app_without_a_certificate_never_asks() {
         client.window(true, Page::Instances);
         let mut ws = admit(&peer).await;
         until(&updates, Connection::Live).await;
+        client.menu(true);
+        client.window(false, Page::Instances);
         client.window(true, Page::Overview);
-        client.window(true, Page::Instances);
         let update = shown(&updates, state(InstanceState::NotConnected)).await;
         assert!(update.instances.unwrap().rows.is_empty());
         ws.silent().await;
@@ -430,10 +445,13 @@ async fn an_unsupported_message_stops_only_the_list() {
             json!(["2", "3", "instances", "phx_leave", {}])
         );
         ws.silent().await;
-        // The owner opens the page again. That asks once more.
+        // Another page does not ask again. A window that was hidden does.
         client.window(true, Page::Overview);
         ws.silent().await;
-        client.window(true, Page::Instances);
+        client.menu(true);
+        client.window(false, Page::Overview);
+        ws.silent().await;
+        client.window(true, Page::Overview);
         assert_eq!(
             ws.frame().await,
             json!(["4", "4", "instances", "phx_join", {}])
@@ -486,9 +504,11 @@ async fn a_reconnect_keeps_last_known_rows_until_a_refusal_clears_them() {
         assert!(update.instances.unwrap().rows.is_empty());
         assert_eq!(update.observation.connection(), Connection::Live);
         ws.silent().await;
-        // Opening the page again keeps the answer. It does not ask again.
+        // Neither a page nor the window asks again. The answer stays.
+        client.menu(true);
         client.window(true, Page::Overview);
-        client.window(true, Page::Instances);
+        client.window(false, Page::Overview);
+        client.window(true, Page::Overview);
         ws.silent().await;
         shown(&updates, state(InstanceState::Removed)).await;
     })
@@ -538,7 +558,7 @@ async fn a_refusal_stands_until_the_server_answers_otherwise() {
 }
 
 #[tokio::test]
-async fn an_unanswered_join_is_asked_again_only_while_the_page_is_open() {
+async fn an_unanswered_join_is_asked_again_only_while_the_window_is_visible() {
     bounded(async {
         let (home, peer) = home().await;
         let (client, updates) = home.launch(true);
@@ -552,7 +572,8 @@ async fn an_unanswered_join_is_asked_again_only_while_the_page_is_open() {
         assert_eq!(ws.frame().await[3], "phx_join");
         assert_eq!(ws.frame().await[3], "phx_leave");
         // The next join would follow in 2 seconds.
-        client.window(true, Page::Overview);
+        client.menu(true);
+        client.window(false, Page::Instances);
         let next = timeout(Duration::from_millis(2300), ws.frame()).await;
         assert!(next.is_err(), "{next:?}");
     })
@@ -564,7 +585,7 @@ async fn another_installation_does_not_inherit_the_list() {
     bounded(async {
         let (home, peer) = home().await;
         let (client, updates) = home.launch(true);
-        client.window(true, Page::Instances);
+        client.window(true, Page::Overview);
         let mut ws = admit(&peer).await;
         answer(&mut ws, "list").await;
         shown(&updates, state(InstanceState::Current)).await;
@@ -595,10 +616,13 @@ async fn an_oversized_list_costs_the_runtime_one_reconnect() {
         let update = live(&updates, large).await;
         assert!(update.instances.unwrap().rows.is_empty());
         ws.silent().await;
-        // The owner opens the page again. That asks once more.
+        // Another page does not ask again. A window that was hidden does.
         client.window(true, Page::Overview);
         ws.silent().await;
-        client.window(true, Page::Instances);
+        client.menu(true);
+        client.window(false, Page::Overview);
+        ws.silent().await;
+        client.window(true, Page::Overview);
         assert_eq!(ws.frame().await[3], "phx_join");
     })
     .await;

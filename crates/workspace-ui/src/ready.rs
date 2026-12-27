@@ -1,8 +1,8 @@
 //! Ready: connect an agent to a Macus that runs, and see and change what it
 //! may do. The product supplies the requests and the command to paste. This
 //! crate knows no program and no token, and shows only access that the product
-//! reported. Nothing is asked for before the owner opens the page or presses
-//! something on it.
+//! reported. It asks when the owner opens the page or presses something on it,
+//! and once in each launch by itself, to know which agents have access.
 use crate::{Location, setup::Later, step, theme::palette};
 use gpui_kit::{
     ClipboardItem, Context, EventEmitter, FocusHandle, ScrollHandle, Task, WeakFocusHandle, Window,
@@ -90,15 +90,30 @@ struct Asked {
     press: Press,
     agent: Agent,
     sent: Sent,
+    /// The installation it was sent to.
+    installation: u64,
     task: Task<()>,
 }
 
-/// What is known of all agents.
-#[derive(Debug, PartialEq, Eq)]
-enum Known {
+/// The read that nobody asked for.
+struct Look {
+    installation: u64,
+    task: Task<()>,
+}
+
+/// What is known of all agents. Only `Grants` can say that none has access.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Known {
+    /// Nothing was read yet.
+    #[default]
     Reading,
     Grants(Grants),
+    /// It could not be read.
     Not(Trouble),
+}
+
+fn known(list: Result<Grants, Trouble>) -> Known {
+    list.map_or_else(Known::Not, Known::Grants)
 }
 
 /// What came of the last press.
@@ -129,6 +144,14 @@ pub(crate) struct Ready {
     /// The access for the next token of each agent that has none.
     choice: [Access; 3],
     asked: Option<Asked>,
+    /// What this launch knows, also while the page is closed.
+    latest: Known,
+    /// Tells an answer about an earlier installation from one about this one.
+    installation: u64,
+    /// The access was read in this launch, or the owner opened the page.
+    looked: bool,
+    /// While it is under way.
+    look: Option<Look>,
     news: Option<(Agent, News)>,
     /// What the live region says.
     said: String,
@@ -153,7 +176,7 @@ pub(crate) struct Ready {
 impl EventEmitter<Done> for Ready {}
 
 impl Ready {
-    /// Asks for nothing until it is opened.
+    /// Asks for nothing until it is opened, or told to [`Self::look`].
     pub(crate) fn new(host: Host, clock: fn() -> SystemTime, cx: &mut Context<Self>) -> Self {
         let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         Self {
@@ -167,6 +190,10 @@ impl Ready {
             known: Known::Reading,
             choice: Default::default(),
             asked: None,
+            latest: Known::default(),
+            installation: 0,
+            looked: false,
+            look: None,
             news: None,
             said: String::new(),
             page: cx.focus_handle(),
@@ -189,23 +216,68 @@ impl Ready {
         self.forget();
         self.first = first;
         self.open = true;
+        self.looked = true;
         self.agent = Agent::ClaudeCode;
         self.location = (self.host.location)();
         self.scroll.set_offset(Default::default());
         window.focus(&self.page, cx);
-        // A change from the last visit may still be under way. Its answer
-        // then asks for the list.
+        // A request from the last visit or a look may still be under way. A
+        // list answers this one too, and a change then asks for the list.
         self.press(Press::Read { again: false }, window, cx);
         cx.notify();
     }
 
-    /// Nobody sees the page any more. A change that was sent goes on.
+    /// Nobody sees the page any more. A request that was sent goes on.
     pub(crate) fn leave(&mut self) {
         self.forget();
         self.open = false;
-        if self.asked.as_ref().is_some_and(|asked| !asked.changes()) {
-            self.asked = None;
+    }
+
+    /// Read the access once in this launch, unless the owner has opened the
+    /// page. A failure is not repeated.
+    pub(crate) fn look(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.looked, true) || !(self.host.location)().stable() {
+            return;
         }
+        let host = self.host.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let answer = (host.list)().await;
+            let _ = this.update(cx, |this, cx| this.seen(answer, cx));
+        });
+        self.look = Some(Look {
+            installation: self.installation,
+            task,
+        });
+    }
+
+    /// The answer to a look. The owner may have opened the page meanwhile.
+    fn seen(&mut self, answer: Result<Grants, Trouble>, cx: &mut Context<Self>) {
+        let Some(look) = self.look.take() else {
+            return;
+        };
+        // This runs inside the task.
+        look.task.detach();
+        let answer = if look.installation == self.installation {
+            self.latest = known(answer.clone());
+            answer
+        } else {
+            Err(Trouble::Unclear)
+        };
+        if self.open {
+            self.take_list(answer);
+        }
+        cx.notify();
+    }
+
+    /// What this launch knows of the access.
+    pub(crate) fn latest(&self) -> &Known {
+        &self.latest
+    }
+
+    /// Another installation has agents of its own.
+    pub(crate) fn forget_latest(&mut self) {
+        self.latest = Known::default();
+        self.installation += 1;
     }
 
     fn forget(&mut self) {
@@ -262,7 +334,8 @@ impl Ready {
     }
 
     fn press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asked.is_some() || !self.open || !self.location.stable() {
+        let busy = self.asked.is_some() || self.look.is_some();
+        if busy || !self.open || !self.location.stable() {
             return;
         }
         self.news = None;
@@ -298,6 +371,7 @@ impl Ready {
             press,
             agent,
             sent,
+            installation: self.installation,
             task,
         });
         cx.notify();
@@ -311,13 +385,23 @@ impl Ready {
         // This runs inside the task. Let it finish rather than cancel it.
         asked.task.detach();
         cx.notify();
+        if asked.installation == self.installation {
+            self.keep(agent, &answer);
+        }
         if visit != self.visit {
             // The owner has left since. If they are back, they see what holds.
-            return self.press(Press::Read { again: false }, window, cx);
+            return match answer {
+                Answer::List(list) if asked.installation == self.installation => {
+                    if self.open {
+                        self.take_list(list);
+                    }
+                }
+                _ => self.press(Press::Read { again: false }, window, cx),
+            };
         }
         match answer {
             Answer::List(Ok(grants)) => {
-                self.learn(grants);
+                self.take_list(Ok(grants));
                 match (sent, press) {
                     (Sent::List { after: Some(why) }, _) => self.failed(press, agent, why),
                     (_, Press::Copy) => match self.standing(agent) {
@@ -337,11 +421,7 @@ impl Ready {
                     _ => {}
                 }
             }
-            Answer::List(Err(why)) => {
-                self.known = Known::Not(why);
-                self.said = words::trouble(why).into();
-                self.lost = true;
-            }
+            Answer::List(Err(why)) => self.take_list(Err(why)),
             Answer::Add(Ok(grant)) => {
                 if let Known::Grants(grants) = &mut self.known {
                     grants.replace(agent, grant);
@@ -363,6 +443,32 @@ impl Ready {
             Answer::Add(Err(why)) | Answer::Remove(Err(why)) => {
                 let list = Sent::List { after: Some(why) };
                 self.send(press, agent, list, window, cx);
+            }
+        }
+    }
+
+    /// Keep what an answer says, also if the owner has left the page.
+    fn keep(&mut self, agent: Agent, answer: &Answer) {
+        match (answer, &mut self.latest) {
+            (Answer::List(list), latest) => *latest = known(list.clone()),
+            (Answer::Add(Ok(grant)), Known::Grants(grants)) => grants.replace(agent, *grant),
+            (Answer::Remove(Ok(())), Known::Grants(grants)) => grants.remove(agent),
+            // It may have happened all the same.
+            (Answer::Add(Err(why)) | Answer::Remove(Err(why)), latest) => {
+                *latest = Known::Not(*why)
+            }
+            _ => {}
+        }
+    }
+
+    /// Show the list on the open page.
+    fn take_list(&mut self, list: Result<Grants, Trouble>) {
+        match list {
+            Ok(grants) => self.learn(grants),
+            Err(why) => {
+                self.known = Known::Not(why);
+                self.said = words::trouble(why).into();
+                self.lost = true;
             }
         }
     }
@@ -490,13 +596,6 @@ struct Shown {
     repeat: bool,
     remove: bool,
     again: bool,
-}
-
-impl Asked {
-    /// Whether the product must finish it.
-    fn changes(&self) -> bool {
-        !matches!(self.sent, Sent::List { .. })
-    }
 }
 
 impl Render for Ready {

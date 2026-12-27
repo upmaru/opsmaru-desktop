@@ -1798,11 +1798,10 @@ async fn a_hidden_change_of_the_profile_is_confirmed_again() {
 #[tokio::test]
 async fn a_form_that_was_left_sends_nothing() {
     type Leaving = fn(&Client);
-    let ways: [Leaving; 3] = [
-        Client::close_form,
-        |client| client.window(true, Page::Overview),
-        |client| client.open(Some(("default".into(), "web".into()))),
-    ];
+    // The host closes it when the owner opens another page.
+    let ways: [Leaving; 2] = [Client::close_form, |client| {
+        client.open(Some(("default".into(), "web".into())))
+    }];
     for leave in ways {
         bounded(async {
             let app = app().await;
@@ -1819,6 +1818,7 @@ async fn a_form_that_was_left_sends_nothing() {
         let app = app().await;
         let ticket = app.ready().await;
         app.client.create(ticket, debian());
+        app.client.close_form();
         app.client.window(true, Page::Overview);
         assert_eq!(app.ended().await, CreationOutcome::Done);
         app.sent(1).await;

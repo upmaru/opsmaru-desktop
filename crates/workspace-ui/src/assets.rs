@@ -41,6 +41,13 @@ extra!(
     Activity,
     // A step of setup that has not begun
     Circle,
+    // Now, and tiles
+    LayoutGrid,
+    // Instances as a list
+    List,
+    Terminal,
+    // Neither working nor failed
+    CircleDashed,
 );
 
 /// The Upmaru mark, by its path in `assets`. Drawn by `mark.rs`.
