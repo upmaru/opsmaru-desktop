@@ -806,7 +806,7 @@ fn access_page_filters_saved_rows_and_clears_on_denial(cx: &mut TestAppContext) 
     let view = slot.unwrap();
     window.simulate_accessibility_activation();
     assert!(tree(window).contains("History"));
-    window.simulate_keystrokes("down");
+    window.simulate_keystrokes("down down");
     crate::tests::activate(window, "enter");
     view.update(window, |v, cx| {
         v.receive(

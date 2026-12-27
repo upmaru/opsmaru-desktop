@@ -238,7 +238,10 @@ fn what_lies_over_a_page_has_the_words_and_the_keys(cx: &mut TestAppContext) {
 fn the_sample_is_not_in_the_app(cx: &mut TestAppContext) {
     let mut app = Mac::new(cx, &LIST);
     let shown = app.tree();
-    assert!(!shown.contains("Map") && !shown.contains("Find") && !shown.contains("Sample"));
+    assert!(!shown.contains("Find") && !shown.contains("Sample"));
     let pages = app.view.read_with(app.w, |view, _| view.pages());
-    assert_eq!(pages, [Page::Now, Page::Instances, Page::History]);
+    assert_eq!(
+        pages,
+        [Page::Now, Page::Map, Page::Instances, Page::History]
+    );
 }

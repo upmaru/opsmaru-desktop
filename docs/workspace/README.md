@@ -5,7 +5,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | Page | View | Guide |
 | --- | --- | --- |
 | Now | `now::Now` | [Overview](../overview.md#now-on-macus) |
-| Map, not ready yet | `map::MapPage` | [Map](map.md) |
+| Map | `map::MapPage` | [Map](map.md) |
 | A project, with an open instance or the form for a new one | `project::Projects` | [Overview](../overview.md#projects) |
 | History | `history::History` | [The Mac app](../macus.md) |
 | Find, not ready yet. It lies over a page | `find::Find` | |
@@ -59,9 +59,9 @@ These have a default, so a page writes only what it needs:
 - **Connect** says with `connect::Left` that the owner is done.
 - **Ready** gives the sidebar, Settings and the facts the access of agents.
 
-## Turn on Map and Find
+## Turn on Find
 
-`map::READY` and `find::READY` are false. While they are, the frame does not create the view, and no sidebar, title bar, menu or key mentions it. Setting one to true adds all of these.
+`find::READY` is false. While it is, the frame does not create the view, and no title bar, menu or key mentions it. Setting it to true adds all of these.
 
 The frame opens Find with `opened`, closes Ready first if it is open beside the sidebar, and puts Find over the whole window as long as `draw` gives a page. Then the page below gets no keys, and only Find speaks. Find takes the focus itself and gives it back.
 
