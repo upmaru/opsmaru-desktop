@@ -53,12 +53,12 @@ impl From<Pair> for Tone {
 }
 
 pub(super) struct Status {
-    target: String,
-    health_label: &'static str,
+    pub(super) target: String,
+    pub(super) health_label: &'static str,
     pub(super) connection: &'static str,
     pub(super) message: &'static str,
-    health: &'static str,
-    freshness: &'static str,
+    pub(super) health: &'static str,
+    pub(super) freshness: &'static str,
     pub(super) tone: Tone,
     pub(super) icon: IconName,
 }
@@ -376,6 +376,30 @@ impl Workspace {
         text.trim().to_owned()
     }
 
+    /// The last verified scope.
+    pub(super) fn scope(&self) -> &'static str {
+        match self.observation.snapshot() {
+            None => "Unavailable",
+            Some(s) if s.access_history => "Status and access history",
+            Some(_) => "Status only",
+        }
+    }
+
+    /// What the state means, in a sentence.
+    pub(super) fn explanation(&self, status: &Status) -> &'static str {
+        let health = self.observation.snapshot().map(|s| s.health);
+        match (self.observation.connection(), health) {
+            (Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
+                if cfg!(target_os = "macos") {
+                    "The local service is ready on this Mac."
+                } else {
+                    "The local service is ready on this device."
+                }
+            }
+            _ => status.message,
+        }
+    }
+
     pub(super) fn panel(
         &self,
         status: &Status,
@@ -383,23 +407,9 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let obs = &self.observation;
-        let scope = match obs.snapshot() {
-            None => "Unavailable",
-            Some(s) if s.access_history => "Status and access history",
-            Some(_) => "Status only",
-        };
-        let explanation = match (
-            self.page,
-            obs.connection(),
-            obs.snapshot().map(|s| s.health),
-        ) {
-            (Page::Overview, Connection::Live, Some(Health::Ready)) if self.detail.is_empty() => {
-                if cfg!(target_os = "macos") {
-                    "The local service is ready on this Mac."
-                } else {
-                    "The local service is ready on this device."
-                }
-            }
+        let scope = self.scope();
+        let explanation = match self.page {
+            Page::Overview => self.explanation(status),
             _ => status.message,
         };
         let message = div()

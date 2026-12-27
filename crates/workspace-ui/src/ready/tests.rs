@@ -209,8 +209,9 @@ impl<'a> App<'a> {
 
     fn open(&mut self, first: bool) {
         let ready = self.ready.clone();
-        self.w
-            .update(|w, cx| ready.update(cx, |ready, cx| ready.open(first, w, cx)));
+        self.w.update(|w, cx| {
+            ready.update(cx, |ready, cx| ready.open(first, Agent::ClaudeCode, w, cx))
+        });
         self.w.run_until_parked();
     }
 

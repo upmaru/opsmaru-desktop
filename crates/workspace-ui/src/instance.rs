@@ -1245,4 +1245,4 @@ fn scroll_by_key(scroll: &ScrollHandle, event: &KeyDownEvent) -> bool {
 
 #[cfg(test)]
 #[path = "instance_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -236,20 +236,20 @@ fn key(project: &str, name: &str) -> InstanceKey {
     (project.into(), name.into())
 }
 
-pub(super) fn nodes(tree: &str) -> Vec<serde_json::Value> {
+pub(crate) fn nodes(tree: &str) -> Vec<serde_json::Value> {
     let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
     let nodes = dump["nodes"].as_object().unwrap();
     nodes.values().map(|node| node["aria"].clone()).collect()
 }
 
-pub(super) fn labels(tree: &str, role: &str) -> Vec<String> {
+pub(crate) fn labels(tree: &str, role: &str) -> Vec<String> {
     let nodes = nodes(tree).into_iter().filter(|node| node["role"] == role);
     nodes
         .map(|node| node["label"].as_str().unwrap_or_default().to_owned())
         .collect()
 }
 
-pub(super) fn announced(tree: &str) -> String {
+pub(crate) fn announced(tree: &str) -> String {
     let live = labels(tree, "Status");
     assert_eq!(live.len(), 1, "{live:?}");
     live[0].clone()
@@ -257,7 +257,7 @@ pub(super) fn announced(tree: &str) -> String {
 
 /// The buttons other than the pages. Each one takes a press from assistive
 /// technology, which GPUI turns into a click on its center.
-pub(super) fn buttons(tree: &str) -> Vec<String> {
+pub(crate) fn buttons(tree: &str) -> Vec<String> {
     let nodes = nodes(tree).into_iter().filter(|n| n["role"] == "Button");
     assert!(nodes.clone().all(|node| !node["on_action"].is_null()));
     let mut buttons = labels(tree, "Button");

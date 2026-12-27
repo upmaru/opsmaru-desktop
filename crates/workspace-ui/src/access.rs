@@ -25,6 +25,16 @@ pub(super) fn known(connection: Connection, mut data: Instances) -> Option<Insta
     }
 }
 
+/// The app has access, whatever became of the list.
+pub(super) fn connected(p: Palette) -> Notice {
+    notice(
+        p.current.into(),
+        IconName::CircleCheck,
+        "Connected to workloads",
+        "Macus trusts this app. You can see your containers and virtual machines on the Instances page.",
+    )
+}
+
 pub(super) fn describe(data: &Instances, p: Palette) -> Notice {
     let stale: Tone = p.stale.into();
     match data.state {

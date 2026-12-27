@@ -119,7 +119,7 @@ pub(crate) fn earlier(standing: Standing) -> Option<&'static str> {
     })
 }
 
-pub(super) fn trouble(why: Trouble) -> &'static str {
+pub(crate) fn trouble(why: Trouble) -> &'static str {
     match why {
         Trouble::NotPackaged => {
             "Connecting an agent needs the packaged Macus app. Open Macus from Applications and try again."

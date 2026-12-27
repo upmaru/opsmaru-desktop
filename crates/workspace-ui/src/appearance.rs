@@ -1,6 +1,9 @@
-use crate::theme::{self, DesktopTheme, palette};
+use crate::{
+    settings::menus,
+    theme::{self, DesktopTheme, palette},
+};
 use gpui_kit::{
-    Context, Entity, FocusHandle, Role, Window, WindowAppearance,
+    App, Context, Entity, FocusHandle, Global, Role, Window, WindowAppearance,
     component::{
         FocusableExt, IconName, Selectable, Sizable, ThemeMode,
         button::{Button, ButtonGroup},
@@ -10,6 +13,7 @@ use gpui_kit::{
     px, rgb,
 };
 
+/// What the owner chose in this launch. Every window shows the same.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Choice {
     #[default]
@@ -18,7 +22,21 @@ pub enum Choice {
     Dark,
 }
 
+impl Global for Choice {}
+
 impl Choice {
+    pub(crate) fn now(cx: &App) -> Self {
+        cx.try_global().copied().unwrap_or_default()
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
     fn resolve(self, appearance: Option<WindowAppearance>) -> ThemeMode {
         match self {
             Self::System => appearance.map(ThemeMode::from).unwrap_or_default(),
@@ -28,11 +46,46 @@ impl Choice {
     }
 }
 
-const OPTIONS: [(Choice, &str); 3] = [
-    (Choice::System, "System"),
-    (Choice::Light, "Light"),
-    (Choice::Dark, "Dark"),
-];
+pub(crate) const OPTIONS: [Choice; 3] = [Choice::System, Choice::Light, Choice::Dark];
+
+/// Show every window as the owner wants it. `appearance` is what the system
+/// reports for one of them.
+pub(crate) fn choose(choice: Choice, appearance: WindowAppearance, cx: &mut App) {
+    cx.set_global(choice);
+    refresh(appearance, cx);
+}
+
+fn refresh(appearance: WindowAppearance, cx: &mut App) {
+    let choice = Choice::now(cx);
+    // System means the desktop's own theme if there is one. Its mode comes
+    // first even if its colors cannot be used, because the system reports
+    // light or dark later.
+    let desktop = match choice {
+        Choice::System => cx.try_global::<DesktopTheme>().copied(),
+        Choice::Light | Choice::Dark => None,
+    }
+    .unwrap_or_default();
+    let mode = desktop.mode();
+    let mode = mode.unwrap_or_else(|| choice.resolve(Some(appearance)));
+    theme::apply(cx, mode, desktop.palette().ok());
+}
+
+/// Keep up with the choice and with the system while this window is there.
+pub(crate) fn follow<T: 'static>(window: &mut Window, cx: &mut Context<T>) {
+    refresh(window.appearance(), cx);
+    cx.observe_window_appearance(window, |_, w, cx| refresh(w.appearance(), cx))
+        .detach();
+    cx.observe_window_visibility(window, |_, visibility, w, cx| {
+        if visibility.is_visible() {
+            refresh(w.appearance(), cx);
+        }
+    })
+    .detach();
+    cx.observe_global_in::<DesktopTheme>(window, |_, w, cx| refresh(w.appearance(), cx))
+        .detach();
+    // Another window can have made the choice.
+    cx.observe_global::<Choice>(|_, cx| cx.notify()).detach();
+}
 
 const CHOICE: f32 = 88.;
 /// The width of the selector, which the header of a page leaves free.
@@ -53,7 +106,6 @@ pub enum WindowLayout {
 pub struct Desktop<V: Render> {
     content: Entity<V>,
     layout: WindowLayout,
-    choice: Choice,
     pub(crate) focus: [FocusHandle; 3],
 }
 
@@ -67,53 +119,26 @@ impl<V: Render> Desktop<V> {
         let desktop = Self {
             content,
             layout,
-            choice: Choice::default(),
             focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
         };
-        desktop.refresh(Some(window.appearance()), cx);
-        cx.observe_window_appearance(window, |this, w, cx| this.refresh(Some(w.appearance()), cx))
-            .detach();
-        cx.observe_window_visibility(window, |this, visibility, w, cx| {
-            if visibility.is_visible() {
-                this.refresh(Some(w.appearance()), cx);
-            }
-        })
-        .detach();
-        cx.observe_global_in::<DesktopTheme>(window, |this, w, cx| {
-            this.refresh(Some(w.appearance()), cx)
-        })
-        .detach();
+        follow(window, cx);
         desktop
     }
 
     pub fn choose(&mut self, choice: Choice, window: &Window, cx: &mut Context<Self>) {
-        self.choice = choice;
-        self.refresh(Some(window.appearance()), cx);
+        choose(choice, window.appearance(), cx);
         cx.notify();
-    }
-
-    fn refresh(&self, appearance: Option<WindowAppearance>, cx: &mut Context<Self>) {
-        // System means the desktop's own theme if there is one. Its mode comes
-        // first even if its colors cannot be used, because the system reports
-        // light or dark later.
-        let desktop = match self.choice {
-            Choice::System => cx.try_global::<DesktopTheme>().copied(),
-            Choice::Light | Choice::Dark => None,
-        }
-        .unwrap_or_default();
-        let mode = desktop.mode();
-        let mode = mode.unwrap_or_else(|| self.choice.resolve(appearance));
-        theme::apply(cx, mode, desktop.palette().ok());
     }
 }
 
 impl<V: Render> Render for Desktop<V> {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let buttons = OPTIONS.iter().enumerate().map(|(i, &(choice, label))| {
-            let selected = self.choice == choice;
-            Button::new(label)
-                .label(label)
+        let now = Choice::now(cx);
+        let buttons = OPTIONS.iter().enumerate().map(|(i, &choice)| {
+            let selected = now == choice;
+            Button::new(choice.label())
+                .label(choice.label())
                 .w(px(CHOICE))
                 .selected(selected)
                 .track_focus(&self.focus[i])
@@ -140,7 +165,7 @@ impl<V: Render> Render for Desktop<V> {
             .children(buttons)
             .on_click(cx.listener(|this, indices: &Vec<usize>, w, cx| {
                 if let Some(&i) = indices.first() {
-                    this.choose(OPTIONS[i].0, w, cx);
+                    this.choose(OPTIONS[i], w, cx);
                 }
             }));
         let controls = div()
@@ -154,6 +179,11 @@ impl<V: Render> Render for Desktop<V> {
             .justify_end()
             .pr(px(theme::GUTTER))
             .text_size(px(theme::CONTROL))
+            // The menus work while this has the focus, as they do on a page.
+            .map(|s| match self.content.clone().into_any().downcast() {
+                Ok(view) => menus(s, &view, view.read(cx)),
+                Err(_) => s,
+            })
             .child(
                 div()
                     .debug_selector(|| "appearance-buttons".into())
@@ -206,13 +236,13 @@ mod tests {
 
     #[test]
     fn window_chrome_keeps_native_controls() {
-        let options = crate::window_options("Macus", theme::Material::Solid);
+        let options = crate::window_options("Macus", theme::Material::Solid, crate::main_buttons());
         use gpui_kit::WindowBackgroundAppearance;
         assert_eq!(
             options.window_background,
             WindowBackgroundAppearance::Opaque
         );
-        let glass = crate::window_options("Macus", theme::Material::Frosted);
+        let glass = crate::window_options("Macus", theme::Material::Frosted, crate::main_buttons());
         assert_eq!(glass.window_background, WindowBackgroundAppearance::Blurred);
         let titlebar = options.titlebar.unwrap();
         assert_eq!(titlebar.title.as_deref(), Some("Macus"));
@@ -460,7 +490,7 @@ mod tests {
 
         // The system still reports light, now or in a late update.
         let report = |window: &mut gpui_kit::VisualTestContext, appearance| {
-            desktop.update(window, |view, cx| view.refresh(Some(appearance), cx));
+            window.update(|_, cx| refresh(appearance, cx));
             window.run_until_parked();
         };
         report(window, WindowAppearance::Light);
@@ -585,7 +615,7 @@ mod tests {
             for label in ["Appearance", "System", "Light", "Dark"] {
                 assert!(tree.contains(label), "{label}");
             }
-            assert_eq!(desktop.read(cx).choice, Choice::System);
+            assert_eq!(Choice::now(cx), Choice::System);
             desktop.read(cx).content.clone()
         });
         #[cfg(debug_assertions)]
@@ -599,9 +629,7 @@ mod tests {
             assert!(window.debug_bounds("sidebar-brand").unwrap().top() >= px(theme::HEADER));
         }
         window.simulate_keystrokes("down");
-        desktop.update(window, |view, cx| {
-            view.refresh(Some(WindowAppearance::Dark), cx)
-        });
+        window.update(|_, cx| refresh(WindowAppearance::Dark, cx));
         window.update(|w, cx| {
             assert_eq!(Theme::global(cx).mode, ThemeMode::Dark);
             assert_eq!(palette(cx).canvas, 0x0e131f);
@@ -628,7 +656,7 @@ mod tests {
             window.run_until_parked();
             window.update(|w, cx| {
                 let view = desktop.read(cx);
-                assert_eq!(view.choice, expected);
+                assert_eq!(Choice::now(cx), expected);
                 assert_eq!(
                     Theme::global(cx).mode,
                     expected.resolve(Some(w.appearance()))

@@ -102,17 +102,20 @@ impl Projects {
         data.and_then(|data| known(self.connection, data))
     }
 
-    /// The page, and what the live region says.
+    /// The page, what the live region says, and whether that is news of an
+    /// action or of the form, which no other window says.
     pub(super) fn draw(
         &mut self,
         facts: Facts,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (AnyElement, String) {
+    ) -> (AnyElement, String, bool) {
         let p = palette(cx);
-        let (page, announcement) = self.instances_panel(facts, window, cx);
-        let announcement = self.board.announce(announcement, p);
-        (page, self.creation.announce(announcement, p))
+        let (page, shown) = self.instances_panel(facts, window, cx);
+        let said = self.board.announce(shown.clone(), p);
+        let said = self.creation.announce(said, p);
+        let own = said != shown;
+        (page, said, own)
     }
 
     /// Of an open instance or the form.

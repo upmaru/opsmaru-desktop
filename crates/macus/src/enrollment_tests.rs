@@ -546,6 +546,34 @@ async fn a_removal_is_noticed_on_another_page_and_after_a_hidden_window() {
 }
 
 #[tokio::test]
+async fn settings_keeps_the_status_and_reads_no_list() {
+    bounded(async {
+        let (home, peer) = home().await;
+        assert!(home.account.store.load_or_create().is_ok());
+        let (client, updates) = home.launch_with(unused());
+        // Nobody looks, so nothing connects.
+        no_connection(&peer).await;
+        client.settings(true);
+        let mut ws = admit(&peer).await;
+        until(&updates, Connection::Live).await;
+        ws.silent().await;
+        // The main window has the list, and only as long as it shows.
+        client.window(true, Page::Overview);
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+        client.window(false, Page::Overview);
+        assert_eq!(ws.frame().await[3], "phx_leave");
+        ws.silent().await;
+        // Without any window the connection ends.
+        client.settings(false);
+        assert_eq!(ws.frame().await[3], "phx_leave");
+        assert_eq!(ws.next().await, None);
+        no_connection(&peer).await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn an_observer_that_ends_still_revokes_the_token() {
     for sent in [false, true] {
         bounded(async {

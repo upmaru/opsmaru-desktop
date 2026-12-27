@@ -175,7 +175,68 @@ pub(crate) struct Check {
     token: u64,
 }
 
+/// What a page says about the running copy.
+pub(super) struct Facts {
+    pub(super) stable: bool,
+    pub(super) place: &'static str,
+    pub(super) guidance: &'static str,
+    pub(super) state: &'static str,
+    pub(super) explanation: &'static str,
+    /// The one that registered the services, if it is not this copy.
+    pub(super) executable: Option<String>,
+    /// The owner can ask for a check.
+    pub(super) offered: bool,
+    pub(super) pending: bool,
+}
+
+impl Facts {
+    /// For the live region.
+    pub(super) fn words(&self) -> String {
+        format!("Location: {}. Registration: {}.", self.place, self.state)
+    }
+
+    pub(super) fn button(&self) -> &'static str {
+        match self.pending {
+            true => "Checking installation",
+            false => "Check installation",
+        }
+    }
+}
+
 impl Check {
+    pub(super) fn location(&self) -> Option<Location> {
+        self.location
+    }
+
+    /// None if the product said nothing about the copy.
+    pub(super) fn facts(&self) -> Option<Facts> {
+        let location = self.location?;
+        let (place, guidance) = location.describe();
+        let registration = self.registration();
+        let (state, explanation) = match &registration {
+            Some(r) => r.describe(),
+            None if self.pending() => (
+                "Checking",
+                "Reading which installation registered services for the default state.",
+            ),
+            None => (
+                "Not checked",
+                "Check which installation registered services for the default state. The check only reads and changes nothing.",
+            ),
+        };
+        let executable = registration.as_ref().and_then(Registration::executable);
+        Some(Facts {
+            stable: location.stable(),
+            place,
+            guidance,
+            state,
+            explanation,
+            executable: executable.map(str::to_owned),
+            offered: self.inspect.is_some(),
+            pending: self.pending(),
+        })
+    }
+
     /// Clear the result and cancel work in flight. A reply already queued
     /// carries an old token and is ignored. A new context also forgets the
     /// request, which was bound to the previous selection.
@@ -278,51 +339,43 @@ impl Workspace {
         p: Palette,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let check = &self.check;
-        let location = check.location?;
-        let (place, guidance) = location.describe();
-        let registration = check.registration();
-        let (state, explanation) = match &registration {
-            Some(r) => r.describe(),
-            None if check.pending() => (
-                "Checking",
-                "Reading which installation registered services for the default state.",
-            ),
-            None => (
-                "Not checked",
-                "Check which installation registered services for the default state. The check only reads and changes nothing.",
-            ),
-        };
+        let shown = self.check.facts()?;
+        let label = shown.button();
+        let installation::Facts {
+            stable,
+            place,
+            guidance,
+            state,
+            explanation,
+            executable,
+            offered,
+            pending,
+        } = shown;
         let mut facts = DescriptionList::horizontal()
             .columns(1)
             .bordered(false)
             .label_width(px(150.))
             .item("Location", panel::fact("Location", place), 1)
             .item("Registration", panel::fact("Registration", state), 1);
-        if let Some(path) = registration.as_ref().and_then(Registration::executable) {
+        if let Some(path) = executable {
             facts = facts.item(
                 "Registered executable",
-                panel::fact("Registered executable", path),
+                panel::fact("Registered executable", &path),
                 1,
             );
         }
-        let (tone, icon) = if location.stable() {
+        let (tone, icon) = if stable {
             (p.current.text, IconName::CircleCheck)
         } else {
             (p.stale.text, IconName::TriangleAlert)
         };
-        let button = check.inspect.is_some().then(|| {
-            let label = if check.pending() {
-                "Checking installation"
-            } else {
-                "Check installation"
-            };
+        let button = offered.then(|| {
             div().debug_selector(|| "check-installation".into()).child(
                 Button::new("check-installation")
                     .label(label)
                     .small()
                     .outline()
-                    .loading(check.pending())
+                    .loading(pending)
                     .track_focus(&self.check_focus)
                     .on_click(cx.listener(|this, _, _, cx| this.request_check(cx))),
             )
@@ -342,13 +395,10 @@ impl Workspace {
                             .items_start()
                             .gap_2()
                             .child(
-                                LiveRegion::new(
-                                    "installation-status",
-                                    format!("Location: {place}. Registration: {state}."),
-                                )
-                                .absolute()
-                                .size_0()
-                                .overflow_hidden(),
+                                LiveRegion::new("installation-status", self.check_voice.said())
+                                    .absolute()
+                                    .size_0()
+                                    .overflow_hidden(),
                             )
                             // A long path wraps in the card's width.
                             .child(div().w_full().child(facts))

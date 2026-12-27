@@ -30,7 +30,7 @@ The production entry point opens Macus on macOS and Omacus on Linux. On macOS th
 
 ### Appearance
 
-Both executables start in **System**. The appearance choice at the top right follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice.
+Both executables start in **System**. The appearance choice at the top right follows the window's light or dark appearance, with a light fallback if unknown. Choose **Light** or **Dark** to override it until you quit. Hiding and showing the window keeps the override. Choosing **System** picks up the current appearance immediately. Tab to a choice and press Enter or Space, or click it. A checkmark indicates the active choice. On macOS, [Settings](docs/workspace/settings.md) has the same choice, and it holds for both windows.
 
 On macOS the frosted sidebar continues behind the native window buttons in both Light and Dark. Only the sidebar shows the blurred backdrop. Launch with Reduce Transparency or Increase Contrast enabled for a solid sidebar. Drag the empty header area to move the window. Double-clicking it follows the system title bar preference. Linux uses a solid sidebar and keeps its platform window decorations.
 
@@ -64,7 +64,7 @@ From **Status** in **Healthy**, open **Access history** for 50,000 synthetic req
 
 Open **Terminal** in the toolbar for an invented shell in the Terminal tab of an instance. **Next scenario** goes through 22 states: ready, opening, open, paused, unavailable, behind, a user name that is not valid and each way a shell can end. **Open shell** shows an open one with the focus in it. Nothing runs behind it, so what you type goes nowhere. Try selecting text, Command-C, scrolling and a paste of several lines, which asks first. Control-Tab leaves the terminal. After typing, choose **Back to Instances** to see the question before a shell ends. See [the Terminal tab](docs/overview.md#terminal).
 
-Open **Artwork** in the toolbar for the pictures of the ring, of setup and of instance tiles, which no page uses yet. **Next scenario** goes through 16 of them with invented instances and agents. See [how a page uses them](docs/pictures.md).
+Open **Settings** in the toolbar for the tabs of [Settings](docs/workspace/settings.md), and **Next scenario** for 14 of their states with invented facts. Open **Artwork** in the toolbar for the pictures of the ring, of setup and of instance tiles, which no page uses yet. **Next scenario** goes through 16 of them with invented instances and agents. See [how a page uses them](docs/pictures.md).
 
 Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.
 

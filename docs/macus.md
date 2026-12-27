@@ -12,7 +12,7 @@ If no Macus has published its address in the default folder, the window opens on
 
 The packaged app also exposes a separate [read-only helper diagnostic](macus-helper.md). Opening or reconnecting the workspace never runs that check.
 
-The window and Mac menu share a runtime subscription. Close the window to keep the menu status, choose **Show Macus** to return, or **Quit Macus** to end observation. Launch with `--no-menu` for a window alone. When the runtime is ready during an upgrade, check the phase and instance access separately. A stale snapshot is the previous authenticated reading.
+The window and Mac menu share a runtime subscription. Close the window to keep the menu status, choose **Show Macus** to return, or **Quit Macus** to end observation. [Settings](workspace/settings.md) uses the same subscription, and keeps it while only that window shows. Launch with `--no-menu` for a window alone. When the runtime is ready during an upgrade, check the phase and instance access separately. A stale snapshot is the previous authenticated reading.
 
 The client ends the connection itself when nothing shows it any more, for example after the window was hidden, and connects again when the window shows. Until Macus answers or an attempt fails, it reports that it checks again, not that the connection was lost. A server that closes, a network error and a failed attempt count as lost, with the time.
 
@@ -61,7 +61,7 @@ The `instances` topic follows [Macus cfde3dd](https://github.com/upmaru/macus/tr
 
 Joining needs a client certificate that Macus trusts with the `incus` scope. The owner-local credential is not enough. The app gets one only when the owner [connects it to workloads](#connect-to-workloads). Without a certificate it never joins the topic. The tests use the fixture and a local test server. They shorten the 10-second limit below to one second and do not run the longer waits.
 
-- The client joins while the main window is visible, once for every page. Moving between pages asks for nothing. The menu never joins. Hiding or closing the window leaves the topic and drops the list.
+- The client joins while the main window is visible, once for every page. Moving between pages asks for nothing. The menu and Settings never join. Hiding or closing the window leaves the topic and drops the list.
 - A complete list replaces every row. Other messages add, change or remove single rows, identified by project and name. Once a list is not current, only a complete list makes it current again. The client does not poll.
 - If only this topic is lost, or a join fails or gets no answer within 10 seconds, the last rows are marked as not current. The client joins again on the same connection after 1 second, then doubles the wait up to 30 seconds. A current list resets the wait. Runtime status continues.
 - If Macus answers that this app is not trusted, the rows are cleared. The client does not ask again on that connection. Any other failed join is tried again as above. A server without the topic counts as unsupported.

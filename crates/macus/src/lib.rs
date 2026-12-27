@@ -55,6 +55,8 @@ use transport::{Failure, Socket};
 struct Interest {
     window: bool,
     menu: bool,
+    /// The owner sees Settings, which shows the runtime but no instances.
+    settings: bool,
     /// The access history shows.
     history: bool,
     /// How often the owner has asked to connect to workloads.
@@ -80,7 +82,7 @@ struct Interest {
 }
 impl Interest {
     fn runtime(&self) -> bool {
-        self.window || self.menu
+        self.window || self.menu || self.settings
     }
     fn access(&self) -> bool {
         self.window && self.history
@@ -245,11 +247,14 @@ impl Client {
         self.0.send_modify(|v| v.tries += 1);
     }
     pub fn menu(&self, visible: bool) {
-        self.0.send_if_modified(|v| {
-            let old = v.menu;
-            v.menu = visible;
-            old != visible
-        });
+        self.0
+            .send_if_modified(|v| std::mem::replace(&mut v.menu, visible) != visible);
+    }
+    /// The owner sees Settings, or not any more. The state of the runtime is
+    /// read for it, also while the main window is hidden.
+    pub fn settings(&self, visible: bool) {
+        self.0
+            .send_if_modified(|v| std::mem::replace(&mut v.settings, visible) != visible);
     }
 }
 

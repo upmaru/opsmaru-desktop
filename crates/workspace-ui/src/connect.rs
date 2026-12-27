@@ -5,7 +5,7 @@ use super::*;
 use crate::step::{Primary, bar, column, frame, paragraph, title};
 use access::{UNDO, describe};
 use gpui_kit::{AnyElement, component::button::Button};
-use observation::InstanceState;
+use observation::{InstanceState, pairing::Agent};
 use parts::{heading, notice, text};
 
 const SENTENCE: &str = "This lets the app show your containers and virtual machines, create one, and start and stop them when you confirm.";
@@ -15,6 +15,13 @@ pub(super) enum Cover {
     Connect(Connect),
     /// Over the page that is open, if the owner came from the menu.
     Ready(Option<Below>),
+}
+
+impl Cover {
+    /// Part of the first run.
+    pub(super) fn is_first(&self) -> bool {
+        !matches!(self, Self::Ready(Some(_)))
+    }
 }
 
 /// The page below Ready. It goes on as if it were shown.
@@ -72,7 +79,9 @@ impl Workspace {
         self.select(home(self.observation.product()), window, cx);
         if connected && let Some(ready) = self.ready.clone() {
             self.cover = Some(Cover::Ready(None));
-            ready.update(cx, |ready, cx| ready.open(true, window, cx));
+            ready.update(cx, |ready, cx| {
+                ready.open(true, Agent::ClaudeCode, window, cx)
+            });
         }
         self.read_agents(cx);
         cx.notify();
@@ -84,21 +93,39 @@ impl Workspace {
         self.ready.is_some() && self.setup.is_none() && self.cover.is_none()
     }
 
-    /// From the menu. The page stays open below, and so does a shell.
+    /// From a menu. The page stays open below, and so does a shell.
     pub fn connect_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.can_connect_agent() {
+            self.manage_agent(Agent::ClaudeCode, window, cx);
+        }
+    }
+
+    /// Show the access of this agent, on the page that connects one.
+    pub(super) fn manage_agent(
+        &mut self,
+        agent: Agent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use gpui_kit::component::WindowExt;
         // An open question comes first.
-        if !self.can_connect_agent() || window.has_active_dialog(cx) {
+        if window.has_active_dialog(cx) {
             return;
         }
         let Some(ready) = self.ready.clone() else {
             return;
         };
+        if let Some(Cover::Ready(Some(_))) = self.cover {
+            return ready.update(cx, |ready, cx| ready.select(agent, cx));
+        }
+        if !self.can_connect_agent() {
+            return;
+        }
         self.cover = Some(Cover::Ready(Some(Below {
             focus: window.focused(cx),
             instance: self.projects.read(cx).has_open(),
         })));
-        ready.update(cx, |ready, cx| ready.open(false, window, cx));
+        ready.update(cx, |ready, cx| ready.open(false, agent, window, cx));
         cx.notify();
     }
 
@@ -183,12 +210,7 @@ impl Workspace {
         let connecting = state == Some(InstanceState::Connecting);
         let offered = data.is_some() && (connecting || can_connect);
         let notice = if connected {
-            Some(notice(
-                p.current.into(),
-                gpui_kit::assets::IconName::CircleCheck,
-                "Connected to workloads",
-                "Macus trusts this app. You can see your containers and virtual machines on the Instances page.",
-            ))
+            Some(access::connected(p))
         } else if let Some(data) = &data {
             Some(describe(data, p))
         } else if connection != Connection::Live {

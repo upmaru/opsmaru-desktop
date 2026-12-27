@@ -26,6 +26,10 @@ pub(super) struct Notice {
 }
 
 impl Notice {
+    pub(super) fn title(&self) -> &'static str {
+        self.title
+    }
+
     /// For the live region.
     pub(super) fn words(&self) -> String {
         format!("{}. {}", self.title, self.body).trim().to_owned()
@@ -96,6 +100,7 @@ type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Action {
     id: &'static str,
     label: SharedString,
+    name: Option<SharedString>,
     focus: FocusHandle,
     icon: Option<IconName>,
     primary: bool,
@@ -108,12 +113,20 @@ impl Action {
         Self {
             id,
             label: label.into(),
+            name: None,
             focus: focus.clone(),
             icon: None,
             primary: false,
             disabled: false,
             press: None,
         }
+    }
+
+    /// What assistive technology reads instead of the label, for one of
+    /// several buttons with the same label.
+    pub fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -184,7 +197,7 @@ impl RenderOnce for Action {
             .font_weight(FontWeight::SEMIBOLD)
             .cursor_default()
             .role(Role::Button)
-            .aria_label(self.label.clone())
+            .aria_label(self.name.unwrap_or_else(|| self.label.clone()))
             .track_focus(&self.focus)
             .children(
                 self.icon

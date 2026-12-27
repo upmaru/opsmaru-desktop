@@ -148,7 +148,7 @@ pub(crate) struct Sidebar {
     pub hover: Rgba,
 }
 
-fn material(cx: &App) -> Material {
+pub(crate) fn material(cx: &App) -> Material {
     cx.try_global::<Material>()
         .copied()
         .unwrap_or(Material::Solid)

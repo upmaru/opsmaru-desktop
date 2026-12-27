@@ -13,7 +13,7 @@ use std::{rc::Rc, time::SystemTime};
 
 mod view;
 mod words;
-pub(crate) use words::{day, earlier, tab as agent_name, title as standing};
+pub(crate) use words::{day, earlier, tab as agent_name, title as standing, trouble};
 
 // In the app's Help menu.
 gpui_kit::actions!(macus, [ConnectAgent]);
@@ -212,12 +212,18 @@ impl Ready {
         }
     }
 
-    pub(crate) fn open(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open(
+        &mut self,
+        first: bool,
+        agent: Agent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.forget();
         self.first = first;
         self.open = true;
         self.looked = true;
-        self.agent = Agent::ClaudeCode;
+        self.agent = agent;
         self.location = (self.host.location)();
         self.scroll.set_offset(Default::default());
         window.focus(&self.page, cx);
@@ -305,7 +311,12 @@ impl Ready {
         }
     }
 
-    fn select(&mut self, agent: Agent, cx: &mut Context<Self>) {
+    #[cfg(test)]
+    pub(crate) fn agent(&self) -> Agent {
+        self.agent
+    }
+
+    pub(crate) fn select(&mut self, agent: Agent, cx: &mut Context<Self>) {
         self.agent = agent;
         cx.notify();
     }

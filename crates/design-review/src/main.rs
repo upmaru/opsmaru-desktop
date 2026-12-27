@@ -24,6 +24,7 @@ mod map;
 mod omacus;
 mod parts;
 mod sample;
+mod settings;
 mod setup;
 mod shell;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
@@ -67,6 +68,7 @@ enum Page {
     Gallery,
     Terminal,
     Artwork,
+    Settings,
 }
 
 struct Review {
@@ -80,6 +82,8 @@ struct Review {
     /// The first run has a new workspace for each scene.
     first_run: Entity<Workspace>,
     first_scene: usize,
+    settings: settings::Scene,
+    settings_scene: usize,
     map: Entity<map::Review>,
     history: Option<observation::Access>,
     page: Page,
@@ -186,6 +190,7 @@ impl Review {
             view
         });
         let first_run = first_run(0, window, cx);
+        let settings = settings::Scene::new(0, window, cx);
         let workspace = cx.new(|cx| {
             let mut view = Workspace::new(sample(SCENARIOS[0].1).observation, window, cx);
             view.embed();
@@ -245,6 +250,8 @@ impl Review {
             situation: 0,
             first_run,
             first_scene: 0,
+            settings,
+            settings_scene: 0,
             map: cx.new(|cx| map::Review::new(px(0.), window, cx)),
             history: None,
             page: Page::Status,
@@ -308,6 +315,10 @@ impl Review {
             let next = self.first_scene + 1;
             self.first_scene = first_scene(next).map_or(0, |_| next);
             self.first_run = first_run(self.first_scene, window, cx);
+        } else if self.page == Page::Settings {
+            let next = self.settings_scene + 1;
+            self.settings_scene = settings::scene(next).map_or(0, |_| next);
+            self.settings = settings::Scene::new(self.settings_scene, window, cx);
         } else {
             // An action under way ends first.
             if self.actions.borrow_mut().advance() || self.creation.borrow_mut().advance() {
@@ -572,6 +583,7 @@ impl Render for Review {
             ("Gallery", Page::Gallery),
             ("Terminal", Page::Terminal),
             ("Artwork", Page::Artwork),
+            ("Settings", Page::Settings),
         ] {
             bar = bar.child(button(
                 title,
@@ -592,6 +604,7 @@ impl Render for Review {
             Page::Map => Some(self.map.read(cx).scene()),
             Page::Terminal => Some(self.shell.read(cx).scene()),
             Page::Artwork => Some(self.artwork.read(cx).scene()),
+            Page::Settings => settings::scene(self.settings_scene).map(|(name, _)| name),
             _ => None,
         };
         if let Some(name) = name {
@@ -613,6 +626,7 @@ impl Render for Review {
             Page::Map => self.map.clone().into_any_element(),
             Page::Terminal => self.shell.clone().into_any_element(),
             Page::Artwork => self.artwork.clone().into_any_element(),
+            Page::Settings => self.settings.view.clone().into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
             Page::Gallery => self.gallery(cx).into_any_element(),
@@ -771,11 +785,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and nine page tabs.
+    /// focus, so traverse the three appearance choices and ten page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 9 + 1) {
+            for _ in 0..(3 + 10 + 1) {
                 w.focus_next(cx);
             }
         });
