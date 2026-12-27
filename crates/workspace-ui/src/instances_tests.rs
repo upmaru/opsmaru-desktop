@@ -5,7 +5,7 @@ use gpui_kit::{TestAppContext, VisualTestContext, assets::IconName, component::T
 use observation::{ConnectFailure, Event, Outdated, PROTOCOL, Roster, Snapshot, Update};
 use std::cell::Cell;
 
-type Cx<'a> = &'a mut VisualTestContext;
+pub(crate) type Cx<'a> = &'a mut VisualTestContext;
 
 fn live() -> Observation {
     observe(Event::Authenticated(Snapshot {
@@ -17,7 +17,7 @@ fn live() -> Observation {
     }))
 }
 
-fn instance(project: &str, name: &str, status: &str) -> Instance {
+pub(crate) fn instance(project: &str, name: &str, status: &str) -> Instance {
     Instance {
         project: project.into(),
         name: name.into(),
@@ -38,7 +38,7 @@ fn update(observation: Observation, instances: Instances) -> Update {
     }
 }
 
-fn only(state: InstanceState) -> Instances {
+pub(crate) fn only(state: InstanceState) -> Instances {
     Instances {
         state,
         ..Default::default()
@@ -46,7 +46,7 @@ fn only(state: InstanceState) -> Instances {
 }
 
 /// The open page, with a count of connect requests.
-fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Rc<Cell<usize>>, Cx<'_>) {
+pub(crate) fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Rc<Cell<usize>>, Cx<'_>) {
     cx.update(crate::initialize);
     let calls = Rc::new(Cell::new(0));
     let count = calls.clone();
@@ -62,13 +62,13 @@ fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Rc<Cell<usize>>, Cx<'_>)
     (view, calls, w)
 }
 
-fn show(view: &Entity<Workspace>, w: Cx, instances: Instances) -> String {
+pub(crate) fn show(view: &Entity<Workspace>, w: Cx, instances: Instances) -> String {
     view.update(w, |v, cx| v.receive(update(live(), instances), cx));
     tree(w)
 }
 
 /// Labels of every node with this role.
-fn labels(tree: &str, role: &str) -> Vec<String> {
+pub(crate) fn labels(tree: &str, role: &str) -> Vec<String> {
     let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
     let nodes = dump["nodes"].as_object().unwrap();
     nodes
@@ -85,21 +85,45 @@ fn announced(tree: &str) -> String {
     live[0].clone()
 }
 
-fn selected(view: &Entity<Workspace>, w: Cx) -> Option<String> {
+pub(crate) fn selected(view: &Entity<Workspace>, w: Cx) -> Option<String> {
     w.update(|_, cx| {
         let list = &view.read(cx).projects.read(cx).instances;
-        let table = list.table.as_ref()?.0.read(cx);
-        let row = &table.delegate().0[table.selected_row()?];
+        let row = list.row(list.cursor.selected()?)?;
+        if let Some((table, _)) = &list.table {
+            assert_eq!(table.read(cx).selected_row(), list.cursor.selected());
+        }
         Some(format!("{}/{}", row.project, row.name))
     })
 }
 
-fn table_focused(view: &Entity<Workspace>, w: Cx) -> bool {
+/// Whether the instances have the focus, as tiles or in the table.
+pub(crate) fn list_focused(view: &Entity<Workspace>, w: Cx) -> bool {
     w.update(|w, cx| {
         let list = &view.read(cx).projects.read(cx).instances;
-        let table = list.table.as_ref().map(|t| t.0.focus_handle(cx));
-        table.is_some_and(|t| t.is_focused(w))
+        list.handle(cx).is_some_and(|focus| focus.is_focused(w))
     })
+}
+
+/// Tab leaves the sidebar for the instances.
+pub(crate) fn focus_list(view: &Entity<Workspace>, w: Cx) {
+    w.update(|w, cx| {
+        let focus = view.read(cx).projects.read(cx).instances.handle(cx);
+        w.focus(&focus.unwrap(), cx)
+    });
+    tree(w);
+}
+
+pub(crate) fn show_as(view: &Entity<Workspace>, w: Cx, look: Look) -> String {
+    let control = match look {
+        Look::Tiles => "show-tiles",
+        Look::List => "show-list",
+    };
+    let at = w.debug_bounds(control).unwrap().center();
+    w.simulate_click(at, Default::default());
+    let shown = tree(w);
+    let now = w.update(|_, cx| view.read(cx).projects.read(cx).instances.look);
+    assert_eq!(now, look);
+    shown
 }
 
 /// What the page of a project says about its list. Now says the rest.
@@ -119,7 +143,7 @@ fn every_state_of_the_list_has_its_words(cx: &mut TestAppContext) {
             "No instances",
             "There are no instances in this project.",
         ),
-        (current, "Instances", "Name"),
+        (current, "Instances", "web, Container, Stopped"),
         (known, "Last known list", "Incus is closed"),
     ];
     for (why, words) in [
@@ -147,7 +171,12 @@ fn every_state_of_the_list_has_its_words(cx: &mut TestAppContext) {
                 let mut buttons = labels(&tree, "Button");
                 buttons.retain(|b| !["Now", "History", "default"].contains(&b.as_str()));
                 buttons.retain(|b| !b.starts_with(crate::sidebar::this_mac()));
-                assert_eq!(buttons, [""; 0], "{at}");
+                // The two controls only choose how the page looks.
+                let looks: &[&str] = match labels(&tree, "ListBox").is_empty() {
+                    true => &[],
+                    false => &["Icons", "List"],
+                };
+                assert_eq!(buttons, looks, "{at}");
                 #[cfg(debug_assertions)]
                 {
                     let mut inside = |id| {
@@ -215,27 +244,15 @@ fn selection_and_focus_follow_an_instance(cx: &mut TestAppContext) {
     ]);
     let before = announced(&show(&view, w, roster.snapshot()));
     // Tab leaves the sidebar for the table.
-    w.update(|w, cx| {
-        let table = &view
-            .read(cx)
-            .projects
-            .read(cx)
-            .instances
-            .table
-            .as_ref()
-            .unwrap()
-            .0;
-        w.focus(&table.focus_handle(cx), cx)
-    });
-    tree(w);
-    w.simulate_keystrokes("down down");
+    focus_list(&view, w);
+    w.simulate_keystrokes("right");
     assert_eq!(selected(&view, w).as_deref(), Some("default/d"));
 
     let mut follow = |change: &mut dyn FnMut(&mut Roster), expected: Option<&str>| {
         change(&mut roster);
         let tree = show(&view, w, roster.snapshot());
         assert_eq!(selected(&view, w).as_deref(), expected);
-        assert!(table_focused(&view, w));
+        assert!(list_focused(&view, w));
         // Rows changed, the state did not, so nothing is announced.
         assert_eq!(announced(&tree), before);
         tree
@@ -273,19 +290,7 @@ fn escape_clears_the_selection_and_stays_on_the_page(cx: &mut TestAppContext) {
     let mut roster = Roster::default();
     roster.complete(vec![instance("default", "a", "Running")]);
     show(&view, w, roster.snapshot());
-    w.update(|w, cx| {
-        let table = &view
-            .read(cx)
-            .projects
-            .read(cx)
-            .instances
-            .table
-            .as_ref()
-            .unwrap()
-            .0;
-        w.focus(&table.focus_handle(cx), cx)
-    });
-    tree(w);
+    focus_list(&view, w);
     w.simulate_keystrokes("down");
     assert!(selected(&view, w).is_some());
     w.simulate_keystrokes("escape");
@@ -318,7 +323,7 @@ fn a_missing_gateway_shows_its_message_instead_of_the_list(cx: &mut TestAppConte
             let words = announced(&tree);
             assert!(!words.is_empty(), "{event:?}");
             assert_eq!(page == Page::Instances, words.starts_with("Offline"));
-            assert!(!tree.contains("Sample 1") && !tree.contains("Connect to workloads"));
+            assert!(!tree.contains("web, Container") && !tree.contains("Connect to workloads"));
         }
     }
     show(&view, w, rows.clone());
@@ -328,7 +333,7 @@ fn a_missing_gateway_shows_its_message_instead_of_the_list(cx: &mut TestAppConte
     lost.apply(&generation, Event::Offline);
     view.update(w, |v, cx| v.receive(update(lost.clone(), known), cx));
     let shown = tree(w);
-    assert!(shown.contains("Last known list") && shown.contains("Sample 1"));
+    assert!(shown.contains("Last known list") && shown.contains("web, Container"));
 }
 
 fn observe_after(event: &Event) -> Observation {
@@ -408,7 +413,7 @@ fn the_list_stays_between_pages_and_goes_with_the_window(cx: &mut TestAppContext
     let kept = |w: Cx| {
         w.update(|_, cx| {
             let list = &view.read(cx).projects.read(cx).instances;
-            (list.data.is_some(), list.table.is_some())
+            (list.data.is_some(), list.drawn)
         })
     };
     show(&view, w, roster.snapshot());
@@ -442,7 +447,8 @@ fn a_lost_gateway_does_not_take_focus_with_the_page(cx: &mut TestAppContext) {
         show(&view, w, data.clone());
         w.update(|w, cx| {
             let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);
-            assert_eq!(handles.len(), 1);
+            // The tiles and the two controls.
+            assert_eq!(handles.len(), 3);
             w.focus(&handles[0], cx);
         });
         tree(w);
@@ -499,20 +505,8 @@ fn an_outage_keeps_the_rows_selection_and_focus(cx: &mut TestAppContext) {
         instance("default", "c", "Running"),
     ]);
     show(&view, w, roster.snapshot());
-    w.update(|w, cx| {
-        let table = &view
-            .read(cx)
-            .projects
-            .read(cx)
-            .instances
-            .table
-            .as_ref()
-            .unwrap()
-            .0;
-        w.focus(&table.focus_handle(cx), cx)
-    });
-    tree(w);
-    w.simulate_keystrokes("down down");
+    focus_list(&view, w);
+    w.simulate_keystrokes("right");
     let mut lost = live();
     let generation = lost.begin();
     lost.apply(&generation, Event::Offline);
@@ -523,9 +517,9 @@ fn an_outage_keeps_the_rows_selection_and_focus(cx: &mut TestAppContext) {
         let shown = tree(w);
         assert!(announced(&shown).starts_with("Last known list"), "{shown}");
         assert_eq!(selected(&view, w).as_deref(), Some("default/b"));
-        assert!(table_focused(&view, w));
+        assert!(list_focused(&view, w));
     }
-    w.simulate_keystrokes("down");
+    w.simulate_keystrokes("right");
     assert_eq!(selected(&view, w).as_deref(), Some("default/c"));
     w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Instances));
 }

@@ -823,18 +823,20 @@ fn fact(label: &'static str, value: String, p: Palette) -> impl IntoElement {
 }
 
 impl Projects {
-    /// Open an instance of the list and read it from now on.
+    /// Open the instance in this row of the project.
+    #[cfg(test)]
     pub(super) fn open_instance(
         &mut self,
         row: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(instance) = self.instances.row(row, cx) {
+        if let Some(instance) = self.instances.row(row) {
             self.open_listed(instance, window, cx);
         }
     }
 
+    /// Open an instance of the list and read it from now on.
     pub(super) fn open_listed(
         &mut self,
         instance: Arc<Instance>,
@@ -863,7 +865,7 @@ impl Projects {
             return;
         };
         self.scroll.set_offset(Default::default());
-        self.instances.come_back(&opened, cx);
+        self.instances.come_back(&opened);
         window.focus(&self.entry, cx);
         cx.notify();
     }
