@@ -219,7 +219,10 @@ impl Look {
                     .children(
                         theme::focus_ring(&self.focus, window, cx).map(|r| r.rounded(px(10.))),
                     )
-                    .when(self.follow, |s| s.child(bring_into_view(&self.scroll)))
+                    // Both lists scroll the same page, so only the one in use may move it.
+                    .when(self.follow && self.focus.is_focused(window), |s| {
+                        s.child(bring_into_view(&self.scroll))
+                    })
             })
             .child(
                 Icon::new(icon)

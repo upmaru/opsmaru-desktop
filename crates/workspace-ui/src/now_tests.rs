@@ -246,6 +246,38 @@ fn the_lists_open_instances_and_agents_by_keyboard(cx: &mut TestAppContext) {
     assert!(app.find("ready").is_some());
 }
 
+/// The lists share the scrolling of the page. Only the one with the focus moves
+/// it, also when the cursor of the other one is out of view.
+#[gpui_kit::test]
+fn the_page_scrolls_to_the_list_in_use(cx: &mut TestAppContext) {
+    let names: Vec<_> = (0..40).map(|n| format!("i-{n:02}")).collect();
+    let rows: Vec<_> = names.iter().map(|name| ("default", &**name)).collect();
+    let mut app = App::with(cx, &rows, &[Agent::ClaudeCode, Agent::Codex]);
+    app.w.simulate_resize(size(px(800.), px(540.)));
+    app.focus_sidebar();
+    app.keys("tab tab");
+    let first = app.area("row-default/i-00");
+    app.keys("down");
+    assert_eq!(app.area("row-default/i-00"), first, "Nothing had to move");
+    for (keys, row) in [
+        ("down down", "row-default/i-03"),
+        ("end", "row-default/i-39"),
+        ("up", "row-default/i-38"),
+        ("tab down", "row-agent-1"),
+        ("up", "row-agent-0"),
+        ("shift-tab home", "row-default/i-00"),
+    ] {
+        app.keys(keys);
+        // Once more for what the last drawing moved.
+        app.tree();
+        let area = app.area(row);
+        assert!(
+            area.top() >= px(0.) && area.bottom() <= px(540.),
+            "{keys}: {area:?}"
+        );
+    }
+}
+
 /// The row under the cursor stays the same instance while others come and go.
 #[gpui_kit::test]
 fn the_cursor_stays_on_its_instance(cx: &mut TestAppContext) {
