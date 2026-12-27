@@ -1,10 +1,9 @@
 //! Every fact here is invented. Nothing connects anywhere.
 use super::*;
 use crate::{
-    instance::tests::{announced, labels, nodes},
     place::Place,
     sidebar::tests::{App, instance, live, snapshot},
-    tests::observe,
+    tests::{announced, labels, nodes, observe},
 };
 use gpui_kit::{TestAppContext, size};
 use observation::{ConnectFailure, Event, Health, Outdated, Snapshot};
@@ -148,7 +147,7 @@ fn try_again_asks_the_host_and_changes_nothing_else(cx: &mut TestAppContext) {
         assert!(app.find("try-again").is_none(), "It cannot help");
     }
     // Without the host's part there is no such button.
-    app.act(|view, _, _| view.first.again = None);
+    app.act(|view, _, _| view.again = None);
     app.receive(lost(), Default::default());
     assert!(app.find("try-again").is_none());
 }
@@ -418,12 +417,21 @@ fn everything_has_its_new_place(cx: &mut TestAppContext) {
     // The first 10,000 are all that the app reads.
     let mut list = app.roster.snapshot();
     list.more = true;
-    assert!(
-        app.receive(live(), list.clone())
-            .contains(&instances::more())
-    );
+    assert!(app.receive(live(), list.clone()).contains(&access::more()));
     app.click("go-now");
-    assert!(app.receive(live(), list).contains(&instances::more()));
+    assert!(app.receive(live(), list).contains(&access::more()));
     let history = app.click("go-history");
     assert!(history.contains("Requests recorded on this Mac"));
+}
+
+#[gpui_kit::test]
+fn the_keys_scroll_the_page_also_after_a_visit_to_a_project(cx: &mut TestAppContext) {
+    let names: Vec<_> = (0..60).map(|i| format!("i-{i:02}")).collect();
+    let all: Vec<_> = names.iter().map(|name| ("default", &**name)).collect();
+    let mut app = App::new(cx, &all);
+    app.click("project-default");
+    app.click("go-now");
+    app.keys("pagedown");
+    let offset = app.view.read_with(app.w, |view, _| view.scroll.offset().y);
+    assert!(offset < px(0.));
 }

@@ -6,7 +6,7 @@ use crate::{
     appearance::{self, Choice},
     icons,
     parts::Action,
-    step,
+    scroll,
     theme::{self, Palette, palette},
 };
 use gpui_kit::{
@@ -128,7 +128,7 @@ impl Workspace {
         self.setup.is_some() || self.cover.as_ref().is_some_and(|cover| cover.is_first())
     }
 
-    fn can_open_settings(&self) -> bool {
+    pub(super) fn can_open_settings(&self) -> bool {
         self.settings.is_some() && !self.first_run()
     }
 
@@ -252,10 +252,10 @@ pub(super) fn menus<E: InteractiveElement + FluentBuilder>(
             in_main(&view, window, cx, |view, w, cx| view.show(Page::Map, w, cx))
         })
     })
-    .when(crate::find::READY && !now.first_run(), |root| {
+    .when(now.can_find(), |root| {
         let view = view.clone();
         root.on_action(move |_: &crate::titlebar::Find, window, cx| {
-            in_main(&view, window, cx, crate::find::open)
+            in_main(&view, window, cx, Workspace::open_find)
         })
     })
     .when(now.can_show(Page::History), |root| {
@@ -391,7 +391,8 @@ impl Settings {
             .flex_shrink_0()
             .child(action)
             .children(
-                (self.reveal.as_ref() == Some(focus)).then(|| step::bring_into_view(&self.scroll)),
+                (self.reveal.as_ref() == Some(focus))
+                    .then(|| scroll::bring_into_view(&self.scroll)),
             )
             .into_any_element()
     }
@@ -622,7 +623,7 @@ impl Render for Settings {
                 s.on_action(|_: &Close, window, _| window.remove_window())
             })
             .on_key_down(cx.listener(|this, event, _, cx| {
-                if step::scroll_by_key(&this.scroll, event) {
+                if scroll::scroll_by_key(&this.scroll, event) {
                     cx.notify();
                     cx.stop_propagation();
                 }

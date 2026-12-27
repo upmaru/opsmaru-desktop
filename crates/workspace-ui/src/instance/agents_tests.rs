@@ -1,9 +1,7 @@
 //! All folders and processes here are invented.
-use super::super::tests::{
-    Fixture, announced, buttons, command, labels, live, nodes, process, reading,
-};
+use super::super::tests::{Fixture, command, live, process, reading};
 use super::*;
-use crate::tests::tree;
+use crate::tests::{announced, buttons, labels, nodes, tree};
 use gpui_kit::{Point, TestAppContext, WindowVisibility, component::ThemeMode};
 use observation::{Details, Event, Report, Resources};
 use std::cell::Cell;

@@ -1,6 +1,8 @@
 //! Where the owner can go in the window of Macus. An instance is inside its
-//! project, and [`crate::ready::Ready`] lies over the place that is open.
-use observation::Page;
+//! project, and the form for a new one on the page of `default`.
+//! [`crate::ready::Ready`] lies over the place that is open.
+use observation::{Instance, Page};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Place {
@@ -9,6 +11,10 @@ pub(super) enum Place {
     History,
     /// The project with this name.
     Project(String),
+    /// This instance, on the page of its project.
+    Instance(Arc<Instance>),
+    /// The form for a new instance.
+    NewInstance,
 }
 
 impl Place {
@@ -18,7 +24,7 @@ impl Place {
             Self::Now => Page::Now,
             Self::Map => Page::Map,
             Self::History => Page::History,
-            Self::Project(_) => Page::Instances,
+            Self::Project(_) | Self::Instance(_) | Self::NewInstance => Page::Instances,
         }
     }
 }

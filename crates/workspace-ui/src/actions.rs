@@ -757,12 +757,12 @@ impl Projects {
         let dialog = self.board.dialog.take()?;
         window.close_dialog_by_id(dialog.window, cx);
         // Kit gives focus back to the button. It may be gone by now.
-        let handles = self.focus_handles(cx);
+        let handles = self.handles(cx);
         if !handles.iter().any(|handle| handle.is_focused(window)) {
             match self.instances.fallback(cx) {
                 Some(target) => window.focus(&target, cx),
                 // The page can have changed below the dialog.
-                None => cx.emit(project::Ask::Focus),
+                None => cx.emit(page::Ask::Focus),
             }
         }
         cx.notify();

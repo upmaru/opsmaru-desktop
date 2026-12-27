@@ -1,7 +1,10 @@
 //! Agents: who has access, as Macus reported it last. Access changes on the
 //! page that connects an agent, in the main window. Nothing is asked here.
 use super::*;
-use crate::ready::{Known, agent_name, day, earlier, standing, trouble};
+use crate::{
+    access::{agent_name, day, earlier, standing, trouble},
+    ready::Known,
+};
 use jiff::tz::TimeZone;
 use observation::pairing::Standing;
 

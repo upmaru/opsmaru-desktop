@@ -3,17 +3,17 @@
 //! knows.
 use super::*;
 use crate::{
-    access::{UNDO, describe, reason},
+    access::{self, UNDO, agent_name, day, describe, reason},
     omacus::when,
-    parts::{Action, NoticeLine, StateLabel, text},
-    project::restriction,
-    ready::{agent_name, day},
+    page::{Ask, Drawn, Facts, PageView},
+    parts::{Action, NoticeLine, StateLabel, restriction, text},
+    place::Place,
     rows::Rows,
+    scroll::bring_into_view,
     status::{Meaning, State},
-    step::bring_into_view,
 };
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, SharedString, Stateful, WeakEntity,
+    AnyElement, App, Div, ElementId, EventEmitter, SharedString, Stateful, WeakEntity,
     assets::IconName,
     component::{Icon, WindowExt},
     relative,
@@ -24,7 +24,8 @@ use observation::{
     pairing::{Access, Agent, Standing},
     visible,
 };
-use std::{sync::Arc, time::SystemTime};
+use std::{rc::Rc, sync::Arc, time::SystemTime};
+use titlebar::{Control, Group, TitleBar};
 
 const CONNECT: &str = "Connect the app to see your instances.";
 /// The height of one instance or agent.
@@ -38,12 +39,16 @@ const HELLO: f32 = 340.;
 /// The sentence below the heading ends before the picture begins.
 const SENTENCE: f32 = 236.;
 
-/// What the page keeps between drawings.
-pub(super) struct Page {
+pub(super) struct Now {
+    facts: Rc<Facts>,
+    /// What became of an action or a creation, as the page of projects says
+    /// it. The page of projects also knows what can have the focus in it.
+    lines: Vec<AnyElement>,
     /// Of the one main button, whatever it does.
     main: FocusHandle,
-    /// **Connect an agent** in the bar, and in the list without agents.
-    pub(super) connect_agent: FocusHandle,
+    /// **Connect an agent** in the bar.
+    connect_agent: FocusHandle,
+    /// The same in the list without agents.
     invite: FocusHandle,
     instances: FocusHandle,
     agents: FocusHandle,
@@ -53,32 +58,9 @@ pub(super) struct Page {
     agent: Option<Agent>,
     /// Scroll to the row with the focus.
     follow: bool,
-    /// Tells the adapter to try the connection now.
-    pub(super) again: Option<Box<dyn Fn()>>,
 }
 
-impl Page {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
-        let handle = || cx.focus_handle().tab_stop(true);
-        Self {
-            main: handle(),
-            connect_agent: handle(),
-            invite: handle(),
-            instances: handle(),
-            agents: handle(),
-            instance: None,
-            agent: None,
-            follow: false,
-            again: None,
-        }
-    }
-
-    /// The owner opens the page, so its lists start at the top.
-    pub(super) fn opened(&mut self) {
-        self.instance = None;
-        self.agent = None;
-    }
-}
+impl EventEmitter<Ask> for Now {}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Main {
@@ -287,18 +269,32 @@ fn list(id: &'static str, name: SharedString, p: Palette, rows: impl IntoElement
         .child(rows)
 }
 
-impl Workspace {
-    /// Offer to try the connection again at once. It must not start, stop or
-    /// change anything. Without this call there is no **Try Again**.
-    pub fn offer_try_again(&mut self, again: impl Fn() + 'static, cx: &mut Context<Self>) {
-        self.first.again = Some(Box::new(again));
-        cx.notify();
+impl Now {
+    pub(super) fn new(facts: Rc<Facts>, cx: &mut Context<Self>) -> Self {
+        let handle = || cx.focus_handle().tab_stop(true);
+        Self {
+            facts,
+            lines: Vec::new(),
+            main: handle(),
+            connect_agent: handle(),
+            invite: handle(),
+            instances: handle(),
+            agents: handle(),
+            instance: None,
+            agent: None,
+            follow: false,
+        }
+    }
+
+    /// For the next drawing.
+    pub(super) fn take_lines(&mut self, lines: Vec<AnyElement>) {
+        self.lines = lines;
     }
 
     fn saying(&self, status: &panel::Status, cx: &App) -> Saying {
-        let state = State::of(&self.observation);
-        let projects = self.projects.read(cx);
-        let data = projects.list().filter(|_| self.offers_instances);
+        let facts = &self.facts;
+        let state = facts.state();
+        let data = facts.instances.clone().filter(|_| facts.offers_instances);
         let mut saying = Saying {
             heading: state.heading(),
             sentence: String::new(),
@@ -312,7 +308,7 @@ impl Workspace {
         };
         if state != State::Ready {
             let known = data.filter(|data| !data.rows.is_empty());
-            match (known, self.observation.stale()) {
+            match (known, facts.observation.stale()) {
                 (Some(data), Some(Stale::Lost(at))) => {
                     let at = self.lost_at(at);
                     saying.sentence = format!(
@@ -330,10 +326,10 @@ impl Workspace {
                 _ => saying.sentence = self.told(status),
             }
             let helps = matches!(state, State::Lost | State::Offline);
-            saying.main = (helps && self.first.again.is_some()).then_some(Main::Again);
+            saying.main = (helps && facts.can.try_again).then_some(Main::Again);
             return saying;
         }
-        if !self.offers_instances {
+        if !facts.offers_instances {
             saying.sentence = self.told(status);
             return saying;
         }
@@ -344,7 +340,7 @@ impl Workspace {
                 saying.heading = "Nothing here yet";
                 saying.sentence =
                     "Create an instance, or connect an agent and let it create one.".into();
-                saying.main = projects.can_create().then_some(Main::Create);
+                saying.main = facts.can.create.then_some(Main::Create);
             }
             (Some(data), Some(InstanceState::Current)) => {
                 saying.sentence = count(&data.rows, data.more);
@@ -356,7 +352,7 @@ impl Workspace {
                 saying.rows = data.rows;
                 saying.stale = Some(String::new());
             }
-            (Some(data), Some(_)) if connecting || projects.instances.can_connect() => {
+            (Some(data), Some(_)) if connecting || facts.can.connect => {
                 saying.sentence = CONNECT.into();
                 saying.access = Some(describe(&data, palette(cx)));
                 saying.undo = data.state == InstanceState::NotConnected;
@@ -369,73 +365,39 @@ impl Workspace {
 
     /// What the state means, with what the product says about it.
     fn told(&self, status: &panel::Status) -> String {
-        let explanation = self.explanation(status);
+        let explanation = self.facts.explanation(status);
+        let detail = &self.facts.detail;
         // While Macus is ready, a line of its own says what is not.
-        match self.is_ready() || self.detail.is_empty() {
+        match self.facts.is_ready() || detail.is_empty() {
             true => explanation.into(),
-            false => format!("{explanation} {}.", self.detail.trim_end_matches('.')),
+            false => format!("{explanation} {}.", detail.trim_end_matches('.')),
         }
     }
 
     /// " at 10:48". Empty if that is not known.
     fn lost_at(&self, at: SystemTime) -> String {
-        let now = jiff::Timestamp::try_from((self.clock)()).ok();
+        let now = jiff::Timestamp::try_from((self.facts.clock)()).ok();
         let now = now.map(|now| now.to_zoned_datetime(TimeZone::system()));
         now.map(|now| when(at, &now)).unwrap_or_default()
     }
 
-    /// What can have the focus on the page.
-    pub(super) fn first_handles(&self, cx: &App) -> Vec<FocusHandle> {
-        let p = palette(cx);
-        let saying = self.saying(&panel::Status::new(&self.observation, p), cx);
-        let first = &self.first;
-        let mut handles = self.projects.read(cx).line_handles();
-        if saying.main.is_some() {
-            handles.push(first.main.clone());
-        }
-        if self.can_connect_agent() {
-            handles.push(first.connect_agent.clone());
-        }
-        if !saying.rows.is_empty() {
-            handles.push(first.instances.clone());
-        }
-        match self.agents_with_access(cx).is_empty() {
-            false => handles.push(first.agents.clone()),
-            true if self.invites(cx) => handles.push(first.invite.clone()),
-            true => {}
-        }
-        handles
-    }
-
     /// Macus said that no agent has access.
-    fn invites(&self, cx: &App) -> bool {
-        matches!(self.agents(cx), Some(ready::Known::Grants(_)))
-            && self.is_ready()
-            && self.agents_with_access(cx).is_empty()
+    fn invites(&self) -> bool {
+        self.facts.agents_known && self.facts.is_ready() && self.facts.agents.is_empty()
     }
 
-    fn press_main(&mut self, main: Main, window: &mut Window, cx: &mut Context<Self>) {
-        match main {
-            Main::Connect(_) => self
-                .projects
-                .update(cx, |projects, cx| projects.connect(cx)),
-            Main::Create => self
-                .projects
-                .update(cx, |projects, cx| projects.open_form(None, window, cx)),
-            Main::Again => {
-                if let Some(again) = &self.first.again {
-                    again();
-                }
-            }
-        }
+    fn press_main(&mut self, main: Main, cx: &mut Context<Self>) {
+        cx.emit(match main {
+            Main::Connect(_) => Ask::Connect,
+            Main::Create => Ask::Go(Place::NewInstance),
+            Main::Again => Ask::TryAgain,
+        });
     }
 
     fn open_row(&mut self, instance: Arc<Instance>, window: &mut Window, cx: &mut Context<Self>) {
         // An open question comes first.
         if !window.has_active_dialog(cx) {
-            self.projects.update(cx, |projects, cx| {
-                projects.open_listed(instance, window, cx)
-            });
+            cx.emit(Ask::Go(Place::Instance(instance)));
         }
     }
 
@@ -448,21 +410,22 @@ impl Workspace {
             "end" => Some(len - 1),
             _ => None,
         };
-        let moved = if self.first.instances.is_focused(window) {
-            let data = self.projects.read(cx).list();
-            let rows = data.map(|data| data.rows).unwrap_or_default();
+        let moved = if self.instances.is_focused(window) {
+            let data = self.facts.instances.as_ref();
+            let rows = data.map(|data| data.rows.clone()).unwrap_or_default();
             let at = self.at_instance(&rows);
             let to = (!rows.is_empty()).then(|| to(at, rows.len())).flatten();
-            to.map(|to| self.first.instance = Some((to, rows[to].key())))
-        } else if self.first.agents.is_focused(window) {
-            let agents = self.agents_with_access(cx);
-            let at = self.at_agent(&agents);
+            to.map(|to| self.instance = Some((to, rows[to].key())))
+        } else if self.agents.is_focused(window) {
+            let agents = &self.facts.agents;
+            let at = self.at_agent();
             let to = (!agents.is_empty()).then(|| to(at, agents.len())).flatten();
-            to.map(|to| self.first.agent = Some(agents[to].0))
+            let agent = to.map(|to| agents[to].0);
+            agent.map(|agent| self.agent = Some(agent))
         } else {
             None
         };
-        self.first.follow = moved.is_some();
+        self.follow = moved.is_some();
         if moved.is_some() {
             cx.notify();
         }
@@ -470,7 +433,7 @@ impl Workspace {
     }
 
     fn at_instance(&self, rows: &InstanceRows) -> usize {
-        let Some((at, key)) = &self.first.instance else {
+        let Some((at, key)) = &self.instance else {
             return 0;
         };
         // Usually it has not moved.
@@ -483,26 +446,21 @@ impl Workspace {
         }
     }
 
-    fn at_agent(&self, agents: &[(Agent, Standing)]) -> usize {
-        let at = agents
-            .iter()
-            .position(|(agent, _)| Some(*agent) == self.first.agent);
+    fn at_agent(&self) -> usize {
+        let mut agents = self.facts.agents.iter();
+        let at = agents.position(|(agent, _)| Some(*agent) == self.agent);
         at.unwrap_or(0)
     }
 
     /// The page and what the live region says.
-    pub(super) fn first_page(
-        &mut self,
-        status: &panel::Status,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> (AnyElement, String) {
+    fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Stateful<Div>, String) {
         let p = palette(cx);
-        let saying = self.saying(status, cx);
-        let follow = std::mem::take(&mut self.first.follow);
+        let status = panel::Status::new(&self.facts.observation, p);
+        let saying = self.saying(&status, cx);
+        let follow = std::mem::take(&mut self.follow);
         // Rows can move. Remember where this one is now.
         let at = self.at_instance(&saying.rows);
-        if let Some((place, _)) = &mut self.first.instance {
+        if let Some((place, _)) = &mut self.instance {
             *place = at;
         }
         let mut said = saying.heading.to_owned();
@@ -579,7 +537,7 @@ impl Workspace {
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll)
+            .track_scroll(&self.facts.scroll)
             .px(px(SIDE))
             .pb(px(theme::PAGE))
             .gap(px(theme::PAGE))
@@ -592,9 +550,8 @@ impl Workspace {
             }))
             .child(hello)
             .children(access)
-            .children(self.notices(cx))
-            .children(self.lists(saying, follow, window, cx))
-            .into_any_element();
+            .children(self.notices())
+            .children(self.lists(saying, follow, window, cx));
         (page, said)
     }
 
@@ -604,10 +561,10 @@ impl Workspace {
             Main::Create => ("create-instance", "Create instance", false),
             Main::Again => ("try-again", "Try Again", false),
         };
-        let button = Action::new(id, label, &self.first.main)
+        let button = Action::new(id, label, &self.main)
             .primary()
             .disabled(disabled)
-            .on_press(cx.listener(move |this, _, window, cx| this.press_main(main, window, cx)));
+            .on_press(cx.listener(move |this, _, _, cx| this.press_main(main, cx)));
         match main {
             Main::Again => button.icon(icons::REFRESH),
             _ => button,
@@ -616,22 +573,22 @@ impl Workspace {
     }
 
     /// Each in one line. None covers the heading or a list.
-    fn notices(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let location = self.check.location().and_then(|at| at.warning());
-        let location = location.map(|warning| {
+    fn notices(&mut self) -> Option<Div> {
+        let facts = &self.facts;
+        let location = facts.location.map(|warning| {
             let title = "Move Macus to Applications";
             NoticeLine::new("location-warning", Meaning::Stale, title, warning)
                 .icon(icons::WARNING)
                 .into_any_element()
         });
-        let removal = self.removal().map(|message| {
+        let removal = facts.removal.clone().map(|message| {
             NoticeLine::new("removed", Meaning::Neutral, "This page is gone", message)
                 .icon(icons::NOTE)
                 .into_any_element()
         });
-        let busy = self.is_ready() && self.restricted;
-        let restriction = busy.then(|| restriction(&self.detail));
-        let lines = self.projects.update(cx, |projects, cx| projects.lines(cx));
+        let busy = facts.is_ready() && facts.restricted;
+        let restriction = busy.then(|| restriction(&facts.detail));
+        let lines = std::mem::take(&mut self.lines);
         let all: Vec<_> = [removal, location, restriction]
             .into_iter()
             .flatten()
@@ -658,7 +615,7 @@ impl Workspace {
         let p = palette(cx);
         let wide = window.viewport_size().width - px(sidebar::WIDTH) >= px(WIDE);
         let more = saying.more && !saying.rows.is_empty();
-        let more = more.then(|| text("instances-more", &instances::more(), p).px(px(10.)));
+        let more = more.then(|| text("instances-more", &access::more(), p).px(px(10.)));
         let instances = (!saying.rows.is_empty())
             .then(|| self.instance_list(saying, follow, cx).children(more));
         let agents = self.agent_list(follow, window, cx);
@@ -693,11 +650,12 @@ impl Workspace {
             Some(at) => format!("Last known{at}"),
             None => "Instances".into(),
         };
-        let making = self.projects.read(cx).list().and_then(|data| data.making);
+        let making = self.facts.instances.as_ref();
+        let making = making.and_then(|data| data.making.clone());
         let at = self.at_instance(&rows);
         let look = Look {
-            focus: self.first.instances.clone(),
-            scroll: self.scroll.clone(),
+            focus: self.instances.clone(),
+            scroll: self.facts.scroll.clone(),
             at,
             follow,
             grey: stale.is_some(),
@@ -723,12 +681,12 @@ impl Workspace {
                 window,
                 cx,
             );
-            let view: WeakEntity<Workspace> = view.clone();
+            let view: WeakEntity<Self> = view.clone();
             row.debug_selector(move || selector)
                 .aria_label(spoken)
                 .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |view, cx| {
-                        view.first.instance = Some((index, instance.key()));
+                        view.instance = Some((index, instance.key()));
                         view.open_row(instance.clone(), window, cx)
                     });
                 })
@@ -745,11 +703,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let p = palette(cx);
-        let agents = self.agents_with_access(cx);
+        let agents = &self.facts.agents;
         if agents.is_empty() {
-            return self.invites(cx).then(|| {
-                let connect = Action::new("invite-agent", "Connect an agent", &self.first.invite)
-                    .on_press(cx.listener(|this, _, window, cx| this.connect_agent(window, cx)));
+            return self.invites().then(|| {
+                let connect = Action::new("invite-agent", "Connect an agent", &self.invite)
+                    .on_press(cx.listener(|_, _, _, cx| cx.emit(Ask::ConnectAgent)));
                 let none = div()
                     .flex()
                     .flex_col()
@@ -763,11 +721,11 @@ impl Workspace {
             });
         }
         let look = Look {
-            focus: self.first.agents.clone(),
-            scroll: self.scroll.clone(),
-            at: self.at_agent(&agents),
+            focus: self.agents.clone(),
+            scroll: self.facts.scroll.clone(),
+            at: self.at_agent(),
             follow,
-            grey: !self.is_ready(),
+            grey: !self.facts.is_ready(),
         };
         let rows = agents.iter().enumerate().map(|(index, (agent, standing))| {
             let (agent, name, access) = (*agent, agent_name(*agent), allowed(*standing));
@@ -786,13 +744,61 @@ impl Workspace {
             )
             .debug_selector(move || selector)
             .aria_label(format!("{name}, {access}"))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.first.agent = Some(agent);
-                this.manage_agent(agent, window, cx)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.agent = Some(agent);
+                cx.emit(Ask::Agent(agent));
+                cx.notify();
             }))
         });
         let rows = div().flex().flex_col().children(rows);
         Some(list("agents", "Agents".into(), p, rows))
+    }
+}
+
+impl PageView for Now {
+    fn receive(&mut self, facts: Rc<Facts>) {
+        self.facts = facts;
+    }
+
+    fn title_bar(&mut self, cx: &mut Context<Self>) -> TitleBar {
+        let connect = self.facts.can.connect_agent.then(|| {
+            let name = "Connect an agent";
+            let plus = Control::icon("connect-agent", icons::ADD, name, &self.connect_agent);
+            Group::new([plus.on_press(cx.listener(|_, _, _, cx| cx.emit(Ask::ConnectAgent)))])
+        });
+        TitleBar::untitled().children(connect)
+    }
+
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
+        let (page, said) = self.page(window, cx);
+        Drawn::new(page, said)
+    }
+
+    fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
+        let status = panel::Status::new(&self.facts.observation, palette(cx));
+        let saying = self.saying(&status, cx);
+        let mut handles = Vec::new();
+        if saying.main.is_some() {
+            handles.push(self.main.clone());
+        }
+        if self.facts.can.connect_agent {
+            handles.push(self.connect_agent.clone());
+        }
+        if !saying.rows.is_empty() {
+            handles.push(self.instances.clone());
+        }
+        match self.facts.agents.is_empty() {
+            false => handles.push(self.agents.clone()),
+            true if self.invites() => handles.push(self.invite.clone()),
+            true => {}
+        }
+        handles
+    }
+
+    /// Its lists start at the top again.
+    fn closed(&mut self, _: &mut Context<Self>) {
+        self.instance = None;
+        self.agent = None;
     }
 }
 

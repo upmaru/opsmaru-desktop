@@ -117,7 +117,7 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     assert_eq!(calls.borrow().last(), Some(&(false, Page::Now)));
     w.update(|w, cx| {
         assert!(view.read(cx).focus(Page::Now).is_focused(w));
-        assert!(view.read(cx).history.blocked());
+        assert!(view.read(cx).history.read(cx).blocked());
     });
     activate(w, "enter");
     assert!(!tree(w).contains("History is unavailable"));

@@ -1,9 +1,8 @@
 //! Every fact here is invented. Nothing connects anywhere.
 use super::*;
 use crate::{
-    instance::tests::{announced, labels, nodes},
     ready,
-    tests::{activate, observe, tree},
+    tests::{activate, announced, labels, nodes, observe, tree},
 };
 use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, size};
 use observation::{

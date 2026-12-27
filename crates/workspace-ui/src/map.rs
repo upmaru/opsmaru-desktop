@@ -8,7 +8,11 @@ mod canvas;
 mod graph;
 mod layout;
 
-use crate::theme::{self, Material, Palette, palette};
+use crate::{
+    page::{self, Drawn, PageView},
+    theme::{self, Material, Palette, palette},
+    titlebar::TitleBar,
+};
 use camera::{Camera, MARGIN, STEP};
 use canvas::{Curve, Lane};
 use gpui_kit::{
@@ -37,14 +41,35 @@ pub use graph::ItemId;
 /// Whether the frame offers Map. It does not mention it before.
 pub const READY: bool = false;
 
-/// The page, and what its live region says. The frame shows it once it is
-/// ready, below a bar with the title.
-pub(crate) fn page(
-    _: &mut crate::Workspace,
-    _: &mut Window,
-    _: &mut Context<crate::Workspace>,
-) -> (AnyElement, String) {
-    (div().into_any_element(), String::new())
+/// The page, once it is ready.
+pub(crate) struct MapPage {
+    facts: Rc<page::Facts>,
+}
+
+impl MapPage {
+    pub(crate) fn new(facts: Rc<page::Facts>, _: &mut Window, _: &mut Context<Self>) -> Self {
+        Self { facts }
+    }
+}
+
+impl EventEmitter<page::Ask> for MapPage {}
+
+impl PageView for MapPage {
+    fn receive(&mut self, facts: Rc<page::Facts>) {
+        self.facts = facts;
+    }
+
+    fn title_bar(&mut self, _: &mut Context<Self>) -> TitleBar {
+        TitleBar::new("Map")
+    }
+
+    fn draw(&mut self, _: &mut Window, _: &mut Context<Self>) -> Drawn {
+        Drawn::new(div(), "")
+    }
+
+    fn focus_handles(&self, _: &Window, _: &App) -> Vec<FocusHandle> {
+        Vec::new()
+    }
 }
 
 /// What floats over the map keeps this distance from the edges, as in the

@@ -56,6 +56,7 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
     let table = w.update(|_, cx| {
         view.read(cx)
             .history
+            .read(cx)
             .controls
             .as_ref()
             .unwrap()
@@ -96,11 +97,13 @@ fn virtual_table_reconciles_selection_by_id_and_clears_evictions(cx: &mut TestAp
 // Start a real replacement search, then simulate a result already in flight
 // before cancellation. The ticket must fail even after returning to A.
 fn pending(view: &mut Workspace, cx: &mut Context<Workspace>) -> Arc<AtomicBool> {
-    let c = view.history.controls.as_ref().unwrap();
+    let c = view.history.read(cx).controls.as_ref().unwrap();
     assert_eq!(c.input.read(cx).value().as_ref(), "prior");
     assert_eq!(selected(&c.table, cx).as_deref(), Some("id"));
-    view.history.search(cx);
-    view.history.pending.clone().unwrap()
+    view.history.update(cx, |history, cx| {
+        history.search(cx);
+        history.pending.clone().unwrap()
+    })
 }
 
 fn prior() -> Requests {
@@ -132,8 +135,10 @@ fn unauthorized_sources_discard_rows_controls_and_delayed_results(cx: &mut TestA
             v.receive(update, cx);
             assert!(ticket.load(Ordering::Relaxed));
             assert!(filter(&prior(), "prior", &ticket).is_none());
-            v.history.finish(&ticket, prior(), cx);
-            assert!(v.history.controls.is_none() && v.history.data.rows.is_empty());
+            v.history.update(cx, |h, cx| h.finish(&ticket, prior(), cx));
+            assert!(
+                v.history.read(cx).controls.is_none() && v.history.read(cx).data.rows.is_empty()
+            );
         });
         let labels = tree(w);
         assert!(labels.contains(diagnostic));
@@ -174,7 +179,7 @@ fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search
                 cx,
             );
             assert!(ticket.load(Ordering::Relaxed));
-            v.history.finish(&ticket, prior(), cx);
+            v.history.update(cx, |h, cx| h.finish(&ticket, prior(), cx));
         });
         let labels = tree(w);
         assert!(labels.contains("/fresh-record"));
@@ -184,7 +189,7 @@ fn installation_round_trip_and_same_path_replacement_cannot_restore_prior_search
                 && !labels.contains("Selected 1")
         );
         w.update(|_, cx| {
-            let c = view.read(cx).history.controls.as_ref().unwrap();
+            let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
             assert!(c.input.read(cx).value().is_empty());
             assert_eq!(selected(&c.table, cx), None);
         });
@@ -241,6 +246,7 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
         let table = view
             .read(cx)
             .history
+            .read(cx)
             .controls
             .as_ref()
             .unwrap()
@@ -259,8 +265,8 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
         "{visible:?}"
     );
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
-        let old = view.update(w, |v, cx| {
-            let h = &mut v.history;
+        let history = view.read_with(w, |v, _| v.history.clone());
+        let old = history.update(w, |h, cx| {
             h.search(cx);
             let old = h.pending.clone().unwrap();
             h.search(cx);
@@ -276,7 +282,7 @@ fn appearance_keeps_inflight_search_input_selection_and_visible_range(cx: &mut T
         let labels = tree(w);
         assert!(labels.contains("50000 requests") && labels.contains("Selected 25001"));
         w.update(|w, cx| {
-            let h = &view.read(cx).history;
+            let h = view.read(cx).history.read(cx);
             assert!(h.pending.is_none());
             let c = h.controls.as_ref().unwrap();
             assert!(c.input.focus_handle(cx).is_focused(w));
@@ -308,7 +314,7 @@ fn clicking_a_request_uses_the_same_selection_and_escape_behavior(cx: &mut TestA
     let labels = tree(w);
     assert!(labels.contains("Saved history") && labels.contains("Selected 1"));
     w.update(|w, cx| {
-        let c = view.read(cx).history.controls.as_ref().unwrap();
+        let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
         assert!(c.input.read(cx).value().is_empty() && c.input.focus_handle(cx).is_focused(w));
     });
     w.simulate_keystrokes("escape");
@@ -529,6 +535,7 @@ fn loss_markers_keep_search_text_order_selection_and_bounded_rendering(cx: &mut 
         let table = w.update(|_, cx| {
             view.read(cx)
                 .history
+                .read(cx)
                 .controls
                 .as_ref()
                 .unwrap()
@@ -648,7 +655,7 @@ fn page(view: &Entity<Workspace>, w: TestWindow, page: Page) -> FocusHandle {
 
 fn filter_focused(view: &Entity<Workspace>, w: TestWindow) -> bool {
     w.update(|w, cx| {
-        let c = view.read(cx).history.controls.as_ref();
+        let c = view.read(cx).history.read(cx).controls.as_ref();
         c.is_some_and(|c| c.input.focus_handle(cx).is_focused(w))
     })
 }
@@ -712,7 +719,7 @@ fn focus_inside_removed_history_moves_to_its_page_and_back(cx: &mut TestAppConte
     for part in ["filter", "table", "filter menu"] {
         for (i, update) in blocked().into_iter().enumerate() {
             let handle = w.update(|_, cx| {
-                let c = view.read(cx).history.controls.as_ref().unwrap();
+                let c = view.read(cx).history.read(cx).controls.as_ref().unwrap();
                 let (input, table) = (c.input.clone(), c.table.clone());
                 match part {
                     "filter" => input.focus_handle(cx),
