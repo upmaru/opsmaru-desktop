@@ -40,9 +40,8 @@ impl Render for Preview {
         let p = theme::palette(cx);
         let label = div().absolute();
         let label = match self.1 {
-            // Between the pages and the local device, where the sidebar is
-            // empty on both platforms.
-            Product::Macus => label.left(px(20.)).bottom(px(92.)),
+            // Beside the place of the window buttons, which are not drawn here.
+            Product::Macus => label.left(px(96.)).top(px(18.)),
             // Before the selector, where the header of Now is empty at every
             // width.
             Product::Omacus => label.right(px(296.)).top(px(18.)),
@@ -63,20 +62,19 @@ fn connecting() -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: None,
         opened: None,
     }
 }
 
-/// The keys that reach each frame from the one before it. The end of Overview
-/// shows the Inspect cards, which stack in the smaller window.
-const FRAMES: [(&str, &str); 5] = [
-    ("overview", ""),
-    ("overview-end", "end"),
-    ("instances", "down"),
-    ("connection", "down"),
-    ("history", "down"),
+/// The keys that reach each frame from the one before it. The first project is
+/// `default`.
+const FRAMES: [(&str, &str); 3] = [
+    ("now", ""),
+    ("project", "down down enter"),
+    ("history", "up enter"),
 ];
 
 /// Names far longer than any page can show on one line, which must wrap or
@@ -99,7 +97,7 @@ fn long_names() -> Update {
     );
     let mut rows = sample::instance_rows();
     for row in &mut rows[..2] {
-        row.project = "sample-project-with-a-long-name-".repeat(6);
+        row.project = "sample-project-with-a-long-name-".repeat(6)[..63].into();
         row.name = "sample-instance-with-a-long-name-".repeat(6);
         row.kind = "sample-type-with-a-long-name-".repeat(6);
         row.status = "Sample status with a long name ".repeat(6);
@@ -108,6 +106,7 @@ fn long_names() -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: Some(Instances {
             state: InstanceState::Current,
@@ -119,7 +118,7 @@ fn long_names() -> Update {
     }
 }
 
-/// Facts for the App installation section. The check runs only when asked.
+/// Where the app runs, which Now warns about. The check runs only when asked.
 fn installation() -> Installation {
     Installation {
         location: Location::OutsideApplications,
@@ -158,7 +157,6 @@ impl Stage {
             .open_window(size(px(width as f32), px(height as f32)), |window, cx| {
                 let workspace = cx.new(|cx| {
                     let mut view = Workspace::new(first.observation.clone(), window, cx);
-                    view.receive(first, cx);
                     view.bind(window, cx, |_, _| {});
                     view.offer_instances(|| {}, |_| {}, cx);
                     // One confirmation at a time, and always the first.
@@ -175,6 +173,11 @@ impl Stage {
                     if let Some(installation) = installation {
                         view.present(installation, cx);
                     }
+                    if product == Product::Macus {
+                        view.offer_try_again(|| {}, cx);
+                        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+                    }
+                    view.receive(first, cx);
                     view
                 });
                 let desktop =
@@ -186,12 +189,15 @@ impl Stage {
             .expect("Headless window")
             .into();
         let (workspace, desktop) = views.unwrap();
-        Self {
+        let mut stage = Self {
             app,
             window,
             workspace,
             desktop,
-        }
+        };
+        // Which agents have access is known only after this.
+        stage.press("");
+        stage
     }
 
     /// Lay out the page before each key, because scrolling needs its height.
@@ -212,6 +218,29 @@ impl Stage {
                 })
                 .unwrap();
             self.app.run_until_parked();
+        }
+    }
+
+    /// From Now to the page of a project of `sample::instance_rows`, with the
+    /// focus on its table.
+    fn project(&mut self, name: &str) {
+        self.press(match name {
+            "default" => "down down enter",
+            "sample-project" => "down down down enter",
+            // That of Docker is the last one.
+            _ => "down down down down enter",
+        });
+        // Only `default` can get a new instance.
+        self.press(if name == "default" { "tab tab" } else { "tab" });
+    }
+
+    /// The same, then its instance in this row of the whole list.
+    fn instance(&mut self, rows: &[observation::Instance], row: usize) {
+        let project = &rows[row].project;
+        self.project(project);
+        let first = rows.iter().position(|row| row.project == *project);
+        for _ in first.unwrap()..=row {
+            self.press("down");
         }
     }
 
@@ -289,13 +318,8 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let open = |row: usize| {
             let first = update(None);
             let mut stage = Stage::open(text.clone(), (width, height), first, None);
-            stage.press("down");
-            stage.receive(update(None));
-            // Past the other pages in the sidebar to the table.
-            stage.press("tab tab tab tab");
-            for _ in 0..=row {
-                stage.press("down");
-            }
+            stage.press("");
+            stage.instance(&rows, row);
             stage
         };
         let mut stage = open(web);
@@ -395,12 +419,8 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let open = |row: usize| {
             let mut stage = Stage::open(text.clone(), (width, height), update(None), None);
-            stage.press("down");
-            stage.receive(update(None));
-            stage.press("tab tab tab tab");
-            for _ in 0..=row {
-                stage.press("down");
-            }
+            stage.press("");
+            stage.instance(&rows, row);
             stage.press("enter");
             stage.receive(with(row, &rows[row].status, true));
             stage.press("");
@@ -561,7 +581,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let page = |update: Update| {
             let mut stage = Stage::open(text.clone(), (width, height), list(), None);
-            stage.press("down");
+            stage.press("down down enter");
             stage.receive(update);
             stage.press("");
             stage
@@ -569,7 +589,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // The form starts on its name.
         let open = || {
             let mut stage = page(list());
-            stage.press("tab tab tab enter");
+            stage.press("tab enter");
             stage.create(form("FormReady"));
             stage.press("");
             stage
@@ -579,7 +599,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.save(out, &format!("Create-{name}-{width}"));
         };
         let mut stage = page(list());
-        stage.press("tab tab tab");
+        stage.press("tab");
         save(&mut stage, "button");
         save(&mut page(sample::sample(Scenario::Empty)), "first");
 
@@ -670,7 +690,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // The first request may still arrive.
         let mut stage = page(list());
         stage.create(ended(InstanceKind::Container, CreationOutcome::NotFound));
-        stage.press("tab tab tab enter");
+        stage.press("tab enter");
         stage.create(form("FormReady"));
         save(&mut stage, "late");
         let mut stage = page(list());
@@ -687,7 +707,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let new = new_instance("Stopped");
         stage.receive(with(&state, true));
         let mut update = with(&state, true);
-        stage.press("tab tab tab tab down enter");
+        stage.press("tab tab down enter");
         update.opened = Some(sample::opened_among(
             vec![new.clone()],
             Scene::Live,
@@ -929,13 +949,14 @@ fn main() {
             None if long => long_names(),
             None => connecting(),
         };
-        // Overview shows every connection state. These five also show the other
-        // pages, and the states of the list need only theirs.
-        let every_page = long || matches!(scenario, Some(Healthy | Interrupted | Missing | Denied));
+        // Now shows every state. These also show the other pages.
+        let every_page = long
+            || matches!(
+                scenario,
+                Some(Healthy | Interrupted | Upgrading | Closed | Empty | Many)
+            );
         let frames = if every_page {
             &FRAMES[..]
-        } else if scenario.is_some_and(|s| s.list_only()) {
-            &FRAMES[2..3]
         } else {
             &FRAMES[..1]
         };
@@ -945,7 +966,7 @@ fn main() {
             for &(page, keys) in frames {
                 stage.press(keys);
                 // The workspace keeps the data of these pages only while open.
-                if matches!(page, "instances" | "history") {
+                if page != "now" {
                     let mut update = update();
                     if page == "history" {
                         update.access = Some(observation::Access {
@@ -955,6 +976,7 @@ fn main() {
                     }
                     stage.receive(update);
                 }
+                stage.press("");
                 stage.save(&out, &format!("{name}-{page}-{width}"));
             }
         }

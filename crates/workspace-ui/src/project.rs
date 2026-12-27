@@ -1,17 +1,25 @@
-//! The pages of instances, in one view: the list, an open instance with its
-//! shell, the form for a new one, and the actions. The frame passes on what
+//! The pages of projects, in one view: the instances of one, an open instance
+//! with its shell, the form for a new one, and the actions. The frame passes on what
 //! the product says and shows what this draws. This never reaches into the
 //! frame. It asks with [`Ask`].
 use super::*;
 use access::known;
 use gpui_kit::{AnyElement, EventEmitter, Keystroke, ScrollHandle};
-use observation::{InstanceKey, Instances, Opened, ShellUser};
+use observation::{
+    CREATION_PROJECT, InstanceKey, InstanceState, Instances, Opened, ShellUser, visible,
+};
+use parts::NoticeLine;
+use place::Place;
+use status::Meaning;
 use std::{rc::Rc, time::SystemTime};
+use titlebar::{Control, Group, TitleBar};
 
 /// What only the frame can do.
 pub(super) enum Ask {
-    /// The owner goes on to this page.
-    Go(Page),
+    /// The owner goes on to this place.
+    Go(Place),
+    /// An instance or the form opened, maybe from another page. Show it.
+    Inside,
     /// Nothing here can take the focus.
     Focus,
     /// Open a shell for this user in the open instance.
@@ -23,14 +31,38 @@ pub(super) enum Ask {
 pub(super) struct Facts<'a> {
     pub(super) status: &'a panel::Status,
     pub(super) detail: &'a str,
+    /// The detail is something to show at every project.
+    pub(super) restricted: bool,
     /// Tells how long ago an agent started.
     pub(super) clock: fn() -> SystemTime,
+}
+
+impl Facts<'_> {
+    /// An upgrade, or instances that nobody can reach now.
+    pub(super) fn news(&self) -> Option<AnyElement> {
+        self.restricted.then(|| restriction(self.detail))
+    }
+}
+
+/// The keys that go up one level.
+pub(super) fn is_back(key: &Keystroke) -> bool {
+    match key.key.as_str() {
+        "escape" => !key.modifiers.modified(),
+        "[" => key.modifiers.platform,
+        _ => false,
+    }
+}
+
+/// What the product says that it does now, although it can be ready.
+pub(super) fn restriction(detail: &str) -> AnyElement {
+    let title = "Not everything works right now";
+    NoticeLine::new("restriction", Meaning::Progress, title, detail.to_owned()).into_any_element()
 }
 
 pub(super) struct Projects {
     /// To the selected installation, as the frame observes it.
     pub(super) connection: Connection,
-    /// The page's own entry in the sidebar.
+    /// The entries of the projects in the sidebar.
     pub(super) entry: FocusHandle,
     /// Where the page is scrolled to. The frame shares it.
     pub(super) scroll: ScrollHandle,
@@ -111,15 +143,77 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, String, bool) {
-        let p = palette(cx);
         let (page, shown) = self.instances_panel(facts, window, cx);
-        let said = self.board.announce(shown.clone(), p);
-        let said = self.creation.announce(said, p);
+        let (said, news) = self.announce(&shown, palette(cx));
         let shell = self.instances.opened.as_ref();
         let shell = shell.is_some_and(|open| open.shell.shown());
         let inside = self.is_inside() && self.connection == Connection::Live;
-        let own = said != shown || shell || inside;
-        (page, said, own)
+        (page, said, news || shell || inside)
+    }
+
+    /// Each step of an action or a creation once, between what the page says,
+    /// and whether there is one now.
+    pub(super) fn announce(&mut self, page: &str, p: Palette) -> (String, bool) {
+        let said = self.board.announce(page.to_owned(), p);
+        let said = self.creation.announce(said, p);
+        let news = said != page;
+        (said, news)
+    }
+
+    /// What became of an action or a creation, for Now.
+    pub(super) fn lines(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let data = self.list();
+        let current = data.filter(|data| data.state == InstanceState::Current);
+        let rows = current.as_ref().map(|data| &data.rows);
+        let creation = self.creation_line(cx);
+        let action = self.action_line(actions::Among::All, rows, cx);
+        creation.into_iter().chain(action).collect()
+    }
+
+    /// What can have focus in these lines.
+    pub(super) fn line_handles(&self) -> Vec<FocusHandle> {
+        let mut handles = self.creation_line_handles();
+        handles.extend(self.action_handles(true));
+        handles
+    }
+
+    /// The way back from an instance or the form.
+    pub(super) fn back(&self) -> Option<&FocusHandle> {
+        match &self.instances.opened {
+            Some(open) => Some(open.back()),
+            None => self.creation.form_back(),
+        }
+    }
+
+    /// The bar above the project, or above what is open in it.
+    pub(super) fn title_bar(&mut self, cx: &mut Context<Self>) -> TitleBar {
+        let project = visible(self.instances.project());
+        let back = self.back().cloned().map(|focus| {
+            let name = format!("Back to {project}");
+            let back = Control::icon("back", icons::BACK, name, &focus);
+            Group::new([back.on_press(cx.listener(|this, _, window, cx| {
+                this.go_back(window, cx);
+            }))])
+        });
+        if let (Some(back), Some(title)) = (back, self.title()) {
+            return TitleBar::new(title).subtitle(project).back(back);
+        }
+        let mac = sidebar::this_mac();
+        let count = self.count();
+        let bar = match count {
+            None => TitleBar::new(project),
+            Some(1) => TitleBar::new(project).subtitle(format!("1 instance on {mac}")),
+            Some(n) => TitleBar::new(project).subtitle(format!("{n} instances on {mac}")),
+        };
+        // An empty page has the button itself, as its main one.
+        let current = self.connection == Connection::Live
+            && self
+                .list()
+                .is_some_and(|data| data.state == InstanceState::Current);
+        let empty = current && count == Some(0);
+        let create = (self.instances.project() == CREATION_PROJECT && !empty)
+            .then(|| self.create_control(cx));
+        bar.children(create.flatten().map(|create| Group::new([create])))
     }
 
     /// Of an open instance or the form.
@@ -180,11 +274,7 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let back = match key.key.as_str() {
-            "escape" => !key.modifiers.modified(),
-            "[" => key.modifiers.platform,
-            _ => false,
-        };
+        let back = is_back(key);
         if key.key == "escape"
             && let Some(open) = &mut self.instances.opened
             && open.clear_from_agents(window, cx)
@@ -214,13 +304,14 @@ impl Projects {
 
     /// What the page holds now that can go away.
     pub(super) fn focus_handles(&self, cx: &App) -> Vec<FocusHandle> {
-        if self.creation.has_form() {
-            return self.creation_handles();
+        if let Some(handles) = self.form_handles() {
+            return handles;
         }
         let mut handles = self.instances.focus_handles(cx);
-        handles.extend(self.action_handles());
-        if !self.has_open() {
-            handles.extend(self.creation_handles());
+        handles.extend(self.action_handles(false));
+        if !self.has_open() && self.instances.project() == CREATION_PROJECT {
+            handles.extend(self.create_handle());
+            handles.extend(self.creation_line_handles());
         }
         handles
     }

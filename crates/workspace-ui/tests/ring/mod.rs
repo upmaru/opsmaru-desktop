@@ -93,8 +93,10 @@ impl Frame {
                     return Err(format!("{name} edge is {seen:06x} at {x}, {y}"));
                 }
             }
-            // Clear of the two edges it meets.
-            let along = along.start + width as usize..along.end - width as usize;
+            // Clear of the two edges it meets. A round control has too little
+            // that is straight, and meets them in a curve.
+            let clear = along.start + width as usize..along.end - width as usize;
+            let along = if clear.is_empty() { along } else { clear };
             for depth in [outside, width] {
                 let mut beside = BTreeMap::<u32, usize>::new();
                 for [x, y] in along.clone().map(|i| point(i, depth)) {

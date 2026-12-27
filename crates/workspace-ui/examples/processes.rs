@@ -101,6 +101,7 @@ fn main() {
     let update = |visit: Option<&Visit>| Update {
         observation: observation.clone(),
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: Some(roster.snapshot()),
         opened: visit.map(Visit::snapshot),

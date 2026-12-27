@@ -202,18 +202,22 @@ fn a_failed_service_shows_no_healthy_color(cx: &mut TestAppContext) {
     for choice in [Choice::Light, Choice::Dark] {
         desktop.update_in(w, |d, w, cx| d.choose(choice, w, cx));
         assert_eq!(colors(w), 0);
-        // Macus reads the connection and the health apart, as before.
+        // Macus shows green in the same window, so the test can see it.
         view.update(w, |v, cx| {
-            let mut obs = Observation::new(Product::Macus, "Default");
-            let generation = obs.begin();
-            obs.apply(&generation, status(Health::Failed));
-            v.replace(obs, cx);
+            let mut roster = observation::Roster::default();
+            roster.complete(vec![crate::sidebar::tests::instance("default", "db")]);
+            v.offer_instances(|| {}, |_| {}, cx);
+            let update = observation::Update {
+                observation: crate::sidebar::tests::live(),
+                detail: String::new(),
+                restricted: false,
+                access: None,
+                instances: Some(roster.snapshot()),
+                opened: None,
+            };
+            v.receive(update, cx);
         });
-        assert!(colors(w) > 0, "the badge says Connected in green");
-        assert!(
-            labels(&nodes(w), "Group").contains(&"This device · Connected".into())
-                || cfg!(target_os = "macos")
-        );
+        assert!(colors(w) > 0, "an instance that runs is green");
         view.update(w, |v, cx| {
             v.replace(after(vec![status(Health::Failed)]), cx)
         });
@@ -388,7 +392,7 @@ fn a_time_of_loss_gains_its_date_in_silence(cx: &mut TestAppContext) {
 
 /// A place that a later change might add.
 const HISTORY: &[Place] = &[Place {
-    page: Page::Connection,
+    page: Page::History,
     supported: |snapshot| snapshot.access_history,
 }];
 
@@ -418,12 +422,12 @@ fn a_place_is_listed_only_while_the_service_supports_it(cx: &mut TestAppContext)
         v.now.places = HISTORY;
         cx.notify();
     });
-    assert_eq!(listed(w), ["Now", "Connection"]);
+    assert_eq!(listed(w), ["Now", "Access history"]);
     next(&view, w, offers(false), 1);
     assert_eq!(listed(w), ["Now"]);
     next(&view, w, offers(true), 2);
     next(&view, w, Event::Ended(Reason::NoResponse), 3);
-    assert_eq!(listed(w), ["Now", "Connection"], "kept while stale");
+    assert_eq!(listed(w), ["Now", "Access history"], "kept while stale");
     // A build without an adapter reads nothing.
     let bound = view.update(w, |v, cx| {
         cx.notify();
@@ -446,7 +450,7 @@ fn a_place_is_listed_only_while_the_service_supports_it(cx: &mut TestAppContext)
         });
         crate::tests::tree(w);
         w.simulate_keystrokes("down");
-        let place = view.read_with(w, |v, _| v.focus(Page::Connection).clone());
+        let place = view.read_with(w, |v, _| v.focus(Page::History).clone());
         assert!(w.update(|w, _| place.is_focused(w)));
         if !open {
             // It has focus although Now is open.
@@ -461,7 +465,7 @@ fn a_place_is_listed_only_while_the_service_supports_it(cx: &mut TestAppContext)
             assert_eq!(v.page, Page::Now);
             assert!(v.focus(Page::Now).is_focused(w));
         });
-        let why = "Connection is unavailable for this installation. Showing Now.";
+        let why = "History is unavailable for this installation. Showing Now.";
         assert!(crate::tests::tree(w).contains(why));
         let text = said(&view, w);
         assert_eq!(text.matches(why).count(), 1, "{text}");

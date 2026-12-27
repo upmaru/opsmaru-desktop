@@ -2,8 +2,10 @@
 //! app itself. The item beside the clock is in `menu`.
 use gpui_kit::{App, KeyBinding, Menu, MenuItem};
 use workspace_ui::{
+    find, map,
     ready::ConnectAgent,
-    settings::{OpenSettings, ShowHistory, ShowHome},
+    settings::{OpenSettings, ShowHistory, ShowHome, ShowMap},
+    titlebar::Find,
 };
 
 gpui_kit::actions!(macus, [Quit]);
@@ -13,23 +15,30 @@ gpui_kit::actions!(macus, [Quit]);
 /// so during setup only **Quit Macus** works.
 pub fn install(cx: &mut App, quit: impl Fn() + 'static) {
     cx.on_action(move |_: &Quit, _| quit());
-    // Command-2 and Command-K are for pages that are not there yet.
     cx.bind_keys([
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-1", ShowHome, None),
         KeyBinding::new("cmd-3", ShowHistory, None),
     ]);
+    let mut view = vec![MenuItem::action("Now", ShowHome)];
+    // A page that is not there yet is not mentioned.
+    if map::READY {
+        cx.bind_keys([KeyBinding::new("cmd-2", ShowMap, None)]);
+        view.push(MenuItem::action("Map", ShowMap));
+    }
+    view.push(MenuItem::action("History", ShowHistory));
+    if find::READY {
+        cx.bind_keys([KeyBinding::new("cmd-k", Find, None)]);
+        view.push(MenuItem::action("Find", Find));
+    }
     cx.set_menus([
         Menu::new("Macus").items([
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::separator(),
             MenuItem::action("Quit Macus", Quit),
         ]),
-        Menu::new("View").items([
-            MenuItem::action("Overview", ShowHome),
-            MenuItem::action("Access history", ShowHistory),
-        ]),
+        Menu::new("View").items(view),
         Menu::new("Help").items([MenuItem::action("Connect an Agent…", ConnectAgent)]),
     ]);
 }
@@ -59,7 +68,7 @@ mod tests {
             .collect();
         let expected: [(&str, &[&str]); 3] = [
             ("Macus", &["Settings…", "-", "Quit Macus"]),
-            ("View", &["Overview", "Access history"]),
+            ("View", &["Now", "History"]),
             ("Help", &["Connect an Agent…"]),
         ];
         let expected = expected.map(|(menu, items)| {

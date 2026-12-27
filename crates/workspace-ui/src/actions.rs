@@ -414,6 +414,14 @@ fn result(run: &Run, with_project: bool, status: Option<&str>, p: Palette) -> Li
     }
 }
 
+/// Whose actions a page shows.
+#[derive(Clone, Copy)]
+pub(super) enum Among<'a> {
+    All,
+    Project(&'a str),
+    Instance(&'a InstanceKey),
+}
+
 impl Board {
     pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
@@ -473,11 +481,13 @@ impl Board {
         }
     }
 
-    /// The list shows every action, an instance only its own. The same name
-    /// in another installation is another instance.
-    fn run_on(&self, opened: Option<&InstanceKey>) -> Option<&Run> {
-        self.run()
-            .filter(|run| opened.is_none_or(|key| run.key == *key && !run.elsewhere))
+    fn run_on(&self, among: Among) -> Option<&Run> {
+        self.run().filter(|run| match among {
+            Among::All => true,
+            // The same name in another installation is another one.
+            Among::Project(name) => run.key.0 == name && !run.elsewhere,
+            Among::Instance(key) => run.key == *key && !run.elsewhere,
+        })
     }
 
     /// Each step of an action once, between what the page says.
@@ -510,8 +520,9 @@ impl Projects {
         Some(self.board.choices(instance, list, making))
     }
 
-    /// What can have focus here, in the order of the page.
-    pub(super) fn action_handles(&self) -> Vec<FocusHandle> {
+    /// What can have focus here, in the order of the page. Now shows every
+    /// action.
+    pub(super) fn action_handles(&self, everywhere: bool) -> Vec<FocusHandle> {
         let board = &self.board;
         if board.control.is_none() {
             return Vec::new();
@@ -521,7 +532,12 @@ impl Projects {
             handles.extend(board.actions[..actions.len()].iter().cloned());
         }
         let opened = self.instances.opened.as_ref().map(|open| open.key());
-        if let Some(run) = board.run_on(opened) {
+        let among = match opened {
+            Some(key) => Among::Instance(key),
+            None if everywhere => Among::All,
+            None => Among::Project(self.instances.project()),
+        };
+        if let Some(run) = board.run_on(among) {
             if opened.is_some() && run.outcome == Some(Outcome::OutOfTime { force: true }) {
                 handles.push(board.force.clone());
             }
@@ -568,7 +584,7 @@ impl Projects {
         let live = self.connection == Connection::Live;
         let list = list.filter(|list| live && list.state == InstanceState::Current);
         let rows = list.map(|list| &list.rows);
-        let line = key.and_then(|key| self.action_line(Some(&key), rows, cx));
+        let line = key.and_then(|key| self.action_line(Among::Instance(&key), rows, cx));
         (buttons, line)
     }
 
@@ -816,17 +832,18 @@ impl Projects {
     /// of a current list.
     pub(super) fn action_line(
         &self,
-        opened: Option<&InstanceKey>,
+        among: Among,
         rows: Option<&InstanceRows>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = palette(cx);
-        let run = self.board.run_on(opened)?;
+        let run = self.board.run_on(among)?;
+        let opened = matches!(among, Among::Instance(_));
         let row = rows.and_then(|rows| rows.iter().find(|row| row.key() == run.key));
         let status = row.map(|row| row.status.as_str());
-        let line = line(run, opened.is_none(), status, p);
+        let line = line(run, !opened, status, p);
         let force = match run.outcome {
-            Some(Outcome::OutOfTime { force: true }) if opened.is_some() => run.action.forced(),
+            Some(Outcome::OutOfTime { force: true }) if opened => run.action.forced(),
             _ => None,
         };
         let key = run.key.clone();

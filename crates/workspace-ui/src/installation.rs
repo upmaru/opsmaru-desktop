@@ -2,13 +2,7 @@
 //! The product supplies both facts and the inspection request. This crate
 //! never probes the host, starts a helper or offers a runtime action.
 use super::*;
-use gpui_kit::{
-    Task,
-    component::{
-        Icon, IconName, Sizable, alert::Alert, button::Button, description_list::DescriptionList,
-        live_region::LiveRegion,
-    },
-};
+use gpui_kit::Task;
 use std::{future::Future, pin::Pin, rc::Rc};
 
 /// Where the running copy is. Only the two Applications folders are stable.
@@ -177,7 +171,6 @@ pub(crate) struct Check {
 
 /// What a page says about the running copy.
 pub(super) struct Facts {
-    pub(super) stable: bool,
     pub(super) place: &'static str,
     pub(super) guidance: &'static str,
     pub(super) state: &'static str,
@@ -226,7 +219,6 @@ impl Check {
         };
         let executable = registration.as_ref().and_then(Registration::executable);
         Some(Facts {
-            stable: location.stable(),
             place,
             guidance,
             state,
@@ -319,113 +311,6 @@ impl Workspace {
         }
         check.result = Some(registration);
         cx.notify();
-    }
-
-    pub(super) fn location_warning(&self) -> Option<impl IntoElement + use<>> {
-        let message = self.check.location?.warning()?;
-        Some(
-            div()
-                .id("location-warning")
-                .debug_selector(|| "location-warning".into())
-                .role(Role::Group)
-                .aria_label(message)
-                .flex_shrink_0()
-                .child(Alert::warning("location-alert", message).small()),
-        )
-    }
-
-    pub(super) fn installation_section(
-        &self,
-        p: Palette,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let shown = self.check.facts()?;
-        let label = shown.button();
-        let installation::Facts {
-            stable,
-            place,
-            guidance,
-            state,
-            explanation,
-            executable,
-            offered,
-            pending,
-        } = shown;
-        let mut facts = DescriptionList::horizontal()
-            .columns(1)
-            .bordered(false)
-            .label_width(px(150.))
-            .item("Location", panel::fact("Location", place), 1)
-            .item("Registration", panel::fact("Registration", state), 1);
-        if let Some(path) = executable {
-            facts = facts.item(
-                "Registered executable",
-                panel::fact("Registered executable", &path),
-                1,
-            );
-        }
-        let (tone, icon) = if stable {
-            (p.current.text, IconName::CircleCheck)
-        } else {
-            (p.stale.text, IconName::TriangleAlert)
-        };
-        let button = offered.then(|| {
-            div().debug_selector(|| "check-installation".into()).child(
-                Button::new("check-installation")
-                    .label(label)
-                    .small()
-                    .outline()
-                    .loading(pending)
-                    .track_focus(&self.check_focus)
-                    .on_click(cx.listener(|this, _, _, cx| this.request_check(cx))),
-            )
-        });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_shrink_0()
-                .gap(px(theme::GAP))
-                .child(panel::section("App installation"))
-                .child(
-                    panel::group("app-installation", p).child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_start()
-                            .gap_2()
-                            .child(
-                                LiveRegion::new("installation-status", self.check_voice.said())
-                                    .absolute()
-                                    .size_0()
-                                    .overflow_hidden(),
-                            )
-                            // A long path wraps in the card's width.
-                            .child(div().w_full().child(facts))
-                            .child(
-                                div()
-                                    .id("location-guidance")
-                                    .role(Role::Group)
-                                    .aria_label(guidance)
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_color(rgb(p.secondary))
-                                    .child(Icon::new(icon).small().text_color(rgb(tone)))
-                                    .child(guidance),
-                            )
-                            .child(
-                                div()
-                                    .id("registration-guidance")
-                                    .role(Role::Group)
-                                    .aria_label(explanation)
-                                    .text_color(rgb(p.secondary))
-                                    .child(explanation),
-                            )
-                            .children(button),
-                    ),
-                ),
-        )
     }
 }
 

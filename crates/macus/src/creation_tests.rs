@@ -1819,7 +1819,7 @@ async fn a_form_that_was_left_sends_nothing() {
         let ticket = app.ready().await;
         app.client.create(ticket, debian());
         app.client.close_form();
-        app.client.window(true, Page::Overview);
+        app.client.window(true, Page::Now);
         assert_eq!(app.ended().await, CreationOutcome::Done);
         app.sent(1).await;
     })

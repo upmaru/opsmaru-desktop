@@ -209,12 +209,12 @@ impl Review {
             actions::offer(&own, &mut view, cx);
             creation::offer(&form, &mut view, cx);
             shell::offer(&shell::Stage::default(), &mut view, cx);
+            view.offer_agents(agents::host(agents::Scene::Both), window, cx);
             view
         });
         cx.observe(&workspace, move |this, _, cx| {
-            use observation::Page::{History, Instances};
             let opened = requested.take();
-            if opened == Some(History) {
+            if opened == Some(observation::Page::History) {
                 this.history.get_or_insert_with(|| sample::history(ROWS));
             }
             let connect = connecting.take();
@@ -230,7 +230,7 @@ impl Review {
                 this.scene = 0;
                 cx.notify();
             }
-            if connect || chose || matches!(opened, Some(History | Instances)) {
+            if connect || chose || opened.is_some() {
                 this.publish(cx);
             }
         })
@@ -242,7 +242,7 @@ impl Review {
             cx.notify();
         })
         .detach();
-        Self {
+        let review = Self {
             workspace,
             actions,
             creation,
@@ -264,7 +264,10 @@ impl Review {
             errors: false,
             pinned: false,
             parts: cx.new(|cx| parts::Parts::new(window, cx)),
-        }
+        };
+        // The list is there from the start, as after a moment in the app.
+        review.publish(cx);
+        review
     }
 
     fn publish(&self, cx: &mut Context<Self>) {
@@ -653,6 +656,7 @@ fn main() {
         "com.upmaru.opsmaru.design-review",
         TITLE,
         workspace_ui::WindowLayout::Toolbar,
+        workspace_ui::WINDOW,
         |w, cx| {
             terminal::init(cx);
             cx.new(|cx| Review::new(w, cx))
@@ -696,7 +700,7 @@ mod interactions {
         });
         window.simulate_accessibility_activation();
         let status = labels(window);
-        assert!(status.contains("Healthy") && status.contains("Cedar Lab 07"));
+        assert!(status.contains("Healthy") && status.contains("Macus is ready"));
         window
     }
 
@@ -814,7 +818,7 @@ mod interactions {
         use super::{SCENARIOS, sample::source};
         use observation::AccessSource::*;
         let window = open_review(cx);
-        assert!(click(window, "Access history").contains("Filter requests"));
+        assert!(click(window, "go-history").contains("Filter requests"));
         focus_first_control(window);
         let button = window.update(|w, cx| w.focused(cx)).unwrap();
         for step in 1..=SCENARIOS.len() {
@@ -853,19 +857,18 @@ mod interactions {
     #[gpui_kit::test]
     fn workspace_keeps_its_header_below_the_review_toolbar(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        for page in ["Overview", "Instances", "Connection", "Access history"] {
+        for page in ["go-now", "project-default", "go-history"] {
             let tree = click(window, page);
             // Only headings have a level.
             assert_eq!(tree.matches(r#""level": 1"#).count(), 1, "{page}: {tree}");
-            assert!(tree.contains(&format!("Local workspace, {page}, Cedar Lab 07")));
             let mut bounds = |id| window.debug_bounds(id).expect(id);
             let (selector, banner) = (bounds("appearance-buttons"), bounds("sample-banner"));
-            let (header, sidebar) = (bounds("context"), bounds("workspace-sidebar"));
+            let (header, sidebar) = (bounds("title-bar"), bounds("workspace-sidebar"));
             assert!(selector.bottom() <= banner.top() && banner.bottom() <= header.top());
             assert_eq!(header.top(), sidebar.top());
             // The toolbar above holds the window buttons, so none lie here.
-            let brand = bounds("sidebar-brand").top() - sidebar.top();
-            assert!(brand < gpui_kit::px(20.), "{brand}");
+            let first = bounds("go-now").top() - sidebar.top();
+            assert!(first < gpui_kit::px(20.), "{first}");
         }
     }
 
@@ -888,76 +891,60 @@ mod interactions {
         }
     }
 
+    /// Now in every scenario: its heading, the state beside This Mac, the title
+    /// above the list, and whether it offers to connect and has rows.
     #[gpui_kit::test]
-    fn paired_scenarios_on_both_pages(cx: &mut TestAppContext) {
+    fn every_scenario_on_now(cx: &mut TestAppContext) {
         use super::{SCENARIOS, sample::Scenario::*};
         let window = open_review(cx);
         window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
-        labels(window);
-        for page in ["Overview", "Connection"] {
-            let mut tree = click(window, page);
-            for (name, scenario) in SCENARIOS {
-                // These repeat Healthy here, so one look is enough. The test
-                // of the Instances page covers what they add.
-                if scenario.list_only() {
-                    let status = "Connected. Service health: Ready. Freshness: Current.";
-                    assert!(tree.contains(name) && tree.contains(status), "{name}");
-                    assert!(tree.contains("Target: Cedar Lab 07"), "{name}");
-                    tree = click(window, "Next scenario");
-                    continue;
-                }
-                let status = match scenario {
-                    Starting => "Connected. Service health: Starting. Freshness: Current.",
-                    Interrupted => "Connection lost. Last known health: Ready. Freshness: Stale.",
-                    Denied => "Access denied.",
-                    Missing => "Setup required.",
-                    Offline => "Offline.",
-                    Unavailable => "Adapter unavailable.",
-                    Incompatible => "Incompatible version.",
-                    Outdated => "Update required.",
-                    _ => "Connected. Service health: Ready. Freshness: Current.",
-                };
-                for mode in [ThemeMode::Dark, ThemeMode::Light] {
-                    let tree = appearance(window, mode);
-                    assert!(
-                        tree.contains(name) && tree.contains(status),
-                        "{name} {mode:?}"
-                    );
-                    let verified = matches!(
-                        scenario,
-                        Starting | Healthy | Recovered | Interrupted | Upgrading
-                    );
-                    assert_eq!(
-                        tree.contains("Target: Cedar Lab 07"),
-                        verified && scenario != Interrupted
-                    );
-                    assert_eq!(
-                        tree.contains("Target: Last known · Cedar Lab 07"),
-                        scenario == Interrupted
-                    );
-                    assert_eq!(tree.contains("Target: Unverified"), !verified);
-                    assert_eq!(
-                        tree.contains("Service health: Unknown. Freshness: Unavailable."),
-                        !verified
-                    );
-                    assert_eq!(
-                        tree.contains(
-                            "Upgrade · verifying · Instance access closed · Resources unavailable"
-                        ),
-                        scenario == Upgrading
-                    );
-                    assert_eq!(
-                        window.debug_bounds("Freshness").is_some(),
-                        page == "Connection"
-                    );
-                    let banner = window.debug_bounds("sample-banner").unwrap();
-                    assert!(
-                        banner.size.width > gpui_kit::px(0.)
-                            && banner.bottom() <= window.debug_bounds("summary").unwrap().top()
-                    );
-                }
-                tree = click(window, "Next scenario");
+        let mut tree = labels(window);
+        for (name, scenario) in SCENARIOS {
+            let (heading, word) = match scenario {
+                Starting => ("Macus is starting", "Starting"),
+                Interrupted | Offline => ("Macus isn't answering", "Not answering"),
+                Missing => ("Macus isn't set up here", "Not set up"),
+                Unavailable => ("This build can't look for Macus", "Not available"),
+                Incompatible => ("This app can't read this version of Macus", "Wrong version"),
+                Outdated => ("Macus needs an update", "Update needed"),
+                Denied => ("Macus refused access", "No access"),
+                Empty => ("Nothing here yet", "Ready"),
+                _ => ("Macus is ready", "Ready"),
+            };
+            // The title of the list or of what stands in its place, and whether
+            // the page offers to connect and has rows.
+            let (title, button, rows) = match scenario {
+                Healthy | Recovered | Many => (Some("Instances"), false, true),
+                // The time follows, in the zone of the computer.
+                Interrupted => (Some("Last known at "), false, true),
+                Upgrading | Closed => (Some("Last known"), false, true),
+                Unenrolled => (Some("Not connected to workloads"), true, false),
+                Enrolling => (Some("Connecting to workloads"), true, false),
+                DockerOnly => (Some("Could not connect to workloads"), true, false),
+                Untrusted => (Some("Access to workloads was removed"), true, false),
+                _ => (None, false, false),
+            };
+            let device = match cfg!(target_os = "macos") {
+                true => "This Mac",
+                false => "This device",
+            };
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                let tree = appearance(window, mode);
+                let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
+                let state = format!("{device}, {word}");
+                assert!(
+                    label(name) && label(heading) && label(&state),
+                    "{name}: {tree}"
+                );
+                let shown = title.is_none_or(|t| tree.contains(&format!(r#""label": "{t}"#)));
+                assert!(shown, "{name}: {tree}");
+                assert_eq!(label("Connect to workloads"), button, "{name}");
+                assert_eq!(tree.contains("sample-web, default, "), rows, "{name}");
+                let banner = window.debug_bounds("sample-banner").unwrap();
+                let now = window.debug_bounds("situation").unwrap();
+                assert!(banner.bottom() <= now.top(), "{name}");
             }
+            tree = click(window, "Next scenario");
         }
         assert!(click(window, "Graph").contains("Accepts the local read request"));
         assert!(click(window, "Runtime").contains("Reports service health"));
@@ -966,56 +953,9 @@ mod interactions {
     }
 
     #[gpui_kit::test]
-    fn every_scenario_on_the_instances_page(cx: &mut TestAppContext) {
-        use super::{SCENARIOS, sample::Scenario::*};
-        let window = open_review(cx);
-        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
-        labels(window);
-        let mut tree = click(window, "Instances");
-        for (name, scenario) in SCENARIOS {
-            // The title, and whether the page offers to connect and has rows.
-            let (title, button, rows) = match scenario {
-                Healthy | Recovered => ("Live list", false, true),
-                Interrupted | Upgrading | Closed => ("Last known list", false, true),
-                Starting => ("No current list", false, false),
-                Unenrolled => ("Not connected to workloads", true, false),
-                Enrolling => ("Connecting to workloads", true, false),
-                DockerOnly => ("Could not connect to workloads", true, false),
-                Untrusted => ("Access to workloads was removed", true, false),
-                Pending => ("Waiting for the first list", false, false),
-                Empty => ("No instances", false, false),
-                // The gateway itself does not answer.
-                Missing => ("Setup required", false, false),
-                Offline => ("Offline", false, false),
-                Unavailable => ("Adapter unavailable", false, false),
-                Incompatible => ("Incompatible version", false, false),
-                Outdated => ("Update required", false, false),
-                Denied => ("Access denied", false, false),
-            };
-            let check = |window: &mut VisualTestContext, tree: &str, at: &str| {
-                let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
-                assert!(label(name) && label(title), "{name} {at}: {tree}");
-                assert_eq!(label("Connect to workloads"), button, "{name} {at}");
-                assert_eq!(tree.contains("sample-engine"), rows, "{name} {at}");
-                let mut drawn = |id| window.debug_bounds(id).is_some();
-                assert!(drawn("instances-title"), "{name} {at}");
-                assert_eq!(drawn("connect-workloads"), button, "{name} {at}");
-            };
-            check(window, &tree, "on opening");
-            if scenario.list_only() {
-                for mode in [ThemeMode::Dark, ThemeMode::Light] {
-                    let tree = appearance(window, mode);
-                    check(window, &tree, &format!("{mode:?}"));
-                }
-            }
-            tree = click(window, "Next scenario");
-        }
-    }
-
-    #[gpui_kit::test]
     fn connect_moves_to_the_connecting_scenario(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        let mut tree = click(window, "Instances");
+        let mut tree = labels(window);
         for name in ["Unenrolled", "DockerOnly", "Untrusted"] {
             for _ in super::SCENARIOS {
                 if tree.contains(name) {
@@ -1036,7 +976,7 @@ mod interactions {
     fn every_scene_of_an_open_instance(cx: &mut TestAppContext) {
         use super::{SCENES, sample::Scene::*};
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         click(window, "instance-cell-3-0");
         let mut tree = click(window, "open-instance");
         for (name, scene) in SCENES {
@@ -1066,7 +1006,10 @@ mod interactions {
             }
             // The table has this name in both states.
             let table = agents.is_some_and(|agents| agents != "No known agents");
-            assert_eq!(label("Agents"), table, "{name}");
+            // So have the group in the sidebar and one scene.
+            let others = 1 + usize::from(name == "Agents");
+            let agents = tree.matches(r#""label": "Agents""#).count();
+            assert_eq!(agents > others, table, "{name}");
             if matches!(scene, Agents | LastAgents) {
                 // The age does not depend on the day of the review.
                 assert!(label("6 agents") && label("1 d 0 h"), "{name}: {tree}");
@@ -1082,14 +1025,14 @@ mod interactions {
         }
         // The scenes repeat, and the list keeps its own scenario.
         assert!(tree.contains("Live processes"));
-        let list = click(window, "back-to-instances");
+        let list = click(window, "back");
         assert!(list.contains("Healthy") && list.contains("Live list"));
     }
 
     #[gpui_kit::test]
     fn statuses_without_an_action_follow_the_scenes(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         click(window, "instance-cell-3-0");
         let mut tree = click(window, "open-instance");
         for _ in super::SCENES {
@@ -1112,7 +1055,7 @@ mod interactions {
     #[gpui_kit::test]
     fn a_stopped_sample_shows_no_processes(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         click(window, "instance-cell-3-0");
         assert!(click(window, "open-instance").contains("Live processes"));
         window.update(|_, cx| cx.set_reduce_motion(true));
@@ -1133,7 +1076,7 @@ mod interactions {
     #[gpui_kit::test]
     fn every_result_can_be_reached(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         click(window, "instance-cell-3-0");
         click(window, "open-instance");
         // Kit fades dialogs, and the clock of a test stands still.
@@ -1162,7 +1105,7 @@ mod interactions {
     fn a_creation_can_be_rehearsed(cx: &mut TestAppContext) {
         use super::creation::{FORMS, RESULTS, STAGES};
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         let mut tree = click(window, "create-instance");
         // What the form can show, and back to the first.
         let shows = [
@@ -1222,7 +1165,7 @@ mod interactions {
             let window = open_review(cx);
             window.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
             labels(window);
-            let history = click(window, "Access history");
+            let history = click(window, "go-history");
             assert!(history.contains("Live history · 50000 requests"));
             for label in [
                 "2026-11-23T10:00:00.000Z",
@@ -1246,7 +1189,7 @@ mod interactions {
         let window = open_review(cx);
         window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
         labels(window);
-        assert!(click(window, "Access history").contains("Live history · 50000 requests"));
+        assert!(click(window, "go-history").contains("Live history · 50000 requests"));
         window.simulate_keystrokes("p o s t");
         assert!(labels(window).contains("5000 requests"));
         window.simulate_keystrokes("down");
@@ -1274,7 +1217,7 @@ mod interactions {
         assert!(blocked.contains("Cannot verify local history"));
         assert!(!blocked.contains("post") && !blocked.contains("/sample-instances/"));
         window.simulate_keystrokes("escape");
-        assert!(labels(window).contains("Setup required"));
+        assert!(labels(window).contains("Not set up"));
     }
 
     /// Tab through the review's own buttons and measure each rendered focus
@@ -1324,9 +1267,9 @@ mod interactions {
                 (Page::Logs, false, 10 + 1),
                 (Page::Gallery, false, 10 + 1),
                 (Page::Gallery, true, 10 + 1),
-                // Next scenario, Back to Instances, two actions, the user and
-                // Open shell.
-                (Page::Terminal, false, 10 + 6),
+                // Next scenario, two actions, the user and Open shell. The way
+                // back has the ring of the app.
+                (Page::Terminal, false, 10 + 5),
                 (Page::Artwork, false, 10 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
@@ -1368,8 +1311,7 @@ mod interactions {
                     }
                     found.insert(format!("{:?}", area.origin));
                 }
-                let inspect = if page == Page::Status { 2 } else { 0 };
-                assert_eq!(found.len(), buttons + inspect, "{choice:?}: {found:?}");
+                assert_eq!(found.len(), buttons, "{choice:?}: {found:?}");
             }
         }
     }
@@ -1431,7 +1373,7 @@ mod interactions {
     #[gpui_kit::test]
     fn an_open_instance_has_the_terminal(cx: &mut TestAppContext) {
         let window = open_review(cx);
-        click(window, "Instances");
+        click(window, "project-default");
         click(window, "instance-cell-3-0");
         click(window, "open-instance");
         click(window, "tab-Terminal");
@@ -1439,7 +1381,7 @@ mod interactions {
         assert!(tree.contains("Terminal, sample-web, shell open as root"));
         window.simulate_input("x");
         labels(window);
-        let tree = click(window, "back-to-instances");
+        let tree = click(window, "back");
         assert!(tree.contains("End the shell in sample-web?"));
         click(window, "shell-end");
         assert!(labels(window).contains("Live list"));
@@ -1549,9 +1491,7 @@ mod interactions {
                         assert!(tree.contains(&label), "{at}: {text}: {tree}");
                     }
                     // The first run has the window to itself.
-                    for other in ["Overview", "Access history", "Cedar Lab"] {
-                        assert!(!tree.contains(other), "{at}: {other}");
-                    }
+                    assert!(window.debug_bounds("workspace-sidebar").is_none(), "{at}");
                     if mode == ThemeMode::Light {
                         let said = tree.lines().filter(|line| line.contains(r#""label""#));
                         let said: String = said.filter(|line| !line.contains(name)).collect();
@@ -1639,9 +1579,10 @@ mod interactions {
                         let label = format!(r#""label": "{text}""#);
                         assert!(tree.contains(&label), "{at}: {text}: {tree}");
                     }
-                    for other in ["Overview", "Access history", "Cedar Lab"] {
-                        assert!(!tree.contains(other), "{at}: {other}");
-                    }
+                    // Outside the first run the page stands beside the sidebar.
+                    let sidebar = window.debug_bounds("workspace-sidebar").is_some();
+                    let first = page == "connect" || name == "ReadyFirst";
+                    assert_eq!(sidebar, !first, "{at}");
                     if mode == ThemeMode::Light {
                         let said = tree.lines().filter(|line| line.contains(r#""label""#));
                         let said: String = said.filter(|line| !line.contains(name)).collect();
@@ -1718,7 +1659,7 @@ mod interactions {
                     // The 23rd or the 24th, by the time zone of the computer.
                     let day = tree.contains(" November 2026 at ");
                     assert_eq!(day, scenario == LostEarlier, "{at}");
-                    for macus in ["Overview", "Instances", "Access history", "Cedar Lab"] {
+                    for macus in ["Instances", "History", "Cedar Lab"] {
                         assert!(!tree.contains(macus), "{at}: {macus}");
                     }
                 }
@@ -1748,7 +1689,7 @@ mod interactions {
         assert!(runtime.contains("Reports service health"));
         assert!(!runtime.contains("Accepts the local read request"));
         assert!(click(window, "Workspace").contains("Shows the last authorized snapshot"));
-        assert!(click(window, "Status").contains("Cedar Lab 07"));
+        assert!(click(window, "Status").contains("Macus is ready"));
     }
 
     #[gpui_kit::test]

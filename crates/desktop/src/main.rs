@@ -9,6 +9,7 @@ fn main() {
         "com.upmaru.omacus.app",
         "Omacus",
         workspace_ui::WindowLayout::Sidebar,
+        workspace_ui::WINDOW,
         |window, cx| {
             // Before the window's first frame, so that it has the right colors.
             if let Some((theme, changes)) = omarchy::start() {
@@ -70,6 +71,7 @@ fn main() {
         "com.upmaru.macus.app",
         "Macus",
         workspace_ui::WindowLayout::Sidebar,
+        workspace_ui::MACUS_WINDOW,
         |window, cx| {
             terminal::init(cx);
             let (client, updates) = macus_observer::start(enrollment::tokens());
@@ -166,6 +168,8 @@ fn main() {
                 if let Some(agents) = agents {
                     view.offer_agents(agents, window, cx);
                 }
+                let again = client.clone();
+                view.offer_try_again(move || again.try_again(), cx);
                 let settings = client.clone();
                 view.offer_settings(move |visible| settings.settings(visible), cx);
                 view.bind(window, cx, move |visible, page| {

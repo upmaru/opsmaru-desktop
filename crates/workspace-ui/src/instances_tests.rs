@@ -31,6 +31,7 @@ fn update(observation: Observation, instances: Instances) -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: Some(instances),
         opened: None,
@@ -101,8 +102,9 @@ fn table_focused(view: &Entity<Workspace>, w: Cx) -> bool {
     })
 }
 
+/// What the page of a project says about its list. Now says the rest.
 #[gpui_kit::test]
-fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppContext) {
+fn every_state_of_the_list_has_its_words(cx: &mut TestAppContext) {
     use InstanceState::*;
     let (view, calls, w) = open(cx);
     let mut roster = Roster::default();
@@ -111,58 +113,15 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
     roster.outdated(Outdated::Closed);
     let known = roster.snapshot();
     let mut states = vec![
-        (
-            only(NotConnected),
-            "Not connected to workloads",
-            "full access to Incus",
-            true,
-        ),
-        (
-            only(Connecting),
-            "Connecting to workloads",
-            "Asking Macus",
-            false,
-        ),
-        (
-            only(Removed),
-            "Access to workloads was removed",
-            "no longer trusts",
-            true,
-        ),
-        (
-            only(Waiting),
-            "Waiting for the first list",
-            "not sent",
-            false,
-        ),
+        (only(Waiting), "Waiting for the first list", "not sent"),
         (
             only(Current),
             "No instances",
-            "There are no instances yet.",
-            false,
+            "There are no instances in this project.",
         ),
-        (
-            current,
-            "Live list",
-            "Open an instance to start, stop or restart it",
-            false,
-        ),
-        (known, "Last known list", "Incus is closed", false),
+        (current, "Instances", "Name"),
+        (known, "Last known list", "Incus is closed"),
     ];
-    for (why, words) in [
-        (ConnectFailure::NotPackaged, "packaged Macus app"),
-        (ConnectFailure::HelperOutdated, "Update Macus"),
-        (ConnectFailure::Identity, "was not changed"),
-        (ConnectFailure::DockerOnly, "for Docker only"),
-        (ConnectFailure::Refused, "did not accept"),
-    ] {
-        states.push((
-            only(Failed(why)),
-            "Could not connect to workloads",
-            words,
-            true,
-        ));
-    }
     for (why, words) in [
         (Outdated::Closed, "Incus is closed"),
         (Outdated::Unavailable, "cannot read the instances"),
@@ -170,45 +129,25 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
         (Outdated::Incompatible, "Check the installed versions"),
         (Outdated::TooLarge, "larger than this app can read"),
     ] {
-        states.push((only(NotCurrent(why)), "No current list", words, false));
+        states.push((only(NotCurrent(why)), "No current list", words));
     }
-    for (width, height) in [(960., 640.), (800., 540.)] {
+    for (width, height) in [(1280., 820.), (800., 540.)] {
         w.simulate_resize(size(px(width), px(height)));
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             w.update(|_, cx| theme::apply(cx, mode, None));
-            for (data, title, words, connect) in &states {
+            for (data, title, words) in &states {
                 let at = format!("{title} {words} {width} {mode:?}");
                 let tree = show(&view, w, data.clone());
                 assert!(
                     labels(&tree, "Heading").contains(&title.to_string()),
                     "{at}"
                 );
-                // On the page itself, not only in the announcement.
-                assert!(
-                    labels(&tree, "Group").iter().any(|l| l.contains(words)),
-                    "{at}"
-                );
-                assert!(announced(&tree).starts_with(title), "{at}");
+                assert!(tree.contains(words), "{at}");
                 // Nothing here starts, stops, creates or deletes.
                 let mut buttons = labels(&tree, "Button");
-                buttons.retain(|b| {
-                    !["Overview", "Instances", "Connection", "Access history"].contains(&b.as_str())
-                });
-                let busy = data.state == Connecting;
-                let expected: &[&str] = if *connect || busy {
-                    &["Connect to workloads"]
-                } else {
-                    &[]
-                };
-                assert_eq!(buttons, expected, "{at}");
-                assert_eq!(
-                    tree.contains("incus config trust remove"),
-                    matches!(
-                        data.state,
-                        NotConnected | Failed(ConnectFailure::DockerOnly)
-                    ),
-                    "{at}"
-                );
+                buttons.retain(|b| !["Now", "History", "default"].contains(&b.as_str()));
+                buttons.retain(|b| !b.starts_with("This Mac"));
+                assert_eq!(buttons, [""; 0], "{at}");
                 #[cfg(debug_assertions)]
                 {
                     let mut inside = |id| {
@@ -219,16 +158,13 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
                         );
                         Some(area)
                     };
-                    let title = inside("instances-title").unwrap();
-                    let icon = inside("instances-icon").unwrap();
-                    assert!(icon.right() <= title.right() && icon.top() >= title.top());
-                    assert!(
-                        inside("instances-reason").is_some() || data.state == Current,
-                        "{at}"
-                    );
-                    for id in ["instances-reason", "connect-workloads", "instances"] {
+                    let bar = inside("title-bar").unwrap();
+                    // A current list has the title of its section.
+                    let mut above = bar.bottom();
+                    for id in ["instances-title", "instances-reason", "instances"] {
                         if let Some(area) = inside(id) {
-                            assert!(title.bottom() <= area.top(), "{at} {id}");
+                            assert!(above <= area.top(), "{at} {id}");
+                            above = area.bottom();
                         }
                     }
                 }
@@ -236,6 +172,36 @@ fn every_state_has_its_words_and_only_some_offer_to_connect(cx: &mut TestAppCont
         }
     }
     assert_eq!(calls.get(), 0);
+}
+
+/// Without access to workloads there is no project to show.
+#[gpui_kit::test]
+fn a_project_gives_way_to_now_when_the_access_ends(cx: &mut TestAppContext) {
+    let (view, _, w) = open(cx);
+    let mut roster = Roster::default();
+    roster.complete(vec![instance("default", "web", "Running")]);
+    let rows = roster.snapshot();
+    let page = |w: Cx| w.update(|_, cx| view.read(cx).page);
+    for state in [
+        InstanceState::NotConnected,
+        InstanceState::Connecting,
+        InstanceState::Removed,
+        InstanceState::Failed(ConnectFailure::Refused),
+    ] {
+        show(&view, w, rows.clone());
+        view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
+        tree(w);
+        assert_eq!(page(w), Page::Instances);
+        w.update(|w, cx| {
+            let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);
+            w.focus(&handles[0], cx);
+        });
+        show(&view, w, only(state));
+        assert_eq!(page(w), Page::Now);
+        w.update(|w, cx| assert!(view.read(cx).focus(Page::Now).is_focused(w)));
+        view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
+        assert_eq!(page(w), Page::Now, "{state:?}");
+    }
 }
 
 #[gpui_kit::test]
@@ -328,49 +294,6 @@ fn escape_clears_the_selection_and_stays_on_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn only_a_click_asks_to_connect_and_only_once(cx: &mut TestAppContext) {
-    let (view, calls, w) = open(cx);
-    show(&view, w, only(InstanceState::NotConnected));
-    w.update(|w, cx| {
-        w.focus(
-            &view
-                .read(cx)
-                .projects
-                .read(cx)
-                .instances
-                .connect_focus
-                .clone(),
-            cx,
-        )
-    });
-    tree(w);
-    assert_eq!(calls.get(), 0);
-    crate::tests::activate(w, "enter");
-    assert_eq!(calls.get(), 1);
-    // A disabled button takes no action from assistive technology either.
-    let enabled = |tree: &str| {
-        let dump: serde_json::Value = serde_json::from_str(tree).unwrap();
-        let nodes = dump["nodes"].as_object().unwrap();
-        let mut nodes = nodes.values().map(|n| &n["aria"]);
-        let button = nodes.find(|a| a["label"] == "Connect to workloads");
-        !button.expect("connect button")["on_action"].is_null()
-    };
-    let idle = only(InstanceState::NotConnected);
-    assert!(enabled(&show(&view, w, idle)));
-    assert!(!enabled(&show(&view, w, only(InstanceState::Connecting))));
-    #[cfg(debug_assertions)]
-    {
-        let button = w.debug_bounds("connect-workloads").unwrap();
-        w.simulate_click(button.center(), Default::default());
-    }
-    assert_eq!(calls.get(), 1);
-    // The button is busy, then gone. Focus is never lost with it.
-    w.update(|w, cx| assert!(view.read(cx).focus(Page::Instances).is_focused(w)));
-    show(&view, w, only(InstanceState::Waiting));
-    w.update(|w, cx| assert!(view.read(cx).focus(Page::Instances).is_focused(w)));
-}
-
-#[gpui_kit::test]
 fn a_missing_gateway_shows_its_message_instead_of_the_list(cx: &mut TestAppContext) {
     let (view, _, w) = open(cx);
     let mut roster = Roster::default();
@@ -378,32 +301,34 @@ fn a_missing_gateway_shows_its_message_instead_of_the_list(cx: &mut TestAppConte
     let rows = roster.snapshot();
     roster.disconnected();
     let known = roster.snapshot();
-    for (event, words) in [
-        (Event::Offline, "Offline"),
-        (Event::Missing, "Setup required"),
-        (Event::Denied, "Access denied"),
-        (Event::Incompatible, "Incompatible version"),
-        (Event::Outdated, "Update required"),
+    for (event, page) in [
+        (Event::Offline, Page::Instances),
+        (Event::Missing, Page::Now),
+        (Event::Denied, Page::Now),
+        (Event::Incompatible, Page::Now),
+        (Event::Outdated, Page::Now),
     ] {
-        for data in [rows.clone(), only(InstanceState::NotConnected)] {
+        for data in [rows.clone(), only(InstanceState::Waiting)] {
+            show(&view, w, rows.clone());
+            view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
             let gone = observe_after(&event);
             view.update(w, |v, cx| v.receive(update(gone, data), cx));
             let tree = tree(w);
-            assert!(announced(&tree).starts_with(words), "{tree}");
+            w.update(|_, cx| assert_eq!(view.read(cx).page, page, "{event:?}"));
+            let words = announced(&tree);
+            assert!(!words.is_empty(), "{event:?}");
+            assert_eq!(page == Page::Instances, words.starts_with("Offline"));
             assert!(!tree.contains("Sample 1") && !tree.contains("Connect to workloads"));
         }
     }
+    show(&view, w, rows.clone());
+    view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
     let mut lost = live();
     let generation = lost.begin();
     lost.apply(&generation, Event::Offline);
     view.update(w, |v, cx| v.receive(update(lost.clone(), known), cx));
     let shown = tree(w);
     assert!(shown.contains("Last known list") && shown.contains("Sample 1"));
-    view.update(w, |v, cx| {
-        v.receive(update(lost, only(InstanceState::NotConnected)), cx)
-    });
-    let shown = tree(w);
-    assert!(shown.contains("Connection lost") && !shown.contains("Connect to workloads"));
 }
 
 fn observe_after(event: &Event) -> Observation {
@@ -437,7 +362,7 @@ fn values_are_shown_as_received_without_hidden_characters(cx: &mut TestAppContex
     let mut data = roster.snapshot();
     data.more = true;
     let tree = show(&view, w, data);
-    assert!(tree.contains("2 instances") && tree.contains("Showing the first 10000 instances"));
+    assert!(tree.contains("1 instance on") && tree.contains(&more()));
     assert!(!tree.contains('\u{202E}') && !tree.contains("\\u202e"));
 }
 
@@ -461,11 +386,11 @@ fn the_page_exists_only_where_a_macus_product_offers_it(cx: &mut TestAppContext)
         w.simulate_accessibility_activation();
         let tree = tree(w);
         assert!(!labels(&tree, "Button").contains(&"Instances".into()));
-        w.update(|_, cx| assert_eq!(view.read(cx).page, crate::home(product)));
+        w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
     }
     // A change of product takes the open page away.
     let (view, _, w) = open(cx);
-    show(&view, w, only(InstanceState::NotConnected));
+    show(&view, w, only(InstanceState::Waiting));
     view.update(w, |v, cx| {
         v.replace(Observation::new(Product::Omacus, "Other"), cx)
     });
@@ -488,12 +413,12 @@ fn the_list_stays_between_pages_and_goes_with_the_window(cx: &mut TestAppContext
     };
     show(&view, w, roster.snapshot());
     assert_eq!(kept(w), (true, true));
-    view.update_in(w, |v, w, cx| v.select(Page::Connection, w, cx));
+    view.update_in(w, |v, w, cx| v.select(Page::Now, w, cx));
     assert_eq!(kept(w), (true, false));
     // It goes on behind the other page, and shows at once on the way back.
     roster.upsert(vec![instance("default", "later", "Running")]);
-    let elsewhere = show(&view, w, roster.snapshot());
-    assert!(!elsewhere.contains("later"));
+    show(&view, w, roster.snapshot());
+    assert_eq!(kept(w), (true, false));
     view.update_in(w, |v, w, cx| v.select(Page::Instances, w, cx));
     assert!(tree(w).contains("later"));
     w.simulate_visibility_change(WindowVisibility::Hidden);
@@ -512,7 +437,8 @@ fn a_lost_gateway_does_not_take_focus_with_the_page(cx: &mut TestAppContext) {
     let (view, _, w) = open(cx);
     let mut roster = Roster::default();
     roster.complete(vec![instance("default", "web", "Running")]);
-    for data in [only(InstanceState::NotConnected), roster.snapshot()] {
+    {
+        let data = roster.snapshot();
         show(&view, w, data.clone());
         w.update(|w, cx| {
             let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);

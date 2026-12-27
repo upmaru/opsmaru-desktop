@@ -185,6 +185,7 @@ impl<'a> App<'a> {
         let update = Update {
             observation,
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(Instances {
                 state,
@@ -427,7 +428,7 @@ fn a_change_is_announced_once_by_the_window_in_front(cx: &mut TestAppContext) {
     assert_eq!(statuses(app.w).len(), 1);
     assert!(statuses(&mut s).is_empty());
     // The result of a check too, which the Connection page also shows.
-    app.act(|view, w, cx| view.select(Page::Connection, w, cx));
+    app.act(|view, w, cx| view.select(Page::Now, w, cx));
     bring_forward(&mut s);
     app.act(|view, _, cx| view.request_check(cx));
     // The owner went on to another tab meanwhile.
@@ -471,14 +472,14 @@ fn the_menus_work_in_both_windows_and_not_during_the_first_run(cx: &mut TestAppC
     assert!(is_front(app.w));
     app.w.dispatch_action(ShowHome);
     app.w.run_until_parked();
-    assert_eq!(app.page(), Page::Overview);
-    // Over the page, only Settings still can do something.
+    assert_eq!(app.page(), Page::Now);
+    // Beside Ready, the places stay available.
     bring_forward(&mut s);
     s.dispatch_action(ConnectAgent);
     s.run_until_parked();
     assert!(is_front(app.w));
-    assert_eq!(menu(app.w), [true, false, false, false]);
-    assert_eq!(menu(&mut s), [true, false, false, false]);
+    assert_eq!(menu(app.w), [true, true, true, false]);
+    assert_eq!(menu(&mut s), [true, true, true, false]);
     click(app.w, "ready-done");
     assert_eq!(menu(app.w), [true; 4]);
     s.update(|w, _| w.remove_window());
@@ -566,7 +567,7 @@ fn agents_show_their_access_and_the_main_window_manages_it(cx: &mut TestAppConte
     click(&mut s, "manage-claude-code");
     assert_eq!(agent(&mut app), Agent::ClaudeCode);
     click(app.w, "ready-done");
-    assert_eq!(app.page(), Page::Overview);
+    assert_eq!(app.page(), Page::Now);
     click(&mut s, "manage-codex");
     assert_eq!(agent(&mut app), Agent::Codex);
     click(app.w, "ready-done");

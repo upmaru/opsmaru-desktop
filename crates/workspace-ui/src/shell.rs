@@ -55,10 +55,11 @@ pub(super) type Opener =
     Rc<dyn Fn(ShellUser, &mut Window, &mut Context<Workspace>) -> Option<Box<dyn Console>>>;
 
 /// What the owner does that ends the shell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Leave {
+    /// To the project of the instance.
     Back,
-    Page(Page),
+    Go(place::Place),
     Quit,
 }
 
@@ -617,7 +618,7 @@ impl Projects {
         }
         match question.to {
             Leave::Back => self.close_instance(window, cx),
-            Leave::Page(page) => cx.emit(project::Ask::Go(page)),
+            Leave::Go(place) => cx.emit(project::Ask::Go(place)),
             Leave::Quit => cx.quit(),
         }
     }
@@ -812,7 +813,8 @@ impl Projects {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .p(px(theme::GUTTER))
+            .px(px(theme::PAGE))
+            .pb(px(theme::PAGE))
             .gap(px(theme::GAP))
             .child(top)
             .child(content);

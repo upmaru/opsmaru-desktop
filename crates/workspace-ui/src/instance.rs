@@ -845,6 +845,8 @@ impl Projects {
             return;
         };
         self.scroll.set_offset(Default::default());
+        self.instances.choose(&instance.project);
+        cx.emit(project::Ask::Inside);
         let opened = Open::new(instance, window, cx);
         open(Some(opened.key().clone()));
         self.instances.opened = Some(opened);
@@ -884,34 +886,24 @@ impl Projects {
         let (buttons, action) = self.action_bar(cx);
         let tabs = self.instance_tabs(window, cx);
         let open = self.instances.opened.as_mut()?;
-        let back = Button::new("back-to-instances")
-            .icon(IconName::ArrowLeft)
-            .label("Back to Instances")
-            .small()
-            .outline()
-            .track_focus(&open.back)
-            .on_click(cx.listener(|this, _, window, cx| this.close_instance(window, cx)));
-        let top = div()
-            .flex()
-            .flex_wrap()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(theme::GAP))
-            .child(
-                div()
-                    .debug_selector(|| "back-to-instances".into())
-                    .flex_shrink_0()
-                    .child(back),
-            )
-            .children(tabs)
-            .children(buttons);
+        // The way back is in the bar above.
+        let controls = (tabs.is_some() || buttons.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(theme::GAP))
+                .children(tabs)
+                .children(buttons)
+        });
         // One part of the page, so that the others keep their places.
         let top = div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .gap(px(theme::GAP))
-            .child(top)
+            .children(controls)
             .children(action);
         if open.shell.shown() {
             return self.terminal_view(top, window, cx);
@@ -942,7 +934,8 @@ impl Projects {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .p(px(theme::GUTTER))
+            .px(px(theme::PAGE))
+            .pb(px(theme::PAGE))
             .gap(px(theme::GAP))
             .child(top)
             .child(

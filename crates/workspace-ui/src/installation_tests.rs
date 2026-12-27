@@ -95,34 +95,51 @@ fn live(target: &str) -> Observation {
     }))
 }
 
+/// The window of Settings, on This Mac.
 fn open(
     cx: &mut TestAppContext,
     obs: Observation,
     installation: Installation,
-) -> (Entity<Workspace>, &mut VisualTestContext) {
+) -> (Entity<Workspace>, VisualTestContext) {
     cx.update(crate::initialize);
     let (view, w) = cx.add_window_view(|w, cx| {
         let mut view = Workspace::new(obs, w, cx);
         view.bind(w, cx, |_, _| {});
         view.present(installation, cx);
+        view.offer_settings(|_| {}, cx);
         view
     });
+    w.run_until_parked();
+    let before = w.windows();
+    view.update(w, |view, cx| {
+        view.open_settings(Some(crate::settings::Tab::ThisMac), cx)
+    });
+    w.run_until_parked();
+    let settings = w.windows().into_iter();
+    let settings = settings.filter(|window| !before.contains(window)).last();
+    let mut w = VisualTestContext::from_window(settings.unwrap(), w);
     w.simulate_accessibility_activation();
     w.update(|w, _| w.activate_window());
     (view, w)
 }
 
-/// Sidebar pages, then both inspect cards, then the check.
-fn focus_check(view: &Entity<Workspace>, w: &mut VisualTestContext) {
-    w.update(|w, cx| {
-        let first = view.read(cx).focus(Page::Overview).clone();
-        w.focus(&first, cx)
-    });
-    for _ in 0..5 {
-        w.update(|w, cx| w.focus_next(cx));
+/// The tabs, then the check, the only button on this page.
+fn focus_check(w: &mut VisualTestContext) {
+    for _ in 0..4 {
+        if on_check(w) {
+            return;
+        }
+        activate(w, "tab");
     }
-    tree(w);
-    w.update(|w, cx| assert!(view.read(cx).check_focus.is_focused(w)));
+    panic!("Tab does not reach the check");
+}
+
+/// The check has the focus.
+fn on_check(w: &mut VisualTestContext) -> bool {
+    let dump: serde_json::Value = serde_json::from_str(&tree(w)).unwrap();
+    let focused = dump["gpui_focus"].as_str().unwrap_or_default();
+    let label = &dump["nodes"][focused]["aria"]["label"];
+    label.as_str().unwrap_or_default().starts_with("Check")
 }
 
 /// Every button the window offers. None of them may change a runtime.
@@ -142,16 +159,7 @@ fn buttons(tree: &str) -> Vec<String> {
 fn assert_read_only(labels: &str) {
     for button in buttons(labels) {
         assert!(
-            [
-                "Overview",
-                "Connection",
-                "Access history",
-                "View connection",
-                "View history",
-                "Check installation",
-                "Checking installation",
-            ]
-            .contains(&button.as_str()),
+            ["Check installation", "Checking installation",].contains(&button.as_str()),
             "unexpected action {button:?}"
         );
     }
@@ -177,7 +185,8 @@ fn every_location_is_explained_connected_or_not(cx: &mut TestAppContext) {
             observe(Event::Missing),
         ] {
             let helper = Helper::new();
-            let (_, w) = open(cx, obs, helper.installation(location));
+            let (_, mut w) = open(cx, obs, helper.installation(location));
+            let w = &mut w;
             let labels = tree(w);
             assert!(labels.contains(&format!("Location: {title}")), "{labels}");
             assert!(labels.contains("Registration: Not checked"));
@@ -236,15 +245,16 @@ fn every_registration_is_identified_from_the_keyboard_in_both_themes(cx: &mut Te
         for obs in [live("Host A"), observe(Event::Offline)] {
             let helper = Helper::answering(registration.clone());
             // A refused location still allows the read-only check.
-            let (view, w) = open(cx, obs, helper.installation(Location::ReadOnlyVolume));
+            let (view, mut w) = open(cx, obs, helper.installation(Location::ReadOnlyVolume));
+            let w = &mut w;
             w.simulate_resize(size(px(800.), px(540.)));
             tree(w);
-            focus_check(&view, w);
+            focus_check(w);
             for mode in [ThemeMode::Dark, ThemeMode::Light] {
                 w.update(|_, cx| theme::apply(cx, mode, None));
                 tree(w);
-                w.update(|w, cx| {
-                    assert!(view.read(cx).check_focus.is_focused(w));
+                assert!(on_check(w));
+                w.update(|_, cx| {
                     // Kit draws its ring around the focused button.
                     assert!(gpui_kit::component::ActiveTheme::theme(cx).focus_ring);
                 });
@@ -282,7 +292,8 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
     let helper = Helper::new();
     let mut obs = Observation::new(observation::Product::Macus, "Studio");
     let first = obs.begin();
-    let (view, w) = open(cx, obs.clone(), helper.installation(Location::System));
+    let (view, mut w) = open(cx, obs.clone(), helper.installation(Location::System));
+    let w = &mut w;
     let snapshot = Snapshot {
         principal: "owner".into(),
         target: "Studio host".into(),
@@ -296,6 +307,7 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
                 Update {
                     observation: obs.clone(),
                     detail: String::new(),
+                    restricted: false,
                     access: None,
                     instances: None,
                     opened: None,
@@ -313,13 +325,18 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
     send(w, &obs);
     obs.apply(&retry, Event::Authenticated(snapshot));
     send(w, &obs);
-    for page in [Page::Connection, Page::History, Page::Overview] {
-        w.update(|window, cx| view.update(cx, |v, cx| v.select(page, window, cx)));
+    let settings = w.update(|w, _| w.window_handle());
+    let main = w.windows().into_iter().find(|window| *window != settings);
+    let main = &mut VisualTestContext::from_window(main.unwrap(), w);
+    main.simulate_accessibility_activation();
+    for page in [Page::Now, Page::History, Page::Now] {
+        main.update(|window, cx| view.update(cx, |v, cx| v.select(page, window, cx)));
+        tree(main);
     }
     let labels = tree(w);
     assert!(labels.contains("Registration: Not checked"), "{labels}");
     assert_eq!(helper.calls(), 0);
-    focus_check(&view, w);
+    focus_check(w);
     activate(w, "enter");
     assert_eq!(helper.calls(), 1);
 }
@@ -327,8 +344,9 @@ fn launch_observation_and_reconnect_start_no_inspection(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn duplicate_requests_cannot_overlap_and_retry_clears_the_result(cx: &mut TestAppContext) {
     let helper = Helper::new();
-    let (view, w) = open(cx, live("Host A"), helper.installation(Location::Account));
-    focus_check(&view, w);
+    let (view, mut w) = open(cx, live("Host A"), helper.installation(Location::Account));
+    let w = &mut w;
+    focus_check(w);
     activate(w, "enter");
     let checking = tree(w);
     assert!(
@@ -345,10 +363,8 @@ fn duplicate_requests_cannot_overlap_and_retry_clears_the_result(cx: &mut TestAp
         done.contains("Registration: Registered by this copy"),
         "{done}"
     );
-    w.update(|w, cx| {
-        assert!(view.read(cx).check.eligible());
-        assert!(view.read(cx).check_focus.is_focused(w));
-    });
+    w.update(|_, cx| assert!(view.read(cx).check.eligible()));
+    assert!(on_check(w));
     activate(w, "enter");
     assert_eq!(helper.calls(), 2);
     let retry = tree(w);
@@ -365,8 +381,9 @@ fn duplicate_requests_cannot_overlap_and_retry_clears_the_result(cx: &mut TestAp
 #[gpui_kit::test]
 fn context_changes_cancel_work_and_ignore_late_replies(cx: &mut TestAppContext) {
     let helper = Helper::new();
-    let (view, w) = open(cx, live("Host A"), helper.installation(Location::System));
-    focus_check(&view, w);
+    let (view, mut w) = open(cx, live("Host A"), helper.installation(Location::System));
+    let w = &mut w;
+    focus_check(w);
     activate(w, "enter");
     helper.last().reply(Registration::None);
     w.run_until_parked();
@@ -386,7 +403,7 @@ fn context_changes_cancel_work_and_ignore_late_replies(cx: &mut TestAppContext) 
     w.update(|_, cx| assert!(!view.read(cx).check.eligible()));
 
     // Another selection forgets the request bound to the old one.
-    focus_check(&view, w);
+    focus_check(w);
     activate(w, "enter");
     let second = helper.last();
     let token = view.read_with(w, |v, _| v.check.token);
@@ -412,8 +429,9 @@ fn context_changes_cancel_work_and_ignore_late_replies(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_new_target_after_a_reconnect_without_a_snapshot_resets(cx: &mut TestAppContext) {
     let helper = Helper::new();
-    let (view, w) = open(cx, live("Host A"), helper.installation(Location::System));
-    focus_check(&view, w);
+    let (view, mut w) = open(cx, live("Host A"), helper.installation(Location::System));
+    let w = &mut w;
+    focus_check(w);
     activate(w, "enter");
     helper.last().reply(Registration::None);
     w.run_until_parked();
@@ -445,13 +463,17 @@ fn a_new_target_after_a_reconnect_without_a_snapshot_resets(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn disposal_cancels_the_check(cx: &mut TestAppContext) {
     let helper = Helper::new();
-    let (view, w) = open(cx, live("Host A"), helper.installation(Location::System));
-    focus_check(&view, w);
+    let (view, mut w) = open(cx, live("Host A"), helper.installation(Location::System));
+    let w = &mut w;
+    focus_check(w);
     activate(w, "enter");
     let pending = helper.last();
     assert!(!pending.dropped.get());
     drop(view);
-    w.update(|w, _| w.remove_window());
+    // Settings and the main window show the same installation.
+    for window in w.windows() {
+        let _ = window.update(w, |_, w, _| w.remove_window());
+    }
     cx.run_until_parked();
     assert!(pending.dropped.get());
     pending.reply(Registration::Current);
@@ -460,7 +482,7 @@ fn disposal_cancels_the_check(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn non_default_selections_offer_no_check(cx: &mut TestAppContext) {
-    let (view, w) = open(
+    let (view, mut w) = open(
         cx,
         live("Host A"),
         Installation {
@@ -468,6 +490,7 @@ fn non_default_selections_offer_no_check(cx: &mut TestAppContext) {
             inspect: None,
         },
     );
+    let w = &mut w;
     let labels = tree(w);
     assert!(
         labels.contains("Registration: Cannot be checked"),
@@ -478,9 +501,8 @@ fn non_default_selections_offer_no_check(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("check-installation").is_none());
     assert_read_only(&labels);
     view.update(w, |v, cx| v.request_check(cx));
-    w.update(|w, cx| {
+    w.update(|_, cx| {
         assert!(!view.read(cx).check.pending() && !view.read(cx).check.eligible());
-        assert!(!view.read(cx).check_focus.is_focused(w));
     });
 }
 

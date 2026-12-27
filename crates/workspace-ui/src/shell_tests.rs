@@ -205,6 +205,7 @@ impl<'a> Fixture<'a> {
                 .view
                 .read_with(self.w, |view, _| view.observation.clone()),
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(self.roster.snapshot()),
             opened: visit.as_ref().map(Visit::snapshot),
@@ -219,6 +220,7 @@ impl<'a> Fixture<'a> {
         let update = Update {
             observation: live(),
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(Instances {
                 state: InstanceState::Removed,
@@ -380,7 +382,7 @@ fn the_page_opens_on_processes_every_time(cx: &mut TestAppContext) {
 
     // The choice is not kept, and neither is the user.
     page.name("sample");
-    page.click("back-to-instances");
+    page.click("back");
     page.show();
     page.act(|view, w, cx| {
         view.projects
@@ -435,7 +437,7 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
     page.key("tab");
     let view = page.view.clone();
     let on_action = page.w.update(|w, cx| {
-        let handles = view.read(cx).projects.read(cx).action_handles();
+        let handles = view.read(cx).projects.read(cx).action_handles(false);
         handles[0].is_focused(w)
     });
     assert!(on_action);
@@ -486,7 +488,6 @@ fn the_top_row_has_room_for_everything(cx: &mut TestAppContext) {
         }
         page.settle();
         let mut row: Vec<_> = [
-            "back-to-instances",
             "tab-Processes",
             "tab-Terminal",
             "action-restart",
@@ -495,14 +496,17 @@ fn the_top_row_has_room_for_everything(cx: &mut TestAppContext) {
         .map(|id| page.w.debug_bounds(id).unwrap_or_else(|| panic!("{id}")))
         .into();
         let panel = page.w.debug_bounds("instance-panel").unwrap();
-        // With a reason beside them, the buttons take a row of their own.
-        let own = row.split_off(3);
-        assert_eq!(own[0].top() >= row[0].bottom(), !current);
+        let own = row.split_off(2);
+        let below = own[0].top() >= row[0].bottom();
+        // Only a reason beside them can move the buttons to a row of their own.
+        assert!(!current || !below);
         for pair in row.windows(2).chain(own.windows(2)) {
             assert!(pair[0].right() <= pair[1].left(), "{pair:?}");
             assert_eq!(pair[0].center().y, pair[1].center().y);
         }
-        assert!(!current || row[2].right() <= own[0].left());
+        assert!(below || row[1].right() <= own[0].left());
+        let back = page.w.debug_bounds("back").unwrap();
+        assert!(back.bottom() <= row[0].top());
         assert!(own[1].right() <= panel.right() - px(theme::GUTTER) + px(1.));
         let terminal = page.w.debug_bounds("shell-terminal").unwrap();
         assert!(terminal.size.height >= px(300.), "{terminal:?}");
@@ -780,7 +784,7 @@ fn ways() -> [Way; 4] {
         (
             "back",
             |page| {
-                page.click("back-to-instances");
+                page.click("back");
             },
             list,
         ),
@@ -789,9 +793,9 @@ fn ways() -> [Way; 4] {
         (
             "page",
             |page| {
-                page.click("Overview");
+                page.click("go-now");
             },
-            (Page::Overview, false),
+            (Page::Now, false),
         ),
     ]
 }
@@ -859,10 +863,10 @@ fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
 fn the_question_works_with_the_pointer(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
     page.host.used.set(true);
-    page.click("back-to-instances");
+    page.click("back");
     page.click("shell-keep");
     assert_eq!(page.host.alive.get(), 1);
-    page.click("back-to-instances");
+    page.click("back");
     page.click("shell-end");
     assert_eq!(page.page(), (Page::Instances, false));
     assert_eq!(page.host.alive.get(), 0);
@@ -873,7 +877,7 @@ fn a_shell_that_ended_needs_no_question(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
     page.host.used.set(true);
     page.tell(ended(ShellEnd::Lost));
-    assert!(!asked(&page.click("back-to-instances")));
+    assert!(!asked(&page.click("back")));
     assert_eq!(page.page(), (Page::Instances, false));
 }
 
@@ -881,7 +885,7 @@ fn a_shell_that_ended_needs_no_question(cx: &mut TestAppContext) {
 fn the_question_goes_when_the_shell_ends_by_itself(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
     page.host.used.set(true);
-    assert!(asked(&page.click("back-to-instances")));
+    assert!(asked(&page.click("back")));
     page.tell(ended(ShellEnd::Exited(Some(0))));
     let tree = page.settle();
     assert!(!asked(&tree));
@@ -942,10 +946,10 @@ fn lost_access_drops_the_shell_without_a_question(cx: &mut TestAppContext) {
     page.click("open-shell");
     page.tell(OPEN);
     page.host.used.set(true);
-    assert!(asked(&page.click("back-to-instances")));
+    assert!(asked(&page.click("back")));
     let tree = page.distrust();
     assert!(!asked(&tree));
-    assert_eq!(page.page(), (Page::Instances, false));
+    assert_eq!(page.page(), (Page::Now, false));
     assert_eq!(page.host.alive.get(), 0);
 }
 
@@ -1228,7 +1232,7 @@ fn a_shell_stays_open_below_the_page_that_connects_an_agent(cx: &mut TestAppCont
         // The same shell, about which leaving still asks.
         assert_eq!(page.host.opened.borrow().len(), 1);
         assert_eq!((page.host.alive.get(), page.host.left.get()), (1, 0));
-        assert_eq!(asked(&page.click("back-to-instances")), used);
+        assert_eq!(asked(&page.click("back")), used);
     }
 }
 
@@ -1384,8 +1388,8 @@ fn access_can_go_below_the_page(cx: &mut TestAppContext) {
         assert_eq!(page.host.alive.get(), 0, "{used}");
         assert!(may_quit(&mut page), "{used}");
         let tree = page.click("ready-done");
-        assert_eq!(page.page(), (Page::Instances, false), "{used}");
-        assert!(on_page(&mut page, Page::Instances), "{used}");
+        assert_eq!(page.page(), (Page::Now, false), "{used}");
+        assert!(on_page(&mut page, Page::Now), "{used}");
         assert!(said(&tree).contains("no longer trusts"), "{}", said(&tree));
 
         // Macus does not let the app in at all.
@@ -1393,6 +1397,7 @@ fn access_can_go_below_the_page(cx: &mut TestAppContext) {
         let update = Update {
             observation: observe(Event::Denied),
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: None,
             opened: None,
@@ -1404,7 +1409,11 @@ fn access_can_go_below_the_page(cx: &mut TestAppContext) {
         assert!(!page.page().1, "{used}");
         let which = page.page().0;
         assert!(on_page(&mut page, which), "{used}: {which:?}");
-        assert!(said(&tree).contains("denied"), "{}", said(&tree));
+        assert!(
+            said(&tree).contains("Macus refused access"),
+            "{}",
+            said(&tree)
+        );
     }
 }
 

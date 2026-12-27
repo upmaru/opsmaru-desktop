@@ -92,13 +92,13 @@ pub enum Freshness {
 /// The open page. Adapters read what it shows, and what every page shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Page {
+    /// The first page.
     #[default]
-    Overview,
-    Instances,
-    Connection,
-    History,
-    /// The first page of Omacus.
     Now,
+    Map,
+    /// A project, or an instance in it.
+    Instances,
+    History,
 }
 
 /// A complete observation. The principal and target must be verified identifiers.
@@ -407,6 +407,9 @@ pub struct Access {
 pub struct Update {
     pub observation: Observation,
     pub detail: String,
+    /// The detail tells of an upgrade, or of instances that nobody can reach
+    /// now. A page says so also while the product is ready.
+    pub restricted: bool,
     pub access: Option<Access>,
     /// Present only while the window is visible, on every page.
     pub instances: Option<Instances>,

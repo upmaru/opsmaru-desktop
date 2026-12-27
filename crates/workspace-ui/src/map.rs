@@ -34,6 +34,19 @@ use std::{
 pub use agents::{Facts, Found, FoundAgent};
 pub use graph::ItemId;
 
+/// Whether the frame offers Map. It does not mention it before.
+pub const READY: bool = false;
+
+/// The page, and what its live region says. The frame shows it once it is
+/// ready, below a bar with the title.
+pub(crate) fn page(
+    _: &mut crate::Workspace,
+    _: &mut Window,
+    _: &mut Context<crate::Workspace>,
+) -> (AnyElement, String) {
+    (div().into_any_element(), String::new())
+}
+
 /// What floats over the map keeps this distance from the edges, as in the
 /// approved design.
 const EDGE: Pixels = px(20.);

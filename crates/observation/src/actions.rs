@@ -9,6 +9,11 @@ use std::time::SystemTime;
 /// is in them. The first holds the engine, the second native containers.
 const DOCKER: [&str; 2] = ["macus-docker", "macus-containers"];
 
+/// Docker manages the instances of this project.
+pub fn is_dockers(project: &str) -> bool {
+    DOCKER.contains(&project)
+}
+
 /// Everything this app can do to an instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -78,7 +83,7 @@ pub enum Withheld {
 
 /// The actions to offer for an instance of a list in this state.
 pub fn offered(instance: &Instance, list: InstanceState) -> Result<&'static [Action], Withheld> {
-    if DOCKER.contains(&instance.project.as_str()) {
+    if is_dockers(&instance.project) {
         return Err(Withheld::Docker);
     }
     if !known(&instance.kind) {

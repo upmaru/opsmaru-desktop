@@ -33,7 +33,7 @@ mod row;
 use row::{Row, footnote, group};
 
 // `Close` has keys only, because the menus do not name it.
-gpui_kit::actions!(macus, [OpenSettings, ShowHome, ShowHistory, Close]);
+gpui_kit::actions!(macus, [OpenSettings, ShowHome, ShowMap, ShowHistory, Close]);
 
 const CONTEXT: &str = "Settings";
 const WIDTH: f32 = 720.;
@@ -124,7 +124,7 @@ impl Workspace {
     }
 
     /// Setup, Connect and Ready are the whole app during the first run.
-    fn first_run(&self) -> bool {
+    pub(super) fn first_run(&self) -> bool {
         self.setup.is_some() || self.cover.as_ref().is_some_and(|cover| cover.is_first())
     }
 
@@ -187,7 +187,7 @@ impl Workspace {
 
     /// Whether a menu can open this page now.
     fn can_show(&self, page: Page) -> bool {
-        self.setup.is_none() && self.cover.is_none() && self.pages().contains(&page)
+        !self.first_run() && self.pages().contains(&page)
     }
 
     fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
@@ -238,11 +238,24 @@ pub(super) fn menus<E: InteractiveElement + FluentBuilder>(
     now: &Workspace,
 ) -> E {
     let view = view.downgrade();
-    let home = crate::home(now.observation.product());
-    root.when(now.can_show(home), |root| {
+    root.when(now.can_show(Page::Now), |root| {
         let view = view.clone();
         root.on_action(move |_: &ShowHome, window, cx| {
-            in_main(&view, window, cx, move |view, w, cx| view.show(home, w, cx))
+            in_main(&view, window, cx, move |view, w, cx| {
+                view.show(Page::Now, w, cx)
+            })
+        })
+    })
+    .when(now.can_show(Page::Map), |root| {
+        let view = view.clone();
+        root.on_action(move |_: &ShowMap, window, cx| {
+            in_main(&view, window, cx, |view, w, cx| view.show(Page::Map, w, cx))
+        })
+    })
+    .when(crate::find::READY && !now.first_run(), |root| {
+        let view = view.clone();
+        root.on_action(move |_: &crate::titlebar::Find, window, cx| {
+            in_main(&view, window, cx, crate::find::open)
         })
     })
     .when(now.can_show(Page::History), |root| {

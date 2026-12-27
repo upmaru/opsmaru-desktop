@@ -75,6 +75,7 @@ fn update() -> Update {
     Update {
         observation,
         detail: String::new(),
+        restricted: false,
         access: None,
         instances: Some(roster.snapshot()),
         opened: Some(visit.snapshot()),
@@ -307,10 +308,10 @@ impl Page<'_> {
         self.until("Terminal, web");
     }
 
-    /// Every way to type, on whatever has the focus.
+    /// Every way to type, on whatever has the focus. Escape leaves the page.
     fn type_everything(&mut self) {
         self.w.simulate_input("private words");
-        for keys in ["ctrl-c", "cmd-v", "cmd-c", "cmd-a", "enter", "escape", "up"] {
+        for keys in ["ctrl-c", "cmd-v", "cmd-c", "cmd-a", "enter", "up"] {
             self.w.simulate_keystrokes(keys);
             self.tree();
         }
@@ -362,13 +363,18 @@ fn keys_on_the_page_that_connects_an_agent_never_reach_the_shell(cx: &mut TestAp
             page.w.update(|_, cx| {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()))
             });
-            // From the title, then from each control.
-            for _ in 0..6 {
+            // From the title, then from each control and from the sidebar.
+            for _ in 0..8 {
                 page.type_everything();
                 page.w.simulate_keystrokes("tab");
             }
             assert!(!page.tree().contains("Terminal, web"));
-            page.done();
+            if text == "one line" {
+                page.done();
+            } else {
+                page.w.simulate_keystrokes("escape");
+                page.until("Terminal, web");
+            }
             // No question about lines waits there either.
             assert!(!page.tree().contains("Paste"));
             assert!(page.input().is_empty(), "{used} {text}");

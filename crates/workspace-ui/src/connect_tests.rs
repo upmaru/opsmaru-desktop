@@ -120,6 +120,7 @@ impl<'a> App<'a> {
         let update = Update {
             observation,
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: state.map(|state| Instances {
                 state,
@@ -231,7 +232,7 @@ const CONNECT: &str = "Connect to workloads";
 #[gpui_kit::test]
 fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
     let mut app = App::new(cx);
-    assert_eq!(app.page(), Page::Instances);
+    assert_eq!(app.page(), Page::Now);
     assert!(app.on(|connect| &connect.page));
     let tree = app.tell(InstanceState::NotConnected);
     assert!(tree.contains(r#""Connect this app""#) && tree.contains(SENTENCE));
@@ -267,8 +268,8 @@ fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
 
     app.click("ready-done");
     assert!(!app.shows("ready"));
-    assert_eq!(app.page(), Page::Overview);
-    assert!(app.focused(|view| view.focus(Page::Overview).clone()));
+    assert_eq!(app.page(), Page::Now);
+    assert!(app.focused(|view| view.focus(Page::Now).clone()));
     assert_eq!((app.connects.get(), app.looks.get()), (1, 1));
 }
 
@@ -358,7 +359,7 @@ fn the_owner_can_connect_later(cx: &mut TestAppContext) {
     app.tell(InstanceState::NotConnected);
     app.click("not-now");
     assert!(!app.shows("connect") && !app.shows("ready"));
-    assert_eq!(app.page(), Page::Overview);
+    assert_eq!(app.page(), Page::Now);
     // The first run is over, so the access of the agents is read now.
     assert_eq!((app.connects.get(), app.reads.get()), (0, 1));
 }
@@ -371,7 +372,7 @@ fn without_agents_the_first_run_ends_after_connect(cx: &mut TestAppContext) {
     app.tell(InstanceState::Current);
     app.click("continue");
     assert!(!app.shows("ready"));
-    assert_eq!(app.page(), Page::Overview);
+    assert_eq!(app.page(), Page::Now);
     assert!(!app.menu());
 }
 
@@ -383,7 +384,7 @@ fn the_keys_of_the_pages_do_nothing_behind_it(cx: &mut TestAppContext) {
     app.tell(InstanceState::NotConnected);
     for key in ["down", "up", "escape", "cmd-[", "pagedown", "end", "home"] {
         app.key(key);
-        assert_eq!(app.page(), Page::Instances, "{key}");
+        assert_eq!(app.page(), Page::Now, "{key}");
         assert!(app.shows("connect"), "{key}");
     }
     assert_eq!(app.connects.get(), 0);
@@ -392,8 +393,9 @@ fn the_keys_of_the_pages_do_nothing_behind_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
     let mut app = App::launch(cx, true);
+    app.tell(InstanceState::Current);
     let pages = app.view.read_with(app.w, |view, _| view.pages());
-    assert!(pages.len() > 3);
+    assert_eq!(pages, [Page::Now, Page::Instances, Page::History]);
     for (times, page) in pages.into_iter().enumerate() {
         app.act(|view, w, cx| view.select(page, w, cx));
         app.tell(InstanceState::Current);
@@ -436,7 +438,7 @@ fn a_launch_reads_the_access_of_agents_once(cx: &mut TestAppContext) {
         (1, Known::Grants(Grants::default()))
     );
     // Nothing repeats it, and nothing opened.
-    for page in [Page::Instances, Page::History, Page::Overview] {
+    for page in [Page::Instances, Page::History, Page::Now] {
         app.act(|view, w, cx| view.select(page, w, cx));
         app.receive(observe(Event::Offline), None);
         app.w.simulate_visibility_change(Hidden);
@@ -507,7 +509,10 @@ fn a_failed_read_never_says_that_there_are_no_agents(cx: &mut TestAppContext) {
         Box::pin(ready(Err(Trouble::NotRunning)))
     });
     app.act(|view, w, cx| view.offer_agents(host, w, cx));
-    let before = nodes(&tree(app.w));
+    let before = nodes(&app.tell(InstanceState::Current));
+    let said = before.iter().map(|node| node.to_string());
+    let said: String = said.collect();
+    assert!(!said.contains("agent has access") && !said.contains("Agents"));
     for _ in 0..3 {
         // Nothing on the page tells of it.
         assert!(nodes(&app.tell(InstanceState::Current)) == before);

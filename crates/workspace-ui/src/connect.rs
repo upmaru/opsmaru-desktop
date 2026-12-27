@@ -10,7 +10,7 @@ use parts::{heading, notice, text};
 
 const SENTENCE: &str = "This lets the app show your containers and virtual machines, create one, and start and stop them when you confirm.";
 
-/// What takes the whole window after setup.
+/// What takes the whole window after setup, or the page beside the sidebar.
 pub(super) enum Cover {
     Connect(Connect),
     /// Over the page that is open, if the owner came from the menu.
@@ -48,6 +48,8 @@ impl Workspace {
             this.leave_ready(window, cx)
         })
         .detach();
+        // The sidebar and Now show who has access.
+        cx.observe(&ready, |_, _, cx| cx.notify()).detach();
         self.ready = Some(ready);
         cx.notify();
     }
@@ -60,8 +62,7 @@ impl Workspace {
 
     /// The setup flow is over, so the app itself is next.
     pub(super) fn open_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Instances is the page whose state this shows.
-        self.select(Page::Instances, window, cx);
+        self.go(place::Place::Now, window, cx);
         let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         let connect = Connect {
             page: cx.focus_handle(),
@@ -76,7 +77,7 @@ impl Workspace {
 
     fn leave_connect(&mut self, connected: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.cover = None;
-        self.select(home(self.observation.product()), window, cx);
+        self.go(place::Place::Now, window, cx);
         if connected && let Some(ready) = self.ready.clone() {
             self.cover = Some(Cover::Ready(None));
             ready.update(cx, |ready, cx| {
@@ -129,7 +130,16 @@ impl Workspace {
         cx.notify();
     }
 
-    fn leave_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The owner goes to another place from the page that connects an agent.
+    pub(super) fn uncover(&mut self, cx: &mut Context<Self>) {
+        if let Some(Cover::Ready(_)) = self.cover.take_if(|cover| !cover.is_first())
+            && let Some(ready) = &self.ready
+        {
+            ready.update(cx, |ready, _| ready.leave());
+        }
+    }
+
+    pub(super) fn leave_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ready) = &self.ready {
             ready.update(cx, |ready, _| ready.leave());
         }
@@ -166,7 +176,7 @@ impl Workspace {
         window.focus(&top, cx);
     }
 
-    /// What takes the whole window, if there is one.
+    /// What lies over the open page, if there is one.
     pub(super) fn cover_view(
         &mut self,
         window: &mut Window,

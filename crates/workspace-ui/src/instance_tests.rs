@@ -91,6 +91,7 @@ impl Product {
         Update {
             observation: live(),
             detail: String::new(),
+            restricted: false,
             access: None,
             instances: Some(self.roster.snapshot()),
             opened: self.visit.as_ref().map(Visit::snapshot),
@@ -110,13 +111,19 @@ impl<'a> Fixture<'a> {
         cx.update(crate::initialize);
         let asked = Asked::default();
         let record = asked.clone();
-        let (view, w) = cx.add_window_view(|w, cx| {
-            let mut view = Workspace::new(live(), w, cx);
-            view.bind(w, cx, |_, _| {});
-            view.offer_instances(|| {}, move |key| record.borrow_mut().push(key), cx);
-            view.select(Page::Instances, w, cx);
-            view
+        let mut slot = None;
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::new(live(), w, cx);
+                view.bind(w, cx, |_, _| {});
+                view.offer_instances(|| {}, move |key| record.borrow_mut().push(key), cx);
+                view.select(Page::Instances, w, cx);
+                view
+            });
+            slot = Some(view.clone());
+            crate::window_root(view, crate::WindowLayout::Sidebar, w, cx)
         });
+        let view = slot.unwrap();
         w.simulate_accessibility_activation();
         w.update(|w, _| w.activate_window());
         let mut page = Self {
@@ -161,6 +168,15 @@ impl<'a> Fixture<'a> {
     pub(super) fn keys(&mut self, keys: &str) -> String {
         self.w.simulate_keystrokes(keys);
         tree(self.w)
+    }
+
+    /// The page of the project that was open last.
+    fn project(&mut self) {
+        let view = &self.view;
+        self.w.update(|w, cx| {
+            view.update(cx, |view, cx| view.select(Page::Instances, w, cx));
+        });
+        tree(self.w);
     }
 
     fn focus_list(&mut self) {
@@ -261,9 +277,7 @@ pub(crate) fn buttons(tree: &str) -> Vec<String> {
     let nodes = nodes(tree).into_iter().filter(|n| n["role"] == "Button");
     assert!(nodes.clone().all(|node| !node["on_action"].is_null()));
     let mut buttons = labels(tree, "Button");
-    buttons.retain(|b| {
-        !["Overview", "Instances", "Connection", "Access history"].contains(&b.as_str())
-    });
+    buttons.retain(|b| !crate::tests::in_sidebar(b));
     buttons
 }
 
@@ -305,7 +319,7 @@ fn enter_opens_the_instance_and_escape_returns_to_it(cx: &mut TestAppContext) {
     // The list already knows these. Nothing is announced before an answer.
     assert!(labels(&opened, "Heading").contains(&"web".into()));
     assert!(opened.contains("Status: Running") && announced(&opened).is_empty());
-    assert_eq!(buttons(&opened), ["Back to Instances"]);
+    assert_eq!(buttons(&opened), ["Back to default"]);
 
     page.product.open("default", "web");
     let first = page.report(Report::Pending);
@@ -328,17 +342,17 @@ fn enter_opens_the_instance_and_escape_returns_to_it(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn every_way_in_and_out(cx: &mut TestAppContext) {
-    let mut page = Fixture::new(cx, &[("default", "db"), ("other", "web")]);
+    let mut page = Fixture::new(cx, &[("default", "db"), ("default", "web")]);
     page.focus_list();
     let list = page.keys("down down");
     // The button names the row for assistive technology.
-    assert_eq!(buttons(&list), ["Open web in project other"]);
+    assert_eq!(buttons(&list), ["Open web in project default"]);
     let button = page.w.debug_bounds("open-instance").unwrap().center();
     page.w.simulate_click(button, Default::default());
-    assert_eq!(page.asked(), [Some(key("other", "web"))]);
+    assert_eq!(page.asked(), [Some(key("default", "web"))]);
     tree(page.w);
 
-    let back = page.w.debug_bounds("back-to-instances").unwrap().center();
+    let back = page.w.debug_bounds("back").unwrap().center();
     page.w.simulate_click(back, Default::default());
     tree(page.w);
     assert_eq!(page.asked(), [None]);
@@ -368,7 +382,7 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
 
     page.keys("enter");
     page.asked();
-    let sidebar = page.w.debug_bounds("Instances").unwrap().center();
+    let sidebar = page.w.debug_bounds("project-default").unwrap().center();
     page.w.simulate_click(sidebar, Default::default());
     let list = tree(page.w);
     assert_eq!(page.asked(), [None]);
@@ -393,10 +407,10 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     // Another page leaves the instance for good.
     page.keys("enter");
     page.asked();
-    let overview = page.w.debug_bounds("Overview").unwrap().center();
+    let overview = page.w.debug_bounds("go-now").unwrap().center();
     page.w.simulate_click(overview, Default::default());
     assert_eq!(page.asked(), [None]);
-    let sidebar = page.w.debug_bounds("Instances").unwrap().center();
+    let sidebar = page.w.debug_bounds("project-default").unwrap().center();
     page.w.simulate_click(sidebar, Default::default());
     let list = page.show();
     assert!(list.contains("Live list") && buttons(&list).is_empty());
@@ -493,11 +507,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
             .outdated(observation::Outdated::Interrupted);
         assert!(page.show().contains("No current list"));
         if moves {
-            let view = page.view.clone();
-            page.w.update(|w, cx| {
-                let overview = view.read(cx).focus(Page::Overview).clone();
-                w.focus(&overview, cx)
-            });
+            page.keys("up");
         }
         let mut rows = vec![instance("default", "db")];
         rows.extend(exists.then(|| instance("default", "web")));
@@ -506,7 +516,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
         assert_eq!(list.contains("Selected web · default"), exists);
         assert!(!list.contains("Selected db"));
         assert_eq!(page.on_list(), !moves);
-        assert!(!page.on_sidebar());
+        assert_eq!(page.on_sidebar(), moves);
     }
 
     // Without the gateway there is no list either.
@@ -542,6 +552,9 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
                 tree(page.w);
             }
         }
+        page.show();
+        // Without access, the page gave way to Now.
+        page.project();
         let list = page.show();
         assert!(list.contains("Live list"), "{state:?}");
         assert!(!list.contains("Selected web"), "{state:?}");
@@ -562,6 +575,8 @@ fn losing_access_closes_the_instance(cx: &mut TestAppContext) {
         page.view.update(page.w, |v, cx| v.receive(update, cx));
         let removed = tree(page.w);
         assert!(removed.contains("Access to workloads was removed"));
+        page.w
+            .update(|_, cx| assert_eq!(page.view.read(cx).page, Page::Now));
         assert!(!removed.contains("worker"));
         assert_eq!(page.asked(), [None]);
         assert!(page.on_sidebar());
@@ -571,6 +586,7 @@ fn losing_access_closes_the_instance(cx: &mut TestAppContext) {
     // Also before the first answer about the instance.
     page.product.visit = None;
     page.show();
+    page.project();
     page.open(0);
     remove(&mut page);
 
@@ -580,6 +596,7 @@ fn losing_access_closes_the_instance(cx: &mut TestAppContext) {
     page_product.report(Report::Reading(reading(sample())));
     page.product = page_product;
     page.show();
+    page.project();
     page.open(1);
     let other = page.show();
     assert!(!other.contains("worker") && announced(&other).is_empty());
@@ -603,8 +620,9 @@ fn a_long_name_ends_at_the_gutter(cx: &mut TestAppContext) {
         let opened = page.open(0);
         // The heading has the whole name for assistive technology.
         assert!(labels(&opened, "Heading").contains(&name));
-        let title = page.w.debug_bounds("page").unwrap();
-        assert_eq!(title.right(), px(width - theme::GUTTER));
+        let title = page.w.debug_bounds("page-title").unwrap();
+        let back = page.w.debug_bounds("back").unwrap();
+        assert!(back.right() < title.left() && title.right() <= px(width - 14.));
         page.keys("escape");
     }
 }
@@ -632,10 +650,13 @@ fn keys_stay_inside_the_instance(cx: &mut TestAppContext) {
     let view = page.view.clone();
     page.w
         .update(|w, cx| w.focus(&view.read(cx).focus(Page::Instances).clone(), cx));
-    page.keys("down");
+    // They do not leave before Return.
+    page.keys("up");
+    assert_eq!(page.asked(), []);
+    crate::tests::activate(page.w, "enter");
     assert_eq!(page.asked(), [None]);
     page.w
-        .update(|_, cx| assert_eq!(view.read(cx).page, Page::Connection));
+        .update(|_, cx| assert_eq!(view.read(cx).page, Page::History));
 }
 
 #[gpui_kit::test]
@@ -852,10 +873,7 @@ fn values_are_hidden_until_the_owner_shows_them(cx: &mut TestAppContext) {
     assert!(hidden.contains("Working directory: /srv/token=hidden value"));
     assert!(!hidden.contains("example-one") && !hidden.contains("example-two"));
     assert_eq!(note(&hidden).as_deref(), Some(REDACTED));
-    assert_eq!(
-        buttons(&hidden),
-        ["Back to Instances", "Show hidden values"]
-    );
+    assert_eq!(buttons(&hidden), ["Back to default", "Show hidden values"]);
     // The visible text has the same words around a mask.
     let drawn = page.opened(|open, _, _| {
         let selected = open.selected.as_ref().unwrap();
@@ -891,7 +909,7 @@ fn values_are_hidden_until_the_owner_shows_them(cx: &mut TestAppContext) {
         let shown = toggle(&mut page, how);
         assert_eq!(command(&shown), SHOWN, "{how}");
         assert!(shown.contains("Working directory: /srv/token=example-two"));
-        assert_eq!(buttons(&shown), ["Back to Instances", "Hide values"]);
+        assert_eq!(buttons(&shown), ["Back to default", "Hide values"]);
         assert_eq!(announced(&shown), "Hidden values shown");
         assert!(holds_focus(&mut page), "{how}");
         assert_eq!(note(&shown).as_deref(), Some(REVEALED));
@@ -906,7 +924,7 @@ fn values_are_hidden_until_the_owner_shows_them(cx: &mut TestAppContext) {
     page.focus_processes();
     let plain = page.keys("down");
     assert_eq!(command(&plain), "two --port 80");
-    assert_eq!(buttons(&plain), ["Back to Instances"]);
+    assert_eq!(buttons(&plain), ["Back to default"]);
     assert_eq!(note(&plain).as_deref(), Some(REDACTED));
 }
 
@@ -1115,7 +1133,7 @@ fn every_state_has_its_words_and_no_control(cx: &mut TestAppContext) {
                     assert_eq!(shown.contains(dated), kept, "{at}");
                     assert!(!said.contains("since"), "{at}: {said}");
                     assert!(!shown.contains("Live processes"), "{at}");
-                    assert_eq!(buttons(&shown), ["Back to Instances"], "{at}");
+                    assert_eq!(buttons(&shown), ["Back to default"], "{at}");
                     assert!(shown.contains("small script inside the running instance"));
                     let mut inside = |id| {
                         let area = page.w.debug_bounds(id)?;

@@ -1,4 +1,4 @@
-//! The mark beside the product name, for both products in both appearances.
+//! The mark beside the name of Omacus, in both appearances. Macus has neither.
 //! Checks its rendered colors against the committed SVG and that assistive
 //! technology reads the product name once.
 //!
@@ -13,7 +13,7 @@ use observation::{Observation, Product};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use workspace_ui::{Choice, Desktop, WindowLayout, Workspace, assets};
 
-const PRODUCTS: [(Product, &str); 2] = [(Product::Macus, "Macus"), (Product::Omacus, "Omacus")];
+const NAME: &str = "Omacus";
 const APPEARANCES: [(Choice, &str); 2] = [(Choice::Light, "light"), (Choice::Dark, "dark")];
 const WIDTH: f32 = 960.;
 /// Omacus shows only the mark here.
@@ -40,12 +40,7 @@ fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
 }
 
 /// Where the mark is laid out, after checking what assistive technology reads.
-fn read(
-    text: Arc<dyn PlatformTextSystem>,
-    product: Product,
-    name: &str,
-    width: f32,
-) -> Bounds<Pixels> {
+fn read(text: Arc<dyn PlatformTextSystem>, width: f32) -> Bounds<Pixels> {
     let cx = Box::leak(Box::new(TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -53,7 +48,8 @@ fn read(
     )));
     cx.update(workspace_ui::initialize);
     let (_, w) = cx.add_window_view(|w, cx| {
-        let view = cx.new(|cx| Workspace::new(Observation::new(product, "Installation"), w, cx));
+        let view =
+            cx.new(|cx| Workspace::new(Observation::new(Product::Omacus, "Installation"), w, cx));
         Desktop::new(view, WindowLayout::Sidebar, w, cx)
     });
     w.simulate_accessibility_activation();
@@ -65,19 +61,14 @@ fn read(
     });
     let dump: serde_json::Value = serde_json::from_str(&tree).unwrap();
     let nodes: Vec<_> = dump["nodes"].as_object().unwrap().values().collect();
-    let named: Vec<_> = nodes
-        .iter()
-        .filter(|n| {
-            // The heading of Now is a sentence that starts with the name.
-            ["label", "value", "description"].iter().any(|key| {
-                let text = n["aria"][key].as_str().unwrap_or_default();
-                text == name || product == Product::Macus && text.contains(name)
-            })
-        })
-        .collect();
-    assert_eq!(named.len(), 1, "{name} is read once: {named:?}");
+    // The heading of Now is a sentence that starts with the name.
+    let named = |n: &&&serde_json::Value| {
+        let keys = ["label", "value", "description"];
+        keys.iter().any(|key| n["aria"][key] == NAME)
+    };
+    let named: Vec<_> = nodes.iter().filter(named).collect();
+    assert_eq!(named.len(), 1, "{NAME} is read once: {named:?}");
     assert_eq!(named[0]["aria"]["role"], "Heading");
-    assert_eq!(named[0]["aria"]["label"], name);
     assert!(nodes.iter().all(|n| n["aria"]["role"] != "Image"), "{tree}");
     assert!(!tree.contains("Upmaru"), "the mark is decorative: {tree}");
 
@@ -108,13 +99,7 @@ fn expected(side: i32, under: [u8; 3]) -> Vec<[u8; 3]> {
 }
 
 /// Renders both appearances. False without a headless renderer.
-fn render(
-    text: Arc<dyn PlatformTextSystem>,
-    product: Product,
-    width: f32,
-    at: Bounds<Pixels>,
-    scale: f32,
-) -> bool {
+fn render(text: Arc<dyn PlatformTextSystem>, width: f32, at: Bounds<Pixels>, scale: f32) -> bool {
     match gpui_kit::platform::current_headless_renderer() {
         Ok(Some(_)) => {}
         Ok(None) => return false,
@@ -133,7 +118,7 @@ fn render(
     let slot = desktop.clone();
     let window = app
         .open_window(size(px(width), px(HEIGHT)), move |window, cx| {
-            let observation = Observation::new(product, "Installation");
+            let observation = Observation::new(Product::Omacus, "Installation");
             let view = cx.new(|cx| Workspace::new(observation, window, cx));
             let view = cx.new(|cx| Desktop::new(view, WindowLayout::Sidebar, window, cx));
             *slot.borrow_mut() = Some(view.clone());
@@ -160,7 +145,7 @@ fn render(
             let pixel = image.get_pixel(device(at.left()) + x, device(at.top()) + y);
             [pixel[0], pixel[1], pixel[2]]
         };
-        let place = format!("{product:?} · {appearance} · {width} px at scale {scale}");
+        let place = format!("{appearance} · {width} px at scale {scale}");
         for (index, want) in expected(side as i32, under).into_iter().enumerate() {
             let (x, y) = (index as u32 % side, index as u32 / side);
             assert!(
@@ -201,16 +186,10 @@ fn main() {
     // `initialize` registers the bundled fonts, as the launcher does.
     let text = gpui_kit::platform::current_platform(true).text_system();
     let mut frames = 0;
-    for (product, name) in PRODUCTS {
-        let widths: &[f32] = match product {
-            Product::Macus => &[WIDTH],
-            Product::Omacus => &[WIDTH, NARROW],
-        };
-        for (&width, scale) in widths.iter().flat_map(|w| [(w, 1.), (w, 2.)]) {
-            let at = read(text.clone(), product, name, width);
-            if render(text.clone(), product, width, at, scale) {
-                frames += APPEARANCES.len();
-            }
+    for (width, scale) in [(WIDTH, 1.), (WIDTH, 2.), (NARROW, 1.), (NARROW, 2.)] {
+        let at = read(text.clone(), width);
+        if render(text.clone(), width, at, scale) {
+            frames += APPEARANCES.len();
         }
     }
     match frames {

@@ -2,14 +2,7 @@ use super::*;
 use gpui_kit::{
     StyleRefinement,
     assets::IconName,
-    component::{
-        Icon, Sizable,
-        alert::Alert,
-        button::Button,
-        description_list::DescriptionList,
-        group_box::{GroupBox, GroupBoxVariants},
-        tag::Tag,
-    },
+    component::group_box::{GroupBox, GroupBoxVariants},
 };
 use theme::Pair;
 
@@ -58,7 +51,6 @@ pub(super) struct Status {
     pub(super) connection: &'static str,
     pub(super) message: &'static str,
     pub(super) health: &'static str,
-    freshness: &'static str,
     pub(super) tone: Tone,
     pub(super) icon: IconName,
 }
@@ -72,11 +64,6 @@ impl Status {
             Health::Stopped => "Stopped",
             Health::Failed => "Failed",
         });
-        let freshness = match obs.freshness() {
-            Freshness::Current => "Current",
-            Freshness::Stale => "Stale",
-            Freshness::Unavailable => "Unavailable",
-        };
         let (tone, icon) = match obs.connection() {
             Connection::Live => (p.current.into(), IconName::CircleCheck),
             Connection::Connecting => (p.live.into(), IconName::Info),
@@ -104,86 +91,9 @@ impl Status {
             connection,
             message,
             health,
-            freshness,
             tone,
             icon,
         }
-    }
-
-    fn badge(&self) -> impl IntoElement + use<> {
-        let tag = Tag::custom(
-            rgb(self.tone.fill).into(),
-            rgb(self.tone.text).into(),
-            rgb(self.tone.border).into(),
-        )
-        .rounded_full()
-        .gap_1()
-        .text_size(px(12.))
-        .child(
-            div()
-                .debug_selector(|| "badge-icon".into())
-                .child(Icon::new(self.icon).small()),
-        )
-        .child(self.connection);
-        div()
-            .debug_selector(|| "connection-badge".into())
-            .flex_shrink_0()
-            .child(tag)
-    }
-
-    fn readings(&self, p: Palette) -> impl IntoElement + use<> {
-        let reading = |label: &'static str, value: &'static str, icon: Icon, color: u32| {
-            div()
-                .id(label)
-                .role(Role::Group)
-                .aria_label(format!("{label}: {value}"))
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_color(rgb(p.secondary))
-                        .child(icon.small())
-                        .child(div().text_size(px(theme::SMALL)).child(label)),
-                )
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(theme::HEADING))
-                        .text_color(rgb(color))
-                        .child(value),
-                )
-        };
-        let rule = || div().w_px().bg(rgb(p.divider));
-        div()
-            .debug_selector(|| "summary".into())
-            .flex()
-            .gap_3()
-            .child(reading(
-                self.health_label,
-                self.health,
-                Icon::new(IconName::LayoutDashboard),
-                p.text,
-            ))
-            .child(rule())
-            .child(reading(
-                "Connection",
-                self.connection,
-                Icon::new(IconName::Globe),
-                p.text,
-            ))
-            .child(rule())
-            .child(reading(
-                "Freshness",
-                self.freshness,
-                Icon::new(IconName::RefreshCw).text_color(rgb(self.tone.text)),
-                self.tone.text,
-            ))
     }
 }
 
@@ -207,18 +117,6 @@ pub(super) fn section(name: &'static str) -> impl IntoElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(theme::HEADING))
         .child(name)
-}
-
-pub(super) fn fact(field: &'static str, value: &str) -> gpui_kit::AnyElement {
-    div()
-        .id(field)
-        .role(Role::Group)
-        .aria_label(format!("{field}: {value}"))
-        .debug_selector(|| field.to_owned())
-        .min_w_0()
-        .whitespace_normal()
-        .child(value.to_owned())
-        .into_any_element()
 }
 
 impl Workspace {
@@ -297,89 +195,14 @@ impl Workspace {
     pub(super) fn removal(&self) -> Option<String> {
         let page = self.removed?;
         let place = match page {
+            Page::Now => return None,
+            Page::Map => "Map is",
             Page::Instances => "Instances are",
             Page::History => "History is",
-            _ => &format!("{} is", label(page)),
         };
-        let shown = label(home(self.observation.product()));
         Some(format!(
-            "{place} unavailable for this installation. Showing {shown}."
+            "{place} unavailable for this installation. Showing Now."
         ))
-    }
-
-    fn inspect(&self, cx: &Context<Self>, p: Palette) -> impl IntoElement + use<> {
-        let card = |index: usize,
-                    page: Page,
-                    icon: IconName,
-                    description: &'static str,
-                    action: &'static str| {
-            let button = Button::new(action)
-                .label(action)
-                .small()
-                .outline()
-                .track_focus(&self.inspect[index - 1])
-                .on_click(cx.listener(move |this, _, w, cx| this.select(page, w, cx)));
-            div()
-                .debug_selector(|| format!("card-{index}"))
-                .flex_1()
-                .min_w(px(280.))
-                .child(
-                    group(action, p).child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_start()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(Icon::new(icon).text_color(rgb(p.text)))
-                                    .child(
-                                        div().font_weight(FontWeight::SEMIBOLD).child(label(page)),
-                                    ),
-                            )
-                            .child(div().text_color(rgb(p.secondary)).child(description))
-                            .child(div().debug_selector(|| action.to_owned()).child(button)),
-                    ),
-                )
-        };
-        div()
-            .flex()
-            .flex_shrink_0()
-            .flex_wrap()
-            .gap(px(theme::GAP))
-            .child(card(
-                1,
-                Page::Connection,
-                IconName::Globe,
-                "Check the local service and its access scope.",
-                "View connection",
-            ))
-            .when(self.pages().contains(&Page::History), |row| {
-                row.child(card(
-                    2,
-                    Page::History,
-                    IconName::RotateCcwClock,
-                    "Review requests recorded on this Mac.",
-                    "View history",
-                ))
-            })
-    }
-
-    /// What the workspace's live region says on Overview and Connection.
-    pub(super) fn announcement(&self, status: &Status) -> String {
-        let text = format!(
-            "{}. {}: {}. Freshness: {}. {} {}",
-            status.connection,
-            status.health_label,
-            status.health,
-            status.freshness,
-            status.message,
-            self.detail
-        );
-        text.trim().to_owned()
     }
 
     /// The last verified scope.
@@ -404,90 +227,6 @@ impl Workspace {
             }
             _ => status.message,
         }
-    }
-
-    pub(super) fn panel(
-        &self,
-        status: &Status,
-        p: Palette,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let obs = &self.observation;
-        let scope = self.scope();
-        let explanation = match self.page {
-            Page::Overview => self.explanation(status),
-            _ => status.message,
-        };
-        let message = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .text_color(rgb(p.secondary))
-            .child(explanation)
-            .when(!self.detail.is_empty(), |s| {
-                s.child(div().text_color(rgb(p.text)).child(self.detail.clone()))
-            });
-        let mut facts = DescriptionList::horizontal()
-            .columns(1)
-            .bordered(false)
-            .label_width(px(150.))
-            .item("Installation", fact("Installation", obs.installation()), 1)
-            .item("Target", fact("Target", &status.target), 1);
-        if self.page == Page::Connection {
-            facts = facts
-                .item(
-                    status.health_label,
-                    fact(status.health_label, status.health),
-                    1,
-                )
-                .item("Freshness", fact("Freshness", status.freshness), 1);
-        }
-        let facts = facts.item("Last verified scope", fact("Last verified scope", scope), 1);
-        let page = div()
-            .id("workspace-panel")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .p(px(theme::GUTTER))
-            .gap(px(theme::GAP));
-        if self.page == Page::Connection {
-            return page
-                .child(
-                    group("health", p)
-                        .child(
-                            div()
-                                .debug_selector(|| "summary".into())
-                                .flex()
-                                .items_center()
-                                .child(status.badge()),
-                        )
-                        .child(message),
-                )
-                .child(group("identity", p).child(facts));
-        }
-        page.child(
-            div()
-                .flex()
-                .flex_shrink_0()
-                .items_start()
-                .gap(px(theme::GAP))
-                .child(message.flex_1().min_w_0())
-                .child(status.badge()),
-        )
-        .children(self.location_warning())
-        .when_some(self.removal(), |s, message| {
-            s.child(Alert::info("removed", message).small())
-        })
-        .child(group("health", p).child(status.readings(p)))
-        .child(section("Workspace"))
-        .child(group("identity", p).child(facts))
-        .child(section("Inspect"))
-        .child(self.inspect(cx, p))
-        .children(self.installation_section(p, cx))
     }
 }
 
