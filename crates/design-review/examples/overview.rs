@@ -74,8 +74,12 @@ fn connecting() -> Update {
 const FRAMES: [(&str, &str); 3] = [
     ("now", ""),
     ("project", "down down enter"),
-    ("history", "up enter"),
+    ("history", "home down enter"),
 ];
+
+/// The project with the longest name, above that of Docker, two agents and
+/// This Mac.
+const LONGEST: (&str, &str) = ("longest", "end up up up up enter");
 
 /// Names far longer than any page can show on one line, which must wrap or
 /// shorten without covering their neighbors.
@@ -955,15 +959,26 @@ fn main() {
                 scenario,
                 Some(Healthy | Interrupted | Upgrading | Closed | Empty | Many)
             );
-        let frames = if every_page {
-            &FRAMES[..]
-        } else {
-            &FRAMES[..1]
-        };
+        let mut frames = FRAMES[..if every_page { 3 } else { 1 }].to_vec();
+        if scenario == Some(Many) {
+            frames.insert(2, LONGEST);
+        }
         for (width, height) in SIZES {
             let installation = long.then(installation);
-            let mut stage = Stage::open(text.clone(), (width, height), update(), installation);
-            for &(page, keys) in frames {
+            // The connection was there before it was lost, so the app has read
+            // which agents have access.
+            let lost = scenario == Some(Interrupted);
+            let first = if lost {
+                sample::sample(Healthy)
+            } else {
+                update()
+            };
+            let mut stage = Stage::open(text.clone(), (width, height), first, installation);
+            if lost {
+                stage.press("");
+                stage.receive(update());
+            }
+            for &(page, keys) in &frames {
                 stage.press(keys);
                 // The workspace keeps the data of these pages only while open.
                 if page != "now" {

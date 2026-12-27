@@ -6,7 +6,7 @@ mod ring;
 
 use super::*;
 use crate::{Choice, WindowLayout, theme::Material};
-use gpui_kit::{Entity, HeadlessAppContext, Hsla, Keystroke, NoopTextSystem, Rgba};
+use gpui_kit::{Entity, HeadlessAppContext, Keystroke, NoopTextSystem, Rgba};
 use ring::{Frame, Ring, SCALE};
 use std::sync::Arc;
 
@@ -90,14 +90,12 @@ fn rings_and_fills_stand_out_on_solid_and_frosted_sidebars() {
                     // Rows are one gap apart, and the open one has a fill.
                     let open = app
                         .update_window(window, |_, w, _| {
-                            let open = w
-                                .painted_quads()
+                            w.painted_quads()
                                 .into_iter()
                                 .filter(|q| q.background.as_solid() == Some(bar.open.into()))
                                 .map(|q| q.bounds.map(|v| px(v.as_f32() / SCALE)))
                                 .reduce(|a, b| a.union(&b))
-                                .expect("the open page's fill");
-                            open
+                                .expect("the open page's fill")
                         })
                         .unwrap();
                     assert_eq!(open.size.height, px(theme::ROW));

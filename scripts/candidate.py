@@ -23,9 +23,9 @@ PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}},
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 # The icons the production views name. test_candidate.py keeps the two the same.
-ICONS = ("activity", "arrow-left", "bot", "box", "boxes", "check", "chevron-left", "chevrons-up-down",
+ICONS = ("activity", "bot", "box", "boxes", "check", "chevron-left", "chevrons-up-down",
          "circle", "circle-check", "circle-dashed", "circle-x", "clock-alert", "close", "copy", "folder",
-         "globe", "info", "laptop", "layout-dashboard", "layout-grid", "list", "loader", "minus", "monitor",
+         "info", "laptop", "layout-grid", "list", "loader", "minus", "monitor",
          "network", "plus", "refresh-cw", "rotate-ccw-clock", "search", "settings", "terminal",
          "triangle-alert")
 FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",

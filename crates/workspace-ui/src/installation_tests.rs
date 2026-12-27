@@ -115,8 +115,8 @@ fn open(
         view.open_settings(Some(crate::settings::Tab::ThisMac), cx)
     });
     w.run_until_parked();
-    let settings = w.windows().into_iter();
-    let settings = settings.filter(|window| !before.contains(window)).last();
+    let mut settings = w.windows().into_iter();
+    let settings = settings.rfind(|window| !before.contains(window));
     let mut w = VisualTestContext::from_window(settings.unwrap(), w);
     w.simulate_accessibility_activation();
     w.update(|w, _| w.activate_window());

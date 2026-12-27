@@ -464,7 +464,7 @@ fn long_names_end_before_the_controls(cx: &mut TestAppContext) {
     let shown = app.click(&format!("project-{name}"));
     assert!(app.area(&format!("project-{name}")).right() <= px(WIDTH - PADDING));
     // Assistive technology reads all of it.
-    assert_eq!(open(&shown), [name.clone()]);
+    assert_eq!(open(&shown), std::slice::from_ref(&name));
     assert!(labels(&shown, "Heading").contains(&name));
     assert!(app.area("page-title").right() <= px(800.));
     // An instance has the control that leads back before its name.

@@ -897,8 +897,8 @@ mod interactions {
     fn every_scenario_on_now(cx: &mut TestAppContext) {
         use super::{SCENARIOS, sample::Scenario::*};
         let window = open_review(cx);
-        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
-        let mut tree = labels(window);
+        // As high as the smallest window with the controls of the review above.
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(700.)));
         for (name, scenario) in SCENARIOS {
             let (heading, word) = match scenario {
                 Starting => ("Macus is starting", "Starting"),
@@ -944,7 +944,7 @@ mod interactions {
                 let now = window.debug_bounds("situation").unwrap();
                 assert!(banner.bottom() <= now.top(), "{name}");
             }
-            tree = click(window, "Next scenario");
+            click(window, "Next scenario");
         }
         assert!(click(window, "Graph").contains("Accepts the local read request"));
         assert!(click(window, "Runtime").contains("Reports service health"));

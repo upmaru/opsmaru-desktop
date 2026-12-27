@@ -35,6 +35,8 @@ const SIDE: f32 = 24.;
 const WIDE: f32 = 1000.;
 /// The text beside the picture that comes here later.
 const HELLO: f32 = 340.;
+/// The sentence below the heading ends before the picture begins.
+const SENTENCE: f32 = 236.;
 
 /// What the page keeps between drawings.
 pub(super) struct Page {
@@ -535,6 +537,7 @@ impl Workspace {
                     .debug_selector(|| "situation-sentence".into())
                     .role(Role::Group)
                     .aria_label(saying.sentence.clone())
+                    .max_w(px(SENTENCE))
                     .text_color(rgb(p.secondary))
                     .line_height(px(20.))
                     .child(saying.sentence.clone()),
@@ -542,7 +545,7 @@ impl Workspace {
         // The button stands below what it does.
         let (hello, access) = match &saying.access {
             None => (
-                hello.children(main.map(|main| div().mt(px(2.)).child(main))),
+                hello.children(main.map(|main| div().mt(px(8.)).child(main))),
                 None,
             ),
             Some(notice) => {
