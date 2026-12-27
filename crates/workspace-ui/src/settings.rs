@@ -383,25 +383,21 @@ impl Settings {
             .into_any_element()
     }
 
-    /// What changed since the last drawing, for the one live region. Each
-    /// subject has its text and whether this window says it. Nothing is said
-    /// when the window opens, because nothing changed.
-    fn hear(&mut self, subjects: [(String, bool); 3]) {
-        let texts = subjects.each_ref().map(|(text, _)| text.clone());
-        let Some(before) = self.heard.replace(texts) else {
+    /// What changed since the last drawing, for the one live region, on every
+    /// tab: the owner can go on while a check or an attempt to connect runs.
+    /// Nothing is said when the window opens, because nothing changed.
+    fn hear(&mut self, texts: [String; 3], front: bool) {
+        let Some(before) = self.heard.replace(texts.clone()) else {
             return;
         };
-        let changed = subjects.iter().zip(&before);
+        let changed = texts.into_iter().zip(before);
         let changed: Vec<_> = changed
-            .filter(|((text, _), before)| text != *before)
-            .map(|(subject, _)| subject)
+            .filter(|(text, before)| text != before)
+            .map(|(text, _)| text)
             .collect();
         if !changed.is_empty() {
-            let said = changed
-                .iter()
-                .filter(|(text, says)| *says && !text.is_empty());
-            let said: Vec<_> = said.map(|(text, _)| text.as_str()).collect();
-            self.said = said.join(" ");
+            let said = changed.into_iter().filter(|text| front && !text.is_empty());
+            self.said = said.collect::<Vec<_>>().join(" ");
         }
     }
 
@@ -585,12 +581,12 @@ impl Render for Settings {
         let front = self.window.is_some() && cx.active_window() == self.window;
         let facts = mac::Facts::new(entity.read(cx), p, cx);
         self.keep_focus(&facts, window, cx);
-        let on_mac = front && self.tab == Tab::ThisMac;
-        self.hear([
-            (facts.state.clone(), front),
-            (facts.workloads_said(), on_mac),
-            (facts.check_said(), on_mac),
-        ]);
+        let texts = [
+            facts.state.clone(),
+            facts.workloads_said(),
+            facts.check_said(),
+        ];
+        self.hear(texts, front);
         let live = LiveRegion::new("settings-status", self.said.clone())
             .absolute()
             .size_0()

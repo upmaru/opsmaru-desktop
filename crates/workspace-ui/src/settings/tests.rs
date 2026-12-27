@@ -430,9 +430,14 @@ fn a_change_is_announced_once_by_the_window_in_front(cx: &mut TestAppContext) {
     app.act(|view, w, cx| view.select(Page::Connection, w, cx));
     bring_forward(&mut s);
     app.act(|view, _, cx| view.request_check(cx));
+    // The owner went on to another tab meanwhile.
+    activate(&mut s, "left");
+    assert_eq!(labels(&tree(&mut s), "TabPanel"), ["Agents"]);
     app.told.reply(Registration::Current);
     app.w.run_until_parked();
-    assert_eq!(checks(&mut s).len(), 1);
+    let result = checks(&mut s);
+    assert_eq!(result.len(), 1);
+    assert!(!result[0].contains("Checking"), "{result:?}");
     assert!(checks(app.w).is_empty());
 }
 
