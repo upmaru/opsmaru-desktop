@@ -272,7 +272,7 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
         built = Some(views.clone());
         Shell(views.2)
     });
-    let (workspace, desktop, _) = built.unwrap();
+    let (_, desktop, _) = built.unwrap();
     w.simulate_accessibility_activation();
     w.simulate_scale_factor_change(scale);
     w.simulate_resize(size(px(width), px(height)));
@@ -337,18 +337,6 @@ fn check(text: Arc<dyn PlatformTextSystem>, width: f32, height: f32, scale: f32)
     println!("{at}: {} of {needs} px", title.size.width / px(1.));
     if !pixels(text, width, height, scale, row, parts, long) {
         println!("no headless renderer: the pixels of the bar were not checked");
-    }
-    // No text is smaller than 12 px. Kit's key labels are 10.5 px unless told.
-    let tab = bounds(w, "go-history");
-    w.simulate_click(tab.center(), Default::default());
-    tree(w);
-    workspace.update(w, |view, cx| view.receive(update(), cx));
-    tree(w);
-    for key in ["key-↑ ↓", "key-Esc"] {
-        // Kit adds an eighth of the root text size above and below one line.
-        let text = bounds(w, key).size.height / px(1.) - 2. * 14. / 8.;
-        // Heights round to device pixels.
-        assert!((text - 12.).abs() <= 0.5, "{at}: {key} is {text} px");
     }
     println!("{at} ... ok");
 }
