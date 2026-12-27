@@ -1,0 +1,42 @@
+# Setup
+
+The pages that set up Macus: Welcome, the review, Setting up, and what they say when something else is found or fails. The [overview](../overview.md#first-run) says what each step does. Connect and Ready still have their earlier look.
+
+## Layout
+
+[`step::stage`](../../crates/workspace-ui/src/step.rs) draws every page: a picture, a heading, a sentence and the buttons. The page is 640 px high and stands in the middle of a higher window.
+
+- **Picture.** It is 560 × 350. When the words need the room it gets smaller, and below a height of 196 px it is left out, because the orb would be less than 96 px wide. Failures and other answers have none.
+- **Words.** They scroll if they do not fit, with a line above the buttons. The buttons are always in view.
+- **Material.** The page is as translucent as the sidebar. It is solid with reduced transparency or increased contrast. Text on it has the full text color. Figures, steps and failures stand on solid cards.
+- **Motion.** Nothing moves by itself. The numbers change once a second while setup runs.
+
+The page is laid out twice for each frame, first to measure the words. So give `stage` a function for them that changes nothing.
+
+## Marks
+
+Five marks group the eight steps. A mark is done when all its steps are, and failed as soon as one is.
+
+| Mark | Steps |
+| --- | --- |
+| Downloaded | Check this Mac, download |
+| Checked | Verify |
+| Disk ready | Prepare the disk, start the services, create the virtual machine |
+| Starting | Start Linux for the first time |
+| Gate | Check that everything works |
+
+**Show all steps** opens the list with every explanation, time and size, and **Hide all steps** closes it. A failure shows the list at once, with the message at its step.
+
+A screen reader gets the heading of a new step once. It is not told about changed numbers. Each mark and each step says its state in words.
+
+## Checks
+
+The tests use invented runs and the progress files that `macus-helper` keeps for its decoder: a full run, a cached download, a failure and an interruption. They cover a failure and an interruption in each of the eight steps, one announcement for each step, a bar that never moves back, and words and buttons in view at 1280 × 820, 960 × 640, 880 × 640 and 800 × 540. The contrast of text and status icons on the translucent page is the one of the sidebar, checked over black and white in [`theme_tests.rs`](../../crates/workspace-ui/src/theme_tests.rs).
+
+To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them:
+
+```sh
+cargo run --locked -p design-review --example overview -- target/overview Setup
+```
+
+These pictures show the solid page. Not checked yet: a real setup from these pages, the packaged app, VoiceOver, and the translucent page on a real desktop.

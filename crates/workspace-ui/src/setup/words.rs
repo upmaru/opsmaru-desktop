@@ -19,6 +19,33 @@ pub(super) fn title(stage: Stage) -> &'static str {
     }
 }
 
+/// The heading while a step runs.
+fn doing(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Checks => "Checking this Mac",
+        Stage::Download => "Downloading Linux",
+        Stage::Verification => "Verifying Linux",
+        Stage::Preparation => "Preparing the disk",
+        Stage::Services => "Starting the Macus services",
+        Stage::Machine => "Creating the virtual machine",
+        Stage::FirstBoot => "Starting Linux",
+        Stage::Readiness => "Checking that everything works",
+    }
+}
+
+/// The five marks below the bar, each with its steps. Creating the virtual
+/// machine makes its disks.
+pub(super) const MARKS: [(&str, &[Stage]); 5] = [
+    ("Downloaded", &[Stage::Checks, Stage::Download]),
+    ("Checked", &[Stage::Verification]),
+    (
+        "Disk ready",
+        &[Stage::Preparation, Stage::Services, Stage::Machine],
+    ),
+    ("Starting", &[Stage::FirstBoot]),
+    ("Gate", &[Stage::Readiness]),
+];
+
 pub(super) fn explanation(stage: Stage) -> &'static str {
     match stage {
         Stage::Checks => "Macus makes sure that this Mac can run it.",
@@ -43,6 +70,10 @@ pub(super) fn phase(phase: Phase) -> &'static str {
     }
 }
 
+pub(super) const BEGIN: &str = "Set up this Mac";
+/// Below the button, because it only starts a look at this Mac.
+pub(super) const PROMISE: &str = "You see the size and every change first. No account needed.";
+pub(super) const ADVICE: &str = "Copy Diagnostics copies the status of Macus and the end of its setup log. It sends nothing. Read the text before you share it.";
 pub(super) const CHANGED: &str = "This has changed since you last saw it. Nothing was started.";
 
 /// What happens to the data after a run that did not succeed.
@@ -60,7 +91,7 @@ pub(super) fn kept(run: &Run) -> &'static str {
 impl Setup {
     pub(super) fn heading(&self) -> &'static str {
         match &self.screen {
-            Screen::Welcome => "Welcome to Macus",
+            Screen::Welcome => "A safe place for your agents",
             Screen::Review { .. } => "Set up Macus",
             Screen::Answered(answer) => match answer {
                 Answer::Homebrew(_) | Answer::Other(_) => "Macus is already set up",
@@ -72,7 +103,7 @@ impl Setup {
                 Answer::Review(_) | Answer::Moved(_) => "",
             },
             Screen::Run(run) => match run.progress {
-                Progress::Going => "Setting up Macus",
+                Progress::Going => Self::current(run).map_or("Setting up Macus", doing),
                 Progress::Ready => "Macus is running",
                 Progress::Failed(_) => "Setup failed",
                 Progress::Interrupted(_) => "Setup was interrupted",
@@ -85,7 +116,7 @@ impl Setup {
     pub(super) fn sentence(&self) -> Text {
         match &self.screen {
             Screen::Welcome => {
-                "Macus runs containers and virtual machines on this Mac, in a small Linux system of its own."
+                "Macus keeps a small Linux system on this Mac. Agents work inside it, by rules you set."
             }
             Screen::Review { plan, .. } if plan.existing => {
                 "Macus was set up on this Mac before. Setup keeps its disk and your instances."
@@ -110,7 +141,7 @@ impl Setup {
                 Answer::Review(_) | Answer::Moved(_) => "",
             },
             Screen::Run(run) => match &run.progress {
-                Progress::Going => "You can quit this app. Setup goes on without it.",
+                Progress::Going => "You can close this window. Setup carries on.",
                 Progress::Ready => "Setup is complete.",
                 Progress::Failed(_) => kept(run),
                 Progress::Interrupted(_) => {
@@ -146,10 +177,8 @@ impl Setup {
         };
         let step = Self::current(run);
         match &run.progress {
-            Progress::Going => match step {
-                Some(stage) => format!("{heading}. {}", title(stage)),
-                None => heading.into(),
-            },
+            // It names the step.
+            Progress::Going => heading.into(),
             Progress::Ready => format!("{heading}. {}", self.sentence()),
             Progress::Failed(why) | Progress::Interrupted(why) => {
                 let mut text = heading.to_owned();

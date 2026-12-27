@@ -76,7 +76,7 @@ It creates missing folders of the state with mode 0700 and refuses links and fol
 | `Refused` | It ended without a progress file. The reason is the message after `Macus failed (…)` in its part of the log |
 | `Deadline` | It runs, but wrote no header within 30 seconds. It is left alone |
 
-**Screens.** `crates/desktop/src/setup.rs` gives the shared window functions for [the first run](overview.md#first-run). At launch it only reads. After **Get Started** it asks for the location, `Inspect` and `Plan`, each only if the one before allows setup. **Set Up** repeats all three and starts nothing if the plan is another one. **Try Again** repeats them too, but accepts a new plan, because a failed run changes it. The shared view knows no path, process or command to run.
+**Screens.** `crates/desktop/src/setup.rs` gives the shared window functions for [the first run](overview.md#first-run). At launch it only reads. After **Set up this Mac** it asks for the location, `Inspect` and `Plan`, each only if the one before allows setup. **Set Up** repeats all three and starts nothing if the plan is another one. **Try Again** repeats them too, but accepts a new plan, because a failed run changes it. The shared view knows no path, process or command to run.
 
 **Diagnostics.** `Setup::diagnostics` runs `runtime status --json` and returns a text with its known fields and the last 200 lines of `start.log`. The home folder becomes `~`, control characters are dropped, and values that look like secrets are masked by the rules for [command lines](macus.md). Nothing is sent.
 
