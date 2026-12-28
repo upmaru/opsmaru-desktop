@@ -100,14 +100,14 @@ The first run takes the whole window. It is there when no Macus has published it
 3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
 4. While setup runs, the heading names the step. Below it are what the step does, a bar for the whole setup, five marks and about how long it still takes. The download also has its size and speed. **Show all steps** lists the eight steps with their times. You can quit the app: setup goes on, and the page is there when you open the app again.
 5. **Macus is running** ends it. **Continue** goes on.
-6. **Connect this app** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Now](#access-to-your-instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Now, and you can connect there later.
-7. **Macus is ready** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
+6. **Let the app in** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Now](#access-to-your-instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Now, and you can connect there later.
+7. **It’s yours. Let someone in.** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
 
 The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
 
 | The check finds | The page says |
 | --- | --- |
-| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Connect this app**. |
+| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Let the app in**. |
 | Services of a copy that is gone | Where it was, and the command that removes them |
 | A Mac or folder that cannot be used | The reason from Macus |
 | A helper that does not know the request | Download Macus again |

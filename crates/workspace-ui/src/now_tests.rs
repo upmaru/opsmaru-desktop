@@ -2,15 +2,16 @@
 use super::*;
 use crate::{
     place::Place,
-    sidebar::tests::{App, instance, live, snapshot},
+    sidebar::tests::{App, instance, live},
     tests::{announced, labels, nodes, observe},
 };
 use gpui_kit::{TestAppContext, size};
-use observation::{ConnectFailure, Event, Health, Outdated, Snapshot};
+use observation::{ConnectFailure, Event, InstanceState, Outdated};
 
-const SOME: [(&str, &str); 3] = [("default", "db"), ("default", "web"), ("other", "shop")];
+pub(super) const SOME: [(&str, &str); 3] =
+    [("default", "db"), ("default", "web"), ("other", "shop")];
 
-fn heading(tree: &str) -> String {
+pub(super) fn heading(tree: &str) -> String {
     let all = nodes(tree).into_iter();
     let mut first = all.filter(|node| node["role"] == "Heading" && node["level"] == 1);
     let heading = first.next().expect("a heading")["label"].clone();
@@ -18,78 +19,16 @@ fn heading(tree: &str) -> String {
     heading.as_str().unwrap().to_owned()
 }
 
-fn button(tree: &str, label: &str) -> bool {
+pub(super) fn button(tree: &str, label: &str) -> bool {
     labels(tree, "Button").contains(&label.into())
 }
 
 /// A connection that was live, and then was lost.
-fn lost() -> Observation {
+pub(super) fn lost() -> Observation {
     let mut lost = live();
     let generation = lost.begin();
     lost.apply(&generation, Event::Offline);
     lost
-}
-
-#[test]
-fn the_sentence_counts_the_instances() {
-    let rows = |running: usize, all: usize| -> InstanceRows {
-        let row = |n: usize| {
-            let mut row = instance("default", &format!("sample-{n}"));
-            if n >= running {
-                row.status = "Stopped".into();
-            }
-            Arc::new(row)
-        };
-        (0..all).map(row).collect::<Vec<_>>().into()
-    };
-    for (running, all, more, words) in [
-        (1, 1, false, "Your one instance is running."),
-        (0, 1, false, "Your one instance is not running."),
-        (0, 3, false, "None of your 3 instances is running."),
-        (1, 3, false, "1 of 3 instances is running."),
-        (3, 3, false, "3 of 3 instances are running."),
-        (0, 3, true, "0 of the first 3 instances are running."),
-        (2, 3, true, "2 of the first 3 instances are running."),
-    ] {
-        assert_eq!(count(&rows(running, all), more), words);
-    }
-}
-
-#[gpui_kit::test]
-fn now_says_the_state_of_macus_in_every_connection(cx: &mut TestAppContext) {
-    let health = |health| {
-        observe(Event::Authenticated(Snapshot {
-            health,
-            ..snapshot("Host A")
-        }))
-    };
-    let mut app = App::new(cx, &SOME);
-    for (observation, words) in [
-        (health(Health::Ready), "Macus is ready"),
-        (health(Health::Starting), "Macus is starting"),
-        (health(Health::Stopped), "Macus is stopped"),
-        (health(Health::Failed), "Macus has a problem"),
-        (observe(Event::Offline), "Macus isn't answering"),
-        (lost(), "Macus isn't answering"),
-        (observe(Event::Missing), "Macus isn't set up here"),
-        (observe(Event::Denied), "Macus refused access"),
-        (
-            observe(Event::Incompatible),
-            "This app can't read this version of Macus",
-        ),
-        (observe(Event::Outdated), "Macus needs an update"),
-    ] {
-        for (width, height) in [(1280., 820.), (800., 540.)] {
-            app.w.simulate_resize(size(px(width), px(height)));
-            let shown = app.receive(observation.clone(), Default::default());
-            assert_eq!(heading(&shown), words);
-            assert!(announced(&shown).starts_with(words), "{words}");
-            let (bar, title) = (app.area("title-bar"), app.area("situation"));
-            assert!(title.top() >= bar.bottom() && title.right() <= px(width));
-            // The bar repeats nothing.
-            assert!(app.find("page-title").is_none());
-        }
-    }
 }
 
 #[gpui_kit::test]
@@ -97,7 +36,7 @@ fn connecting_to_workloads_asks_once_by_pointer_and_by_keyboard(cx: &mut TestApp
     let mut app = App::new(cx, &SOME);
     let shown = app.only(InstanceState::NotConnected);
     // It says what it allows and how to undo it.
-    assert!(shown.contains(UNDO) && shown.contains(CONNECT));
+    assert!(shown.contains(UNDO) && shown.contains(saying::CONNECT));
     assert!(button(&shown, "Connect to workloads"));
     assert!(!shown.contains("Instances\""));
     app.click("connect-workloads");
@@ -157,7 +96,7 @@ fn a_lost_connection_keeps_the_list_with_its_time(cx: &mut TestAppContext) {
     let mut app = App::new(cx, &SOME);
     let list = app.roster.snapshot();
     let shown = app.receive(lost(), list);
-    assert_eq!(heading(&shown), "Macus isn't answering");
+    assert_eq!(heading(&shown), "Macus isn’t answering");
     assert!(shown.contains("This is what it looked like"));
     assert!(shown.contains("Work may still be going on inside."));
     let rows = labels(&shown, "Button").into_iter();
