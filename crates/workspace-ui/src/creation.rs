@@ -623,6 +623,8 @@ impl Projects {
         if board.form.is_some() || self.instances.opened.is_some() {
             return;
         }
+        // Closing the details ends a form at the product, so it comes first.
+        self.instances.put_aside();
         let id = (control.open)();
         let (kind, image, name) = match &from {
             Some(run) => (run.order.kind, run.order.image, run.order.name.clone()),

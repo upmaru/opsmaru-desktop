@@ -6,8 +6,7 @@ use access::{describe, more};
 use gpui_kit::{
     Div, Focusable, SharedString, Stateful, Subscription,
     component::{
-        FocusableExt, Sizable,
-        button::Button,
+        FocusableExt,
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
 };
@@ -18,7 +17,8 @@ use observation::{
 use parts::{Notice, heading, notice, text};
 use project::{
     Projects,
-    tiles::{Condition, Cursor, Grid, Look},
+    beside::{Beside, Words},
+    tiles::{self, Condition, Cursor, Grid, Look},
 };
 use std::{rc::Rc, sync::Arc};
 use titlebar::{Control, Group};
@@ -30,9 +30,11 @@ const COLUMNS: [(&str, usize, f32); 4] = [
     ("Status", STATUS, 116.),
     ("Image", 4, 186.),
 ];
+/// The name is never narrower than this.
+const NAME: f32 = 96.;
 const STATUS: usize = 3;
 const CHANGES: &str =
-    "Open an instance to start, stop or restart it. Use the incus command for other changes.";
+    "Select an instance to start, stop or restart it. Use the incus command for other changes.";
 const DOCKERS: &str = "Docker manages the instances of this project. Use the docker command to create, start, stop or remove them.";
 
 /// By name, whatever the case. The projects that Docker manages come last.
@@ -78,9 +80,31 @@ pub(super) fn cell(instance: &Instance, column: usize) -> String {
     }
 }
 
+/// The columns with their widths. Beside the details, `room` is what is left,
+/// and first the image and then the type give way. The name gets the rest.
+fn columns(room: Option<f32>) -> Vec<(usize, f32)> {
+    let mut shown: Vec<_> = COLUMNS.iter().map(|column| column.2).enumerate().collect();
+    let Some(room) = room else {
+        return shown;
+    };
+    let width = |shown: &[(usize, f32)]| shown.iter().map(|(_, width)| width).sum::<f32>();
+    for gives in [3, 1] {
+        if width(&shown) > room {
+            shown.remove(gives);
+        }
+    }
+    let rest = room - width(&shown);
+    if rest < 0. || shown.len() < COLUMNS.len() {
+        shown[0].1 = (shown[0].1 + rest).max(NAME);
+    }
+    shown
+}
+
 /// What the table shows.
 #[derive(Clone)]
 pub(super) struct Rows {
+    /// By position in [`COLUMNS`].
+    columns: Vec<(usize, f32)>,
     pub(super) all: InstanceRows,
     making: Option<InstanceKey>,
     /// The list is not current.
@@ -88,8 +112,9 @@ pub(super) struct Rows {
 }
 
 impl Rows {
-    fn of(data: &Instances) -> Self {
+    fn of(data: &Instances, columns: Vec<(usize, f32)>) -> Self {
         Self {
+            columns,
             all: data.rows.clone(),
             making: data.making.clone(),
             past: data.state != InstanceState::Current,
@@ -97,7 +122,14 @@ impl Rows {
     }
 
     fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.all, &other.all) && self.making == other.making && self.past == other.past
+        Arc::ptr_eq(&self.all, &other.all)
+            && self.making == other.making
+            && self.past == other.past
+            && self.columns == other.columns
+    }
+
+    fn field(&self, column: usize) -> usize {
+        COLUMNS[self.columns[column].0].1
     }
 
     fn condition(&self, instance: &Instance) -> Condition {
@@ -108,18 +140,19 @@ impl Rows {
 
 impl TableDelegate for Rows {
     fn columns_count(&self, _: &App) -> usize {
-        COLUMNS.len()
+        self.columns.len()
     }
     fn rows_count(&self, _: &App) -> usize {
         self.all.len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
-        let (name, _, width) = COLUMNS[i];
+        let (column, width) = self.columns[i];
+        let (name, ..) = COLUMNS[column];
         Column::new(name, name).width(px(width))
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         let instance = self.all.get(row)?;
-        Some(match COLUMNS[col].1 {
+        Some(match self.field(col) {
             STATUS => self.condition(instance).spoken().into(),
             field => cell(instance, field).into(),
         })
@@ -133,7 +166,7 @@ impl TableDelegate for Rows {
     ) -> impl IntoElement {
         let instance = &self.all[row];
         let shown = div().debug_selector(|| format!("instance-cell-{row}-{col}"));
-        match COLUMNS[col].1 {
+        match self.field(col) {
             STATUS => shown.flex().child(self.condition(instance).label()),
             field => shown
                 .font_family(crate::fonts::RECORDS)
@@ -166,6 +199,12 @@ pub(super) struct List {
     part: Option<(InstanceRows, InstanceRows)>,
     /// The instance shown instead of the list.
     pub(super) opened: Option<instance::Open>,
+    /// The details beside the list, and what the product does with them.
+    pub(super) beside: Option<Beside>,
+    pub(super) on_select: Option<Rc<dyn Fn(Option<InstanceKey>)>>,
+    /// Of **Open terminal** and **Open** in the details.
+    pub(super) panel: [FocusHandle; 2],
+    pub(super) words: Words,
     pub(super) look: Look,
     /// The page shows the instances, in either look.
     drawn: bool,
@@ -180,7 +219,6 @@ pub(super) struct List {
     table: Option<(Entity<TableState<Rows>>, Subscription)>,
     /// Of the two that choose the look.
     looks: [FocusHandle; 2],
-    open_focus: FocusHandle,
     /// The owner has come back from an instance. Once there are rows, the
     /// page selects that instance if it still exists, and takes focus.
     returning: Option<Option<InstanceKey>>,
@@ -198,6 +236,10 @@ impl List {
             names: Vec::new(),
             part: None,
             opened: None,
+            beside: None,
+            on_select: None,
+            panel: [handle(), handle()],
+            words: Default::default(),
             look: Look::default(),
             drawn: false,
             cursor: Cursor::default(),
@@ -206,7 +248,6 @@ impl List {
             grid: Grid::default(),
             table: None,
             looks: [handle(), handle()],
-            open_focus: handle(),
             returning: None,
             away: false,
         }
@@ -232,6 +273,7 @@ impl List {
             self.project = project.to_owned();
             self.part = None;
             self.put_away();
+            self.put_aside();
             self.returning = None;
         }
     }
@@ -266,18 +308,22 @@ impl List {
     /// The owner is on another page. An open instance closes.
     pub(super) fn leave(&mut self) {
         self.close();
+        self.put_aside();
         self.put_away();
+        self.words = Default::default();
         self.returning = None;
     }
 
     /// The owner may no longer see any of it.
     pub(super) fn clear(&mut self) {
         self.close();
+        self.put_aside();
         self.hide();
         self.names.clear();
     }
 
-    /// Nobody sees the window. An open instance stays open without its data.
+    /// Nobody sees the window. An open instance stays open without its data,
+    /// and so does the selected one.
     /// The names of the projects stay, so that the sidebar is whole when the
     /// window shows again.
     pub(super) fn hide(&mut self) {
@@ -285,6 +331,7 @@ impl List {
         self.part = None;
         self.put_away();
         self.returning = None;
+        self.hide_beside();
         if let Some(opened) = &mut self.opened {
             opened.hide();
         }
@@ -345,8 +392,9 @@ impl List {
 
     /// Escape lets go of the selection before it leaves the page.
     pub(super) fn deselect(&mut self) -> bool {
-        let had = self.drawn && self.cursor.selected().is_some();
+        let had = self.beside().is_some() || self.drawn && self.cursor.selected().is_some();
         self.cursor.let_go();
+        self.put_aside();
         had
     }
 
@@ -370,13 +418,19 @@ impl List {
         self.follow = true;
     }
 
-    /// Pass on what the product says about the open instance.
+    /// Pass on what the product says about the open or the selected instance.
     pub(super) fn follow(
         &mut self,
         list: Option<InstanceState>,
         opened: Option<observation::Opened>,
         cx: &mut Context<Projects>,
     ) {
+        use InstanceState::{Connecting, Failed, NotConnected, Removed};
+        match list {
+            Some(NotConnected | Connecting | Failed(_) | Removed) => _ = self.put_aside(),
+            _ if self.opened.is_none() => return self.follow_beside(opened),
+            _ => {}
+        }
         if let Some(open) = &mut self.opened
             && !open.follow(list, opened, cx)
         {
@@ -401,11 +455,18 @@ impl List {
             }
         }
         let rows = all.map(|all| self.part_of(&all));
-        let Some(rows) = rows.filter(|rows| !rows.is_empty()) else {
+        let Some(rows) = rows else {
             self.put_away();
             return;
         };
-        self.cursor.settle(&rows);
+        if rows.is_empty() {
+            self.put_away();
+        } else {
+            self.cursor.settle(&rows);
+        }
+        let whole = |data: &Instances| data.state == InstanceState::Current && !data.more;
+        let whole = self.data.as_ref().is_some_and(whole);
+        self.follow_rows(&rows, whole);
     }
 
     pub(super) fn shows_rows(&self) -> bool {
@@ -427,8 +488,6 @@ impl List {
         }
         let mut handles = Vec::from_iter(self.handle(cx));
         if self.drawn {
-            let selected = self.cursor.selected().is_some();
-            handles.extend(selected.then(|| self.open_focus.clone()));
             handles.extend(self.looks.clone());
         }
         handles
@@ -464,9 +523,11 @@ impl Projects {
     ) -> (gpui_kit::AnyElement, String) {
         let status = panel::Status::new(&facts.observation, palette(cx));
         if let Some(view) = self.instance_view(&status, facts.clock, window, cx) {
+            self.instances.words = Default::default();
             return view;
         }
         if let Some(view) = self.creation_view(window, cx) {
+            self.instances.words = Default::default();
             return view;
         }
         let p = palette(cx);
@@ -491,7 +552,7 @@ impl Projects {
             true => self.instance_rows(&notice, &data, facts, window, cx),
             false => self.instance_notice(&notice, facts, cx),
         };
-        (page, notice.words())
+        self.with_panel(page, notice.words(), facts, window, cx)
     }
 
     /// The instances of the open project, if a list is there.
@@ -622,6 +683,8 @@ impl Projects {
             list.follow |= list.look == Look::Tiles || list.cursor.selected() != Some(at);
             list.cursor.go(at, &data.rows, true);
         }
+        self.follow_selection(data, returning.is_none());
+        let list = &mut self.instances;
         let follow = std::mem::take(&mut list.follow);
         let look = list.look;
         let shown = match look {
@@ -684,63 +747,9 @@ impl Projects {
                     .children(changes.map(|changes| {
                         let changes = text("instances-changes", changes, p);
                         changes.text_size(px(theme::SMALL)).line_height(px(16.))
-                    }))
-                    .child(self.selected_line(data, cx)),
+                    })),
             )
             .into_any_element()
-    }
-
-    /// What is selected, with the way to open it. The room for it stays, so
-    /// that nothing moves under the pointer between two clicks.
-    fn selected_line(&self, data: &Instances, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let selected = self.instances.cursor.selected();
-        let instance = selected.and_then(|at| data.rows.get(at)).cloned();
-        let line = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .h(px(28.));
-        line.children(instance.map(|instance| {
-            let mut fields: Vec<_> = (0..5).map(|field| cell(&instance, field)).collect();
-            fields[STATUS] = Rows::of(data).condition(&instance).spoken();
-            let open = format!("Open {} in project {}", fields[0], fields[1]);
-            let selected = format!("Selected {}", fields.join(" · "));
-            div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .id("selected-instance")
-                        .role(Role::Group)
-                        .aria_label(selected.clone())
-                        .flex_1()
-                        .text_size(px(theme::RECORD))
-                        .truncate()
-                        .child(selected),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "open-instance".into())
-                        .flex_shrink_0()
-                        .child(
-                            Button::new("open-instance")
-                                .label("Open")
-                                // Tiles and rows are not buttons for assistive
-                                // technology, so this names the instance.
-                                .accessibility_label(open)
-                                .small()
-                                .outline()
-                                .track_focus(&self.instances.open_focus)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_listed(instance.clone(), window, cx)
-                                })),
-                        ),
-                )
-        }))
     }
 
     /// The same instances as rows. Kit's table keeps a selection of its own,
@@ -752,7 +761,8 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let rows = Rows::of(data);
+        let beside = self.instances.beside.is_some();
+        let rows = Rows::of(data, columns(beside.then(|| tiles::room(window, true))));
         let cursor = &self.instances.cursor;
         let (at, selected) = (cursor.at(), cursor.selected());
         let (table, _) = self.instances.table.get_or_insert_with(|| {
@@ -769,7 +779,10 @@ impl Projects {
                     TableEvent::SelectRow(_) | TableEvent::ClearSelection => {
                         match state.selected_row() {
                             Some(row) => this.instances.cursor.go(row, &all, true),
-                            None => this.instances.cursor.let_go(),
+                            None if this.instances.cursor.selected().is_some() => {
+                                this.deselect();
+                            }
+                            None => {}
                         }
                         cx.notify();
                     }
@@ -785,7 +798,11 @@ impl Projects {
         });
         table.update(cx, |state, cx| {
             if !state.delegate().is(&rows) {
+                let moved = state.delegate().columns != rows.columns;
                 *state.delegate_mut() = rows;
+                if moved {
+                    state.refresh(cx);
+                }
                 cx.notify();
             }
             if state.selected_row() != selected {

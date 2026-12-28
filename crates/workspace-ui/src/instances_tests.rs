@@ -276,9 +276,19 @@ fn selection_and_focus_follow_an_instance(cx: &mut TestAppContext) {
         &mut |r| r.upsert(vec![instance("default", "d", "Stopped")]),
         Some("default/d"),
     );
-    assert!(tree.contains("Selected d · default · Container · Stopped · Sample 1"));
+    for fact in [
+        "Type: Container",
+        "Image: Sample 1",
+        "Open d in project default",
+    ] {
+        assert!(tree.contains(fact), "{fact}");
+    }
     // Its namesake in another project does not take over.
-    follow(&mut |r| r.remove(&[("default".into(), "d".into())]), None);
+    roster.remove(&[("default".into(), "d".into())]);
+    let tree = show(&view, w, roster.snapshot());
+    assert_eq!(selected(&view, w), None);
+    assert!(list_focused(&view, w));
+    assert!(announced(&tree).starts_with("d. This instance no longer exists."));
 
     // Without rows there is no table. Its focus returns to the page.
     roster.complete(vec![]);

@@ -2,7 +2,7 @@ use super::{
     images::{FILES, decode, held, place},
     parts::{AGENTS, Part, Sheet},
     plan::Plan,
-    view::{BALL, LABEL, NAMES, SMALLEST_ORB, fit},
+    view::{BALL, LABEL, NAMES, SMALLEST_ORB, fit, fit_beside},
     *,
 };
 use gpui_kit::{
@@ -230,6 +230,22 @@ fn a_scene_fits_and_its_orb_stays_large_enough() {
         label > 0. && label < LABEL,
         "room for names only with names"
     );
+}
+
+/// The ring stands where the approved design has it, whoever is outside.
+#[test]
+fn beside_a_title_the_ring_has_one_place() {
+    let origin = point(px(224.), px(50.));
+    for (width, x) in [(1000., 600.), (1010., 610.), (1020., 620.), (1060., 620.)] {
+        let fit = fit_beside(Bounds::new(origin, size(px(width), px(552.))));
+        assert_eq!((fit.scale, fit.origin.x), (1., origin.x + px(x)), "{width}");
+        // 282 from the top of the window, with the bar and the lift.
+        assert_eq!(fit.origin.y, px(282.));
+    }
+    let two = Scene::height_beside(2);
+    assert_eq!(two, 552.);
+    assert_eq!([0, 1].map(Scene::height_beside), [two; 2]);
+    assert!(Scene::height_beside(3) > two);
 }
 
 #[test]

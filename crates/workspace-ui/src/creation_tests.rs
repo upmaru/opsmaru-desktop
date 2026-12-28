@@ -34,6 +34,16 @@ struct Product {
     slow: bool,
 }
 
+impl Product {
+    /// As the adapter does: another instance, or none after one, ends a form.
+    fn follow(&mut self, key: Option<InstanceKey>) {
+        if key.is_some() || self.visit.is_some() {
+            self.visit = key.map(Visit::new);
+            self.state.close();
+        }
+    }
+}
+
 fn listed(name: &str) -> Instance {
     Instance {
         project: "default".into(),
@@ -87,13 +97,9 @@ impl<'a> Page<'a> {
                 let mut view = Workspace::new(live("Host A"), w, cx);
                 view.bind(w, cx, |_, _| {});
                 let visits = owner.clone();
-                view.offer_instances(
-                    || {},
-                    move |key: Option<InstanceKey>| {
-                        visits.borrow_mut().visit = key.map(Visit::new);
-                    },
-                    cx,
-                );
+                view.offer_instances(|| {}, move |key| visits.borrow_mut().follow(key), cx);
+                let details = owner.clone();
+                view.offer_details(move |key| details.borrow_mut().follow(key), cx);
                 view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
                 let shells = owner.clone();
                 view.offer_shell(
@@ -660,6 +666,21 @@ fn the_choices_are_named(cx: &mut TestAppContext) {
     for group in ["Kind", "Image"] {
         assert!(labels(&shown, "Group").contains(&group.into()));
     }
+}
+
+#[gpui_kit::test]
+fn the_form_opens_while_details_show(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, &["web"]);
+    page.click("tile-default/web");
+    assert!(page.product.borrow().visit.is_some());
+    page.click("create-instance");
+    assert!(page.product.borrow().visit.is_none());
+    assert!(page.product.borrow().state.form.is_some());
+    let shown = page.facts(Some(facts()));
+    assert_eq!(blocked(&shown), None);
+    assert_eq!(page.calls(), [Call::Open]);
+    page.click("create-send");
+    assert_eq!(page.orders(), [debian()]);
 }
 
 #[gpui_kit::test]

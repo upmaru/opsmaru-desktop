@@ -22,7 +22,10 @@ struct Page {
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let scene = Scene::new("scene", self.instances.clone(), self.agents.clone());
-        div().size_full().child(scene.last_known(self.past))
+        let since = if self.past { " at 10:48" } else { "" };
+        div()
+            .size_full()
+            .child(scene.last_known(self.past).since(since))
     }
 }
 
@@ -97,7 +100,7 @@ fn main() {
     let cases = [
         ("-web", "Running", false),
         ("-docs-site", "Stop not confirmed", false),
-        (long.as_str(), "Running at 10:48", true),
+        (long.as_str(), "Running", true),
     ];
     let mut checked = 0;
     for width in [1060., 736., 620., 619., 576.] {

@@ -2,7 +2,7 @@
 //! The list shows the same instances and shares that place.
 use super::*;
 use crate::{
-    parts::StateLabel,
+    parts::{DetailsPanel, StateLabel},
     rows::Rows,
     scene::{self, Kind, TILE, Tile},
     scroll::bring_into_view,
@@ -274,7 +274,7 @@ impl Projects {
         let Some(rows) = list.rows() else {
             return false;
         };
-        let columns = columns(room(window));
+        let columns = columns(room(window, list.beside.is_some()));
         let Some(to) = step(key, list.cursor.at(), rows.len(), columns) else {
             return false;
         };
@@ -292,11 +292,12 @@ impl Projects {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let columns = columns(room(window));
         let list = &mut self.instances;
-        // A tile that the owner selected stays in view when the rows change
-        // with the width.
-        let moved = list.grid.columns != columns && list.cursor.selected().is_some();
+        let columns = columns(room(window, list.beside.is_some()));
+        // A tile that is selected or has the focus stays in view when the rows
+        // change with the width.
+        let held = list.cursor.selected().is_some() || list.tiles.is_focused(window);
+        let moved = list.grid.columns != columns && held;
         list.grid.columns = columns;
         let (hidden, scroll) = (list.grid.hidden.clone(), self.scroll.clone());
         let shared = Shared {
@@ -345,9 +346,14 @@ impl Projects {
     }
 }
 
-/// The width that the page has for tiles.
-fn room(window: &Window) -> f32 {
-    (window.viewport_size().width - px(sidebar::WIDTH + 2. * theme::PAGE)).as_f32()
+/// The width that the page has for its instances, with the details beside them
+/// or without.
+pub(crate) fn room(window: &Window, details: bool) -> f32 {
+    let taken = match details {
+        true => DetailsPanel::WIDTH,
+        false => 0.,
+    };
+    (window.viewport_size().width - px(sidebar::WIDTH + 2. * theme::PAGE + taken)).as_f32()
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use crate::{
     parts::{Action, NoticeLine, StateLabel, restriction, text},
     place::Place,
     rows::Rows,
+    scene::Scene,
     scroll::bring_into_view,
     status::Meaning,
 };
@@ -23,10 +24,12 @@ use observation::{
     pairing::{Access, Agent, Standing},
     visible,
 };
+use ring::{Laid, Ring};
 use saying::{Main, Saying};
 use std::{rc::Rc, sync::Arc};
 use titlebar::{Control, Group, TitleBar};
 
+mod ring;
 mod saying;
 
 /// The height of one instance or agent.
@@ -35,12 +38,21 @@ const ROW: f32 = 50.;
 const RESTRICTED: &str = "Not everything works right now";
 /// Beside the heading and the lists.
 const SIDE: f32 = 24.;
-/// The lists stand side by side from this width of the page on.
-const WIDE: f32 = 1000.;
-/// The text beside the picture that comes here later.
+/// The lists stand side by side from this width of the page on, and the
+/// heading beside the ring.
+const WIDE: f32 = Scene::WIDE;
+/// The text beside the picture.
 const HELLO: f32 = 340.;
-/// The sentence below the heading ends before the picture begins.
+/// The sentence below the heading ends before the ring begins.
 const SENTENCE: f32 = 236.;
+/// The same above the picture.
+const ABOVE: f32 = 640.;
+/// Between the top of the picture and the bar, as in the approved design. The
+/// picture is empty there.
+const LIFT: f32 = 2.;
+/// The lists begin this much before the end of the picture beside a heading.
+/// Only the label of an agent is there, and nothing of a list below it.
+const TUCK: f32 = 6.;
 
 pub(super) struct Now {
     facts: Rc<Facts>,
@@ -63,40 +75,47 @@ pub(super) struct Now {
     /// instance is gone.
     instance: Option<(usize, InstanceKey)>,
     agent: Option<Agent>,
-    /// Scroll to the row with the focus.
+    /// Scroll to what has the focus.
     follow: bool,
+    /// What had it in the last drawing.
+    had: Option<FocusHandle>,
+    ring: Ring,
+    laid: Rc<Laid>,
 }
 
 impl EventEmitter<Ask> for Now {}
 
-/// The state of an instance in a word, with what it means.
+/// The state of an instance in a word.
+fn word(instance: &Instance, making: bool) -> String {
+    if making {
+        return "Creating".into();
+    }
+    match visible(&instance.status).trim() {
+        "" => "Unknown".into(),
+        word => word.into(),
+    }
+}
+
+/// The same with what it means.
 fn state(instance: &Instance, making: bool, stale: Option<&str>) -> StateLabel {
-    let word = visible(&instance.status);
-    let word = match word.trim() {
-        "" => "Unknown",
-        word => word,
-    };
     if let Some(at) = stale {
+        let word = word(instance, false);
         return StateLabel::new(Meaning::Stale, format!("{word}{at}"));
     }
-    if making {
-        return StateLabel::new(Meaning::Progress, "Creating");
-    }
-    let meaning = match word {
+    let word = word(instance, making);
+    let meaning = match &*word {
         "Running" | "Ready" => Meaning::Healthy,
-        "Starting" | "Stopping" | "Aborting" | "Freezing" | "Thawed" => Meaning::Progress,
+        "Creating" | "Starting" | "Stopping" | "Aborting" | "Freezing" | "Thawed" => {
+            Meaning::Progress
+        }
         "Error" => Meaning::Failed,
         _ => Meaning::Neutral,
     };
-    StateLabel::new(meaning, word.to_owned())
+    StateLabel::new(meaning, word)
 }
 
 fn words(instance: &Instance, making: bool, stale: Option<&str>) -> String {
-    let status = match (making && stale.is_none(), visible(&instance.status)) {
-        (true, _) => "Creating".to_owned(),
-        (false, status) if status.trim().is_empty() => "Unknown".to_owned(),
-        (false, status) => status,
-    };
+    let status = word(instance, making && stale.is_none());
     let (name, project) = (visible(&instance.name), visible(&instance.project));
     // The icon and the grey say it to the eye.
     let when = match stale {
@@ -252,6 +271,9 @@ impl Now {
             instance: None,
             agent: None,
             follow: false,
+            had: None,
+            ring: Ring::default(),
+            laid: Rc::default(),
         }
     }
 
@@ -263,6 +285,12 @@ impl Now {
     /// Macus said that no agent has access.
     fn invites(&self) -> bool {
         self.facts.agents_known && self.facts.is_ready() && self.facts.agents.is_empty()
+    }
+
+    /// Of everything on the page that can have it.
+    fn all_focus(&self) -> impl Iterator<Item = &FocusHandle> {
+        let buttons = [&self.connect, &self.create, &self.again, &self.invite];
+        buttons.into_iter().chain([&self.instances, &self.agents])
     }
 
     fn main_focus(&self, main: Main) -> &FocusHandle {
@@ -340,10 +368,14 @@ impl Now {
     }
 
     /// The page and what the live region says.
-    fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Stateful<Div>, String) {
+    fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Div, String) {
         let p = palette(cx);
         let saying = Saying::new(&self.facts, p);
-        let follow = std::mem::take(&mut self.follow);
+        // Tab goes on to a list that is below the picture and out of view.
+        let has = self.all_focus().find(|handle| handle.is_focused(window));
+        let has = has.cloned();
+        let follow = std::mem::take(&mut self.follow) || has.is_some() && has != self.had;
+        self.had = has;
         // Rows can move. Remember where this one is now.
         let at = self.at_instance(&saying.rows);
         if let Some((place, _)) = &mut self.instance {
@@ -351,16 +383,30 @@ impl Now {
         }
         let (notices, news) = self.notices();
         let said = saying.said(news);
-        let main = saying.main.map(|main| self.main_button(main, cx));
+        let main = saying.main.map(|main| {
+            let button = self.main_button(main, cx);
+            self.seen(button, self.main_focus(main), follow, window)
+        });
+        let width = window.viewport_size().width - px(sidebar::WIDTH);
+        // A card or a long sentence needs the place of the ring.
+        let beside =
+            width >= px(WIDE) && saying.access.is_none() && ring::fits_beside(&saying, window);
+        let picture = (self.ring.scene(&self.facts, &saying).beside(beside))
+            .on_more(cx.listener(Self::show_list));
+        let (most, sentence) = match beside {
+            true => (HELLO, SENTENCE),
+            false => (ABOVE, ABOVE),
+        };
         let hello = div()
             .debug_selector(|| "hello".into())
+            .relative()
+            .child(ring::note(&self.laid, |laid| &laid.hello))
             .flex()
             .flex_col()
             .flex_shrink_0()
             .items_start()
             .gap(px(6.))
-            .max_w(px(HELLO))
-            .mt(px(8.))
+            .max_w(px(most))
             .child(
                 div()
                     .id("situation")
@@ -368,8 +414,8 @@ impl Now {
                     .role(Role::Heading)
                     .aria_level(1)
                     .aria_label(saying.heading)
-                    .text_size(px(26.))
-                    .line_height(px(31.))
+                    .text_size(px(ring::HEADING[0]))
+                    .line_height(px(ring::HEADING[1]))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(saying.heading),
             )
@@ -379,9 +425,9 @@ impl Now {
                     .debug_selector(|| "situation-sentence".into())
                     .role(Role::Group)
                     .aria_label(saying.sentence.clone())
-                    .max_w(px(SENTENCE))
+                    .max_w(px(sentence))
                     .text_color(rgb(p.secondary))
-                    .line_height(px(20.))
+                    .line_height(px(ring::LINE))
                     .child(saying.sentence.clone()),
             );
         // The button stands below what it does.
@@ -412,9 +458,47 @@ impl Now {
                 )
             }
         };
+        let agents = self.facts.agents.len();
+        let height = match beside {
+            true => Scene::height_beside(agents),
+            false => Scene::height(f32::from(width).min(Scene::WIDTH), agents),
+        };
+        // It takes the whole width of the page, and stays in the middle.
+        let picture = div()
+            .debug_selector(|| "picture".into())
+            .relative()
+            .w_full()
+            .max_w(px(Scene::WIDTH))
+            .h(px(height))
+            .child(ring::note(&self.laid, |laid| &laid.picture))
+            .child(picture);
+        let picture = div().flex().flex_shrink_0().justify_center().child(picture);
+        let first = match beside {
+            true => {
+                let picture = picture.absolute().top(px(-LIFT));
+                vec![
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .h(px(height - LIFT - TUCK - theme::PAGE))
+                        .child(hello.absolute().left_0().top(px(8.)))
+                        .child(picture.left(px(-SIDE)).right(px(-SIDE))),
+                ]
+                .into_iter()
+                .chain(notices.map(|notices| notices.mt(px(TUCK))))
+                .collect::<Vec<_>>()
+            }
+            // The button comes before the picture, also in a small window.
+            false => [Some(hello.mt(px(8.))), access, notices]
+                .into_iter()
+                .flatten()
+                .chain([picture.mx(px(-SIDE))])
+                .collect(),
+        };
         let page = div()
             .id("workspace-panel")
             .debug_selector(|| "now".into())
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -432,11 +516,26 @@ impl Now {
                     cx.stop_propagation();
                 }
             }))
-            .child(hello)
-            .children(access)
-            .children(notices)
+            .children(first)
             .children(self.lists(saying, follow, window, cx));
+        let page = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .pt(px(theme::HEADER))
+            .child(ring::dots(&self.laid, beside, p))
+            .child(page);
         (page, said)
+    }
+
+    /// A button that the page scrolls to when it gets the focus.
+    fn seen(&self, button: AnyElement, focus: &FocusHandle, follow: bool, window: &Window) -> Div {
+        let follow = follow && focus.is_focused(window);
+        let button = div().relative().child(button);
+        button.when(follow, |s| s.child(bring_into_view(&self.facts.scroll)))
     }
 
     fn main_button(&self, main: Main, cx: &mut Context<Self>) -> AnyElement {
@@ -589,6 +688,8 @@ impl Now {
         })
         .keep(Some(at));
         list("instances", name.into(), p, drawn)
+            .relative()
+            .child(ring::note(&self.laid, |laid| &laid.list))
     }
 
     fn agent_list(
@@ -603,6 +704,8 @@ impl Now {
             return self.invites().then(|| {
                 let connect = Action::new("invite-agent", "Connect an agent", &self.invite)
                     .on_press(cx.listener(|_, _, _, cx| cx.emit(Ask::ConnectAgent)));
+                let connect = connect.into_any_element();
+                let connect = self.seen(connect, &self.invite, follow, window);
                 let none = div()
                     .flex()
                     .flex_col()
@@ -671,7 +774,8 @@ impl PageView for Now {
 
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
         let (page, said) = self.page(window, cx);
-        Drawn::new(page, said)
+        // The dots begin at the top of the window.
+        Drawn::new(page, said).behind()
     }
 
     fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
@@ -696,6 +800,7 @@ impl PageView for Now {
     fn closed(&mut self, _: &mut Context<Self>) {
         self.instance = None;
         self.agent = None;
+        self.ring.forget();
     }
 }
 

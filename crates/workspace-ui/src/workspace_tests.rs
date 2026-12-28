@@ -1,7 +1,9 @@
 //! Going from page to page, and what the adapter learns of it.
 use crate::{
     Workspace,
-    tests::{activate, observe, sample_row, tree},
+    place::Place,
+    sidebar::tests::App,
+    tests::{activate, announced, labels, observe, sample_row, tree},
 };
 use gpui_kit::TestAppContext;
 use observation::{Event, Health, Observation, PROTOCOL, Page, Product, Snapshot};
@@ -126,6 +128,39 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     activate(w, "enter");
     assert!(!tree(w).contains("History is unavailable"));
     w.update(|_, cx| assert_eq!(view.read(cx).page, Page::Now));
+}
+
+/// The frame no longer offers the page that is open. The next observation leads
+/// to Now, which says why until the page is back.
+#[gpui_kit::test]
+fn a_lost_page_is_explained_until_it_is_back(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, &[("default", "db")]);
+    let ready = announced(&app.tree());
+    app.act(|view, window, cx| view.select(Page::Map, window, cx));
+    // An observation that takes nothing away leaves the page open.
+    let shown = app.show();
+    assert_eq!(app.place(), Place::Map);
+    assert!(labels(&shown, "Button").contains(&"Map".into()));
+    assert!(!shown.contains("This page is gone"));
+
+    let map = app.view.update(app.w, |view, _| view.map.take());
+    let shown = app.show();
+    let gone = "This page is gone. Map is unavailable for this installation. Showing Now.";
+    assert_eq!(app.place(), Place::Now);
+    assert!(!labels(&shown, "Button").contains(&"Map".into()));
+    assert!(labels(&shown, "Group").contains(&gone.into()));
+    assert_eq!(announced(&shown), format!("{ready}. {gone}"));
+    // It stays while the page is away, and is not said again.
+    assert_eq!(announced(&app.show()), announced(&shown));
+
+    app.view.update(app.w, |view, _| view.map = map);
+    let shown = app.show();
+    assert!(labels(&shown, "Button").contains(&"Map".into()));
+    assert!(!shown.contains("This page is gone"));
+    assert!(!shown.contains("Map is unavailable"));
+    assert_eq!(announced(&shown), ready);
+    // Nobody asked to leave Now.
+    assert_eq!(app.place(), Place::Now);
 }
 
 /// An adapter learns only whether its own product is on screen.
