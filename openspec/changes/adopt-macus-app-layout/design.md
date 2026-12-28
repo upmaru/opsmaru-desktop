@@ -350,6 +350,14 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | History of actions with proof | Requests recorded by the gateway |
 | Colored gradient over the sidebar, setup and the title area of Settings | The material of macOS, which shows what is behind the window |
 | Plus on Now connects an agent | The same, and **Create instance** when there are none |
+| Orb at rest on Now when all is quiet | Awake. It rests while Macus is stopped or does not answer, and with a list that is not current. |
+| "This Mac" or "Idle" below an agent on Now | Its access, "Changes" or "Look only" |
+| Ring that fades out behind the heading on Now | Whole. The text ends before it. |
+| Lists of tasks and events on Now | Instances and Agents. With old data their names are gray, and the agents are called "last known". |
+| Amber cube for a stop that nobody confirmed | Absent, because the app cannot know it |
+| "Try again" | "Try Again", with the capitals of macOS |
+| Small panel with work, use, shared folders and **Open task** | The facts of the list and **Show in shop**, or the access of an agent and **Manage…**. With old data the first fact is called "Last known". |
+| Small panel that opens from a label, at different distances | Directly below what it is about, or above or beside it. Rows and drawings open it too. Its button has the focus, or **Close** without one. |
 
 ## Choices for the owner
 
