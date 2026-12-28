@@ -175,9 +175,10 @@ impl Review {
         });
         // The adapter would start or stop reading an instance here.
         let chosen = Rc::new(RefCell::new(None));
-        let choose = chosen.clone();
+        let (choose, select) = (chosen.clone(), chosen.clone());
         let actions = actions::Shared::default();
         let (visits, own, news) = (actions.clone(), actions.clone(), actions.clone());
+        let details = actions.clone();
         let creation = creation::Shared::default();
         let (form, made) = (creation.clone(), creation.clone());
         // Both before Macus, which takes the focus.
@@ -206,6 +207,11 @@ impl Review {
                 },
                 cx,
             );
+            let select = move |instance| {
+                details.borrow_mut().leave();
+                *select.borrow_mut() = Some(instance)
+            };
+            view.offer_details(select, cx);
             actions::offer(&own, &mut view, cx);
             creation::offer(&form, &mut view, cx);
             shell::offer(&shell::Stage::default(), &mut view, cx);

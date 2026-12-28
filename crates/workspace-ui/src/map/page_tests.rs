@@ -143,6 +143,39 @@ fn every_card_leads_to_its_place(cx: &mut TestAppContext) {
     assert_eq!(app.app.place(), Place::Map);
 }
 
+/// Its project shows the details of the instance after going back, and only
+/// then.
+#[gpui_kit::test]
+fn an_instance_of_the_map_leads_back_to_its_details(cx: &mut TestAppContext) {
+    let mut app = App::open(cx, &LIST);
+    let open = |app: &mut App, id: ItemId| {
+        app.app
+            .act(|view, window, cx| view.select(Page::Map, window, cx));
+        app.app.tree();
+        app.select(id);
+        app.app.click("map-open")
+    };
+    open(&mut app, instance("web", "shop"));
+    assert!(app.app.find("instance-panel").is_some());
+    assert!(app.app.find("details-panel").is_none());
+    app.app.keys("escape");
+    let shown = app.app.tree();
+    assert_eq!(app.app.place(), Place::Project("web".into()));
+    assert!(app.app.find("details-panel").is_some());
+    assert!(labels(&shown, "Heading").contains(&"shop".into()));
+    // The project itself, or another instance of it, does not keep them.
+    open(&mut app, ItemId::Project("web".into()));
+    assert_eq!(app.app.place(), Place::Project("web".into()));
+    assert!(app.app.find("details-panel").is_none());
+    let shown = open(&mut app, instance("web", "cart"));
+    let headings = labels(&shown, "Heading");
+    assert!(headings.contains(&"cart".into()) && !headings.contains(&"shop".into()));
+    app.app.keys("escape");
+    let headings = labels(&app.app.tree(), "Heading");
+    assert!(app.app.find("details-panel").is_some());
+    assert!(headings.contains(&"cart".into()) && !headings.contains(&"shop".into()));
+}
+
 #[gpui_kit::test]
 fn the_rest_of_a_large_project_is_on_its_page(cx: &mut TestAppContext) {
     let names: Vec<_> = (0..340).map(|n| format!("box-{n:03}")).collect();

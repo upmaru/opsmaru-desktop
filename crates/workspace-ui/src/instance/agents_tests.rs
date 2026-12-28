@@ -886,18 +886,28 @@ fn each_state_says_only_what_is_known(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_list_of_instances_says_nothing_about_agents(cx: &mut TestAppContext) {
+fn only_the_details_beside_the_list_name_agents(cx: &mut TestAppContext) {
     let mut page = Fixture::agents(cx, several());
     page.asked();
     let shown = page.keys("escape");
     assert!(page.on_list());
     assert_eq!(page.asked(), [None], "it stops reading");
     assert_eq!((title(&shown), note(&shown)), (None, String::new()));
+    let details = |shown: &str| -> Vec<String> {
+        let mut found = labels(shown, "Group");
+        found.retain(|label| label.to_lowercase().contains("agent"));
+        found
+    };
+    assert_eq!(details(&shown), ["Agents: —"]);
+    // What the product reads for the details.
     let shown = page.show();
-    for agent in Agent::ALL {
-        assert!(!labels(&shown, "Cell").iter().any(|c| c == agent.name()));
+    for role in ["Cell", "ListBoxOption"] {
+        let found = labels(&shown, role);
+        let named = |agent: Agent| found.iter().any(|label| label.contains(agent.name()));
+        assert!(!Agent::ALL.into_iter().any(named));
     }
-    assert!(!shown.to_lowercase().contains("agent"));
+    // Their names and number, and nothing else.
+    assert_eq!(details(&shown), ["Agents: Claude Code (2), Codex"]);
     assert!(page.asked().is_empty());
 }
 
