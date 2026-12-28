@@ -36,7 +36,9 @@ The page shows which agents may use the instances on this computer, the projects
 | + and − | Zoom, from 60% to 250% |
 | 0 | Fit the map, at 85% or more |
 
-The map is one Tab stop, followed by the button of an open card and the three zoom controls. A screen reader gets the items column by column, then each connection as a sentence.
+The map is one Tab stop, followed by the button of an open card and the three zoom controls. A screen reader gets the items column by column, then each connection as a sentence. It reads the item it moves to. The page itself speaks only when a card opens or its facts change, and when there is something new about the whole map, such as a lost connection.
+
+An arrow key at an edge stays on its card and brings it back into view.
 
 ## Measure
 

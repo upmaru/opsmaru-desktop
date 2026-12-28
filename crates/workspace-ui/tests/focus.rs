@@ -11,6 +11,8 @@ mod agents;
 // Each page has its controls in a file of its own.
 #[path = "focus/history.rs"]
 mod history;
+#[path = "focus/map.rs"]
+mod map;
 #[path = "focus/now.rs"]
 mod now;
 #[path = "focus/projects.rs"]
@@ -369,6 +371,7 @@ impl Rig {
                 (self.bounds("Now"), own([8.; 4]))
             }
             "Now" => (self.bounds("go-now"), own([8.; 4])),
+            "Map" => (self.bounds("go-map"), own([8.; 4])),
             "History" => (self.bounds("go-history"), own([8.; 4])),
             "default" => (self.bounds("project-default"), own([8.; 4])),
             _ => find(self, name, focus).unwrap_or_else(|| {
@@ -431,7 +434,7 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
             view.offer_agents(agents::host(agents::Scene::Both), w, cx);
         });
     });
-    let scenes = [now::SCENES, projects::SCENES, history::SCENES];
+    let scenes = [now::SCENES, map::SCENES, projects::SCENES, history::SCENES];
     for scene in scenes.into_iter().flatten() {
         let page = scene.page;
         // Every page is there with a list.

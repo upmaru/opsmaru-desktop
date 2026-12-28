@@ -56,6 +56,8 @@ const FLOATING_RADIUS: f32 = 18.;
 const CARD_CORNER: f32 = 14.;
 /// The pointer may move this far during a click.
 const CLICK: f64 = 4.;
+/// How far the focus ring reaches beyond its card.
+const RING: Pixels = px(5.);
 /// One press of Shift and an arrow.
 const PAN: Pixels = px(80.);
 
@@ -71,6 +73,18 @@ struct Drag {
     pan: Point<Pixels>,
     /// Far enough that it is not a click.
     moved: bool,
+}
+
+/// What happened last, for the live region of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum News {
+    /// The owner moved or closed a card. A screen reader reads the item it is
+    /// on, so nothing else speaks.
+    Nothing,
+    /// The words about the whole map are new.
+    Note,
+    /// The owner opened a card, or the facts of the open one changed.
+    Card,
 }
 
 /// A line, with its ends as they are on the map.
@@ -106,6 +120,7 @@ pub struct Map {
     /// Where the keyboard is.
     cursor: ItemId,
     selected: Option<ItemId>,
+    news: News,
     drag: Option<Drag>,
     /// Where the map is in the window, as last drawn.
     origin: Rc<Cell<Point<Pixels>>>,
@@ -154,6 +169,7 @@ impl Map {
             open: cx.focus_handle().tab_stop(true),
             cursor: ItemId::Host,
             selected: None,
+            news: News::Nothing,
             drag: None,
             origin: Rc::default(),
             facts_size: size(FACTS, FACTS_HEIGHT),
@@ -186,6 +202,7 @@ impl Map {
         self.moved = false;
         self.drag = None;
         self.selected = None;
+        self.news = News::Note;
         self.place();
         self.fit_due = true;
         cx.notify();
@@ -207,7 +224,9 @@ impl Map {
     pub fn select(&mut self, id: Option<ItemId>, cx: &mut Context<Self>) {
         self.settle();
         self.selected = id.filter(|id| self.index(id).is_some());
+        self.news = News::Nothing;
         if let Some(id) = self.selected.clone() {
+            self.news = News::Card;
             self.cursor = id;
             self.show_cursor();
         }
@@ -236,6 +255,8 @@ impl Map {
         });
         let agents = |graph: &Graph| graph.items.iter().any(|i| i.place == Place::Source);
         let first_agents = agents(&graph) && !agents(&self.graph);
+        let words = self.words();
+        let note = graph.note != self.graph.note;
         self.graph = Rc::new(graph);
         if self.place() {
             self.moved = false;
@@ -251,6 +272,15 @@ impl Map {
             && self.index(id).is_none()
         {
             self.selected = None;
+        }
+        // What is new for the whole map comes before the open card.
+        let open = self.words();
+        if note && self.graph.note.is_some() {
+            self.news = News::Note;
+        } else if open.is_some() && open != words {
+            self.news = News::Card;
+        } else if note || (open.is_none() && self.news == News::Card) {
+            self.news = News::Nothing;
         }
     }
 
@@ -337,6 +367,15 @@ impl Map {
 
     fn item(&self, id: &ItemId) -> Option<&Item> {
         self.graph.items.iter().find(|item| item.id == *id)
+    }
+
+    /// The open card in words.
+    fn words(&self) -> Option<String> {
+        let item = self.item(self.selected.as_ref()?)?;
+        Some(format!(
+            "{}. {}. {}",
+            item.name, item.badge.text, item.detail
+        ))
     }
 
     // The view
@@ -498,10 +537,9 @@ impl Map {
             "-" => self.zoom_by(1. / STEP, cx),
             "0" => self.fit(cx),
             "escape" if plain && self.selected.is_some() => {
-                self.selected = None;
+                self.select(None, cx);
                 // The button that may have had the focus is gone.
                 window.focus(&self.focus, cx);
-                cx.notify();
             }
             "left" | "right" | "up" | "down" if on_map && modifiers.shift => {
                 self.pan_by(point(PAN * -by.x, PAN * -by.y), cx);
@@ -525,14 +563,16 @@ impl Map {
         cx.stop_propagation();
     }
 
+    /// Without an item further on, the cursor stays and comes into view, in
+    /// case the owner had moved the map away from it.
     fn go_to(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-        let Some(item) = index.and_then(|i| self.graph.items.get(i)) else {
-            return;
-        };
-        self.cursor = item.id.clone();
-        // An open card follows, so that the facts can be read in one go.
-        if self.selected.is_some() {
-            self.selected = Some(self.cursor.clone());
+        if let Some(item) = index.and_then(|i| self.graph.items.get(i)) {
+            self.cursor = item.id.clone();
+            // An open card follows, so that the facts can be read in one go.
+            if self.selected.is_some() {
+                self.selected = Some(self.cursor.clone());
+            }
+            self.news = News::Nothing;
         }
         self.show_cursor();
         cx.notify();
@@ -651,7 +691,7 @@ impl Map {
         div()
             .relative()
             .size_full()
-            .child(self.drawing(seen, p, cx))
+            .child(self.drawing(seen, p, window, cx))
             .children(items)
             .child(self.connections())
             .children(legend)
@@ -660,20 +700,33 @@ impl Map {
             .child(zoom)
     }
 
+    /// Whether the card at the cursor has the focus ring.
+    fn shows_ring(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.last_input_was_keyboard()
+    }
+
     /// The dots, frames and lines. It also follows the pointer, which may
     /// leave the map while it drags.
     fn drawing(
         &self,
         seen: Bounds<Pixels>,
         p: Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let camera = self.camera;
+        // An arrow has almost the color of the focus ring, so it ends before it.
+        let ring = self.index(&self.cursor).filter(|_| self.shows_ring(window));
+        let ring = ring.map(|i| self.places[i] - point(CARD.width / 2., px(0.)));
+        let before = |to| match ring == Some(to) {
+            true => camera.at(to) - point(RING + px(2.), px(0.)),
+            false => camera.at(to),
+        };
         let selected = self.selected.as_ref().and_then(|id| self.index(id));
         let solid = cx.try_global::<Material>() == Some(&Material::Contrast);
         let curves = self.wires.iter().map(|wire| Curve {
             from: camera.at(wire.from),
-            to: camera.at(wire.to),
+            to: before(wire.to),
             lane: wire.lane.map(|lane| {
                 let from = camera.at(point(lane.from, lane.y));
                 let to = camera.at(point(lane.to, lane.y));
@@ -787,7 +840,7 @@ impl Map {
         let zoom = self.camera.zoom;
         let scaled = |length: f32| px(length * zoom);
         let tone = item.tone.text(p);
-        let ring = self.focus.is_focused(window) && window.last_input_was_keyboard() && here;
+        let ring = here && self.shows_ring(window);
         base.debug_selector(|| format!("map-item {}", item.name))
             .flex()
             .items_center()
@@ -837,7 +890,7 @@ impl Map {
                 div()
                     .debug_selector(|| "map-ring".into())
                     .absolute()
-                    .inset(px(-5.))
+                    .inset(-RING)
                     .rounded(scaled(CARD_CORNER) + px(4.))
                     .border_2()
                     .border_color(rgb(p.focus))
@@ -1089,18 +1142,15 @@ impl Map {
         drawing(measure, |_, _, _, _| {}).absolute().inset_0()
     }
 
-    /// What the live region of the page says: the open card, or else what
-    /// there is to know about the whole map.
+    /// What the live region of the page says: a card when it opens and while
+    /// its facts change, and what there is to know about the whole map when
+    /// that is new. Not the way through the map.
     pub fn said(&mut self) -> String {
         self.settle();
-        match self.selected.as_ref().and_then(|id| self.item(id)) {
-            Some(item) => format!("{}. {}. {}", item.name, item.badge.text, item.detail),
-            None => self
-                .graph
-                .note
-                .as_ref()
-                .map(|note| format!("{}.", note.text))
-                .unwrap_or_default(),
+        match (self.news, &self.graph.note) {
+            (News::Card, _) => self.words().unwrap_or_default(),
+            (News::Note, Some(note)) => format!("{}.", note.text),
+            _ => String::new(),
         }
     }
 }

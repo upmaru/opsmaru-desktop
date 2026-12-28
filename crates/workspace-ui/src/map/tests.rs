@@ -1091,6 +1091,148 @@ fn assistive_technology_reads_items_then_connections(cx: &mut TestAppContext) {
     assert!(said.starts_with(&card), "{said}");
 }
 
+/// A screen reader reads the card it moves to. The live region adds only what
+/// it cannot know.
+#[gpui_kit::test]
+fn moving_through_the_map_is_not_announced(cx: &mut TestAppContext) {
+    let mut lost = small();
+    lost.instances.as_mut().unwrap().state = LOST;
+    let mut page = Page::open(cx, small(), 960., 640.);
+    page.focus();
+    assert_eq!(page.said(), "");
+    page.press("right down up left end home");
+    assert_eq!(page.said(), "");
+    page.press("end enter");
+    assert!(page.said().starts_with("box-00001. Running. "));
+    // The open card follows in silence, until another is opened.
+    page.press("up");
+    assert_eq!(page.selected(), Some(of("shop", 0)));
+    assert_eq!(page.said(), "");
+    page.press("space space");
+    assert!(page.said().starts_with("box-00000. Running. "));
+    // Its facts change while it is open.
+    let mut stopped = small();
+    edit(&mut stopped, |rows| {
+        let row = rows
+            .iter_mut()
+            .find(|row| row.key() == key("shop", "box-00000"));
+        *row.unwrap() = Arc::new(instance("shop", "box-00000", "Stopped"));
+    });
+    page.receive(stopped);
+    assert!(page.said().starts_with("box-00000. Stopped. "));
+    // What is new for the whole map comes first, and once.
+    page.receive(lost.clone());
+    assert_eq!(page.said(), "Last known. The live list was interrupted.");
+    page.press("escape");
+    assert_eq!(page.said(), "");
+    page.receive(small());
+    assert_eq!(page.said(), "");
+    // The owner comes back to a map that is still old.
+    page.receive(lost);
+    page.press("enter escape");
+    assert_eq!(page.said(), "");
+    page.map.update(page.window, |map, cx| map.tidy(cx));
+    page.draw();
+    assert_eq!(page.said(), "Last known. The live list was interrupted.");
+}
+
+/// The facts of an open card are spoken when they change, also after the owner
+/// moved to it in silence or something else was spoken.
+#[gpui_kit::test]
+fn a_change_of_the_open_card_is_announced(cx: &mut TestAppContext) {
+    let status = |name: &str, status: &str| {
+        let mut facts = small();
+        edit(&mut facts, |rows| {
+            let row = rows.iter_mut().find(|row| row.key() == key("shop", name));
+            *row.unwrap() = Arc::new(instance("shop", name, status));
+        });
+        facts
+    };
+    let mut page = Page::open(cx, small(), 960., 640.);
+    page.focus();
+    page.press("end enter up");
+    assert_eq!(page.selected(), Some(of("shop", 0)));
+    assert_eq!(page.said(), "");
+    // Another card changes.
+    page.receive(status("box-00001", "Stopped"));
+    assert_eq!(page.said(), "");
+    page.receive(status("box-00000", "Stopped"));
+    assert!(page.said().starts_with("box-00000. Stopped. "));
+    // The connection is lost, and then the card is not as it was.
+    let mut lost = small();
+    lost.instances.as_mut().unwrap().state = LOST;
+    page.receive(lost);
+    assert_eq!(page.said(), "Last known. The live list was interrupted.");
+    page.receive(status("box-00000", "Frozen"));
+    assert!(page.said().starts_with("box-00000. "), "{}", page.said());
+    // Closed, it says nothing.
+    page.press("escape");
+    page.receive(small());
+    assert_eq!(page.said(), "");
+}
+
+/// No key leaves the map or skips a column, whatever is on it, and the item is
+/// always in view.
+#[gpui_kit::test]
+fn the_arrows_stop_at_every_edge(cx: &mut TestAppContext) {
+    let mut waiting = facts(&[]);
+    waiting.instances.as_mut().unwrap().state = InstanceState::NotConnected;
+    let mut missing = facts(&[]);
+    missing.observation = seen([Event::Missing]);
+    missing.instances = None;
+    missing.agents = vec![];
+    let large = facts(&[("a", 101), ("b", 1), ("c", 7)]);
+    for (name, facts) in [
+        ("small", small()),
+        ("large", large),
+        ("no access", waiting),
+        ("no answer", missing),
+    ] {
+        let mut page = Page::open(&mut *cx, facts, 800., 540.);
+        page.focus();
+        let items = page.read(|map| {
+            let items = map.graph.items.iter().zip(&map.places);
+            items
+                .map(|(item, at)| (item.id.clone(), *at))
+                .collect::<Vec<_>>()
+        });
+        for (id, at) in &items {
+            for (press, x, y) in [
+                ("left", -1., 0.),
+                ("right", 1., 0.),
+                ("up", 0., -1.),
+                ("down", 0., 1.),
+            ] {
+                page.map
+                    .update(page.window, |map, _| map.cursor = id.clone());
+                page.press(press);
+                let to = page.cursor();
+                let found = items.iter().find(|(id, _)| *id == to).unwrap().1;
+                let step = found - *at;
+                let along = step.x.as_f32() * x + step.y.as_f32() * y;
+                let beyond = |straight: bool| {
+                    items.iter().any(|(_, other)| {
+                        let step = (*other - *at).map(|v| v.as_f32());
+                        step.x * x + step.y * y > 1. && (!straight || step.x == 0.)
+                    })
+                };
+                let what = format!("{name}: {press} from {id:?} to {to:?}");
+                // Left and right always have a next column. Up and down reach
+                // the next of the column, and may go on in one beside it.
+                if beyond(x == 0.) {
+                    assert_ne!(to, *id, "{what}");
+                } else if !beyond(false) {
+                    assert_eq!(to, *id, "{what}");
+                }
+                assert!(to == *id || along > 1., "{what}");
+                let (view, card) = (page.bounds("map"), page.place(&to));
+                let seen = view.contains(&card.origin) && view.contains(&card.bottom_right());
+                assert!(seen, "{what} is out of view");
+            }
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn only_cards_in_view_are_drawn(cx: &mut TestAppContext) {
     let projects = [("a", 100), ("b", 100), ("c", 100), ("d", 100), ("e", 100)];
