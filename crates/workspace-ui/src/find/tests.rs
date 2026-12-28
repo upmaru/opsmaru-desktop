@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use observation::{
     Action, Actions, InstanceState, Instances, Observation, Outdated, Page, Product, ShellState,
-    Update, Visit,
+    Subject, Update, Visit,
     pairing::{Access, Agent, Standing},
 };
 use std::{
@@ -183,6 +183,23 @@ fn each_command_is_there_only_while_it_can_be_used() {
         [create.clone(), settings, mac]
     );
     assert_eq!(commands(|f| f.can.settings = false), [create, connect]);
+}
+
+/// An instance and its details are two targets, each the same in any state.
+#[test]
+fn an_instance_stays_the_same_target_in_another_state() {
+    let running = instance("default", "web");
+    let mut stopped = running.clone();
+    stopped.status = "Stopped".into();
+    let ways: [fn(Arc<observation::Instance>) -> Place; 2] = [Place::Instance, Place::Details];
+    let [page, details] = ways.map(|way| {
+        let [one, two] = [&running, &stopped].map(|i| Target::Go(way(Arc::new(i.clone()))));
+        assert!(one != two && one.is(&two));
+        assert_eq!(one.id(), two.id());
+        one
+    });
+    assert!(!page.is(&details));
+    assert_ne!(page.id(), details.id());
 }
 
 #[test]
@@ -528,6 +545,42 @@ fn closing_gives_the_focus_back(cx: &mut TestAppContext) {
     assert_eq!(app.focused(), "Now");
 }
 
+/// The small panel on Now goes when Find takes the focus, and its buttons with
+/// it.
+#[gpui_kit::test]
+fn the_small_panel_closes_below_it(cx: &mut TestAppContext) {
+    let mut app = mac(cx, &LIST);
+    for (from, button) in [
+        ("row-default/web", "Show in default"),
+        ("spot-default/web", "Show in default"),
+        ("row-agent-0", "Manage…"),
+    ] {
+        app.click(from);
+        assert_eq!(app.focused(), button, "{from}");
+        app.keys("cmd-k");
+        assert!(is_open(&mut app), "{from}");
+        assert!(app.find("small-panel").is_none(), "{from}");
+        input(&mut app, "x");
+        app.keys("escape");
+        assert!(!is_open(&mut app), "{from}");
+        assert!(app.find("small-panel").is_none(), "{from}");
+        assert_eq!(app.focused(), "Now", "{from}");
+        // The keys work from there.
+        app.keys("cmd-k");
+        assert!(is_open(&mut app), "{from}");
+        app.keys("escape");
+        // And Find leads on from the panel.
+        app.click(from);
+        app.keys("cmd-k");
+        input(&mut app, "history");
+        app.keys("enter");
+        assert_eq!(app.place(), Place::History, "{from}");
+        assert_ne!(app.focused(), "", "{from}");
+        app.click("go-now");
+        assert!(app.find("small-panel").is_none(), "{from}");
+    }
+}
+
 #[gpui_kit::test]
 fn another_page_from_the_menu_closes_it(cx: &mut TestAppContext) {
     let mut app = mac(cx, &LIST);
@@ -692,24 +745,78 @@ fn a_used_shell_asks_first_and_keeps_its_own_command_k(cx: &mut TestAppContext) 
     }
 }
 
-/// An open question comes first, so Find does not open over it.
-#[gpui_kit::test]
-fn a_confirmation_stays_and_is_not_confirmed(cx: &mut TestAppContext) {
-    let mut app = mac(cx, &LIST);
+/// Answer the app when it asks whether to stop `db`, and count what it sends.
+fn asks(app: &mut Mac) -> Rc<Cell<usize>> {
     let confirmed = Rc::<Cell<usize>>::default();
     let count = confirmed.clone();
     let confirm = move |_| count.set(count.get() + 1);
     app.act(|view, _, cx| view.offer_actions(|_, _| 1, confirm, || {}, cx));
-    open_db(&mut app);
+    confirmed
+}
+
+fn ask(app: &mut Mac) -> String {
     app.click("action-stop");
     let mut actions = Actions::default();
     let key = ("default".to_owned(), "db".to_owned());
     assert!(actions.ask(1, key, Action::Stop, &app.roster));
+    actions.checked(Ok(Subject {
+        kind: "container".into(),
+        status: "Running".into(),
+        created: UNIX_EPOCH,
+        uuid: None,
+        temporary: false,
+        saved_memory: false,
+    }));
     app.act(|view, window, cx| view.receive_actions(actions, window, cx));
-    let shown = settle(&mut app);
+    settle(app)
+}
+
+/// The dialog on the page of an instance comes first, so Find does not open.
+#[gpui_kit::test]
+fn a_dialog_stays_and_is_not_confirmed(cx: &mut TestAppContext) {
+    let mut app = mac(cx, &LIST);
+    let confirmed = asks(&mut app);
+    open_db(&mut app);
+    let shown = ask(&mut app);
     assert_eq!(labels(&shown, "AlertDialog").len(), 1, "{shown}");
     let shown = app.keys("cmd-k");
     assert!(!is_open(&mut app));
     assert_eq!(labels(&shown, "AlertDialog").len(), 1);
     assert_eq!(confirmed.get(), 0);
+}
+
+#[gpui_kit::test]
+fn a_confirmation_in_the_details_stays_below_find(cx: &mut TestAppContext) {
+    let mut app = mac(cx, &LIST);
+    let confirmed = asks(&mut app);
+    for (text, place) in [
+        ("history", Place::History),
+        ("shop", Place::Project("shop".into())),
+    ] {
+        app.click("project-default");
+        app.click("tile-default/db");
+        ask(&mut app);
+        assert!(app.find("confirmation").is_some());
+        assert_eq!(app.focused(), "Cancel");
+        // It stays while Find is open, and gets none of the keys.
+        app.keys("cmd-k");
+        assert!(is_open(&mut app));
+        input(&mut app, "zebra");
+        app.keys("enter tab enter");
+        assert!(is_open(&mut app));
+        assert!(app.find("confirmation").is_some());
+        app.keys("escape");
+        assert!(!is_open(&mut app));
+        assert!(app.find("confirmation").is_some());
+        assert_eq!(app.focused(), "Cancel");
+        // Another place ends it.
+        app.keys("cmd-k");
+        input(&mut app, text);
+        app.keys("enter");
+        assert_eq!(app.place(), place);
+        assert!(app.find("confirmation").is_none());
+        app.click("project-default");
+        assert!(app.find("confirmation").is_none());
+        assert_eq!(confirmed.get(), 0);
+    }
 }

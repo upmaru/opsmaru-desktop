@@ -18,7 +18,8 @@ mod shell;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
-    PlatformInput, PlatformTextSystem, Render, Window, div, prelude::*, px, rgb, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, PlatformTextSystem, Render, Window,
+    div, prelude::*, px, rgb, size,
 };
 use observation::{
     Event, Health, InstanceState, Instances, Observation, PROTOCOL, Product, Snapshot, Update,
@@ -225,8 +226,33 @@ impl Stage {
         }
     }
 
+    /// One press of the pointer, at this place in the window.
+    fn click(&mut self, x: f32, y: f32) {
+        let (position, button) = (gpui_kit::point(px(x), px(y)), MouseButton::Left);
+        self.press("");
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                let down = MouseDownEvent {
+                    position,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                w.dispatch_event(PlatformInput::MouseDown(down), cx);
+                let up = MouseUpEvent {
+                    position,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                w.dispatch_event(PlatformInput::MouseUp(up), cx);
+            })
+            .unwrap();
+        self.press("");
+    }
+
     /// From Now to the page of a project of `sample::instance_rows`, with the
-    /// focus on its table.
+    /// focus on its tiles.
     fn project(&mut self, name: &str) {
         self.press(match name {
             "default" => "down down down enter",
@@ -234,8 +260,12 @@ impl Stage {
             // That of Docker is the last one.
             _ => "down down down down down enter",
         });
-        // Only `default` can get a new instance.
-        self.press(if name == "default" { "tab tab" } else { "tab" });
+        // Past the two controls that choose how the page looks. Only `default`
+        // can get a new instance.
+        self.press(match name {
+            "default" => "tab tab tab tab",
+            _ => "tab tab tab",
+        });
     }
 
     /// The same, then its instance in this row of the whole list.
@@ -243,8 +273,9 @@ impl Stage {
         let project = &rows[row].project;
         self.project(project);
         let first = rows.iter().position(|row| row.project == *project);
-        for _ in first.unwrap()..=row {
-            self.press("down");
+        self.press("home");
+        for _ in first.unwrap()..row {
+            self.press("right");
         }
     }
 
@@ -304,6 +335,42 @@ impl Stage {
 /// The smallest window, the default one, and the size of the approved design.
 const SIZES: [(u32, u32); 3] = [(800, 540), (960, 640), (1280, 820)];
 
+/// The small panel on Now, from the picture and from both lists. The first is
+/// the one of the approved design.
+fn looks(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use sample::Scenario::{Healthy, Interrupted};
+    // The instance at the left of the ring, in each size.
+    let left = [(367., 262.), (407., 309.), (555., 230.)];
+    for ((width, height), (x, y)) in SIZES.into_iter().zip(left) {
+        let open = |update| Stage::open(text.clone(), (width, height), update, None);
+        let mut stage = open(sample::sample(Healthy));
+        stage.click(x, y);
+        stage.save(out, &format!("Look-picture-{width}"));
+        for (name, keys) in [
+            ("instance", "tab tab enter"),
+            ("agent", "tab tab tab enter"),
+            // Where the button of the instance leads.
+            ("project", "tab tab enter enter"),
+        ] {
+            let mut stage = open(sample::sample(Healthy));
+            // GPUI reports a change of focus only in an active window.
+            stage.activate();
+            stage.press(keys);
+            stage.press("");
+            stage.save(out, &format!("Look-{name}-{width}"));
+        }
+        let mut stage = open(sample::sample(Healthy));
+        stage.receive(sample::sample(Interrupted));
+        stage.click(x, y + if width == 1280 { 0. } else { 44. });
+        stage.save(out, &format!("Look-lost-{width}"));
+        let mut stage = open(long_names());
+        stage.activate();
+        stage.press("tab tab enter");
+        stage.press("");
+        stage.save(out, &format!("Look-long-{width}"));
+    }
+}
+
 /// Open an instance as the owner does, by keyboard, and show each scene. The
 /// container and the virtual machine also show the details of a process.
 fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
@@ -328,6 +395,10 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         };
         let mut stage = open(web);
         stage.save(out, &format!("Instance-selected-{width}"));
+        // The same one in the list, and back.
+        stage.press("shift-tab enter");
+        stage.save(out, &format!("Instance-listed-{width}"));
+        stage.press("shift-tab enter tab tab");
         stage.press("enter");
         let key = rows[web].key();
         // Only a virtual machine has an agent, so that scene comes later.
@@ -369,6 +440,100 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.press("");
             stage.save(out, &format!("Instance-{name}-{width}"));
         }
+    }
+}
+
+/// The details beside the tiles in each state, and beside the list.
+fn panel_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use observation::{Action, Actions, Ask, AskState, Run};
+    use sample::{Scenario, Scene};
+    let rows = sample::instance_rows();
+    let find = |name: &str| {
+        let found = |row: &observation::Instance| row.project == "default" && row.name == name;
+        rows.iter().position(found).unwrap()
+    };
+    let web = find("sample-web");
+    let (vm, build) = (find("sample-vm"), find("sample-build"));
+    let update = |opened| Update {
+        opened,
+        ..sample::sample(Scenario::Healthy)
+    };
+    for (width, height) in SIZES {
+        // Selected by keyboard, with this reading.
+        let open = |row: usize, scene| {
+            let mut stage = Stage::open(text.clone(), (width, height), update(None), None);
+            stage.press("");
+            stage.instance(&rows, row);
+            let mut update = update(Some(sample::opened(scene, &rows[row].key())));
+            if scene == Scene::Gone {
+                let list = update.instances.as_mut().unwrap();
+                let left = list.rows.iter().filter(|r| r.key() != rows[row].key());
+                list.rows = left.cloned().collect();
+            }
+            stage.receive(update);
+            stage.press("");
+            stage
+        };
+        let save = |stage: &mut Stage, name: &str| {
+            stage.press("");
+            stage.save(out, &format!("Panel-{name}-{width}"));
+        };
+        for (name, row, scene) in [
+            ("waiting", web, Scene::Waiting),
+            ("container", web, Scene::Live),
+            ("machine", vm, Scene::Agents),
+            ("stopped", build, Scene::NotRunning),
+            ("not-current", web, Scene::Interrupted),
+            ("silent", vm, Scene::AgentSilent),
+            ("gone", web, Scene::Gone),
+        ] {
+            save(&mut open(row, scene), name);
+        }
+
+        let mut stage = open(web, Scene::Live);
+        let mut lost = update(Some(sample::opened(Scene::Interrupted, &rows[web].key())));
+        let list = lost.instances.as_mut().unwrap();
+        list.state = InstanceState::NotCurrent(observation::Outdated::Interrupted);
+        stage.receive(lost);
+        save(&mut stage, "list-not-current");
+
+        let subject = || actions::subject(&rows[web]).ok().unwrap();
+        let run = |outcome| Actions {
+            ask: None,
+            run: Some(Run {
+                key: rows[web].key(),
+                action: Action::Stop,
+                subject: subject(),
+                left: false,
+                elsewhere: false,
+                outcome,
+            }),
+        };
+        // Past the terminal, the page and Restart to Stop.
+        let mut stage = open(web, Scene::Live);
+        stage.press("tab tab tab tab enter");
+        stage.act(Actions {
+            ask: Some(Ask {
+                id: 1,
+                key: rows[web].key(),
+                action: Action::Stop,
+                state: AskState::Ready(subject()),
+                subject: None,
+            }),
+            run: None,
+        });
+        save(&mut stage, "confirmation");
+        let mut stage = open(web, Scene::Live);
+        stage.act(run(None));
+        save(&mut stage, "under-way");
+        for name in ["Failed", "OutOfTime"] {
+            stage.act(run(Some(actions::result(name))));
+            save(&mut stage, name);
+        }
+
+        let mut stage = open(web, Scene::Live);
+        stage.press("shift-tab enter");
+        save(&mut stage, "beside-list");
     }
 }
 
@@ -529,8 +694,10 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // On the page with the list.
         let mut stage = open(web);
         stage.act(run(web, Action::Stop, None));
+        // The second one closes the details, which would say it.
         stage.press("escape");
         stage.receive(update(None));
+        stage.press("escape");
         save(&mut stage, "list-under-way");
         let failed = actions::result("Failed");
         stage.act(run(web, Action::Stop, Some(failed)));
@@ -711,7 +878,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let new = new_instance("Stopped");
         stage.receive(with(&state, true));
         let mut update = with(&state, true);
-        stage.press("tab tab down enter");
+        stage.press("tab tab tab tab home enter");
         update.opened = Some(sample::opened_among(
             vec![new.clone()],
             Scene::Live,
@@ -913,14 +1080,20 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or a
-    // scenario of Macus.
+    // `Omacus`, `Look`, `Panel`, `Instance`, `Action`, `Create`, `Shell`,
+    // `Setup`, `Agents` or a scenario of Macus.
     // Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
     if wanted("Omacus") {
         now(&out, &text);
+    }
+    if wanted("Look") {
+        looks(&out, &text);
+    }
+    if wanted("Panel") {
+        panel_frames(&out, &text);
     }
     if wanted("Instance") {
         instances(&out, &text);

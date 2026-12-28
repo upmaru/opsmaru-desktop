@@ -156,11 +156,12 @@ impl<'a> Fixture<'a> {
         self.show()
     }
 
-    /// Select a row of the list by keyboard and press Enter.
+    /// Select an instance of the project by keyboard and press Enter.
     fn open(&mut self, row: usize) -> String {
         self.focus_list();
-        for _ in 0..=row {
-            self.keys("down");
+        self.keys("home");
+        for _ in 0..row {
+            self.keys("right");
         }
         self.keys("enter")
     }
@@ -307,7 +308,7 @@ fn enter_opens_the_instance_and_escape_returns_to_it(cx: &mut TestAppContext) {
     let back = page.keys("escape");
     assert_eq!(page.asked(), [None]);
     assert!(labels(&back, "Heading").contains(&"Instances".into()));
-    assert!(back.contains("Selected web · default"));
+    assert!(back.contains("Open web in project default"));
     assert!(page.on_list());
 }
 
@@ -315,9 +316,12 @@ fn enter_opens_the_instance_and_escape_returns_to_it(cx: &mut TestAppContext) {
 fn every_way_in_and_out(cx: &mut TestAppContext) {
     let mut page = Fixture::new(cx, &[("default", "db"), ("default", "web")]);
     page.focus_list();
-    let list = page.keys("down down");
-    // The button names the row for assistive technology.
-    assert_eq!(buttons(&list), ["Open web in project default"]);
+    let list = page.keys("right");
+    // The button names the instance for assistive technology.
+    assert_eq!(
+        buttons(&list),
+        ["Icons", "List", "Open web in project default"]
+    );
     let button = page.w.debug_bounds("open-instance").unwrap().center();
     page.w.simulate_click(button, Default::default());
     assert_eq!(page.asked(), [Some(key("default", "web"))]);
@@ -329,9 +333,8 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     assert_eq!(page.asked(), [None]);
     assert!(page.on_list());
 
-    // A double-click on the first row.
-    let table = page.w.debug_bounds("instances").unwrap();
-    let row = table.origin + point(px(40.), px(48.));
+    // A double-click on the first tile.
+    let row = page.w.debug_bounds("tile-default/db").unwrap().center();
     page.w.simulate_event(gpui_kit::MouseDownEvent {
         position: row,
         button: gpui_kit::MouseButton::Left,
@@ -357,14 +360,14 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     page.w.simulate_click(sidebar, Default::default());
     let list = tree(page.w);
     assert_eq!(page.asked(), [None]);
-    assert!(list.contains("Selected db · default") && page.on_list());
+    assert!(list.contains("Open db in project default") && page.on_list());
 
     // The button takes Enter and Space.
     for press in ["enter", "space"] {
         let view = page.view.clone();
         page.w.update(|w, cx| {
-            let handles = view.read(cx).projects.read(cx).instances.focus_handles(cx);
-            w.focus(&handles[1], cx)
+            let open = view.read(cx).projects.read(cx).instances.panel[1].clone();
+            w.focus(&open, cx)
         });
         tree(page.w);
         activate(page.w, press);
@@ -384,7 +387,8 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     let sidebar = page.w.debug_bounds("project-default").unwrap().center();
     page.w.simulate_click(sidebar, Default::default());
     let list = page.show();
-    assert!(list.contains("Live list") && buttons(&list).is_empty());
+    assert!(list.contains("Live list"));
+    assert_eq!(buttons(&list), ["Icons", "List"]);
 }
 
 #[gpui_kit::test]
@@ -413,11 +417,11 @@ fn a_deleted_instance_says_so_and_no_namesake_takes_its_place(cx: &mut TestAppCo
     page.asked();
     let back = page.keys("escape");
     assert_eq!(page.asked(), [None]);
-    assert!(!back.contains("Selected web") && !back.contains("Selected db"));
+    assert!(!back.contains("Open web") && !back.contains("Open db"));
     assert!(page.on_list());
 
     // Without rows there is no table to focus.
-    page.keys("down down enter");
+    page.keys("home right enter");
     page.product.open("default", "web");
     page.product
         .roster
@@ -450,7 +454,7 @@ fn hiding_keeps_the_instance_open_without_its_data(cx: &mut TestAppContext) {
     assert_eq!(page.selected(), None);
     // The list was dropped too. It selects the instance when it returns.
     let back = page.keys("escape");
-    assert!(back.contains("Selected web · default"));
+    assert!(back.contains("Open web in project default"));
     assert!(page.on_list());
 }
 
@@ -461,7 +465,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
     // Whether the instance is still there, and whether the owner moves on.
     for (exists, moves) in [(true, false), (true, true), (false, false)] {
         page.focus_list();
-        page.keys("home down enter");
+        page.keys("home right enter");
         page.product.open("default", "web");
         page.report(Report::Reading(reading(sample())));
         page.w.simulate_visibility_change(WindowVisibility::Hidden);
@@ -484,8 +488,8 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
         rows.extend(exists.then(|| instance("default", "web")));
         page.product.roster.complete(rows);
         let list = page.show();
-        assert_eq!(list.contains("Selected web · default"), exists);
-        assert!(!list.contains("Selected db"));
+        assert_eq!(list.contains("Open web in project default"), exists);
+        assert!(!list.contains("Open db"));
         assert_eq!(page.on_list(), !moves);
         assert_eq!(page.on_sidebar(), moves);
     }
@@ -505,7 +509,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
     let mut lost = page.product.update();
     lost.observation = observe(Event::Offline);
     back(&mut page, lost);
-    assert!(page.show().contains("Selected web · default"));
+    assert!(page.show().contains("Open web in project default"));
     assert!(page.on_list());
 
     // Any other answer ends the wait. A later list selects nothing.
@@ -528,7 +532,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
         page.project();
         let list = page.show();
         assert!(list.contains("Live list"), "{state:?}");
-        assert!(!list.contains("Selected web"), "{state:?}");
+        assert!(!list.contains("Open web"), "{state:?}");
         assert!(page.on_sidebar(), "{state:?}");
     }
 }

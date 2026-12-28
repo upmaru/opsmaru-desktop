@@ -124,6 +124,8 @@ fn main() {
                     move |instance| watcher.open(instance),
                     cx,
                 );
+                let selected = client.clone();
+                view.offer_details(move |instance| selected.select(instance), cx);
                 // Only a confirmation in the window reaches `confirm`.
                 let (ask, confirm, dismiss) = (client.clone(), client.clone(), client.clone());
                 view.offer_actions(

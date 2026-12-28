@@ -140,6 +140,8 @@ fn build(window: &mut Window, cx: &mut App) -> (Views, Entity<Root>) {
         let mut view = Workspace::new(update.observation, window, cx);
         view.bind(window, cx, |_, _| {});
         view.offer_instances(|| {}, |_| {}, cx);
+        view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
+        view.offer_shell(|_, _, _| None, cx);
         view.offer_try_again(|| {}, cx);
         view.use_clock(sample::clock);
         view.offer_agents(agents::host(agents::Scene::Both), window, cx);
@@ -319,7 +321,12 @@ impl Rig {
             w.debug_a11y_tree_json().expect("accessibility tree")
         });
         let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-        let name = |node: &serde_json::Value| Some(node["aria"]["label"].as_str()?.to_owned());
+        let name = |node: &serde_json::Value| {
+            let name = node["aria"]["label"].as_str()?;
+            // The table below this tab has the same name.
+            let tab = name == "Processes" && node["aria"]["role"] == "Tab";
+            Some(format!("{name}{}", if tab { " tab" } else { "" }))
+        };
         let focused = tree["gpui_focus"].as_str().map(|id| &tree["nodes"][id]);
         let mut open = vec![];
         for node in tree["nodes"].as_object().unwrap().values() {

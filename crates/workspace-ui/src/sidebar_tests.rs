@@ -219,6 +219,16 @@ impl<'a> App<'a> {
         label.as_str().unwrap_or_default().to_owned()
     }
 
+    /// This long after the launch. Access that has ended by then is gone.
+    pub(crate) fn wait_until(&mut self, seconds: u64) -> String {
+        CLOCK.set(NOW + seconds);
+        for _ in 0..=seconds / CHECK.as_secs() {
+            self.w.executor().advance_clock(CHECK);
+            self.tree();
+        }
+        self.tree()
+    }
+
     pub(crate) fn focus_sidebar(&mut self) {
         self.act(|view, w, cx| w.focus(&view.side.focus.clone(), cx));
         self.tree();
@@ -248,9 +258,15 @@ fn entries(app: &mut App) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The entries that assistive technology reads as open.
+/// The entries that assistive technology reads as open. A project also has two
+/// controls of which one is on.
 fn open(tree: &str) -> Vec<String> {
-    let open = |node: &serde_json::Value| node["role"] == "Button" && node["toggled"] == "True";
+    let open = |node: &serde_json::Value| {
+        node["role"] == "Button"
+            && node["toggled"] == "True"
+            && node["label"] != "Icons"
+            && node["label"] != "List"
+    };
     let nodes = nodes(tree).into_iter().filter(open);
     nodes
         .map(|node| node["label"].as_str().unwrap().to_owned())
@@ -661,7 +677,7 @@ fn the_state_of_macus_is_announced_once(cx: &mut TestAppContext) {
     lost.apply(&generation, Event::Offline);
     let shown = app.receive(lost.clone(), list.clone());
     let said = announced(&shown);
-    assert_eq!(said.matches("Macus isn't answering").count(), 1, "{said}");
+    assert_eq!(said.matches("Macus isn’t answering").count(), 1, "{said}");
     assert!(labels(&shown, "Button").contains(&format!("{}, Not answering", this_mac())));
     for _ in 0..3 {
         // The next attempt.

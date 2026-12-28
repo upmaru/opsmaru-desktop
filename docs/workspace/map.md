@@ -64,7 +64,7 @@ Command-K, the button in the title bar and the View menu open Find over the page
 - **Limits.** 256 characters and 50 results, with the number of the others below, such as "250 more".
 - **Changes.** The chosen result stays the same item when the list changes. If it goes away, Find says so, and Return opens nothing.
 - **Old or missing instances.** An instance from an old list says "last known". Without a list, Find says why instances cannot be searched.
-- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. It does not open while a question is open.
+- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. A confirmation in the details of an instance stays below Find, and ends without sending anything when the owner chooses another place. Find does not open while a dialog asks something, such as the confirmation on the page of an instance.
 
 | Key | What it does |
 | --- | --- |
@@ -72,7 +72,7 @@ Command-K, the button in the title bar and the View menu open Find over the page
 | Return | Open the chosen result |
 | Escape, or a press outside | Close, and give the focus back |
 
-The focus stays in the field, and a screen reader hears the chosen result with its place in the list.
+The focus stays in the field, and a screen reader hears the chosen result with its place in the list. If what had the focus before is gone, the page gets it. That is so for the small panel on [Now](now.md#lists-and-small-panel), which closes when Find opens.
 
 While the terminal has the focus, Command-K clears it, as in other terminals. The question before a paste takes Command-K too and does nothing. Find is then in the title bar and in the View menu.
 

@@ -72,6 +72,10 @@ impl Global for Held {}
 /// The files a drawing needs, once all of them are decoded. The view is drawn
 /// again when that happens.
 pub(super) fn load(sheets: &[Sheet], window: &mut Window, cx: &mut App) -> Option<Images> {
+    #[cfg(test)]
+    if cx.has_global::<Damaged>() {
+        return None;
+    }
     let dark = cx.global::<Theme>().mode.is_dark();
     for sheet in Sheet::ALL.into_iter().filter(|s| *s != Sheet::Orb) {
         if let Some(image) = cx.default_global::<Held>().0.remove(&(sheet, !dark)) {
@@ -105,6 +109,13 @@ pub(super) fn place(sheet: Sheet, part: Part) -> Option<([u32; 2], [u32; 2])> {
     let place = places.iter().find(|(p, _)| *p == part);
     place.map(|(_, at)| (*at, *size))
 }
+
+/// With this no file can be read.
+#[cfg(test)]
+pub(crate) struct Damaged;
+
+#[cfg(test)]
+impl Global for Damaged {}
 
 #[cfg(test)]
 pub(super) fn held(cx: &mut App) -> Vec<&'static str> {

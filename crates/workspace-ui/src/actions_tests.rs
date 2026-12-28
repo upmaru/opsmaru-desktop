@@ -336,6 +336,7 @@ fn said(tree: &str) -> String {
 const START: &str = "Start web in project default";
 const STOP: &str = "Stop web in project default";
 const RESTART: &str = "Restart web in project default";
+const RESTART_OTHER: &str = "Restart other in project default";
 
 // Buttons and reasons
 
@@ -901,7 +902,8 @@ fn an_answer_belongs_to_one_dialog(cx: &mut TestAppContext) {
     page.w.update(|w, cx| {
         let view = view.read(cx).projects.clone();
         view.update(cx, |view, cx| {
-            view.ask_action(key("web"), Action::Stop, w, cx)
+            let from = view.board.actions[0].clone();
+            view.ask_action(key("web"), Action::Stop, &from, w, cx)
         });
     });
     assert_eq!(page.calls(), []);
@@ -1336,8 +1338,11 @@ fn the_list_shows_an_action_after_leaving(cx: &mut TestAppContext) {
     let ended = page.finish(Outcome::OutOfTime { force: true });
     let title = "web in project default did not shut down in 60 seconds";
     assert!(labels(&ended, "Group").contains(&title.into()));
-    // Leaving ended the offer to force it.
-    assert_eq!(buttons(&ended), ["Dismiss this result"]);
+    // Leaving ended the offer to force it. The other one can be changed again.
+    assert_eq!(
+        buttons(&ended),
+        ["Dismiss this result", RESTART_OTHER, label]
+    );
     page.focus(|view| view.board.dismiss.clone());
     page.keys("enter");
     assert!(page.w.debug_bounds("action-line").is_none());

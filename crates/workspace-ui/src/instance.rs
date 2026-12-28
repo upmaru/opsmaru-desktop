@@ -19,7 +19,7 @@ use observation::{
 };
 use panel::Tone;
 use parts::{Notice, heading, notice, text};
-use project::Projects;
+use project::{Projects, beside::Beside};
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -42,7 +42,7 @@ const INDENT: f32 = 12.;
 const TABLE: f32 = 128.;
 /// About four lines of a command line.
 const COMMAND: f32 = 76.;
-const MISSING: &str = "—";
+pub(super) const MISSING: &str = "—";
 const SCRIPT: &str =
     "While this view is open, Macus runs a small script inside the running instance to read it.";
 const REDACTED: &str =
@@ -638,7 +638,12 @@ impl Open {
 
 /// The state in words. Without a current one from the product, a lost
 /// connection explains itself.
-fn describe(data: &Opened, connection: Connection, status: &panel::Status, p: Palette) -> Notice {
+pub(super) fn describe(
+    data: &Opened,
+    connection: Connection,
+    status: &panel::Status,
+    p: Palette,
+) -> Notice {
     let failed: Tone = p.denied.into();
     let live = connection == Connection::Live;
     let mut state = data.state;
@@ -703,7 +708,7 @@ fn describe(data: &Opened, connection: Connection, status: &panel::Status, p: Pa
     }
 }
 
-fn reason(why: Missing) -> &'static str {
+pub(super) fn reason(why: Missing) -> &'static str {
     match why {
         Missing::AgentSilent => {
             "The virtual machine's agent does not answer. The machine may still be starting, or it has no Incus agent."
@@ -720,8 +725,17 @@ fn reason(why: Missing) -> &'static str {
     }
 }
 
+/// Since when a reading is not current.
+pub(super) fn not_current(since: SystemTime) -> Option<String> {
+    let since = since.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!(
+        "Not current since {} UTC.",
+        utc(since.as_secs() as i64)
+    ))
+}
+
 /// The summary: each fact's name and value.
-fn facts(
+pub(super) fn facts(
     listed: &Instance,
     current: bool,
     reading: Option<&Reading>,
@@ -823,18 +837,20 @@ fn fact(label: &'static str, value: String, p: Palette) -> impl IntoElement {
 }
 
 impl Projects {
-    /// Open an instance of the list and read it from now on.
+    /// Open the instance in this row of the project.
+    #[cfg(test)]
     pub(super) fn open_instance(
         &mut self,
         row: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(instance) = self.instances.row(row, cx) {
+        if let Some(instance) = self.instances.row(row) {
             self.open_listed(instance, window, cx);
         }
     }
 
+    /// Open an instance of the list and read it from now on.
     pub(super) fn open_listed(
         &mut self,
         instance: Arc<Instance>,
@@ -845,10 +861,18 @@ impl Projects {
             return;
         };
         self.scroll.set_offset(Default::default());
+        let beside = self.instances.beside.take();
+        self.follow_panel();
         self.instances.choose(&instance.project);
         cx.emit(project::Ask::Inside);
-        let opened = Open::new(instance, window, cx);
+        let mut opened = Open::new(instance, window, cx);
         open(Some(opened.key().clone()));
+        // The product goes on with the reading that the details showed.
+        let same = beside.filter(|beside| beside.key() == opened.key());
+        if let Some(data) = same.and_then(Beside::into_data) {
+            opened.answered = true;
+            opened.update(data, cx);
+        }
         self.instances.opened = Some(opened);
         cx.notify();
     }
@@ -863,7 +887,7 @@ impl Projects {
             return;
         };
         self.scroll.set_offset(Default::default());
-        self.instances.come_back(&opened, cx);
+        self.instances.come_back(&opened);
         window.focus(&self.entry, cx);
         cx.notify();
     }
@@ -875,6 +899,7 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(gpui_kit::AnyElement, String)> {
+        self.instances.opened.as_ref()?;
         let p = palette(cx);
         let connection = self.connection;
         let current = self
@@ -975,8 +1000,7 @@ impl Projects {
             let since = data
                 .since
                 .filter(|_| reading.is_some())
-                .and_then(|since| since.duration_since(UNIX_EPOCH).ok())
-                .map(|since| format!("Not current since {} UTC.", utc(since.as_secs() as i64)));
+                .and_then(not_current);
             page = page.child(
                 div()
                     .flex()

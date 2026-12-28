@@ -175,9 +175,10 @@ impl Review {
         });
         // The adapter would start or stop reading an instance here.
         let chosen = Rc::new(RefCell::new(None));
-        let choose = chosen.clone();
+        let (choose, select) = (chosen.clone(), chosen.clone());
         let actions = actions::Shared::default();
         let (visits, own, news) = (actions.clone(), actions.clone(), actions.clone());
+        let details = actions.clone();
         let creation = creation::Shared::default();
         let (form, made) = (creation.clone(), creation.clone());
         // Both before Macus, which takes the focus.
@@ -206,6 +207,11 @@ impl Review {
                 },
                 cx,
             );
+            let select = move |instance| {
+                details.borrow_mut().leave();
+                *select.borrow_mut() = Some(instance)
+            };
+            view.offer_details(select, cx);
             actions::offer(&own, &mut view, cx);
             creation::offer(&form, &mut view, cx);
             shell::offer(&shell::Stage::default(), &mut view, cx);
@@ -897,15 +903,15 @@ mod interactions {
     fn every_scenario_on_now(cx: &mut TestAppContext) {
         use super::{SCENARIOS, sample::Scenario::*};
         let window = open_review(cx);
-        // As high as the smallest window with the controls of the review above.
-        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(700.)));
+        // As wide as the smallest window. The rows below the picture are in view.
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(1100.)));
         for (name, scenario) in SCENARIOS {
             let (heading, word) = match scenario {
                 Starting => ("Macus is starting", "Starting"),
-                Interrupted | Offline => ("Macus isn't answering", "Not answering"),
-                Missing => ("Macus isn't set up here", "Not set up"),
-                Unavailable => ("This build can't look for Macus", "Not available"),
-                Incompatible => ("This app can't read this version of Macus", "Wrong version"),
+                Interrupted | Offline => ("Macus isn’t answering", "Not answering"),
+                Missing => ("Macus isn’t set up here", "Not set up"),
+                Unavailable => ("This build can’t look for Macus", "Not available"),
+                Incompatible => ("This app can’t read this version of Macus", "Wrong version"),
                 Outdated => ("Macus needs an update", "Update needed"),
                 Denied => ("Macus refused access", "No access"),
                 Empty => ("Nothing here yet", "Ready"),
@@ -1572,9 +1578,9 @@ mod interactions {
             while let Some((name, keys)) = agents::scene(scenes) {
                 let at = format!("{name} at {width}");
                 let (page, heading) = match name {
-                    "ReadyFirst" => ("ready", "Macus is ready"),
+                    "ReadyFirst" => ("ready", "It’s yours. Let someone in."),
                     _ if name.starts_with("Ready") => ("ready", "Connect an agent"),
-                    _ => ("connect", "Connect this app"),
+                    _ => ("connect", "Let the app in"),
                 };
                 for key in keys.split_whitespace() {
                     press(window, key);

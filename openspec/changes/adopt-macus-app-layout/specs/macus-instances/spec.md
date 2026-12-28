@@ -66,7 +66,7 @@ Now SHALL distinguish not connected, connecting, a failed attempt, access remove
 
 ### Requirement: Read-only workloads
 
-A list, a tile, the map, the picture on Now and Find MUST NOT offer to start, stop, restart, change or delete an instance. A project page SHALL say that an instance can be opened to start, stop or restart it, and that the `incus` command makes other changes. Now, Find and the page of the project `default` MAY offer to create an instance as `macus-instance-creation` defines it, and MUST NOT create one in any other way.
+A list, a tile, the map, the picture on Now and Find MUST NOT offer to start, stop, restart, change or delete an instance. A project page SHALL say that an instance can be selected to start, stop or restart it, and that the `incus` command makes other changes. Now, Find and the page of the project `default` MAY offer to create an instance as `macus-instance-creation` defines it, and MUST NOT create one in any other way.
 
 #### Scenario: Stopped instance
 

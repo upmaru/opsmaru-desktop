@@ -83,7 +83,7 @@ enum News {
     Nothing,
     /// The words about the whole map are new.
     Note,
-    /// The owner opened a card.
+    /// The owner opened a card, or the facts of the open one changed.
     Card,
 }
 
@@ -255,9 +255,8 @@ impl Map {
         });
         let agents = |graph: &Graph| graph.items.iter().any(|i| i.place == Place::Source);
         let first_agents = agents(&graph) && !agents(&self.graph);
-        if graph.note != self.graph.note {
-            self.news = News::Note;
-        }
+        let words = self.words();
+        let note = graph.note != self.graph.note;
         self.graph = Rc::new(graph);
         if self.place() {
             self.moved = false;
@@ -273,9 +272,15 @@ impl Map {
             && self.index(id).is_none()
         {
             self.selected = None;
-            if self.news == News::Card {
-                self.news = News::Nothing;
-            }
+        }
+        // What is new for the whole map comes before the open card.
+        let open = self.words();
+        if note && self.graph.note.is_some() {
+            self.news = News::Note;
+        } else if open.is_some() && open != words {
+            self.news = News::Card;
+        } else if note || (open.is_none() && self.news == News::Card) {
+            self.news = News::Nothing;
         }
     }
 
@@ -362,6 +367,15 @@ impl Map {
 
     fn item(&self, id: &ItemId) -> Option<&Item> {
         self.graph.items.iter().find(|item| item.id == *id)
+    }
+
+    /// The open card in words.
+    fn words(&self) -> Option<String> {
+        let item = self.item(self.selected.as_ref()?)?;
+        Some(format!(
+            "{}. {}. {}",
+            item.name, item.badge.text, item.detail
+        ))
     }
 
     // The view
@@ -1133,12 +1147,9 @@ impl Map {
     /// that is new. Not the way through the map.
     pub fn said(&mut self) -> String {
         self.settle();
-        let item = self.selected.as_ref().and_then(|id| self.item(id));
-        match (self.news, item, &self.graph.note) {
-            (News::Card, Some(item), _) => {
-                format!("{}. {}. {}", item.name, item.badge.text, item.detail)
-            }
-            (News::Note, _, Some(note)) => format!("{}.", note.text),
+        match (self.news, &self.graph.note) {
+            (News::Card, _) => self.words().unwrap_or_default(),
+            (News::Note, Some(note)) => format!("{}.", note.text),
             _ => String::new(),
         }
     }

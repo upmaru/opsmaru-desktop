@@ -1,5 +1,5 @@
 //! The drawings of the approved design, with invented instances and agents.
-//! No page of the app shows them yet.
+//! Now shows the ring with real ones.
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, IntoElement, Render, Window, div, prelude::*, px, rgb,
 };

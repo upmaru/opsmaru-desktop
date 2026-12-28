@@ -100,14 +100,14 @@ The first run takes the whole window. It is there when no Macus has published it
 3. **Set Up** looks once more. If anything is different from what you saw, the page shows it and starts nothing. Otherwise setup starts.
 4. While setup runs, the heading names the step. Below it are what the step does, a bar for the whole setup, five marks and about how long it still takes. The download also has its size and speed. **Show all steps** lists the eight steps with their times. You can quit the app: setup goes on, and the page is there when you open the app again.
 5. **Macus is running** ends it. **Continue** goes on.
-6. **Connect this app** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Now](#access-to-your-instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Now, and you can connect there later.
-7. **Macus is ready** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
+6. **Let the app in** lets the app show your instances, create one, and start and stop them when you confirm. **Connect to workloads** does the same as on [Now](#access-to-your-instances), with the same explanations if it fails. **Continue** works as soon as Macus has sent the instances. An app that is already connected can go on at once. **Not Now** opens Now, and you can connect there later.
+7. **It’s yours. Let someone in.** offers to [connect an agent](#connect-an-agent). **Open Macus** ends the first run, with or without one.
 
 The time left and the weight of each step are guesses until they are measured on real hardware. The bar never moves back.
 
 | The check finds | The page says |
 | --- | --- |
-| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Connect this app**. |
+| Macus from Homebrew or another copy | It is already set up. The app changes nothing, and **Continue** goes on to **Let the app in**. |
 | Services of a copy that is gone | Where it was, and the command that removes them |
 | A Mac or folder that cannot be used | The reason from Macus |
 | A helper that does not know the request | Download Macus again |
@@ -165,9 +165,11 @@ A dash marks a missing value. Control and invisible characters are left out. The
 
 If the list is not current, a line above it says **Last known list** and why. That is so when Incus is closed to clients, for example during an upgrade, when Macus cannot read the instances, when the live list or the connection is interrupted, or when Macus sends a list this app cannot read or one that is too large. The last known rows stay, with the selection. Only a complete new list makes it current again.
 
-Opening the page keeps the focus in the sidebar. Tab to the table or click a row to use it. In the table, Up and Down select a row, and its values appear above the table. The selection follows the instance when rows around it change, and ends if the instance is removed. Escape clears the selection and stays on the page. Hiding the window clears the list and the selection.
+Opening the page keeps the focus in the sidebar. Tab to the instances or click one to use them. The arrow keys select an instance, and its details open at the right. The selection follows the instance when others around it change. If the instance is removed, the details say so. Escape closes the details and stays on the page. Hiding the window clears the list and what the details have read, and the selection comes back with the window.
 
-The list itself changes nothing. Open an instance to [start, stop or restart it](#start-stop-and-restart), or [create one](#create-an-instance). Use the `incus` command for other changes. Now and the page of the project show the progress and result of an action after you leave the instance.
+The details show the type, image, address, CPU use, memory and [coding agents](#coding-agents) of the instance. Below are **Open terminal**, **Open** and the actions that fit now, or the reason why there is none. **While the details show, Macus runs its small script inside the running instance**, as it does for [an open instance](#one-instance). It starts when the selection has rested for a moment, so moving through the list with an arrow key asks for nothing.
+
+The list itself changes nothing. Select an instance to [start, stop or restart it](#start-stop-and-restart), or [create one](#create-an-instance). Use the `incus` command for other changes. Now and the page of the project show the progress and result of an action after you leave the instance.
 
 ### Create an instance
 
@@ -212,9 +214,9 @@ See [how it works and what the access history shows](macus.md#create-an-instance
 
 ### One instance
 
-Select an instance and choose **Open**, press Enter in the table or double-click the row. The view shows what runs inside that instance. The way back in the bar, Escape, Command-[ or the project in the sidebar returns to the list with the same row selected.
+Select an instance and choose **Open**, press Enter or double-click it. The view shows what runs inside that instance. The way back in the bar, Escape, Command-[ or the project in the sidebar returns to the project with the same instance selected.
 
-**While the view is open, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Going back, opening another page, or hiding or closing the window ends that. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
+**While the view is open, or the details of a selected instance show, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Opening another page, closing the details, or hiding or closing the window ends that. Going back to the project shows the details again, which read the instance until you press Escape there. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
 
 | Part | What it shows |
 | --- | --- |
@@ -270,9 +272,9 @@ The rules follow packages, source code and documentation, and were not checked o
 
 #### Start, stop and restart
 
-The buttons are at the right of the tabs. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
+The buttons are in the details of a selected instance and at the right of the tabs of an open one. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
 
-| Status or place | What the view offers |
+| Status or place | What is offered |
 | --- | --- |
 | Running or Ready | **Restart** and **Stop** |
 | Stopped | **Start** |
@@ -350,13 +352,13 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 216 PNGs of the pages at 1280 × 820, 960 × 640 and 800 × 540 in Light and Dark. 126 of them show Now in each of the review's 19 scenarios, while it connects and with long names. Healthy, Interrupted, Upgrading, Closed, Empty, Many and the long names also show a project and History, and Many shows the project with the longest name. Another 138 show an instance: its selected row with **Open**, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. The last 150 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 216 PNGs of the pages at 1280 × 820, 960 × 640 and 800 × 540 in Light and Dark. 126 of them show Now in each of the review's 19 scenarios, while it connects and with long names. Healthy, Interrupted, Upgrading, Closed, Empty, Many and the long names also show a project and History, and Many shows the project with the longest name. Another 144 show an instance: its details beside the tiles and beside the list, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. Another 78 show the details in each state, with a confirmation, and with the progress and results of an action. The last 150 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
 It writes 168 PNGs of the actions: each status and reason, question, result and force, and the line on the page of the project. Another 276 show how an instance is created: the button, the form with each reason, each step and each result.
 
-It also writes 134 PNGs of Omacus: every situation at those three sizes and at 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 142 show the first run in 23 situations, and two of them with all steps at 800 × 540. The last 180 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
+It also writes 134 PNGs of Omacus: every situation at those three sizes and at 480 × 320, a loss on another day and a host ID of 128 characters. The time of loss is in your time zone. Another 142 show the first run in 23 situations, and two of them with all steps at 800 × 540. The last 180 show Connect in 8 situations, the page that connects an agent in 21, and the end of that page in three of them at 800 × 540. Add `Omacus`, `Instance`, `Panel`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or the name of a Macus scenario after the directory to render only that part.
 
 ## Comparison at `88c66c8`
 

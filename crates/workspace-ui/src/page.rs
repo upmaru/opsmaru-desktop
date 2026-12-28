@@ -62,7 +62,6 @@ pub(crate) struct Can {
     /// [`Ask::TryAgain`]
     pub(crate) try_again: bool,
     /// [`Ask::Settings`]
-    #[allow(dead_code)] // Find is the first to offer it.
     pub(crate) settings: bool,
 }
 
@@ -170,7 +169,6 @@ impl Drawn {
 
     /// For a page whose picture reaches behind the bar. It keeps
     /// `theme::HEADER` free of anything to read or press.
-    #[allow(dead_code)] // The picture of Now and the map are the first.
     pub(crate) fn behind(mut self) -> Self {
         self.behind = true;
         self

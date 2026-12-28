@@ -11,6 +11,9 @@ pub(super) enum Place {
     History,
     /// The project with this name.
     Project(String),
+    /// Its project, with this instance selected and its details beside the
+    /// others. Once it shows, the place is that project.
+    Details(Arc<Instance>),
     /// This instance, on the page of its project.
     Instance(Arc<Instance>),
     /// The form for a new instance.
@@ -24,7 +27,9 @@ impl Place {
             Self::Now => Page::Now,
             Self::Map => Page::Map,
             Self::History => Page::History,
-            Self::Project(_) | Self::Instance(_) | Self::NewInstance => Page::Instances,
+            Self::Project(_) | Self::Details(_) | Self::Instance(_) | Self::NewInstance => {
+                Page::Instances
+            }
         }
     }
 }

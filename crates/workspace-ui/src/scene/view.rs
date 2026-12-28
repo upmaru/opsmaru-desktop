@@ -7,10 +7,12 @@ use super::{
 };
 use crate::theme::{self, palette};
 use gpui_kit::{
-    AnyElement, App, AvailableSpace, Bounds, Corners, ElementId, FontWeight, IntoElement, Pixels,
-    Point, Role, SharedString, Window, assets::IconName, canvas, component::Icon, div, point,
-    prelude::*, px, rgb, size,
+    AnyElement, App, AvailableSpace, Bounds, ClickEvent, Corners, ElementId, FontWeight,
+    IntoElement, Pixels, Point, Role, SharedString, Window, assets::IconName, canvas,
+    component::Icon, div, point, prelude::*, px, rgb, size,
 };
+use observation::InstanceKey;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// How units become pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,6 +109,20 @@ fn below(scale: f32, agents: usize, names: bool) -> f32 {
     (down * scale).max(text)
 }
 
+/// Where the middle is beside a title, as in the approved design: from the
+/// left, and from the top.
+const BESIDE: [f32; 2] = [620., UP];
+
+/// At its full size, with the ring in one place however many agents there are.
+pub(super) fn fit_beside(bounds: Bounds<Pixels>) -> Fit {
+    let [x, y] = BESIDE;
+    let x = x.min(f32::from(bounds.size.width) - RIGHT);
+    Fit {
+        origin: bounds.origin + point(px(x), px(y)),
+        scale: 1.,
+    }
+}
+
 /// The largest scene that fits, up to the full size.
 pub(super) fn fit(bounds: Bounds<Pixels>, agents: usize) -> Fit {
     let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
@@ -130,21 +146,47 @@ pub(super) fn fit(bounds: Bounds<Pixels>, agents: usize) -> Fit {
     }
 }
 
+/// One thing in the picture that the owner can point at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Item {
+    Instance(InstanceKey),
+    /// By its place in the list that the scene got.
+    Agent(usize),
+}
+
+/// Where the last drawing had each thing in the window, with its label.
+pub type Spots = Rc<RefCell<HashMap<Item, Bounds<Pixels>>>>;
+
+type Pick = Rc<dyn Fn(&Item, &mut Window, &mut App)>;
+
+/// How far a thing reaches to both sides of its place, above and below it, in
+/// units.
+const REACH: [f32; 3] = [64., 86., 44.];
+
 /// Text beside a drawing. Its size is in pixels and never changes, so only one
 /// edge and the room for it are given in units.
+#[derive(Clone)]
 pub(super) struct Label {
     pub name: SharedString,
     pub note: SharedString,
+    /// After the note, and left out where there is no room for all of it. Half
+    /// a time says nothing, and the page has it.
+    pub since: SharedString,
     pub tone: Option<(IconName, u32)>,
     /// The middle of the upper edge, or of the lower edge.
     pub at: [f32; 2],
     pub above: bool,
     pub room: f32,
+    /// What it names, and what a press on it does.
+    pub item: Item,
+    /// The place of that thing.
+    pub foot: [f32; 2],
+    pub press: Option<Pick>,
 }
 
 impl Label {
     /// Around its text, or shortened to a width.
-    fn element(&self, width: Option<Pixels>, cx: &App) -> AnyElement {
+    fn element(&self, since: bool, width: Option<Pixels>, cx: &App) -> AnyElement {
         let p = palette(cx);
         let line = |text: &SharedString, height: f32| {
             div()
@@ -156,13 +198,25 @@ impl Label {
         let color = self.tone.as_ref().map_or(p.text, |(_, color)| *color);
         let icon = self.tone.as_ref().map(|(icon, _)| *icon);
         let name = self.name.clone();
+        let note = match since {
+            true => format!("{}{}", self.note, self.since).into(),
+            false => self.note.clone(),
+        };
+        let press = &self.press;
         div()
+            .id(SharedString::from(format!("label {:?}", self.item)))
             .debug_selector(move || format!("label {name}"))
+            .when_some(press.clone(), |label, press| {
+                let item = self.item.clone();
+                label
+                    .hover(|s| s.bg(rgb(p.hover)))
+                    .on_click(move |_, window, cx| press(&item, window, cx))
+            })
             .when_some(width, |label, width| label.w(width))
             .flex()
             .flex_col()
             .items_center()
-            .px(px(if width.is_some() { 6. } else { 10. }))
+            .px(px(if width.is_some() { 4. } else { 10. }))
             .py(px(4.))
             .rounded(px(10.))
             .bg(rgb(p.surface))
@@ -183,7 +237,7 @@ impl Label {
                     .gap_1()
                     .text_color(rgb(color))
                     .children(icon.map(|icon| Icon::new(icon).size(px(12.)).flex_shrink_0()))
-                    .child(line(&self.note, 16.)),
+                    .child(line(&note, 16.)),
             )
             .into_any_element()
     }
@@ -198,11 +252,22 @@ impl Label {
     ) -> (AnyElement, Bounds<Pixels>) {
         let room = px(self.room * fit.scale);
         let free = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
-        let mut element = self.element(None, cx);
+        let mut element = self.element(true, None, cx);
         let mut area = element.layout_as_root(free, window, cx);
         if area.width > room {
-            element = self.element(Some(room), cx);
+            // A long name alone does not cost the time.
+            let below = Self {
+                name: SharedString::default(),
+                ..self.clone()
+            };
+            let mut below = below.element(true, None, cx);
+            let since = below.layout_as_root(free, window, cx).width <= room;
+            element = self.element(since, None, cx);
             area = element.layout_as_root(free, window, cx);
+            if area.width > room {
+                element = self.element(since, Some(room), cx);
+                area = element.layout_as_root(free, window, cx);
+            }
         }
         let at = fit.at(self.at);
         let top = if self.above { at.y - area.height } else { at.y };
@@ -224,10 +289,20 @@ pub struct Scene {
     instances: Vec<Instance>,
     agents: Vec<Agent>,
     places: Option<Places>,
+    /// If the list is longer than what was given.
+    total: usize,
+    /// Whether the app knows the instances, and the agents.
+    known: [bool; 2],
     pose: Pose,
     past: bool,
+    since: SharedString,
     partial: bool,
+    beside: bool,
+    more: Option<Press>,
+    press: Option<(Spots, Pick)>,
 }
+
+type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 impl Scene {
     /// From lists in the order of the page. Five instances have a place, and a
@@ -236,13 +311,68 @@ impl Scene {
     pub fn new(id: impl Into<ElementId>, instances: Vec<Instance>, agents: Vec<Agent>) -> Self {
         Self {
             id: id.into(),
+            total: instances.len(),
+            known: [true; 2],
             instances,
             agents,
             places: None,
             pose: Pose::default(),
             past: false,
+            since: SharedString::default(),
             partial: false,
+            beside: false,
+            more: None,
+            press: None,
         }
+    }
+
+    /// The narrowest page with room for a title beside the ring.
+    pub const WIDE: f32 = 1000.;
+    /// The full width.
+    pub const WIDTH: f32 = 1060.;
+
+    /// Its height with a title beside it. Without agents it is not lower, so
+    /// what is below stays where it is when the first one gets access.
+    pub fn height_beside(agents: usize) -> f32 {
+        Self::height(Self::WIDTH, agents.max(2))
+    }
+
+    /// It has the full size, and room for a title in its upper left corner.
+    /// Only from [`Self::WIDE`] on, with [`Self::height_beside`].
+    pub fn beside(mut self, beside: bool) -> Self {
+        self.beside = beside;
+        self
+    }
+
+    /// How many instances there are, if only those with a place were given.
+    pub fn total(mut self, total: usize) -> Self {
+        self.total = total;
+        self
+    }
+
+    /// Whether the app knows the instances, and the agents with access. The
+    /// description does not count what it does not know.
+    pub fn known(mut self, instances: bool, agents: bool) -> Self {
+        self.known = [instances, agents];
+        self
+    }
+
+    /// The count of the others leads to them by pointer. The picture stays one
+    /// image without a Tab stop, so the page needs another way.
+    pub fn on_more(mut self, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.more = Some(Box::new(press));
+        self
+    }
+
+    /// A press on an instance or an agent, or on its label, by pointer. The
+    /// scene notes where each of them is. The page needs another way there too.
+    pub fn on_press(
+        mut self,
+        spots: &Spots,
+        press: impl Fn(&Item, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.press = Some((spots.clone(), Rc::new(press)));
+        self
     }
 
     /// The places from before, updated with the same list.
@@ -263,6 +393,13 @@ impl Scene {
         self
     }
 
+    /// When that was, such as " at 10:48". It goes behind the note of every
+    /// instance.
+    pub fn since(mut self, since: impl Into<SharedString>) -> Self {
+        self.since = since.into();
+        self
+    }
+
     /// The list is not complete, so the count of the others is a minimum.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
@@ -277,25 +414,29 @@ impl Scene {
     }
 
     /// What it shows, for a screen reader.
-    pub(super) fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         let count = |n: usize, one: &str, many: &str| match n {
             0 => format!("no {many}"),
             1 => format!("1 {one}"),
             n => format!("{n} {many}"),
         };
+        let [instances, agents] = self.known;
+        let instances = instances.then(|| count(self.total, "instance", "instances"));
+        let with = "agents with access";
+        let agents = agents.then(|| count(self.agents.len(), "agent with access", with));
+        let counted = Vec::from_iter(instances.into_iter().chain(agents)).join(" and ");
+        if counted.is_empty() {
+            return Setup::new("", Step::Welcome).describe().into();
+        }
         let start = match self.past {
             true => "Last known picture of",
             false => "Picture of",
         };
         let least = if self.partial { " at least" } else { "" };
-        let mut text = format!(
-            "{start}{least} {} and {}.",
-            count(self.instances.len(), "instance", "instances"),
-            count(self.agents.len(), "agent with access", "agents with access"),
-        );
+        let mut text = format!("{start}{least} {counted}.");
         let taken = self.taken();
         for (_, instance) in &taken {
-            text += &format!(" {}: {}.", name(instance), instance.note);
+            text += &format!(" {}: {}{}.", name(instance), instance.note, self.since);
         }
         text.extend(self.rest(taken.len()).map(|rest| format!(" {rest}.")));
         for agent in &self.agents {
@@ -317,13 +458,14 @@ impl Scene {
 
     /// The count of the instances without a place.
     fn rest(&self, taken: usize) -> Option<String> {
-        let rest = self.instances.len().checked_sub(taken).filter(|n| *n > 0)?;
+        let rest = self.total.checked_sub(taken).filter(|n| *n > 0)?;
         let least = if self.partial { "At least " } else { "" };
         Some(format!("{least}{rest} more"))
     }
 
     pub(super) fn labels(&self, cx: &App) -> Vec<Label> {
         let p = palette(cx);
+        let press = self.press.as_ref().map(|(_, press)| press.clone());
         let instances = self.taken().into_iter().map(|(slot, instance)| {
             let [x, y] = slot.at();
             let [x, y] = project(x, y, 0.);
@@ -332,6 +474,7 @@ impl Scene {
             Label {
                 name: name(instance),
                 note: instance.note.clone(),
+                since: self.since.clone(),
                 tone: match instance.state {
                     _ if self.past => Some((IconName::ClockAlert, p.stale.text)),
                     State::Working => Some((IconName::Loader, p.live.text)),
@@ -347,21 +490,53 @@ impl Scene {
                     Slot::Right => 158.,
                     Slot::FrontRight => 150.,
                 },
+                item: Item::Instance(instance.key.clone()),
+                foot: [x, y],
+                press: press.clone(),
             }
         });
-        let agents = self.agents.iter().zip(AGENTS).map(|(agent, [x, y])| {
+        let agents = self.agents.iter().zip(AGENTS).enumerate();
+        let agents = agents.map(|(i, (agent, [x, y]))| {
             let [x, y] = project(x, y, 0.);
             Label {
                 name: agent.name.clone(),
                 note: agent.note.clone(),
+                since: SharedString::default(),
                 tone: None,
                 at: [x, y + 40.],
                 above: false,
                 room: 136.,
+                item: Item::Agent(i),
+                foot: [x, y],
+                press: press.clone(),
             }
         });
         instances.chain(agents).collect()
     }
+}
+
+/// The area of a drawing, for the pointer. Its label is on top of it.
+fn target(
+    item: &Item,
+    area: Bounds<Pixels>,
+    press: Pick,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let selector = match item {
+        Item::Instance((project, name)) => format!("spot-{project}/{name}"),
+        Item::Agent(i) => format!("spot-agent-{i}"),
+    };
+    let item = item.clone();
+    let mut target = div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .size_full()
+        .on_click(move |_, window, cx| press(&item, window, cx))
+        .into_any_element();
+    target.layout_as_root(area.size.map(Into::into), window, cx);
+    target.prepaint_at(area.origin, window, cx);
+    target
 }
 
 /// The name is other people's input.
@@ -370,35 +545,71 @@ fn name(instance: &Instance) -> SharedString {
 }
 
 impl RenderOnce for Scene {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let more = self.more.take();
         let taken = self.taken();
         let rest = self.rest(taken.len());
         let taken: Vec<_> = (taken.into_iter())
             .map(|(slot, instance)| (slot, instance.kind, instance.state))
             .collect();
-        let agents = self.agents.len();
+        let (agents, beside) = (self.agents.len(), self.beside);
         let plan = Plan::scene(&taken, agents, self.pose, self.past);
         let images = images::load(&plan.sheets(), window, cx);
         let labels = self.labels(cx);
-        let ink = palette(cx).text;
+        let press = self.press.take();
+        let p = palette(cx);
         let about = self.describe();
         let picture = canvas(
             move |bounds, window, cx| {
-                let fit = fit(bounds, agents);
+                let fit = match beside {
+                    true => fit_beside(bounds),
+                    false => fit(bounds, agents),
+                };
                 // The labels wait for the picture that they explain.
                 let Some(images) = images else {
                     return (fit, None, Vec::new());
                 };
                 let names = bounds.size.width >= px(NAMES);
-                let mut labels: Vec<_> = (labels.into_iter().filter(|_| names))
-                    .map(|label| label.hang(bounds, fit, window, cx).0)
-                    .collect();
+                let mut drawn = Vec::new();
+                let mut spots = HashMap::new();
+                if let Some((_, press)) = &press {
+                    let [side, up, down] = REACH;
+                    for label in &labels {
+                        let [x, y] = label.foot;
+                        let area = Bounds::from_corners(
+                            fit.at([x - side, y - up]),
+                            fit.at([x + side, y + down]),
+                        );
+                        drawn.push(target(&label.item, area, press.clone(), window, cx));
+                        spots.insert(label.item.clone(), area);
+                    }
+                }
+                for label in labels.into_iter().filter(|_| names) {
+                    let item = label.item.clone();
+                    let (label, area) = label.hang(bounds, fit, window, cx);
+                    drawn.push(label);
+                    spots
+                        .entry(item)
+                        .and_modify(|spot| *spot = spot.union(&area));
+                }
+                if let Some((noted, _)) = &press {
+                    noted.replace(spots);
+                }
                 if let Some(rest) = rest {
                     let mut rest = div()
+                        .id("more")
+                        .debug_selector(|| "more".into())
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(10.))
+                        .bg(rgb(p.surface))
+                        .when_some(more, |rest, more| {
+                            rest.hover(|s| s.bg(rgb(p.hover))).on_click(more)
+                        })
                         .line_height(px(16.))
                         .text_size(px(theme::SMALL))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(ink))
+                        .text_color(rgb(p.text))
                         .whitespace_nowrap()
                         .child(rest)
                         .into_any_element();
@@ -406,9 +617,9 @@ impl RenderOnce for Scene {
                     let area = rest.layout_as_root(free, window, cx);
                     let left = (fit.at(REST).x - area.width / 2.).min(bounds.right() - area.width);
                     rest.prepaint_at(point(left, fit.at(REST).y), window, cx);
-                    labels.push(rest);
+                    drawn.push(rest);
                 }
-                (fit, Some(images), labels)
+                (fit, Some(images), drawn)
             },
             move |_, (fit, images, labels), window, cx| {
                 if let Some(images) = images {

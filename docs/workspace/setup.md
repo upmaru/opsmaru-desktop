@@ -1,6 +1,6 @@
 # Setup
 
-The pages that set up Macus: Welcome, the review, Setting up, and what they say when something else is found or fails. The [overview](../overview.md#first-run) says what each step does. Connect and Ready still have their earlier look.
+The pages of the first run: Welcome, the review, Setting up, what they say when something else is found or fails, then Connect and Ready. The [overview](../overview.md#first-run) says what each step does.
 
 ## Layout
 
@@ -12,6 +12,21 @@ The pages that set up Macus: Welcome, the review, Setting up, and what they say 
 - **Motion.** Nothing moves by itself. The numbers change once a second while setup runs.
 
 The page is laid out twice for each frame, first to measure the words. So give `stage` a function for them that changes nothing.
+
+## Pages
+
+| Page | What it shows | Picture | Main button |
+| --- | --- | --- | --- |
+| Welcome | What Macus is. Nothing runs before the first press. | The orb alone | **Set up this Mac** |
+| Review | The figures of this Mac and all eight steps, on two cards of the same height. A step that is already done says so. | The orb alone, if it fits | **Set Up** |
+| Setting up | The step, what it does, a bar, five marks and the numbers | Instances in outline | None. **Show all steps** opens the list |
+| Macus is running | The five marks, all done | The finished place | **Continue** |
+| Failed or interrupted | What was kept, the marks, and the list with the message at its step | None | **Try Again** |
+| Another answer: already set up, a missing copy, a Mac that cannot run it, a setup that did not start or does not report | The reason, and what to do | None | **Continue** or **Check Again** |
+| Connect | The state of the connection, and how to undo it | The finished place, while Macus works | **Connect to workloads**, then **Continue** |
+| Ready | The command for an agent and its access | The finished place, unless the access cannot be read | **Open Macus**, or **Done** when it is opened later |
+
+If the figures change between the review and **Set Up**, the review shows them again with a note, and nothing starts. If the app has to move to the Applications folder first, Welcome and Ready say so instead of offering a step.
 
 ## Marks
 
@@ -31,11 +46,47 @@ While this Mac is checked and while the services start, the first word stays, be
 
 A screen reader gets the heading of a new step once. It is not told about changed numbers. Each mark and each step says its state in words.
 
+## Connect and Ready
+
+Connect and Ready use the same page. In the first run they take the whole window. Later Ready stands beside the sidebar, on the solid ground of the other pages.
+
+- **Connect** shows the state of the connection on a card, with the reason and how to undo it. The picture is there unless connecting failed, access was removed or Macus does not answer.
+- **Ready** has a tab for each agent, the command with **Copy** in one dark box, and a card with the access that Macus reports and **Allow changes**. The picture goes when the access is not known or the app has to move first.
+- **Messages.** The result of a press takes the place of the sentence below the heading, so the controls stay where they were pressed. Only a failure needs more room.
+- **Focus.** The ring of **Copy** goes around the whole box, because the focus color is too close to the dark fill.
+
+## The approved design
+
+Welcome, Setting up and Ready have approved screens. The review, Connect, the other answers and the failures have none and use the same parts. The [design](../../openspec/changes/adopt-macus-app-layout/design.md#differences-from-the-mockup) lists the differences that hold for the whole app. These hold for setup:
+
+| Page | Different from its screen | Why |
+| --- | --- | --- |
+| Welcome | It promises the size and every change instead of naming a size and a time | The app knows them only after the check |
+| Setting up | A line for what the step does, and one for percent and time left | The numbers and the reason for a wait are known, so the page says them |
+| Setting up | It does not promise a message at the end | Nothing sends one |
+| Setting up | The words of the marks change with their state | "Downloaded" is not true during the download |
+| Setting up | The words start about 40 px higher | The two extra lines need the room |
+| Setting up | **Show all steps** instead of a button that skips ahead | That button only served to try the mockup |
+| Ready | When it is opened later, the heading is "Connect an agent", below the large picture | Now uses the same words, and all pages one layout |
+| Ready | The access of the agent, **Remove Access** and **Allow changes** | The owner sees and decides what an agent may do |
+| Ready | The command names the helper and a token file, not a web address | Macus connects agents that way |
+| Ready | Sentences instead of headings above the command and the request | One layout for all pages |
+| Ready | Tabs for the agents instead of a button for another agent | The access of each is one press away |
+| Ready | "Other MCP client" instead of "Another MCP client" | Settings and the sidebar use that name |
+| Ready | The request to try is "List my Macus instances" | It works for an agent that can only look |
+| Ready | No sentence about an approval | Macus does not ask before each step |
+| Ready | The oldest version that should connect | An older one may not connect |
+| Ready | The line about more agents stands below the button, names the place and is only in the first run | The owner finds it again later |
+| Ready | **Done** instead of **Open Macus** when it is opened later | Macus is open already |
+| All | The picture gets smaller or goes | The words and the buttons need the room |
+| All | Marks and small text have the full text color | The secondary color is too faint on the translucent page |
+| All | Fine dots on the orb, and headings with normal letter spacing | The artwork of the whole app has the dots, and GPUI cannot set the spacing |
+
 ## Checks
 
 The tests use invented runs and the progress files that `macus-helper` keeps for its decoder: a full run, a cached download, a failure and an interruption. They cover a failure and an interruption in each of the eight steps, one announcement for each step, a bar that never moves back, and words and buttons in view at 1280 × 820, 960 × 640, 880 × 640 and 800 × 540. The contrast of text and status icons on the translucent page is the one of the sidebar, checked over black and white in [`theme_tests.rs`](../../crates/workspace-ui/src/theme_tests.rs).
 
-To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them:
+To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them. `Setup` stands for the pages up to Setting up, `Agents` for Connect and Ready:
 
 ```sh
 cargo run --locked -p design-review --example overview -- target/overview Setup
