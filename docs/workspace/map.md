@@ -69,7 +69,7 @@ Find is a panel over the page. Command-K, the button in the title bar and the Vi
 - **Limits.** 256 characters and 50 results, with the number of the others below.
 - **Changes.** The chosen result stays the same item when the list changes. If it goes away, Find says so, and Return opens nothing.
 - **Not current.** An instance from an old list says "last known". Without a list, Find says why instances cannot be searched.
-- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. It does not open while a question is open.
+- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. A confirmation in the details of an instance stays below Find, and ends without sending anything when the owner chooses another place. Find does not open while a dialog asks something, such as the confirmation on the page of an instance.
 
 | Key | What it does |
 | --- | --- |
