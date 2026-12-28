@@ -65,12 +65,22 @@ Welcome, Setting up and Ready have approved screens. The review, Connect, the ot
 | Setting up | A line for what the step does, and one for percent and time left | The numbers and the reason for a wait are known, so the page says them |
 | Setting up | It does not promise a message at the end | Nothing sends one |
 | Setting up | The words of the marks change with their state | "Downloaded" is not true during the download |
+| Setting up | The words start about 40 px higher | The two extra lines need the room |
+| Setting up | **Show all steps** instead of a button that skips ahead | That button only served to try the mockup |
+| Ready | When it is opened later, the heading is "Connect an agent", below the large picture | Now uses the same words, and all pages one layout |
 | Ready | The access of the agent, **Remove Access** and **Allow changes** | The owner sees and decides what an agent may do |
+| Ready | The command names the helper and a token file, not a web address | Macus connects agents that way |
+| Ready | Sentences instead of headings above the command and the request | One layout for all pages |
 | Ready | Tabs for the agents instead of a button for another agent | The access of each is one press away |
+| Ready | "Other MCP client" instead of "Another MCP client" | Settings and the sidebar use that name |
 | Ready | The request to try is "List my Macus instances" | It works for an agent that can only look |
 | Ready | No sentence about an approval | Macus does not ask before each step |
 | Ready | The oldest version that should connect | An older one may not connect |
+| Ready | The line about more agents stands below the button, names the place and is only in the first run | The owner finds it again later |
+| Ready | **Done** instead of **Open Macus** when it is opened later | Macus is open already |
 | All | The picture gets smaller or goes | The words and the buttons need the room |
+| All | Marks and small text have the full text color | The secondary color is too faint on the translucent page |
+| All | Fine dots on the orb, and headings with normal letter spacing | The artwork of the whole app has the dots, and GPUI cannot set the spacing |
 
 ## Checks
 
