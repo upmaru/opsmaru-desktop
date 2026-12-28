@@ -8,7 +8,7 @@ use workspace_ui::{
     titlebar::Find,
 };
 
-gpui_kit::actions!(macus, [Quit]);
+gpui_kit::actions!(macus, [Quit, AnswerFirst]);
 
 /// `quit` asks about an open shell first, like the item beside the clock.
 /// GPUI disables an item while the window in front does not take its action,
@@ -29,7 +29,13 @@ pub fn install(cx: &mut App, quit: impl Fn() + 'static) {
     }
     view.push(MenuItem::action("History", ShowHistory));
     if find::READY {
-        cx.bind_keys([KeyBinding::new("cmd-k", Find, None)]);
+        // The terminal has these keys for itself. macOS gives the menu every key
+        // that the window leaves, so its question takes them and does nothing.
+        cx.on_action(|_: &AnswerFirst, _| {});
+        cx.bind_keys([
+            KeyBinding::new("cmd-k", Find, Some("!Terminal")),
+            KeyBinding::new("cmd-k", AnswerFirst, Some("TerminalQuestion")),
+        ]);
         view.push(MenuItem::action("Find", Find));
     }
     cx.set_menus([
@@ -46,8 +52,25 @@ pub fn install(cx: &mut App, quit: impl Fn() + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{OwnedMenuItem, TestAppContext};
+    use gpui_kit::{
+        ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyContext, Keystroke,
+        OwnedMenuItem, TestAppContext, Window, base::Root, div, prelude::*,
+    };
     use std::{cell::Cell, rc::Rc};
+    use terminal::Terminal;
+
+    /// The terminal, and something beside it that can have the focus.
+    struct Page {
+        view: Entity<Terminal>,
+        beside: FocusHandle,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let beside = div().id("beside").track_focus(&self.beside);
+            div().size_full().child(beside).child(self.view.clone())
+        }
+    }
 
     #[gpui_kit::test]
     fn the_menus_name_what_the_app_can_do_and_quit_asks_first(cx: &mut TestAppContext) {
@@ -68,7 +91,7 @@ mod tests {
             .collect();
         let expected: [(&str, &[&str]); 3] = [
             ("Macus", &["Settings…", "-", "Quit Macus"]),
-            ("View", &["Now", "Map", "History"]),
+            ("View", &["Now", "Map", "History", "Find"]),
             ("Help", &["Connect an Agent…"]),
         ];
         let expected = expected.map(|(menu, items)| {
@@ -78,5 +101,72 @@ mod tests {
         assert_eq!(shown, expected);
         cx.update(|cx| cx.dispatch_action(&Quit));
         assert_eq!(asked.get(), 1);
+    }
+
+    /// Command-K clears the terminal while that has the focus, does nothing at
+    /// its question, and opens Find from anywhere else.
+    #[gpui_kit::test]
+    fn the_terminal_keeps_command_k(cx: &mut TestAppContext) {
+        use terminal::{Engine, Session, Size};
+        let found = Rc::new(Cell::new(0));
+        let count = found.clone();
+        cx.update(|cx| {
+            workspace_ui::initialize(cx);
+            terminal::init(cx);
+            install(cx, || ());
+            cx.on_action(move |_: &Find, _| count.set(count.get() + 1));
+        });
+        let (columns, rows) = (80, 24);
+        let engine = Engine::new(Size { columns, rows });
+        let (session, output) = Session::start(engine, |_| ());
+        // GPUI's test scheduler takes no wake from another thread after its test.
+        std::mem::forget(output);
+        for _ in 0..100 {
+            session.with(|engine| engine.advance(b"sample\r\n"));
+        }
+        let mut made = None;
+        let shell = session.clone();
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let view = cx.new(|cx| Terminal::new(shell, "Terminal, web", w, cx));
+            let beside = cx.focus_handle();
+            made = Some((view.clone(), beside.clone()));
+            let page = cx.new(|_| Page { view, beside });
+            Root::new(page, w, cx)
+        });
+        let (view, beside) = made.unwrap();
+        w.update(|w, cx| w.focus(&view.focus_handle(cx), cx));
+        // The start of the text is out of sight of the cursor until Command-K
+        // takes the lines before the screen away.
+        for (keys, near) in [("shift-home", false), ("shift-end cmd-k shift-home", true)] {
+            w.simulate_keystrokes(keys);
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            let cursor = view.read_with(w, |view, _| view.caret());
+            assert_eq!(cursor.is_some(), near, "{keys}");
+        }
+        assert_eq!(found.get(), 0);
+        w.update(|w, cx| w.focus(&beside, cx));
+        w.simulate_keystrokes("cmd-k");
+        assert_eq!(found.get(), 1);
+        // The button in the title bar asks for the keys in this way.
+        let everywhere = KeyContext::default();
+        let shown =
+            w.update(|w, _| w.highest_precedence_binding_for_action_in_context(&Find, everywhere));
+        assert!(shown.is_some());
+
+        // The question before a paste comes first. It takes the keys, because
+        // macOS would give them to the menu, which opens Find.
+        w.update(|w, cx| w.focus(&view.focus_handle(cx), cx));
+        w.write_to_clipboard(ClipboardItem::new_string("one\ntwo\n".into()));
+        w.simulate_keystrokes("cmd-v");
+        for _ in 0..2 {
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            assert!(w.debug_bounds("paste-question").is_some());
+            let keys = Keystroke::parse("cmd-k").unwrap();
+            assert!(w.update(|w, cx| w.dispatch_keystroke(keys, cx)));
+            assert_eq!(found.get(), 1);
+        }
+        w.simulate_keystrokes("escape");
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(w.debug_bounds("paste-question").is_none());
     }
 }

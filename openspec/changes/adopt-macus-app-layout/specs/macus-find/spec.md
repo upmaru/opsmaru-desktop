@@ -53,7 +53,17 @@ Find SHALL open in front of the page with focus in its field. Escape, a click ou
 - **WHEN** the owner opens Find from a selected process and presses Escape
 - **THEN** the same process is selected and has the focus
 
+#### Scenario: Over the small panel on Now
+
+- **WHEN** the owner opens Find while the small panel on Now is open, and presses Escape
+- **THEN** the small panel is closed and the page Now has the focus
+
 #### Scenario: During a confirmation
 
-- **WHEN** a confirmation is open in the page and the owner opens Find
+- **WHEN** a confirmation is open in the details of an instance and the owner opens Find
 - **THEN** the confirmation stays and is not confirmed, and choosing another place closes it without sending anything
+
+#### Scenario: During a question in a dialog
+
+- **WHEN** a dialog asks the owner something, such as the confirmation on the page of an instance, and the owner presses Command-K
+- **THEN** Find does not open, and the dialog stays and is not confirmed

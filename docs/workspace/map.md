@@ -1,4 +1,4 @@
-# Map
+# Map and Find
 
 The page shows which agents may use the instances on this computer, the projects and their instances. [`MapPage`](../../crates/workspace-ui/src/map/page.rs) connects it to the frame, and [`Map`](../../crates/workspace-ui/src/map.rs) is the view.
 
@@ -47,7 +47,7 @@ cargo run --locked --release -p workspace-ui --example map_frames
 cargo run --locked -p design-review --example map -- target/map
 ```
 
-The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures in Light and Dark. Neither opens a window.
+The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures of the map and of Find in Light and Dark. Neither opens a window.
 
 On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in each project and the whole window with its sidebar. This is the time to handle the input and to lay out and paint the frame on the UI thread. It leaves out the GPU and the display, and no screen reader was on. A frame at 60 Hz has 16.7 ms.
 
@@ -59,6 +59,42 @@ On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in e
 | New list with one change | 1.3 / 1.4 | 17.7 / 19.3 |
 
 In 10 seconds without input it used less than 0.1% of one core. A pinch on a real trackpad, VoiceOver and Orca were not tried.
+
+## Find
+
+Find is a panel over the page. Command-K, the button in the title bar and the View menu open it. [`Find`](../../crates/workspace-ui/src/find.rs) is the view, and [`search.rs`](../../crates/workspace-ui/src/find/search.rs) decides what fits the text.
+
+- **What it finds.** Pages, projects, instances, agents with access, and the commands that can be used now: Create instance, Connect an agent, Settings and the settings of this computer. It knows only names that the app already has. Typing sends nothing and reads nothing.
+- **Order.** The whole name first, then names that begin with the text, then names that contain it. Then come those where each word is in the name or, for an instance, in its project. Places and commands stay in groups, and the group with the better first result is on top.
+- **Limits.** 256 characters and 50 results, with the number of the others below.
+- **Changes.** The chosen result stays the same item when the list changes. If it goes away, Find says so, and Return opens nothing.
+- **Not current.** An instance from an old list says "last known". Without a list, Find says why instances cannot be searched.
+- **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. A confirmation in the details of an instance stays below Find, and ends without sending anything when the owner chooses another place. Find does not open while a dialog asks something, such as the confirmation on the page of an instance.
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | Choose a result |
+| Return | Open the chosen result |
+| Escape, or a press outside | Close, and give the focus back |
+
+The focus stays in the field, and a screen reader hears the chosen result with its place in the list.
+
+### Command-K in the terminal
+
+While the terminal has the focus, Command-K clears it, as in other terminals. The question before a paste takes Command-K too and does nothing. Everywhere else it opens Find. [`menus.rs`](../../crates/desktop/src/menus.rs) binds the keys, and its test uses the real terminal.
+
+The View menu has the same keys, so its part was read in the source of GPUI 0.3.0:
+
+- macOS gives Command-K to the window first. Only if nothing in the window handles it does the menu get it. That is why the question has to take the keys and cannot just leave them.
+- The menu item gets the keys of the first binding that holds in an ordinary window, and else of the first one. Find has one binding, so View > Find should still show ⌘K. The button in the title bar shows its keys too.
+
+Still open, because a test has no real window or menu:
+
+- [ ] In the packaged app, press Command-K in an open shell. The shell is cleared and Find stays closed.
+- [ ] Do the same at the question before a paste. Nothing changes.
+- [ ] View > Find shows ⌘K, and opens Find also while the terminal has the focus.
+
+On an Apple M4 Max on 28 December 2026, an unoptimized build needed 7 ms to prepare 10,000 instances and about 3 ms for each search.
 
 ## No map of the network yet
 

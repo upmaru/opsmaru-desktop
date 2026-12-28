@@ -63,7 +63,7 @@ impl<'a> App<'a> {
 
     fn focus_map(&mut self) {
         self.app.focus_sidebar();
-        self.app.keys("tab");
+        self.app.keys("tab tab");
         assert_eq!(self.app.focused(), "Map of agents");
     }
 }

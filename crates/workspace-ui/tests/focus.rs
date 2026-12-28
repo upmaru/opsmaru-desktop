@@ -380,6 +380,7 @@ impl Rig {
             "Now" => (self.bounds("go-now"), own([8.; 4])),
             "Map" => (self.bounds("go-map"), own([8.; 4])),
             "History" => (self.bounds("go-history"), own([8.; 4])),
+            "Find" => (self.bounds("find"), own([16.; 4])),
             "default" => (self.bounds("project-default"), own([8.; 4])),
             _ => find(self, name, focus).unwrap_or_else(|| {
                 panic!("{name} is new. Give it a ring in the file of its page.")
@@ -472,7 +473,7 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
                 break;
             }
         }
-        let controls = scene.controls.iter().chain([&scene.page]);
+        let controls = scene.controls.iter().chain([&scene.page, &"Find"]);
         assert_eq!(seen, controls.map(|c| c.to_string()).collect());
     }
 }

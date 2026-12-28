@@ -314,7 +314,7 @@ fn the_entries_have_their_order_and_names(cx: &mut TestAppContext) {
         assert!(buttons.contains(&(*name).into()), "{name} in {buttons:?}");
     }
     assert!(buttons.contains(&format!("{}, Ready", this_mac())));
-    assert!(!shown.contains("Find"));
+    assert!(buttons.contains(&"Find".into()));
     for title in ["Projects", "Agents"] {
         assert!(labels(&shown, "Heading").contains(&title.into()));
     }
@@ -366,19 +366,19 @@ fn tab_visits_the_sidebar_once_and_then_the_bar_and_the_page(cx: &mut TestAppCon
     let mut app = App::new(cx, &SOME);
     app.focus_sidebar();
     let mut seen = vec![app.focused()];
-    for _ in 0..4 {
+    for _ in 0..5 {
         app.keys("tab");
         seen.push(app.focused());
     }
     let agent = "Claude Code, Can make changes. Access ends 3 January 2027.";
-    let order = ["Now", "Connect an agent", "db, api, Running"];
-    assert_eq!(seen[..3], order);
+    let order = ["Now", "Connect an agent", "Find", "db, api, Running"];
+    assert_eq!(seen[..4], order);
     // Day and month depend on the time zone.
     assert_eq!(
-        seen[3].split(" Access").next(),
+        seen[4].split(" Access").next(),
         agent.split(" Access").next()
     );
-    assert_eq!(seen[4], "Now", "Around again");
+    assert_eq!(seen[5], "Now", "Around again");
     // From a page back to it, the sidebar is at the open entry.
     app.keys("down down down");
     assert_eq!(app.focused(), "api");
@@ -530,7 +530,7 @@ fn without_access_to_workloads_there_are_no_projects(cx: &mut TestAppContext) {
     for state in reasons {
         app.show();
         app.click("project-web");
-        app.keys("tab");
+        app.keys("tab tab");
         let shown = app.only(state);
         assert_eq!(app.place(), Place::Now, "{state:?}");
         assert_eq!(app.focused(), "Now", "{state:?}");

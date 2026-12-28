@@ -472,7 +472,7 @@ fn a_button_that_goes_leaves_its_focus_to_no_other(cx: &mut TestAppContext) {
     app.keys("enter");
     assert_eq!(app.place(), Place::Now, "No form opened");
     // Somebody else creates one.
-    app.keys("tab tab");
+    app.keys("tab tab tab");
     assert_eq!(app.focused(), "Create instance");
     app.roster.upsert(vec![instance("default", "db")]);
     app.show();

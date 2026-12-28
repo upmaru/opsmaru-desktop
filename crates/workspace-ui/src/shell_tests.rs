@@ -412,6 +412,7 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
         w.focus(&back, cx);
     });
     page.key("tab");
+    page.key("tab");
     assert!(
         page.focused(|shell, _| shell.tabs.clone()) || {
             let view = page.view.clone();

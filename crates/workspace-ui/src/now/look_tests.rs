@@ -46,7 +46,7 @@ fn a_row_opens_the_panel_and_gets_the_focus_back(cx: &mut TestAppContext) {
     app.roster.upsert(vec![web]);
     assert_eq!(panel(&app.show()), None);
     app.focus_sidebar();
-    app.keys("tab tab down");
+    app.keys("tab tab tab down");
     let shown = app.keys("enter");
     let facts = [
         "Status: Running",
