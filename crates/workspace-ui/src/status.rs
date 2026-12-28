@@ -124,12 +124,12 @@ impl State {
             Self::Starting => "Macus is starting",
             Self::Stopped => "Macus is stopped",
             Self::Failed => "Macus has a problem",
-            Self::Lost | Self::Offline => "Macus isn't answering",
-            Self::NotSetUp => "Macus isn't set up here",
+            Self::Lost | Self::Offline => "Macus isn’t answering",
+            Self::NotSetUp => "Macus isn’t set up here",
             Self::NoAccess => "Macus refused access",
-            Self::WrongVersion => "This app can't read this version of Macus",
+            Self::WrongVersion => "This app can’t read this version of Macus",
             Self::UpdateNeeded => "Macus needs an update",
-            Self::NotAvailable => "This build can't look for Macus",
+            Self::NotAvailable => "This build can’t look for Macus",
         }
     }
 

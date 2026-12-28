@@ -3,14 +3,14 @@
 //! knows.
 use super::*;
 use crate::{
-    access::{self, UNDO, agent_name, day, describe, reason},
-    omacus::when,
+    access::{self, UNDO, agent_name, day},
     page::{Ask, Drawn, Facts, PageView},
     parts::{Action, NoticeLine, StateLabel, restriction, text},
     place::Place,
     rows::Rows,
+    scene::Scene,
     scroll::bring_into_view,
-    status::{Meaning, State},
+    status::Meaning,
 };
 use gpui_kit::{
     AnyElement, App, Div, ElementId, EventEmitter, SharedString, Stateful, WeakEntity,
@@ -20,32 +20,51 @@ use gpui_kit::{
 };
 use jiff::tz::TimeZone;
 use observation::{
-    Instance, InstanceKey, InstanceRows, InstanceState, Stale,
+    Instance, InstanceKey, InstanceRows,
     pairing::{Access, Agent, Standing},
     visible,
 };
-use std::{rc::Rc, sync::Arc, time::SystemTime};
+use ring::{Laid, Ring};
+use saying::{Main, Saying};
+use std::{rc::Rc, sync::Arc};
 use titlebar::{Control, Group, TitleBar};
 
-const CONNECT: &str = "Connect the app to see your instances.";
+mod ring;
+mod saying;
+
 /// The height of one instance or agent.
 const ROW: f32 = 50.;
+/// The title of the line of `parts::restriction`.
+const RESTRICTED: &str = "Not everything works right now";
 /// Beside the heading and the lists.
 const SIDE: f32 = 24.;
-/// The lists stand side by side from this width of the page on.
-const WIDE: f32 = 1000.;
-/// The text beside the picture that comes here later.
+/// The lists stand side by side from this width of the page on, and the
+/// heading beside the ring.
+const WIDE: f32 = Scene::WIDE;
+/// The text beside the picture.
 const HELLO: f32 = 340.;
-/// The sentence below the heading ends before the picture begins.
+/// The sentence below the heading ends before the ring begins.
 const SENTENCE: f32 = 236.;
+/// The same above the picture.
+const ABOVE: f32 = 640.;
+/// Between the top of the picture and the bar, as in the approved design. The
+/// picture is empty there.
+const LIFT: f32 = 2.;
+/// The lists begin this much before the end of the picture beside a heading.
+/// Only the label of an agent is there, and nothing of a list below it.
+const TUCK: f32 = 6.;
 
 pub(super) struct Now {
     facts: Rc<Facts>,
     /// What became of an action or a creation, as the page of projects says
     /// it. The page of projects also knows what can have the focus in it.
     lines: Vec<AnyElement>,
-    /// Of the one main button, whatever it does.
-    main: FocusHandle,
+    /// Of the main button, one for each thing it can do. Another button in its
+    /// place does not get the focus, so a key that is still held or pressed
+    /// again never does something that the owner did not choose.
+    connect: FocusHandle,
+    create: FocusHandle,
+    again: FocusHandle,
     /// **Connect an agent** in the bar.
     connect_agent: FocusHandle,
     /// The same in the list without agents.
@@ -56,87 +75,54 @@ pub(super) struct Now {
     /// instance is gone.
     instance: Option<(usize, InstanceKey)>,
     agent: Option<Agent>,
-    /// Scroll to the row with the focus.
+    /// Scroll to what has the focus.
     follow: bool,
+    /// What had it in the last drawing.
+    had: Option<FocusHandle>,
+    ring: Ring,
+    laid: Rc<Laid>,
 }
 
 impl EventEmitter<Ask> for Now {}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Main {
-    /// To workloads. True while it is under way.
-    Connect(bool),
-    Create,
-    Again,
-}
-
-/// What the page says and offers in one state.
-struct Saying {
-    heading: &'static str,
-    /// The sentence can count instances. It is then not announced again with
-    /// every change.
-    sentence: String,
-    counts: bool,
-    main: Option<Main>,
-    /// What access to workloads means, or why there is none.
-    access: Option<parts::Notice>,
-    /// The way back from the access.
-    undo: bool,
-    rows: InstanceRows,
-    more: bool,
-    /// The rows are last known. The words say since when.
-    stale: Option<String>,
-}
-
-fn running(instance: &Instance) -> bool {
-    matches!(instance.status.as_str(), "Running" | "Ready")
-}
-
-fn count(rows: &InstanceRows, more: bool) -> String {
-    let all = rows.len();
-    let some = rows.iter().filter(|row| running(row)).count();
-    match (some, all) {
-        (0, 1) => "Your one instance is not running.".into(),
-        (1, 1) => "Your one instance is running.".into(),
-        (0, _) if !more => format!("None of your {all} instances is running."),
-        (some, _) => {
-            let first = if more { "the first " } else { "" };
-            let verb = if some == 1 { "is" } else { "are" };
-            format!("{some} of {first}{all} instances {verb} running.")
-        }
+/// The state of an instance in a word.
+fn word(instance: &Instance, making: bool) -> String {
+    if making {
+        return "Creating".into();
+    }
+    match visible(&instance.status).trim() {
+        "" => "Unknown".into(),
+        word => word.into(),
     }
 }
 
-/// The state of an instance in a word, with what it means.
+/// The same with what it means.
 fn state(instance: &Instance, making: bool, stale: Option<&str>) -> StateLabel {
-    let word = visible(&instance.status);
-    let word = match word.trim() {
-        "" => "Unknown",
-        word => word,
-    };
     if let Some(at) = stale {
+        let word = word(instance, false);
         return StateLabel::new(Meaning::Stale, format!("{word}{at}"));
     }
-    if making {
-        return StateLabel::new(Meaning::Progress, "Creating");
-    }
-    let meaning = match word {
+    let word = word(instance, making);
+    let meaning = match &*word {
         "Running" | "Ready" => Meaning::Healthy,
-        "Starting" | "Stopping" | "Aborting" | "Freezing" | "Thawed" => Meaning::Progress,
+        "Creating" | "Starting" | "Stopping" | "Aborting" | "Freezing" | "Thawed" => {
+            Meaning::Progress
+        }
         "Error" => Meaning::Failed,
         _ => Meaning::Neutral,
     };
-    StateLabel::new(meaning, word.to_owned())
+    StateLabel::new(meaning, word)
 }
 
 fn words(instance: &Instance, making: bool, stale: Option<&str>) -> String {
-    let status = match (making && stale.is_none(), visible(&instance.status)) {
-        (true, _) => "Creating".to_owned(),
-        (false, status) if status.trim().is_empty() => "Unknown".to_owned(),
-        (false, status) => status,
-    };
+    let status = word(instance, making && stale.is_none());
     let (name, project) = (visible(&instance.name), visible(&instance.project));
-    format!("{name}, {project}, {status}{}", stale.unwrap_or_default())
+    // The icon and the grey say it to the eye.
+    let when = match stale {
+        Some("") => ", last known",
+        when => when.unwrap_or_default(),
+    };
+    format!("{name}, {project}, {status}{when}")
 }
 
 /// The access of an agent in one line.
@@ -275,7 +261,9 @@ impl Now {
         Self {
             facts,
             lines: Vec::new(),
-            main: handle(),
+            connect: handle(),
+            create: handle(),
+            again: handle(),
             connect_agent: handle(),
             invite: handle(),
             instances: handle(),
@@ -283,6 +271,9 @@ impl Now {
             instance: None,
             agent: None,
             follow: false,
+            had: None,
+            ring: Ring::default(),
+            laid: Rc::default(),
         }
     }
 
@@ -291,99 +282,23 @@ impl Now {
         self.lines = lines;
     }
 
-    fn saying(&self, status: &panel::Status, cx: &App) -> Saying {
-        let facts = &self.facts;
-        let state = facts.state();
-        let data = facts.instances.clone().filter(|_| facts.offers_instances);
-        let mut saying = Saying {
-            heading: state.heading(),
-            sentence: String::new(),
-            counts: false,
-            main: None,
-            access: None,
-            undo: false,
-            rows: Default::default(),
-            more: data.as_ref().is_some_and(|data| data.more),
-            stale: None,
-        };
-        if state != State::Ready {
-            let known = data.filter(|data| !data.rows.is_empty());
-            match (known, facts.observation.stale()) {
-                (Some(data), Some(Stale::Lost(at))) => {
-                    let at = self.lost_at(at);
-                    saying.sentence = format!(
-                        "This is what it looked like{at}. Work may still be going on inside."
-                    );
-                    saying.rows = data.rows;
-                    saying.stale = Some(at);
-                }
-                // The app looks again after it ended the connection itself.
-                (Some(data), Some(Stale::Rechecking)) => {
-                    saying.sentence = self.told(status);
-                    saying.rows = data.rows;
-                    saying.stale = Some(String::new());
-                }
-                _ => saying.sentence = self.told(status),
-            }
-            let helps = matches!(state, State::Lost | State::Offline);
-            saying.main = (helps && facts.can.try_again).then_some(Main::Again);
-            return saying;
-        }
-        if !facts.offers_instances {
-            saying.sentence = self.told(status);
-            return saying;
-        }
-        let state = data.as_ref().map(|data| data.state);
-        let connecting = state == Some(InstanceState::Connecting);
-        match (data, state) {
-            (Some(data), Some(InstanceState::Current)) if data.rows.is_empty() => {
-                saying.heading = "Nothing here yet";
-                saying.sentence =
-                    "Create an instance, or connect an agent and let it create one.".into();
-                saying.main = facts.can.create.then_some(Main::Create);
-            }
-            (Some(data), Some(InstanceState::Current)) => {
-                saying.sentence = count(&data.rows, data.more);
-                saying.counts = true;
-                saying.rows = data.rows;
-            }
-            (Some(data), Some(InstanceState::NotCurrent(why))) => {
-                saying.sentence = reason(why).into();
-                saying.rows = data.rows;
-                saying.stale = Some(String::new());
-            }
-            (Some(data), Some(_)) if connecting || facts.can.connect => {
-                saying.sentence = CONNECT.into();
-                saying.access = Some(describe(&data, palette(cx)));
-                saying.undo = data.state == InstanceState::NotConnected;
-                saying.main = Some(Main::Connect(connecting));
-            }
-            _ => saying.sentence = "Waiting for your instances.".into(),
-        }
-        saying
-    }
-
-    /// What the state means, with what the product says about it.
-    fn told(&self, status: &panel::Status) -> String {
-        let explanation = self.facts.explanation(status);
-        let detail = &self.facts.detail;
-        // While Macus is ready, a line of its own says what is not.
-        match self.facts.is_ready() || detail.is_empty() {
-            true => explanation.into(),
-            false => format!("{explanation} {}.", detail.trim_end_matches('.')),
-        }
-    }
-
-    /// " at 10:48". Empty if that is not known.
-    fn lost_at(&self, at: SystemTime) -> String {
-        let now = jiff::Timestamp::try_from((self.facts.clock)()).ok();
-        let now = now.map(|now| now.to_zoned_datetime(TimeZone::system()));
-        now.map(|now| when(at, &now)).unwrap_or_default()
-    }
-
     /// Macus said that no agent has access.
     fn invites(&self) -> bool {
         self.facts.agents_known && self.facts.is_ready() && self.facts.agents.is_empty()
+    }
+
+    /// Of everything on the page that can have it.
+    fn all_focus(&self) -> impl Iterator<Item = &FocusHandle> {
+        let buttons = [&self.connect, &self.create, &self.again, &self.invite];
+        buttons.into_iter().chain([&self.instances, &self.agents])
+    }
+
+    fn main_focus(&self, main: Main) -> &FocusHandle {
+        match main {
+            Main::Connect(_) => &self.connect,
+            Main::Create => &self.create,
+            Main::Again => &self.again,
+        }
     }
 
     fn press_main(&mut self, main: Main, cx: &mut Context<Self>) {
@@ -453,33 +368,45 @@ impl Now {
     }
 
     /// The page and what the live region says.
-    fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Stateful<Div>, String) {
+    fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Div, String) {
         let p = palette(cx);
-        let status = panel::Status::new(&self.facts.observation, p);
-        let saying = self.saying(&status, cx);
-        let follow = std::mem::take(&mut self.follow);
+        let saying = Saying::new(&self.facts, p);
+        // Tab goes on to a list that is below the picture and out of view.
+        let has = self.all_focus().find(|handle| handle.is_focused(window));
+        let has = has.cloned();
+        let follow = std::mem::take(&mut self.follow) || has.is_some() && has != self.had;
+        self.had = has;
         // Rows can move. Remember where this one is now.
         let at = self.at_instance(&saying.rows);
         if let Some((place, _)) = &mut self.instance {
             *place = at;
         }
-        let mut said = saying.heading.to_owned();
-        if !saying.counts {
-            said = format!("{said}. {}", saying.sentence);
-        }
-        if let Some(access) = &saying.access {
-            said = format!("{said} {}", access.words());
-        }
-        let main = saying.main.map(|main| self.main_button(main, cx));
+        let (notices, news) = self.notices();
+        let said = saying.said(news);
+        let main = saying.main.map(|main| {
+            let button = self.main_button(main, cx);
+            self.seen(button, self.main_focus(main), follow, window)
+        });
+        let width = window.viewport_size().width - px(sidebar::WIDTH);
+        // A card or a long sentence needs the place of the ring.
+        let beside =
+            width >= px(WIDE) && saying.access.is_none() && ring::fits_beside(&saying, window);
+        let picture = (self.ring.scene(&self.facts, &saying).beside(beside))
+            .on_more(cx.listener(Self::show_list));
+        let (most, sentence) = match beside {
+            true => (HELLO, SENTENCE),
+            false => (ABOVE, ABOVE),
+        };
         let hello = div()
             .debug_selector(|| "hello".into())
+            .relative()
+            .child(ring::note(&self.laid, |laid| &laid.hello))
             .flex()
             .flex_col()
             .flex_shrink_0()
             .items_start()
             .gap(px(6.))
-            .max_w(px(HELLO))
-            .mt(px(8.))
+            .max_w(px(most))
             .child(
                 div()
                     .id("situation")
@@ -487,8 +414,8 @@ impl Now {
                     .role(Role::Heading)
                     .aria_level(1)
                     .aria_label(saying.heading)
-                    .text_size(px(26.))
-                    .line_height(px(31.))
+                    .text_size(px(ring::HEADING[0]))
+                    .line_height(px(ring::HEADING[1]))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(saying.heading),
             )
@@ -498,9 +425,9 @@ impl Now {
                     .debug_selector(|| "situation-sentence".into())
                     .role(Role::Group)
                     .aria_label(saying.sentence.clone())
-                    .max_w(px(SENTENCE))
+                    .max_w(px(sentence))
                     .text_color(rgb(p.secondary))
-                    .line_height(px(20.))
+                    .line_height(px(ring::LINE))
                     .child(saying.sentence.clone()),
             );
         // The button stands below what it does.
@@ -510,6 +437,8 @@ impl Now {
                 None,
             ),
             Some(notice) => {
+                let allows = saying.allows.as_ref();
+                let allows = allows.map(|allows| text("instances-allows", allows, p));
                 let undo = saying.undo.then(|| text("instances-undo", UNDO, p));
                 let card = panel::group("instances-state", p).child(
                     div()
@@ -519,6 +448,7 @@ impl Now {
                         .gap_2()
                         .child(parts::heading(notice))
                         .child(text("instances-reason", &notice.body, p))
+                        .children(allows)
                         .children(undo)
                         .children(main),
                 );
@@ -528,9 +458,47 @@ impl Now {
                 )
             }
         };
+        let agents = self.facts.agents.len();
+        let height = match beside {
+            true => Scene::height_beside(agents),
+            false => Scene::height(f32::from(width).min(Scene::WIDTH), agents),
+        };
+        // It takes the whole width of the page, and stays in the middle.
+        let picture = div()
+            .debug_selector(|| "picture".into())
+            .relative()
+            .w_full()
+            .max_w(px(Scene::WIDTH))
+            .h(px(height))
+            .child(ring::note(&self.laid, |laid| &laid.picture))
+            .child(picture);
+        let picture = div().flex().flex_shrink_0().justify_center().child(picture);
+        let first = match beside {
+            true => {
+                let picture = picture.absolute().top(px(-LIFT));
+                vec![
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .h(px(height - LIFT - TUCK - theme::PAGE))
+                        .child(hello.absolute().left_0().top(px(8.)))
+                        .child(picture.left(px(-SIDE)).right(px(-SIDE))),
+                ]
+                .into_iter()
+                .chain(notices.map(|notices| notices.mt(px(TUCK))))
+                .collect::<Vec<_>>()
+            }
+            // The button comes before the picture, also in a small window.
+            false => [Some(hello.mt(px(8.))), access, notices]
+                .into_iter()
+                .flatten()
+                .chain([picture.mx(px(-SIDE))])
+                .collect(),
+        };
         let page = div()
             .id("workspace-panel")
             .debug_selector(|| "now".into())
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -548,11 +516,26 @@ impl Now {
                     cx.stop_propagation();
                 }
             }))
-            .child(hello)
-            .children(access)
-            .children(self.notices())
+            .children(first)
             .children(self.lists(saying, follow, window, cx));
+        let page = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .pt(px(theme::HEADER))
+            .child(ring::dots(&self.laid, beside, p))
+            .child(page);
         (page, said)
+    }
+
+    /// A button that the page scrolls to when it gets the focus.
+    fn seen(&self, button: AnyElement, focus: &FocusHandle, follow: bool, window: &Window) -> Div {
+        let follow = follow && focus.is_focused(window);
+        let button = div().relative().child(button);
+        button.when(follow, |s| s.child(bring_into_view(&self.facts.scroll)))
     }
 
     fn main_button(&self, main: Main, cx: &mut Context<Self>) -> AnyElement {
@@ -561,7 +544,7 @@ impl Now {
             Main::Create => ("create-instance", "Create instance", false),
             Main::Again => ("try-again", "Try Again", false),
         };
-        let button = Action::new(id, label, &self.main)
+        let button = Action::new(id, label, self.main_focus(main))
             .primary()
             .disabled(disabled)
             .on_press(cx.listener(move |this, _, _, cx| this.press_main(main, cx)));
@@ -572,29 +555,39 @@ impl Now {
         .into_any_element()
     }
 
-    /// Each in one line. None covers the heading or a list.
-    fn notices(&mut self) -> Option<Div> {
+    /// Each in one line, and what the live region says of them. None covers the
+    /// heading or a list. The page of projects says its own lines itself.
+    fn notices(&mut self) -> (Option<Div>, Vec<String>) {
         let facts = &self.facts;
-        let location = facts.location.map(|warning| {
+        let removal = facts.removal.clone().map(|why| {
+            let title = "This page is gone";
+            ("removed", Meaning::Neutral, icons::NOTE, title, why)
+        });
+        let location = facts.location.map(|why| {
             let title = "Move Macus to Applications";
-            NoticeLine::new("location-warning", Meaning::Stale, title, warning)
-                .icon(icons::WARNING)
-                .into_any_element()
+            (
+                "location-warning",
+                Meaning::Stale,
+                icons::WARNING,
+                title,
+                why.into(),
+            )
         });
-        let removal = facts.removal.clone().map(|message| {
-            NoticeLine::new("removed", Meaning::Neutral, "This page is gone", message)
-                .icon(icons::NOTE)
-                .into_any_element()
-        });
-        let busy = facts.is_ready() && facts.restricted;
-        let restriction = busy.then(|| restriction(&facts.detail));
-        let lines = std::mem::take(&mut self.lines);
-        let all: Vec<_> = [removal, location, restriction]
-            .into_iter()
-            .flatten()
-            .chain(lines)
-            .collect();
-        (!all.is_empty()).then(|| {
+        let (mut all, mut news) = (Vec::new(), Vec::new());
+        for (id, meaning, icon, title, body) in removal.into_iter().chain(location) {
+            news.push(format!("{title}. {body}"));
+            let line = NoticeLine::new(id, meaning, title, body).icon(icon);
+            all.push(line.into_any_element());
+        }
+        if facts.is_ready() && facts.restricted {
+            news.push(format!(
+                "{RESTRICTED}. {}.",
+                facts.detail.trim_end_matches('.')
+            ));
+            all.push(restriction(&facts.detail));
+        }
+        all.append(&mut self.lines);
+        let all = (!all.is_empty()).then(|| {
             div()
                 .debug_selector(|| "notices".into())
                 .flex()
@@ -602,7 +595,8 @@ impl Now {
                 .flex_shrink_0()
                 .gap(px(theme::GAP))
                 .children(all)
-        })
+        });
+        (all, news)
     }
 
     fn lists(
@@ -694,6 +688,8 @@ impl Now {
         })
         .keep(Some(at));
         list("instances", name.into(), p, drawn)
+            .relative()
+            .child(ring::note(&self.laid, |laid| &laid.list))
     }
 
     fn agent_list(
@@ -708,6 +704,8 @@ impl Now {
             return self.invites().then(|| {
                 let connect = Action::new("invite-agent", "Connect an agent", &self.invite)
                     .on_press(cx.listener(|_, _, _, cx| cx.emit(Ask::ConnectAgent)));
+                let connect = connect.into_any_element();
+                let connect = self.seen(connect, &self.invite, follow, window);
                 let none = div()
                     .flex()
                     .flex_col()
@@ -751,7 +749,12 @@ impl Now {
             }))
         });
         let rows = div().flex().flex_col().children(rows);
-        Some(list("agents", "Agents".into(), p, rows))
+        // The grey of old data is never the only sign.
+        let name = match self.facts.is_ready() {
+            true => "Agents",
+            false => "Agents, last known",
+        };
+        Some(list("agents", name.into(), p, rows))
     }
 }
 
@@ -771,16 +774,14 @@ impl PageView for Now {
 
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
         let (page, said) = self.page(window, cx);
-        Drawn::new(page, said)
+        // The dots begin at the top of the window.
+        Drawn::new(page, said).behind()
     }
 
     fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
-        let status = panel::Status::new(&self.facts.observation, palette(cx));
-        let saying = self.saying(&status, cx);
-        let mut handles = Vec::new();
-        if saying.main.is_some() {
-            handles.push(self.main.clone());
-        }
+        let saying = Saying::new(&self.facts, palette(cx));
+        let main = saying.main.map(|main| self.main_focus(main).clone());
+        let mut handles = Vec::from_iter(main);
         if self.facts.can.connect_agent {
             handles.push(self.connect_agent.clone());
         }
@@ -799,6 +800,7 @@ impl PageView for Now {
     fn closed(&mut self, _: &mut Context<Self>) {
         self.instance = None;
         self.agent = None;
+        self.ring.forget();
     }
 }
 

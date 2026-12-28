@@ -1,32 +1,62 @@
 //! Draws Ready.
 use super::{Done, Known, News, Press, Ready, Shown, words};
 use crate::{
-    access, fonts,
-    panel::{group, section},
-    scroll::RING_GAP,
-    step::{Primary, bar, column, frame, page, paragraph, title},
-    theme::{self, Palette},
+    access, fonts, icons,
+    parts::Action,
+    scene,
+    step::{self, CARD, Words, card, note},
+    theme::{self, Material, Pair, Palette},
 };
 use gpui_kit::{
-    AnyElement, Context, Div, FontFeatures, FontWeight, Role, Window,
+    AnyElement, Context, Div, FontFeatures, FontWeight, Pixels, Role, Size, Window,
     assets::IconName,
-    base::{Tab, Tabs},
-    component::{
-        FocusableExt, Icon, Sizable, alert::Alert, button::Button, spinner::Spinner, switch::Switch,
-    },
+    base::{A11yDisabledExt, Tab, Tabs},
+    component::{FocusableExt, Icon, Theme, switch::Switch, tooltip::Tooltip},
     div,
     prelude::*,
-    px, rgb,
+    px, rgb, rgba,
 };
 use observation::pairing::{Access, Agent, Standing};
 
+/// `on-code` and `code`, in Light and in Dark. Only this page needs them.
+pub(super) const CODE: [Pair; 2] = [
+    Pair {
+        text: 0xe8edfa,
+        fill: 0x0f1630,
+    },
+    Pair {
+        text: 0xe2e9f7,
+        fill: 0x080c15,
+    },
+];
+/// Under the pointer, over `code`.
+const CODE_HOVER: u32 = 0xffffff1f;
+/// As high as what usually follows the tabs, so that the picture stays as it is
+/// when Macus answers.
+const ASKING: f32 = 305.;
+
 impl Ready {
     pub(super) fn draw(&mut self, p: Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let shown = self.shown();
+        self.focus_again(window, cx);
+        self.keep_focus(shown, window, cx);
+        self.follow_focus(window, cx);
+        // In the first run it is as translucent as the sidebar, or as solid.
+        // Beside the sidebar it is a page like the others.
+        let fill = match self.first {
+            true => theme::sidebar(cx).fill,
+            false => rgb(p.canvas),
+        };
+        step::frame("ready", self.said.clone(), fill, p)
+            .child(step::fitted(cx.entity(), Self::page))
+    }
+
+    fn shown(&self) -> Shown {
         let standing = self.standing(self.agent);
-        let command = (self.host.command)(self.agent);
         let stable = self.location.stable();
-        let shown = Shown {
-            copy: stable && standing.is_some() && command.is_some(),
+        let command = || (self.host.command)(self.agent).is_some();
+        Shown {
+            copy: stable && standing.is_some() && command(),
             repeat: matches!(
                 standing,
                 Some(Standing::HasAccess {
@@ -39,118 +69,214 @@ impl Ready {
                 Some(Standing::HasAccess { .. } | Standing::Elsewhere(_))
             ),
             again: stable && matches!(self.known, Known::Not(_)),
-        };
-        self.focus_again(window, cx);
-        self.keep_focus(shown, window, cx);
-        self.follow_focus(window, cx);
-        let (heading, sentence) = match self.first {
-            true => (
-                "Macus is ready",
-                "Connect an agent, so that it can use your containers and virtual machines. You can do this later from the Help menu.",
-            ),
-            false => (
-                "Connect an agent",
-                "An agent on this Mac can use your containers and virtual machines through Macus.",
-            ),
-        };
-        let content = match (self.location.warning(), &self.known, standing) {
-            (Some(warning), ..) => column().child(
-                div()
-                    .id("location-warning")
-                    .debug_selector(|| "location-warning".into())
-                    .role(Role::Group)
-                    .aria_label(warning)
-                    .child(Alert::warning("location-alert", warning).small()),
-            ),
-            (None, Known::Not(why), _) => {
-                column().child(self.not_known(access::trouble(*why), p, window, cx))
-            }
-            (None, _, Some(standing)) => column()
-                .child(self.standing_group(standing, p, window, cx))
-                .child(self.command_group(command, p, window, cx))
-                .child(section("First request"))
-                .child(first_request(self.agent, p)),
-            (None, _, None) => column().child(
-                group("agent-reading", p).child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Spinner::new().small())
-                        .child(paragraph(
-                            "agent-reading-text",
-                            "Asking Macus what your agents may do.",
-                            p,
-                        )),
-                ),
-            ),
-        };
-        let done = Primary {
-            id: "ready-done",
-            label: if self.first { "Open Macus" } else { "Done" },
-            loading: false,
-            disabled: false,
         }
-        .draw(
-            &self.done,
-            |_, _, cx: &mut Context<Self>| cx.emit(Done),
-            window,
-            cx,
-        );
-        let step = frame("ready", self.said.clone())
-            .bg(rgb(p.canvas))
-            .child(page(
-                &self.scroll,
-                column()
-                    .child(
-                        div()
-                            .relative()
-                            .children(self.in_view(&self.page, window))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(title("ready-title", heading, &self.page))
-                            .child(paragraph("ready-sentence", sentence, p)),
-                    )
-                    .when(stable, |s| s.child(self.agents(p, window, cx)))
-                    .child(content),
-            ))
-            .child(bar(p, [done]));
-        self.reveal = None;
-        step
     }
 
+    fn page(
+        &mut self,
+        room: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Nothing is ready while Macus does not answer or the app has to move.
+        let works = self.location.stable() && !matches!(self.known, Known::Not(_));
+        let picture = works.then_some(scene::Step::Ready);
+        let scroll = self.scroll.clone();
+        let page = step::stage(self, room, picture, &scroll, window, cx, |this, w, cx| {
+            Words {
+                text: this.text(theme::palette(cx), w, cx).into_any_element(),
+                buttons: Some(this.buttons(cx).into_any_element()),
+            }
+        });
+        self.reveal = None;
+        page
+    }
+
+    fn text(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
+        let heading = match self.first {
+            true => words::FIRST,
+            false => words::LATER,
+        };
+        let page = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .relative()
+                    .children(self.in_view(&self.page, window))
+                    .child(step::headline("ready-title", heading, &self.page)),
+            );
+        if let Some(warning) = self.location.warning() {
+            return page.child(wide().pt(px(8.)).child(alert(
+                "location-warning",
+                warning,
+                (icons::WARNING, p.stale.text),
+                p,
+            )));
+        }
+        let standing = self.standing(self.agent);
+        let tabs = self.agents(p, window, cx);
+        let page = page.children(self.lead(p)).child(tabs);
+        match (&self.known, standing) {
+            (Known::Not(why), _) => {
+                let why = note("agent-trouble", access::trouble(*why), p).into_any_element();
+                page.child(wide().child(card(p).child(step::state(
+                    "agent-standing",
+                    (icons::FAILED, p.denied.text),
+                    "Access not known",
+                    Some(why),
+                    None,
+                ))))
+            }
+            (_, None) => page.child(div().h(px(ASKING))),
+            (_, Some(standing)) => {
+                // Without a command there is nothing to start.
+                let then = self.shown().copy.then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(2.))
+                        .child(step::small("agent-version", words::version(self.agent)))
+                        .child(step::sentence("agent-ask", words::ask(self.agent)))
+                });
+                page.child(self.command(p, window, cx))
+                    .children(then)
+                    .child(wide().child(self.access_card(standing, p, window, cx)))
+            }
+        }
+    }
+
+    /// What to do here, or what came of the last press.
+    fn lead(&self, p: Palette) -> Option<AnyElement> {
+        let line = |icon, color, id, text| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(step::MARK_GAP))
+                .child(mark(icon, color))
+                .child(step::sentence(id, text))
+                .into_any_element()
+        };
+        let news = self.news.filter(|(agent, _)| *agent == self.agent);
+        Some(match (&self.known, news) {
+            // The card says why.
+            (Known::Not(_), _) => return None,
+            (Known::Reading, _) => line(
+                icons::PROGRESS,
+                p.live.text,
+                "agent-reading-text",
+                words::ASKING.into(),
+            ),
+            (_, Some((agent, news @ News::Failed(_)))) => {
+                let mark = (icons::FAILED, p.denied.text);
+                let text = words::news(agent, news);
+                wide()
+                    .child(alert("agent-news", &text, mark, p))
+                    .into_any_element()
+            }
+            (_, Some((agent, news))) => line(
+                icons::DONE,
+                p.current.text,
+                "agent-news",
+                words::news(agent, news),
+            ),
+            // There is nothing to run.
+            _ if (self.host.command)(self.agent).is_none() => return None,
+            _ => step::sentence("ready-sentence", words::run(self.agent)).into_any_element(),
+        })
+    }
+
+    fn buttons(&self, cx: &mut Context<Self>) -> Div {
+        let again = self.shown().again.then(|| {
+            let asking = self.asked.is_some();
+            let again = Action::new("ready-again", "Try Again", &self.again)
+                .primary()
+                .disabled(asking)
+                .on_press(
+                    cx.listener(|this, _, w, cx| this.press(Press::Read { again: true }, w, cx)),
+                );
+            match asking {
+                true => again.icon(icons::PROGRESS),
+                false => again,
+            }
+        });
+        let label = if self.first { "Open Macus" } else { "Done" };
+        let done = Action::new("ready-done", label, &self.done)
+            .on_press(cx.listener(|_, _, _, cx| cx.emit(Done)));
+        let done = match again {
+            Some(_) => done,
+            None => done.primary(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(px(8.))
+                    .children(again)
+                    .child(done),
+            )
+            .when(self.first, |s| {
+                s.child(step::small("ready-more", words::MORE))
+            })
+    }
+
+    /// One shape with a segment for each agent.
     fn agents(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ring = window.last_input_was_keyboard();
+        let last = Agent::ALL.len() - 1;
         let tab = |agent: Agent| {
             let label = access::agent_name(agent);
             let selected = self.agent == agent;
-            Tab::new(label)
-                .debug_selector(move || format!("agent-{}", agent as usize))
+            let at = agent as usize;
+            let tab = Tab::new(label)
+                .debug_selector(move || format!("agent-{at}"))
                 .accessibility_label(label)
                 .selected(selected)
-                .set_position(agent as usize + 1, Agent::ALL.len())
-                .h(px(24.))
-                .px_2()
-                .rounded(px(theme::CONTROL_RADIUS))
+                .set_position(at + 1, Agent::ALL.len())
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(theme::CONTROL_RADIUS - 2.))
                 .border_2()
                 .border_color(gpui_kit::transparent_black())
-                .cursor_pointer()
+                .cursor_default()
+                .text_color(rgb(p.text))
+                .text_size(px(theme::RECORD))
                 .map(|tab| match selected {
-                    true => tab
-                        .bg(rgb(p.selection))
-                        .text_color(rgb(p.text))
-                        .font_weight(FontWeight::SEMIBOLD),
+                    true => tab.font_weight(FontWeight::SEMIBOLD),
                     false => tab
-                        .text_color(rgb(p.secondary))
+                        .font_weight(FontWeight::MEDIUM)
                         .hover(|style| style.bg(rgb(p.hover))),
                 })
                 .when(ring, |tab| {
                     tab.focus(|style| style.border_color(rgb(p.focus)))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.select(agent, cx)))
-                .child(label)
+                .child(label);
+            // The fill keeps the ring clear of the lines around it, which are
+            // too close to its color. The ends fit in the round border.
+            let round = px(theme::CONTROL_RADIUS - 1.);
+            div()
+                .p(px(1.))
+                .when(at == 0, |cell| cell.rounded_l(round))
+                .when(at == last, |cell| cell.rounded_r(round))
+                .bg(rgb(if selected { p.selection } else { p.surface }))
+                .child(tab)
         };
+        let line = || div().w(px(1.)).h(px(30.)).bg(rgb(p.control));
+        let tabs = Agent::ALL.into_iter().flat_map(|agent| {
+            let before = (agent as usize > 0).then(|| line().into_any_element());
+            before.into_iter().chain([tab(agent).into_any_element()])
+        });
         let tabs = Tabs::new("agents")
             .debug_selector(|| "agents".into())
             .aria_label("Agent")
@@ -158,312 +284,282 @@ impl Ready {
             .flex()
             .flex_shrink_0()
             .items_center()
-            .gap_1()
-            .children(Agent::ALL.map(tab));
+            .rounded(px(theme::CONTROL_RADIUS))
+            .border_1()
+            .border_color(rgb(p.control))
+            .children(tabs);
         div()
             .relative()
             .children(self.in_view(&self.tabs, window))
             .child(tabs)
     }
 
-    fn not_known(
-        &self,
-        why: &'static str,
-        p: Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let again = Primary {
-            id: "ready-again",
-            label: "Try Again",
-            loading: self.asked.is_some(),
-            disabled: false,
-        }
-        .draw(
-            &self.again,
-            |this: &mut Self, w, cx| this.press(Press::Read { again: true }, w, cx),
-            window,
-            cx,
-        );
-        group("agent-access", p).child(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_2()
-                .child(heading(
-                    "Access not known",
-                    IconName::CircleX,
-                    p.denied.text,
-                    None,
-                ))
-                .child(paragraph("agent-trouble", why, p))
-                .child(again),
-        )
+    /// The command, with **Copy** in the same dark box as in the approved
+    /// design.
+    fn command(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(command) = (self.host.command)(self.agent) else {
+            let mark = (icons::NOTE, p.live.text);
+            return wide()
+                .child(alert("agent-no-command", words::NO_COMMAND, mark, p))
+                .into_any_element();
+        };
+        let news = self.news.filter(|(agent, _)| *agent == self.agent);
+        let copied = matches!(news, Some((_, News::Copied { .. })));
+        let copying = self.is_asking(|press| press == Press::Copy);
+        let icon = match (copying, copied) {
+            (true, _) => icons::PROGRESS,
+            (_, true) => icons::DONE,
+            _ => icons::COPY,
+        };
+        let code = CODE[usize::from(Theme::global(cx).mode.is_dark())];
+        let contrast = theme::material(cx) == Material::Contrast;
+        let name = format!("Copy the command for {}", access::agent_name(self.agent));
+        // The focus color is too close to the box, so the ring goes around it.
+        let ring = theme::focus_ring(&self.copy, window, cx).map(|ring| {
+            // From inside the border, which only comes with more contrast.
+            let clear = if contrast { -5. } else { -4. };
+            ring.inset(px(clear))
+                .rounded(px(theme::CONTROL_RADIUS + 4.))
+        });
+        let copy = div()
+            .id("copy-command")
+            .debug_selector(|| "copy-command".into())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .size(px(theme::ROW))
+            .rounded(px(theme::CONTROL_RADIUS))
+            .cursor_default()
+            .role(Role::Button)
+            .aria_label(name)
+            .track_focus(&self.copy)
+            .child(Icon::new(icon).size(px(16.)).text_color(rgb(code.text)))
+            .when(!copying, |copy| {
+                copy.hover(|style| style.bg(rgba(CODE_HOVER)))
+                    .tooltip(|w, cx| Tooltip::new(words::COPY).build(w, cx))
+                    .on_click(cx.listener(|this, _, w, cx| this.press(Press::Copy, w, cx)))
+            })
+            .a11y_disabled(copying);
+        wide()
+            .child(
+                div()
+                    .debug_selector(|| "command-box".into())
+                    .relative()
+                    .children(self.in_view(&self.copy, window))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .p(px(4.))
+                    .pl(px(12.))
+                    .rounded(px(theme::CONTROL_RADIUS))
+                    .bg(rgb(code.fill))
+                    .when(contrast, |s| s.border_1().border_color(rgb(p.control)))
+                    .child(
+                        div()
+                            .id("agent-command")
+                            .debug_selector(|| "agent-command".into())
+                            .role(Role::Group)
+                            .aria_label(format!("Command: {command}"))
+                            .flex_1()
+                            .min_w_0()
+                            .py(px(4.))
+                            .whitespace_normal()
+                            .font_family(fonts::RECORDS)
+                            .font_features(FontFeatures::disable_ligatures())
+                            .text_size(px(theme::RECORD))
+                            .line_height(px(20.))
+                            .text_color(rgb(code.text))
+                            .child(command),
+                    )
+                    .child(copy)
+                    .children(ring),
+            )
+            .into_any_element()
     }
 
     /// What the agent may do now, and the switch for it.
-    fn standing_group(
+    fn access_card(
         &self,
         standing: Standing,
         p: Palette,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let (icon, color) = match standing {
-            Standing::NoAccess => (IconName::Info, p.secondary),
-            Standing::HasAccess { .. } => (IconName::CircleCheck, p.current.text),
-            Standing::Elsewhere(_) => (IconName::CircleX, p.denied.text),
-            Standing::Ended => (IconName::ClockAlert, p.stale.text),
+    ) -> Div {
+        let state = match standing {
+            Standing::NoAccess => (icons::NEUTRAL, p.secondary),
+            Standing::HasAccess { .. } => (icons::DONE, p.current.text),
+            Standing::Elsewhere(_) => (icons::FAILED, p.denied.text),
+            Standing::Ended => (icons::STALE, p.stale.text),
         };
+        let next = self.access(self.agent);
+        let detail = words::detail(self.agent, standing, next);
+        let detail = note("agent-detail", detail, p);
+        let state = step::state(
+            "agent-standing",
+            state,
+            access::standing(standing),
+            Some(detail.into_any_element()),
+            self.access_buttons(window, cx),
+        );
+        let warning = words::warning(standing)
+            .map(|text| row("earlier-token", &text, (icons::WARNING, p.stale.text)).pb(px(6.)));
+        card(p)
+            .debug_selector(|| "agent-access".into())
+            .child(state)
+            .children(warning)
+            .child(self.allow(p, window, cx))
+    }
+
+    /// The switch, and what it changes.
+    fn allow(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let access = self.access(self.agent);
         let changing = self.is_asking(|press| matches!(press, Press::Change(_)));
-        let removing = self.is_asking(|press| press == Press::Remove);
-        let repeating = self.is_asking(|press| matches!(press, Press::Repeat(_)));
-        let name = format!("{}. {}", words::SWITCH, words::CHANGES);
         let ring = self.switch.contains_focused(window, cx) && window.last_input_was_keyboard();
-        let switch = div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        let name = format!("{}. {}", words::SWITCH, words::CHANGES);
+        // One switch for each agent, so that it does not slide when another tab
+        // opens.
+        let switch = Switch::new(("allow-changes", self.agent as usize))
+            .label(words::SWITCH)
+            // Kit's switch has no description.
+            .accessibility_label(name)
+            .checked(access == Access::Changes)
+            // It hardly differs from the track when off.
+            .focus_ring(false)
+            .on_change(cx.listener(|this, on: &bool, w, cx| {
+                let to = match on {
+                    true => Access::Changes,
+                    false => Access::LookOnly,
+                };
+                this.switch(to, w, cx);
+            }));
+        let room = px(crate::scroll::RING_GAP);
+        div()
+            .border_t_1()
+            .border_color(rgb(p.divider))
+            .pt(px(8.))
+            .pb(px(2.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(step::MARK_GAP))
                     .child(
                         div()
                             .debug_selector(|| "allow-changes".into())
                             .track_focus(&self.switch)
                             .relative()
-                            .m(px(-RING_GAP))
-                            .p(px(RING_GAP))
+                            .m(-room)
+                            .p(room)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .children(self.in_view(&self.switch, window))
                             .when(ring, |s| s.child(theme::ring(cx)))
-                            .child(
-                                // One switch for each agent, so that it does not
-                                // slide when another tab opens.
-                                Switch::new(("allow-changes", self.agent as usize))
-                                    .label(words::SWITCH)
-                                    // Kit's switch has no description.
-                                    .accessibility_label(name)
-                                    .checked(access == Access::Changes)
-                                    // It hardly differs from the track when off.
-                                    .focus_ring(false)
-                                    .on_change(cx.listener(|this, on: &bool, w, cx| {
-                                        let to = match on {
-                                            true => Access::Changes,
-                                            false => Access::LookOnly,
-                                        };
-                                        this.switch(to, w, cx);
-                                    })),
-                            ),
+                            .child(switch),
                     )
-                    .when(changing, |s| s.child(Spinner::new().small())),
+                    .when(changing, |s| {
+                        s.child(mark(icons::PROGRESS, p.live.text)).child(note(
+                            "allow-changing",
+                            words::CHANGING,
+                            p,
+                        ))
+                    }),
             )
-            .child(paragraph("allow-changes-text", words::CHANGES, p));
-        let remove = matches!(
-            standing,
-            Standing::HasAccess { .. } | Standing::Elsewhere(_)
-        )
-        .then(|| {
-            div()
-                .debug_selector(|| "remove-access".into())
-                .relative()
-                .children(self.in_view(&self.remove, window))
-                .child(
-                    Button::new("remove-access")
-                        .label("Remove Access")
-                        .small()
-                        .outline()
-                        .loading(removing)
-                        .track_focus(&self.remove)
-                        .on_click(cx.listener(|this, _, w, cx| this.press(Press::Remove, w, cx))),
-                )
-        });
-        let repeat = matches!(
-            standing,
-            Standing::HasAccess {
-                earlier: Some(_),
-                ..
+            .child(
+                div()
+                    .pl(px(step::INDENT))
+                    .pt(px(4.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(note("allow-changes-text", words::CHANGES, p))
+                    // Also while it is on, so that the switch stays where it
+                    // was pressed.
+                    .child(note("look-only-text", words::LOOK_ONLY, p)),
+            )
+    }
+
+    /// Beside the state that they change.
+    fn access_buttons(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let shown = self.shown();
+        let button = |id, label, focus, busy: bool| {
+            let button = Action::new(id, label, focus).disabled(busy);
+            match busy {
+                true => button.icon(icons::PROGRESS),
+                false => button,
             }
-        )
-        .then(|| {
+        };
+        let repeat = shown.repeat.then(|| {
+            let busy = self.is_asking(|press| matches!(press, Press::Repeat(_)));
             div()
-                .debug_selector(|| "repeat-access".into())
                 .relative()
                 .children(self.in_view(&self.repeat, window))
                 .child(
-                    Button::new("repeat-access")
-                        .label("Try Again")
-                        .small()
-                        .outline()
-                        .loading(repeating)
-                        .track_focus(&self.repeat)
-                        .on_click(cx.listener(|this, _, w, cx| this.repeat(w, cx))),
+                    button("repeat-access", "Try Again", &self.repeat, busy)
+                        .on_press(cx.listener(|this, _, w, cx| this.repeat(w, cx))),
                 )
         });
-        let buttons = remove
-            .is_some()
-            .then(|| div().flex().gap_2().children(repeat).children(remove));
-        group("agent-access", p).child(
+        let remove = shown.remove.then(|| {
+            let busy = self.is_asking(|press| press == Press::Remove);
+            div()
+                .relative()
+                .children(self.in_view(&self.remove, window))
+                .child(
+                    button("remove-access", "Remove Access", &self.remove, busy)
+                        .on_press(cx.listener(|this, _, w, cx| this.press(Press::Remove, w, cx))),
+                )
+        });
+        (repeat.is_some() || remove.is_some()).then(|| {
             div()
                 .flex()
-                .flex_col()
-                .gap_2()
-                .child(heading(
-                    access::standing(standing),
-                    icon,
-                    color,
-                    Some((words::detail(self.agent, standing), p)),
-                ))
-                .children(words::warning(standing).map(|text| {
-                    div()
-                        .id("earlier-token")
-                        .debug_selector(|| "earlier-token".into())
-                        .role(Role::Group)
-                        .aria_label(text.clone())
-                        .child(Alert::warning("earlier-alert", text).small())
-                }))
-                .child(switch)
-                .when(access == Access::LookOnly, |s| {
-                    s.child(paragraph("look-only-text", words::LOOK_ONLY, p))
-                })
-                .children(buttons),
-        )
-    }
-
-    fn command_group(
-        &self,
-        command: Option<String>,
-        p: Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let news = self
-            .news
-            .filter(|(agent, _)| *agent == self.agent)
-            .map(|(_, news)| news);
-        let copied = matches!(news, Some(News::Copied { .. }));
-        let copying = self.is_asking(|press| press == Press::Copy);
-        let body = match command {
-            None => paragraph("agent-no-command", words::NO_COMMAND, p).into_any_element(),
-            Some(command) => div()
-                .flex()
-                .items_start()
-                .gap(px(theme::GAP))
-                .child(
-                    div()
-                        .id("agent-command")
-                        .debug_selector(|| "agent-command".into())
-                        .role(Role::Group)
-                        .aria_label(format!("Command: {command}"))
-                        .flex_1()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .font_family(fonts::RECORDS)
-                        .font_features(FontFeatures::disable_ligatures())
-                        .text_size(px(theme::RECORD))
-                        .child(command),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "copy-command".into())
-                        .relative()
-                        .children(self.in_view(&self.copy, window))
-                        .flex_shrink_0()
-                        .child(
-                            Button::new("copy-command")
-                                .label(if copied { "Copied" } else { "Copy" })
-                                .accessibility_label(format!(
-                                    "Copy the command for {}",
-                                    access::agent_name(self.agent)
-                                ))
-                                .icon(if copied {
-                                    IconName::Check
-                                } else {
-                                    IconName::Copy
-                                })
-                                .outline()
-                                .loading(copying)
-                                .track_focus(&self.copy)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.press(Press::Copy, w, cx)),
-                                ),
-                        ),
-                )
-                .into_any_element(),
-        };
-        column()
-            .children(news.map(|news| {
-                let text = words::news(self.agent, news);
-                let alert = match news {
-                    News::Failed(_) => Alert::error("agent-news-alert", text.clone()),
-                    _ => Alert::info("agent-news-alert", text.clone()),
-                };
-                div()
-                    .id("agent-news")
-                    .debug_selector(|| "agent-news".into())
-                    .role(Role::Group)
-                    .aria_label(text)
-                    .child(alert.small())
-            }))
-            .child(section("Command"))
-            .child(group("agent-command-group", p).child(
-                div().flex().flex_col().gap_2().child(body).child(paragraph(
-                    "agent-version",
-                    words::version(self.agent),
-                    p,
-                )),
-            ))
+                .flex_shrink_0()
+                .gap(px(8.))
+                .children(repeat)
+                .children(remove)
+                .into_any_element()
+        })
     }
 }
 
-fn first_request(agent: Agent, p: Palette) -> impl IntoElement {
-    group("agent-request", p).child(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(paragraph("agent-paste", words::paste(agent), p))
-            .child(
-                div()
-                    .id("agent-ask")
-                    .debug_selector(|| "agent-ask".into())
-                    .role(Role::Paragraph)
-                    .aria_label(words::REQUEST)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words::REQUEST),
-            ),
-    )
+/// As wide as a card.
+fn wide() -> Div {
+    div().w_full().max_w(px(CARD))
 }
 
-/// A state in words. The icon and color repeat it.
-fn heading(
-    text: &'static str,
-    icon: IconName,
-    color: u32,
-    detail: Option<(String, Palette)>,
-) -> AnyElement {
+/// Something that the owner should read, on a card of its own.
+fn alert(id: &'static str, text: &str, mark: (IconName, u32), p: Palette) -> Div {
+    card(p).child(row(id, text, mark).py(px(4.)))
+}
+
+/// A line in a card, with an icon where the others have one.
+fn row(id: &'static str, text: &str, (icon, color): (IconName, u32)) -> Div {
     div()
         .flex()
-        .flex_col()
-        .gap_1()
+        .gap(px(step::MARK_GAP))
         .child(
             div()
-                .id("agent-standing")
-                .debug_selector(|| "agent-standing".into())
-                .role(Role::Heading)
-                .aria_level(2)
-                .aria_label(text)
+                .w(px(step::INDENT - step::MARK_GAP))
+                .pt(px(2.))
                 .flex()
-                .items_center()
-                .gap_2()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(theme::HEADING))
-                .child(Icon::new(icon).text_color(rgb(color)))
-                .child(text),
+                .flex_shrink_0()
+                .justify_center()
+                .child(mark(icon, color)),
         )
-        .children(detail.map(|(detail, p)| paragraph("agent-detail", detail, p)))
-        .into_any_element()
+        .child(
+            div()
+                .id(id)
+                .debug_selector(|| id.into())
+                .role(Role::Group)
+                .aria_label(text.to_owned())
+                .flex_1()
+                .min_w_0()
+                .child(text.to_owned()),
+        )
+}
+
+/// It never turns. Nothing here moves by itself.
+fn mark(icon: IconName, color: u32) -> Icon {
+    Icon::new(icon)
+        .size(px(16.))
+        .flex_shrink_0()
+        .text_color(rgb(color))
 }

@@ -191,6 +191,27 @@ fn a_page_may_reach_behind_the_bar(cx: &mut TestAppContext) {
     assert_eq!(app.focused(), "Requests");
 }
 
+/// The test platform cannot move a window and panics when it is asked to.
+#[cfg(all(target_os = "macos", debug_assertions))]
+#[gpui_kit::test]
+#[should_panic(expected = "not implemented")]
+fn the_empty_bar_moves_the_window_also_over_a_page(cx: &mut TestAppContext) {
+    let mut app = Mac::new(cx, &LIST);
+    let page = with_page(&mut app);
+    page.update(app.w, |page, cx| {
+        page.behind = true;
+        cx.notify();
+    });
+    app.tree();
+    let bar = app.area("title-bar");
+    let at = gpui_kit::point(bar.left() + px(400.), bar.center().y);
+    let left = gpui_kit::MouseButton::Left;
+    app.w.simulate_mouse_down(at, left, Default::default());
+    let to = at + gpui_kit::point(px(2.), px(0.));
+    app.w
+        .simulate_mouse_move(to, Some(left), Default::default());
+}
+
 #[gpui_kit::test]
 fn the_frame_scrolls_a_long_page(cx: &mut TestAppContext) {
     let mut app = Mac::new(cx, &LIST);

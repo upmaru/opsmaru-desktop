@@ -9,7 +9,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | A project, with an open instance or the form for a new one | `project::Projects` | [Overview](../overview.md#projects) |
 | History | `history::History` | [The Mac app](../macus.md) |
 | Find. It lies over a page | `find::Find` | [Map and Find](map.md#find) |
-| Connect, in the first run | `connect::Connect` | [Overview](../overview.md#first-run) |
+| Connect, in the first run | `connect::Connect` | [Setup](setup.md#connect-and-ready) |
 
 [Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus shows its projects and History with the same views.
 
@@ -36,7 +36,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | `focus_handles` | Every control, in the bar too, that can go away while it has the focus |
 | `fallback` | Where the focus goes then. Without it, to the entry in the sidebar. |
 
-`own` on the drawing says that no other window has these words, so they are also said while Settings is in front. `behind` lets the content begin at the top of the window. The bar then lies over it and takes the presses there. Keep the height `theme::HEADER` free of anything to read or press.
+`own` on the drawing says that no other window has these words, so they are also said while Settings is in front. `behind` lets the content begin at the top of the window. The bar then lies over it and takes the presses there. Its empty part still moves the window. Keep the height `theme::HEADER` free of anything to read or press.
 
 A page asks with `cx.emit(Ask::…)`: go to a place, connect this app, try again, connect or manage an agent, open Settings, or put the focus back in the sidebar. A place can be an instance or the form for a new one. The frame asks first if that ends a used shell, and ignores a wish that is not possible. After any change of its own, a page calls `cx.notify()`.
 

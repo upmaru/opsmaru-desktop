@@ -81,8 +81,8 @@ The app reads one instance at a time, while its [view](overview.md#one-instance)
 
 It needs the same certificate as the list. While the app is joined, Macus runs a small script inside the instance every 2 seconds.
 
-- The client joins only while an instance is open in a visible window, and only after a current list contains it. It holds one such topic at a time. Leaving the instance, also for another page, or hiding or closing the window, leaves the topic and drops the reading.
-- For the details of an instance beside a list, which no page shows yet, the client waits until the selection has rested for 300 ms. Moving through a list with an arrow key therefore asks for nothing. From the details to the page of the same instance the reading goes on.
+- The client joins only while an instance is open or its details show in a visible window, and only after a current list contains it. It holds one such topic at a time. Leaving the instance or closing its details, also for another page, or hiding or closing the window, leaves the topic and drops the reading.
+- For the details of an instance beside a list, the client waits until the selection has rested for 300 ms. Moving through a list with an arrow key therefore asks for nothing. From the details to the page of the same instance the reading goes on.
 - A new reading replaces the last one. The client does not poll, and a reading never becomes old by its age.
 - If the topic or the connection is lost, the last reading stays as last known, with the reason and the time. The client joins again after 1 to 30 seconds, as for the list. The list and Now continue.
 - When the instance stops, its reading is cleared and the client stays joined, so that a start shows by itself. When the list reports it removed, the client leaves and does not follow a new instance with the same name.

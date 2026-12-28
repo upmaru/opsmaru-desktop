@@ -257,6 +257,23 @@ impl Workspace {
         });
     }
 
+    /// Read the instance whose details show beside the others. `select` gets it
+    /// as soon as the owner selects it, and none when they close the details.
+    /// It has to wait until the selection rests. If the owner opens the same
+    /// instance, only the `open` of [`Self::offer_instances`] gets it, and the
+    /// reading goes on. Without this call the details have only what the list
+    /// says.
+    pub fn offer_details(
+        &mut self,
+        select: impl Fn(Option<observation::InstanceKey>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.projects.update(cx, |projects, cx| {
+            projects.offer_details(select);
+            cx.notify();
+        });
+    }
+
     /// Offer to try the connection again at once. It must not start, stop or
     /// change anything. Without this call there is no **Try Again**.
     pub fn offer_try_again(&mut self, again: impl Fn() + 'static, cx: &mut Context<Self>) {
@@ -1031,11 +1048,21 @@ impl Render for Workspace {
         let page = match behind {
             false => page.child(bar).child(content.flex_1()),
             // The bar is above the content: it takes the presses, and Tab still
-            // comes to it first.
-            true => page
-                .relative()
-                .child(content.absolute().size_full().tab_group().tab_index(1))
-                .child(div().relative().block_mouse_except_scroll().child(bar)),
+            // comes to it first. No press gets to what else moves the window,
+            // so this does it with what the controls leave.
+            true => {
+                let empty = appearance::moves_window(div().flex_1().h_full());
+                let empty = div().id("behind-bar").absolute().inset_0().child(empty);
+                page.relative()
+                    .child(content.absolute().size_full().tab_group().tab_index(1))
+                    .child(
+                        div()
+                            .relative()
+                            .block_mouse_except_scroll()
+                            .child(empty)
+                            .child(div().relative().child(bar)),
+                    )
+            }
         };
         settings::menus(div(), &cx.entity(), self)
             .size_full()

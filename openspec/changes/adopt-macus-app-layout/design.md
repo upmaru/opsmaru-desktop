@@ -103,13 +103,13 @@ Combine connection and health in one state, as Omacus does. The sidebar, Now and
 | Live, stopped | Stopped | Macus is stopped | Neutral |
 | Live, failed | Failed | Macus has a problem | Failed |
 | Stale, while the app checks again after it ended the connection itself | Connecting | Looking for Macus | In progress |
-| Stale otherwise | Not answering | Macus isn't answering | Stale |
-| Offline | Not answering | Macus isn't answering | Failed |
-| Missing | Not set up | Macus isn't set up here | Neutral |
+| Stale otherwise | Not answering | Macus isn’t answering | Stale |
+| Offline | Not answering | Macus isn’t answering | Failed |
+| Missing | Not set up | Macus isn’t set up here | Neutral |
 | Denied | No access | Macus refused access | Failed |
-| Incompatible | Wrong version | This app can't read this version of Macus | Failed |
+| Incompatible | Wrong version | This app can’t read this version of Macus | Failed |
 | Outdated | Update needed | Macus needs an update | Failed |
-| Unsupported | Not available | This build can't look for Macus | Neutral |
+| Unsupported | Not available | This build can’t look for Macus | Neutral |
 
 The sentence below the heading keeps today's explanation and the detail from the adapter. Settings still shows health, connection and freshness as three separate facts.
 
@@ -183,6 +183,10 @@ The picture has five places inside and three outside. When Now opens, running in
 | 1,000 px wide or more, as at 1,280 × 820 | As in the mockup, with the dots 20 px apart behind the picture: picture 1,060 × 590, heading over its top left corner, two lists below |
 | Less, as at 960 × 640 | Heading above, picture scaled to the width, one list below the other |
 | Less than 620 px, as at 800 × 540 | The same without name labels in the picture |
+
+In a wide window the heading also stands above the picture if its text does not fit beside the ring, or if the page first explains access to workloads. The main button then stays in view. Text that is scrolled ends at the bar, and only the dots reach behind it.
+
+Without an answer from Macus, or with a list that is not current, the picture is grey and the orb rests. While Macus starts, the ring is empty and the orb thinks. A label gives the state in the words of the list. In a small window it leaves out the time, which the heading and the list have.
 
 The orb stays at least 96 px wide. Below that the design rules ask for the flat mark, so the picture never gets that small. The page scrolls.
 

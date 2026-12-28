@@ -522,6 +522,30 @@ impl Projects {
         open.then(|| self.open_shell(window, cx)).flatten()
     }
 
+    /// Why no shell can open in the instance that shows, if that is known, and
+    /// the words of the Terminal tab for it.
+    pub(super) fn no_shell(&self) -> Option<(NoShell, String)> {
+        match self.shell_closed()? {
+            Closed::No(why, status) => Some((why, reason(why, &status))),
+            Closed::Unknown => None,
+        }
+    }
+
+    /// Open the page of this instance on the Terminal tab. No shell starts
+    /// before the owner presses **Open shell**, which has the focus.
+    pub(super) fn open_terminal(
+        &mut self,
+        instance: Arc<Instance>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_listed(instance, window, cx);
+        self.show_tab(true, cx);
+        if let Some(opened) = &self.instances.opened {
+            window.focus(&opened.shell.open, cx);
+        }
+    }
+
     fn show_tab(&mut self, terminal: bool, cx: &mut Context<Self>) {
         if let Some(opened) = &mut self.instances.opened
             && opened.shell.shown != terminal

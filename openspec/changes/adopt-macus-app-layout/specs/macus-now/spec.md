@@ -42,7 +42,7 @@ After a lost connection, Now SHALL keep the last known instances, mark every sta
 #### Scenario: Connection lost
 
 - **WHEN** the connection is lost at 10:48
-- **THEN** the heading is "Macus isn't answering", a running instance reads "Running at 10:48" with an icon, and **Try Again** is offered
+- **THEN** the heading is "Macus isn’t answering", a running instance reads "Running at 10:48" with an icon, and **Try Again** is offered
 
 #### Scenario: Try again
 

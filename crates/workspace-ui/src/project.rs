@@ -12,6 +12,9 @@ use observation::{
 use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
+pub(super) mod beside;
+pub(super) mod tiles;
+
 /// What only this page asks for.
 pub(super) enum Ask {
     /// An instance or the form opened, maybe from another page. Show it.
@@ -74,6 +77,11 @@ impl Projects {
         });
     }
 
+    /// See [`Workspace::offer_details`].
+    pub(super) fn offer_details(&mut self, select: impl Fn(Option<InstanceKey>) + 'static) {
+        self.instances.on_select = Some(Rc::new(select));
+    }
+
     /// The owner chose to connect the app to workloads.
     pub(super) fn connect(&self, cx: &mut Context<Self>) {
         if self.instances.can_connect()
@@ -92,7 +100,7 @@ impl Projects {
     ) {
         let state = listed.as_ref().map(|data| data.state);
         let listed = listed.and_then(|data| known(self.connection, data));
-        self.instances.update(listed, cx);
+        self.instances.update(listed);
         self.instances.follow(state, opened, cx);
     }
 
@@ -194,6 +202,7 @@ impl Projects {
             return handles;
         }
         let mut handles = self.instances.focus_handles(cx);
+        handles.extend(self.panel_handles());
         handles.extend(self.action_handles(false));
         if !self.has_open() && self.instances.project() == CREATION_PROJECT {
             handles.extend(self.create_handle());
@@ -206,6 +215,7 @@ impl Projects {
 impl PageView for Projects {
     fn receive(&mut self, facts: Rc<Facts>) {
         self.facts = facts;
+        self.follow_panel();
     }
 
     /// The bar above the project, or above what is open in it.
@@ -237,6 +247,7 @@ impl PageView for Projects {
         let create = (self.instances.project() == CREATION_PROJECT && !empty)
             .then(|| self.create_control(cx));
         bar.children(create.flatten().map(|create| Group::new([create])))
+            .children(self.looks(cx))
     }
 
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
@@ -247,7 +258,8 @@ impl PageView for Projects {
         // ended, and nothing about an open instance.
         let shell = self.instances.opened.as_ref();
         let shell = shell.is_some_and(|open| open.shell.shown());
-        let inside = self.is_inside() && self.connection == Connection::Live;
+        let inside = self.is_inside() || self.instances.words.speaks();
+        let inside = inside && self.connection == Connection::Live;
         Drawn::new(page, said).own(news || shell || inside)
     }
 
@@ -272,6 +284,15 @@ impl PageView for Projects {
         self.instances.stay_away();
     }
 
+    /// Escape closes a confirmation in the details before anything else.
+    fn key_first(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let closes = key.key == "escape" && is_back(key) && self.board.inline().is_some();
+        if closes {
+            self.cancel_action(window, cx);
+        }
+        closes
+    }
+
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let back = is_back(key);
         if key.key == "escape"
@@ -283,13 +304,18 @@ impl PageView for Projects {
         if back && self.go_back(window, cx) {
             return true;
         }
+        // What is open on the page goes first.
+        if back && key.key == "escape" && self.deselect() {
+            cx.notify();
+            return true;
+        }
         if key.key != "enter" {
             return false;
         }
         if !self.is_inside()
-            && let Some(row) = self.instances.focused_row(window, cx)
+            && let Some(instance) = self.instances.focused(window, cx)
         {
-            self.open_instance(row, window, cx);
+            self.open_listed(instance, window, cx);
             return true;
         }
         if let Some(open) = &self.instances.opened
@@ -301,10 +327,12 @@ impl PageView for Projects {
         false
     }
 
-    /// A table scrolls itself, and so does a terminal.
+    /// A table scrolls itself, and so does a terminal. Tiles do not.
     fn scrolls_itself(&self, _: &App) -> bool {
         let opened = self.instances.opened.as_ref();
         opened.is_some_and(|open| open.shell.shown())
-            || self.instances.shows_rows() && !self.creation.has_form()
+            || self.instances.shows_rows()
+                && self.instances.look == tiles::Look::List
+                && !self.creation.has_form()
     }
 }
