@@ -27,7 +27,8 @@ impl Target {
     /// The same item, also after its state changed.
     pub(super) fn is(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Go(Place::Instance(one)), Self::Go(Place::Instance(two))) => {
+            (Self::Go(Place::Instance(one)), Self::Go(Place::Instance(two)))
+            | (Self::Go(Place::Details(one)), Self::Go(Place::Details(two))) => {
                 one.key() == two.key()
             }
             _ => self == other,
@@ -38,6 +39,7 @@ impl Target {
     pub(super) fn id(&self) -> String {
         match self {
             Self::Go(Place::Instance(instance)) => format!("find {:?}", instance.key()),
+            Self::Go(Place::Details(instance)) => format!("find details {:?}", instance.key()),
             _ => format!("find {self:?}"),
         }
     }
@@ -56,7 +58,7 @@ impl Target {
             Self::Go(Place::Map) => icons::MAP,
             Self::Go(Place::History) => icons::HISTORY,
             Self::Go(Place::Project(_)) => icons::PROJECT,
-            Self::Go(Place::Instance(_)) => icons::INSTANCE,
+            Self::Go(Place::Details(_) | Place::Instance(_)) => icons::INSTANCE,
             Self::Go(Place::NewInstance) => icons::ADD,
             Self::Agent(_) | Self::ConnectAgent => icons::AGENT,
             Self::Settings => icons::SETTINGS,

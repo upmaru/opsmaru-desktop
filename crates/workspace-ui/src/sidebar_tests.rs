@@ -219,6 +219,16 @@ impl<'a> App<'a> {
         label.as_str().unwrap_or_default().to_owned()
     }
 
+    /// This long after the launch. Access that has ended by then is gone.
+    pub(crate) fn wait_until(&mut self, seconds: u64) -> String {
+        CLOCK.set(NOW + seconds);
+        for _ in 0..=seconds / CHECK.as_secs() {
+            self.w.executor().advance_clock(CHECK);
+            self.tree();
+        }
+        self.tree()
+    }
+
     pub(crate) fn focus_sidebar(&mut self) {
         self.act(|view, w, cx| w.focus(&view.side.focus.clone(), cx));
         self.tree();
