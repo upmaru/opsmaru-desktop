@@ -50,6 +50,8 @@ The ring is the Linux system on this Mac. Instances are inside it, and agents wi
 
 With old data the first fact is called "Last known". The panel shows what the lists already have. Opening it reads nothing from the instance and does not look up the access again.
 
+**Show in shop** opens the project with that instance selected and its details beside the others. Only then does the app read the instance.
+
 It opens below what it is about, or above or beside it if there is no room, and stays inside the page. If its text is too long, its middle scrolls. It closes when its instance or agent is gone. The list then has the focus, or Now in the sidebar if the list is empty.
 
 ## Keys
