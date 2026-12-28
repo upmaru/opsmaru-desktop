@@ -28,9 +28,8 @@ The ring is the Linux system on this Mac. Instances are inside it, and agents wi
 
 - **Places.** There are five inside and three outside. When Now opens, running instances get the first places, then the order of the list decides. An instance keeps its place until it is deleted or you leave Now. **2 more** leads to the list.
 - **Drawings.** A container and a virtual machine look different, and so do running and stopped ones. Anything else is an empty plinth. The label gives the name and the state.
-- **Orb.** It is awake while Macus is ready, also with a list that is not current. It thinks while Macus starts, and otherwise rests.
-- **Old data.** The picture is gray. Each state says since when, such as "Running at 10:48", with a clock icon. The time is left out if it is not known.
-- **While Macus starts,** the ring is empty.
+- **Old data.** The picture is gray and the orb rests, also while Macus is ready but the list is not current. Each state says since when, such as "Running at 10:48", with a clock icon. The time is left out if it is not known.
+- **While Macus starts,** the ring is empty and the orb thinks.
 
 | Width of the page without the sidebar | Layout |
 | --- | --- |
