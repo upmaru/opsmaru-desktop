@@ -295,6 +295,14 @@ impl<'a> Fixture<'a> {
         self.focused(|shell, cx| shell.console.as_ref().unwrap().focus_handle(cx))
     }
 
+    /// The instance that is open.
+    fn title(&mut self) -> Option<String> {
+        self.view.read_with(self.w, |view, cx| {
+            let opened = view.projects.read(cx).instances.opened.as_ref();
+            opened.map(|open| open.key().1.clone())
+        })
+    }
+
     fn page(&mut self) -> (Page, bool) {
         self.view.read_with(self.w, |view, cx| {
             (view.page, view.projects.read(cx).instances.opened.is_some())
@@ -764,7 +772,7 @@ fn asked(tree: &str) -> bool {
 /// Each way out of the page.
 type Way = (&'static str, fn(&mut Fixture), (Page, bool));
 
-fn ways() -> [Way; 4] {
+fn ways() -> [Way; 9] {
     fn outside(page: &mut Fixture, key: &str) {
         page.act(|view, w, cx| {
             let back = view
@@ -798,12 +806,67 @@ fn ways() -> [Way; 4] {
             },
             (Page::Now, false),
         ),
+        (
+            "history",
+            |page| {
+                page.click("go-history");
+            },
+            (Page::History, false),
+        ),
+        (
+            "map",
+            |page| {
+                page.click("go-map");
+            },
+            (Page::Map, false),
+        ),
+        (
+            "its project",
+            |page| {
+                page.click("project-default");
+            },
+            list,
+        ),
+        (
+            "another project",
+            |page| {
+                page.click("project-other");
+            },
+            list,
+        ),
+        // As the map and Now do it.
+        (
+            "another instance",
+            |page| page.act(|view, w, cx| view.go(crate::place::Place::Instance(db()), w, cx)),
+            (Page::Instances, true),
+        ),
     ]
+}
+
+/// In another project than the one with the shell.
+fn db() -> Arc<Instance> {
+    let mut db = web("Running");
+    (db.project, db.name) = ("other".into(), "db".into());
+    db.into()
+}
+
+/// Back to the instance with the shell, from wherever a way led.
+fn return_to_terminal(page: &mut Fixture) {
+    page.act(|view, w, cx| view.go(crate::place::Place::Project("default".into()), w, cx));
+    page.show();
+    page.act(|view, w, cx| {
+        view.projects
+            .update(cx, |view, cx| view.open_instance(0, w, cx))
+    });
+    page.show();
+    page.click("tab-Terminal");
 }
 
 #[gpui_kit::test]
 fn an_unused_shell_ends_without_a_question(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
+    page.roster.upsert(vec![Arc::unwrap_or_clone(db())]);
+    page.show();
     for (name, leave, to) in ways() {
         page.click("open-shell");
         page.tell(OPEN);
@@ -811,21 +874,18 @@ fn an_unused_shell_ends_without_a_question(cx: &mut TestAppContext) {
         let tree = page.settle();
         assert!(!asked(&tree), "{name}");
         assert_eq!(page.page(), to, "{name}");
+        assert_eq!(page.title().is_some(), to.1, "{name}");
+        assert_ne!(page.title().as_deref(), Some("web"), "{name}");
         assert_eq!(page.host.alive.get(), 0, "{name}");
-        page.act(|view, w, cx| view.select(Page::Instances, w, cx));
-        page.show();
-        page.act(|view, w, cx| {
-            view.projects
-                .update(cx, |view, cx| view.open_instance(0, w, cx))
-        });
-        page.show();
-        page.click("tab-Terminal");
+        return_to_terminal(&mut page);
     }
 }
 
 #[gpui_kit::test]
 fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
+    page.roster.upsert(vec![Arc::unwrap_or_clone(db())]);
+    page.show();
     for (name, leave, to) in ways() {
         page.click("open-shell");
         page.tell(OPEN);
@@ -847,17 +907,13 @@ fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
         let tree = page.key("enter");
         assert!(!asked(&tree), "{name}");
         assert_eq!(page.page(), to, "{name}");
+        assert_eq!(page.title().is_some(), to.1, "{name}");
+        assert_ne!(page.title().as_deref(), Some("web"), "{name}");
         assert_eq!(page.host.alive.get(), 0, "{name}");
-        page.act(|view, w, cx| view.select(Page::Instances, w, cx));
-        page.show();
-        page.act(|view, w, cx| {
-            view.projects
-                .update(cx, |view, cx| view.open_instance(0, w, cx))
-        });
-        page.show();
-        page.click("tab-Terminal");
+        return_to_terminal(&mut page);
     }
-    assert_eq!(page.host.left.get(), 4);
+    // And once from the other instance, on the way back from it.
+    assert_eq!(page.host.left.get(), ways().len() + 1);
 }
 
 #[gpui_kit::test]

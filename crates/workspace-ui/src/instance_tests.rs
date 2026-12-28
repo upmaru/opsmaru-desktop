@@ -618,8 +618,21 @@ fn keys_stay_inside_the_instance(cx: &mut TestAppContext) {
     assert!(page.on_processes());
     page.keys("escape");
     assert!(page.on_list());
+    // Then the selection of the project goes, and then the project.
+    let view = page.view.clone();
+    let shows = |page: &mut Fixture| page.w.update(|_, cx| view.read(cx).page);
+    page.keys("escape");
+    assert_eq!(shows(&mut page), Page::Instances);
+    assert!(page.w.debug_bounds("details-panel").is_none());
+    page.keys("escape");
+    assert_eq!(shows(&mut page), Page::Now);
 
     // From the sidebar they still do.
+    let sidebar = page.w.debug_bounds("project-default").unwrap().center();
+    page.w.simulate_click(sidebar, Default::default());
+    page.show();
+    page.focus_list();
+    page.keys("right");
     page.keys("enter");
     page.asked();
     let view = page.view.clone();
