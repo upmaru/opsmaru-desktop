@@ -250,7 +250,7 @@ fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
     assert_eq!(app.page(), Page::Now);
     assert!(app.on(|connect| &connect.page));
     let tree = app.tell(InstanceState::NotConnected);
-    assert!(tree.contains(r#""Connect this app""#) && tree.contains(SENTENCE));
+    assert!(tree.contains(r#""Let the app in""#) && tree.contains(SENTENCE));
     assert!(tree.contains(UNDO));
     assert_eq!(button(&tree, CONNECT), Some(true));
     // Continue needs the connection.
@@ -259,7 +259,11 @@ fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
     assert!(app.shows("connect"));
     assert_eq!(app.connects.get(), 0);
 
+    // Tab goes past Continue, which would do nothing.
     app.key("tab");
+    app.key("tab");
+    assert!(app.on(|connect| &connect.skip));
+    app.key("shift-tab");
     assert!(app.on(|connect| &connect.connect));
     app.key("enter");
     assert_eq!(app.connects.get(), 1);
@@ -286,6 +290,47 @@ fn the_first_run_ends_with_connect_and_ready(cx: &mut TestAppContext) {
     assert_eq!(app.page(), Page::Now);
     assert!(app.focused(|view| view.focus(Page::Now).clone()));
     assert_eq!((app.connects.get(), app.looks.get()), (1, 1));
+}
+
+/// Every state at every size of the window. A picture only shows while Macus
+/// works, and goes when the words need its room.
+#[gpui_kit::test]
+fn the_words_and_the_buttons_stay_in_view(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let failed = InstanceState::Failed;
+    let states = [
+        (InstanceState::NotConnected, [true, true, true, false]),
+        (InstanceState::Connecting, [true; 4]),
+        (InstanceState::Current, [true; 4]),
+        (failed(ConnectFailure::Refused), [false; 4]),
+        (failed(ConnectFailure::HelperOutdated), [false; 4]),
+        (InstanceState::Removed, [false; 4]),
+    ];
+    let sizes = [(880., 640.), (1280., 820.), (960., 640.), (800., 540.)];
+    for (state, pictures) in states {
+        app.tell(state);
+        for ((width, height), expected) in sizes.into_iter().zip(pictures) {
+            app.w.simulate_resize(size(px(width), px(height)));
+            tree(app.w);
+            let at = format!("{state:?} at {width} x {height}");
+            let mut place = |id: &'static str| app.w.debug_bounds(id);
+            let title = place("connect-title").expect(&at);
+            let card = place("connect-card").expect(&at);
+            let button = place("continue").expect(&at);
+            assert!(title.top() >= px(theme::HEADER), "{at}");
+            assert!(title.bottom() < card.top(), "{at}");
+            assert!(card.bottom() < button.top(), "{at}");
+            assert!(button.bottom() <= px(height), "{at}");
+            assert_eq!(card.size.width, px(560.), "{at}");
+            assert!((card.center().x - px(width / 2.)).abs() < px(1.), "{at}");
+            let picture = place("setup-picture");
+            assert_eq!(picture.is_some(), expected, "{at}");
+            if let Some(picture) = picture {
+                assert!(picture.top() >= px(28.), "{at}");
+                assert!(picture.bottom() <= title.top(), "{at}");
+            }
+        }
+    }
 }
 
 #[gpui_kit::test]
@@ -402,7 +447,10 @@ fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
     let mut app = App::launch(cx, true);
     app.tell(InstanceState::Current);
     let pages = app.view.read_with(app.w, |view, _| view.pages());
-    assert_eq!(pages, [Page::Now, Page::Instances, Page::History]);
+    assert_eq!(
+        pages,
+        [Page::Now, Page::Map, Page::Instances, Page::History]
+    );
     for (times, page) in pages.into_iter().enumerate() {
         app.act(|view, w, cx| view.select(page, w, cx));
         app.tell(InstanceState::Current);

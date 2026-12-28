@@ -73,8 +73,8 @@ fn connecting() -> Update {
 /// `default`.
 const FRAMES: [(&str, &str); 3] = [
     ("now", ""),
-    ("project", "down down enter"),
-    ("history", "home down enter"),
+    ("project", "down down down enter"),
+    ("history", "home down down enter"),
 ];
 
 /// The project with the longest name, above that of Docker, two agents and
@@ -229,10 +229,10 @@ impl Stage {
     /// focus on its tiles.
     fn project(&mut self, name: &str) {
         self.press(match name {
-            "default" => "down down enter",
-            "sample-project" => "down down down enter",
+            "default" => "down down down enter",
+            "sample-project" => "down down down down enter",
             // That of Docker is the last one.
-            _ => "down down down down enter",
+            _ => "down down down down down enter",
         });
         // Past the two controls that choose how the page looks. Only `default`
         // can get a new instance.
@@ -690,7 +690,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let page = |update: Update| {
             let mut stage = Stage::open(text.clone(), (width, height), list(), None);
-            stage.press("down down enter");
+            stage.press("down down down enter");
             stage.receive(update);
             stage.press("");
             stage

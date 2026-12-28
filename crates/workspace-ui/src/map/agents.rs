@@ -3,27 +3,32 @@
 //! Nothing reports what an agent does, asks for or last used, so no line and
 //! no word here suggests it.
 use super::graph::{Badge, Graph, Item, ItemId, Line, Link, Note, Place, Tone};
-use crate::access;
+use crate::{
+    access, icons,
+    instances::sort_projects,
+    sidebar::this_mac,
+    status::{Meaning, State},
+};
 use gpui_kit::assets::IconName;
 use jiff::tz::TimeZone;
 use observation::{
-    Agent, Connection, Health, INSTANCE_LIMIT, Instance, InstanceKey, InstanceState, Instances,
-    Masked, Opened, Outdated, ProcessKey, Reading, ReadingState,
+    Agent, Connection, INSTANCE_LIMIT, Instance, InstanceKey, InstanceState, Instances, Masked,
+    Observation, Opened, ProcessKey, Reading, ReadingState,
     pairing::{self, Access, Standing},
     visible,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// What the app knows. Every part is what a page already has.
 #[derive(Clone, Debug)]
 pub struct Facts {
-    pub connection: Connection,
-    /// As last verified. None before the first answer.
-    pub health: Option<Health>,
+    pub observation: Observation,
     /// The agents that can be connected, as the product last reported them.
     /// Empty if nobody asked. Those without access are left out.
     pub agents: Vec<(pairing::Agent, Standing)>,
     pub instances: Option<Instances>,
+    /// The page can open Settings, where the facts about this computer are.
+    pub settings: bool,
     /// The agents inside instances that were looked into. Without any, the map
     /// ends at the instances. The product reads only the open instance, so
     /// the map cannot say anything about the others.
@@ -63,19 +68,44 @@ impl Found {
     }
 }
 
-const OPEN: &str = "Open instance";
-const OPEN_PROJECT: &str = "Open project";
+const OPEN: Option<&str> = Some("Open instance");
+const OPEN_PROJECT: Option<&str> = Some("Open project");
 /// A project shows this many instances, then how many more there are.
 const SHOWN: usize = 100;
 const CANNOT_TELL: &str = "The app cannot tell whether it is working or waiting.";
 
 impl Facts {
+    fn connection(&self) -> Connection {
+        self.observation.connection()
+    }
+
+    /// Both make the same map. It compares lists by their rows without reading
+    /// them, so that a long one costs little.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        let list = |facts: &Self| {
+            let list = facts.instances.as_ref();
+            list.map(|list| (list.state, list.more, list.making.clone()))
+        };
+        let rows = |facts: &Self| facts.instances.as_ref().map(|list| list.rows.clone());
+        let same_rows = match (rows(self), rows(other)) {
+            (Some(one), Some(other)) => Arc::ptr_eq(&one, &other),
+            (one, other) => one.is_none() && other.is_none(),
+        };
+        same_rows
+            && list(self) == list(other)
+            && self.connection() == other.connection()
+            && State::of(&self.observation) == State::of(&other.observation)
+            && self.agents == other.agents
+            && self.settings == other.settings
+            && self.found == other.found
+    }
+
     pub(super) fn graph(&self) -> Graph {
         let mut graph = Graph::default();
         let known = self
             .instances
             .clone()
-            .and_then(|data| access::known(self.connection, data));
+            .and_then(|data| access::known(self.connection(), data));
         graph.note = self.note(known.as_ref());
         let shown = known.filter(|data| {
             matches!(
@@ -95,6 +125,14 @@ impl Facts {
             });
             projects[at].1.push(row);
         }
+        // As in the sidebar.
+        let mut names: Vec<_> = projects
+            .iter()
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        sort_projects(&mut names);
+        let order: HashMap<_, _> = names.iter().zip(0..).collect();
+        projects.sort_by_key(|(name, _)| order[&(*name).to_owned()]);
 
         let host = self.host(shown.as_ref().map(|_| (rows.len(), projects.len())));
         let host_name = host.name.clone();
@@ -135,35 +173,13 @@ impl Facts {
 
     /// `counts` are the instances and projects on the map, if there is a list.
     fn host(&self, counts: Option<(usize, usize)>) -> Item {
-        let (name, icon) = if cfg!(target_os = "macos") {
-            ("This Mac", IconName::Laptop)
-        } else {
-            ("This device", IconName::Monitor)
-        };
-        let live = self.connection == Connection::Live;
-        let (tone, state_icon, word) = match (self.connection, self.health) {
-            (Connection::Live, Some(Health::Ready)) => (Tone::Good, IconName::Check, "Ready"),
-            (Connection::Live, Some(Health::Starting)) => (Tone::Live, IconName::Info, "Starting"),
-            (Connection::Live, Some(Health::Stopped)) => (Tone::Quiet, IconName::Info, "Stopped"),
-            (Connection::Live, Some(Health::Failed)) => (Tone::Bad, IconName::CircleX, "Failed"),
-            (Connection::Live, None) => (Tone::Quiet, IconName::Info, "Connected"),
-            (Connection::Connecting, _) => (Tone::Live, IconName::Info, "Connecting"),
-            (Connection::Stale, _) => (Tone::Warn, IconName::ClockAlert, "Connection lost"),
-            (Connection::Missing | Connection::Unsupported, _) => (
-                Tone::Quiet,
-                IconName::Info,
-                crate::diagnostic(self.connection).0,
-            ),
-            _ => (
-                Tone::Bad,
-                IconName::CircleX,
-                crate::diagnostic(self.connection).0,
-            ),
-        };
-        let wrong = matches!(tone, Tone::Warn | Tone::Bad);
+        let state = State::of(&self.observation);
+        let (meaning, word) = (state.meaning(), state.word());
+        let wrong = matches!(meaning, Meaning::Stale | Meaning::Failed);
+        let live = self.connection() == Connection::Live;
         let mut detail = match live {
             true => String::new(),
-            false => crate::diagnostic(self.connection).1.to_owned(),
+            false => crate::diagnostic(self.connection()).1.to_owned(),
         };
         if let Some((instances, projects)) = counts {
             let has = if live { "Has" } else { "Had" };
@@ -177,20 +193,25 @@ impl Facts {
         if detail.is_empty() {
             detail = "The service on this computer answers.".into();
         }
+        let tone = Tone::from(meaning);
         Item {
             id: ItemId::Host,
             place: Place::Host,
             kind: "computer",
             of: String::new(),
-            icon: if wrong { state_icon } else { icon },
+            icon: if wrong {
+                meaning.icon()
+            } else {
+                icons::THIS_MAC
+            },
             tone: if wrong { tone } else { Tone::Quiet },
             dashed: wrong,
             old: false,
-            name: name.into(),
+            name: this_mac().into(),
             line: word.into(),
-            badge: badge(tone, state_icon, word),
+            badge: badge(tone, meaning.icon(), word),
             detail,
-            action: "Open settings",
+            action: self.settings.then_some("Open settings"),
         }
     }
 
@@ -198,7 +219,7 @@ impl Facts {
         let name = access::agent_name(agent);
         let line = match standing {
             Standing::NoAccess | Standing::Ended => return None,
-            Standing::HasAccess { .. } => match self.connection {
+            Standing::HasAccess { .. } => match self.connection() {
                 Connection::Live => Line::Allowed,
                 _ => Line::LastKnown,
             },
@@ -244,10 +265,10 @@ impl Facts {
         let works = line != Line::NotWorking;
         let old = line == Line::LastKnown;
         let (tone, icon) = match line {
-            Line::Allowed if more => (Tone::Warn, IconName::ClockAlert),
-            Line::Allowed => (Tone::Good, IconName::Check),
-            Line::NotWorking => (Tone::Bad, IconName::CircleX),
-            _ => (Tone::Warn, IconName::ClockAlert),
+            Line::Allowed if more => (Tone::Warn, icons::STALE),
+            Line::Allowed => (Tone::Good, icons::DONE),
+            Line::NotWorking => (Tone::Bad, icons::FAILED),
+            _ => (Tone::Warn, icons::STALE),
         };
         let spoken = match line {
             Line::Allowed => format!("{name} has access to the instances on {host}."),
@@ -261,7 +282,7 @@ impl Facts {
             kind: "agent with access",
             of: format!("on {host}"),
             icon: if works && !old && !more {
-                IconName::Bot
+                icons::AGENT
             } else {
                 icon
             },
@@ -272,7 +293,7 @@ impl Facts {
             line: if old { "Last known access" } else { word }.into(),
             badge: badge(tone, icon, word),
             detail,
-            action: "Manage access",
+            action: Some("Manage access"),
         };
         let link = Link {
             from: id,
@@ -295,46 +316,38 @@ impl Facts {
         };
         let Some(data) = known else {
             // The computer itself says what is wrong.
-            return match self.connection {
-                Connection::Live => note(Tone::Quiet, IconName::Info, "No list of instances"),
+            return match self.connection() {
+                Connection::Live => note(Tone::Quiet, icons::NOTE, "No list of instances"),
                 _ => None,
             };
         };
         match data.state {
             NotConnected | Removed => note(
                 Tone::Quiet,
-                IconName::Info,
-                "Connect to workloads to see instances",
+                icons::NOTE,
+                "Connect to workloads to see instances. The button is on Now",
             ),
             Failed(_) => note(
                 Tone::Bad,
-                IconName::CircleX,
+                icons::FAILED,
                 "This app could not get access to instances",
             ),
             Connecting | Waiting => note(
                 Tone::Live,
-                IconName::Info,
+                icons::PROGRESS,
                 "Waiting for the list of instances",
             ),
-            Current if data.rows.is_empty() => {
-                note(Tone::Quiet, IconName::Info, "No instances yet")
-            }
+            Current if data.rows.is_empty() => note(Tone::Quiet, icons::NOTE, "No instances yet"),
             Current if data.more => note(
                 Tone::Quiet,
-                IconName::Info,
+                icons::NOTE,
                 &format!("Only the first {INSTANCE_LIMIT} instances are here"),
             ),
             Current => None,
             NotCurrent(why) => note(
                 Tone::Warn,
-                IconName::ClockAlert,
-                match why {
-                    Outdated::Closed => "Last known. Incus is closed to clients",
-                    Outdated::Unavailable => "Last known. Macus cannot read the instances",
-                    Outdated::Interrupted => "Last known. The connection was lost",
-                    Outdated::Incompatible => "Last known. The app cannot read the new list",
-                    Outdated::TooLarge => "Last known. The new list is too large",
-                },
+                icons::STALE,
+                &format!("Last known. {}", first_sentence(access::reason(why))),
             ),
         }
     }
@@ -346,6 +359,14 @@ fn badge(tone: Tone, icon: IconName, text: impl Into<String>) -> Badge {
         icon,
         text: text.into(),
     }
+}
+
+/// What a line has room for in the smallest window, without its full stop.
+fn first_sentence(text: &str) -> &str {
+    text.split(". ")
+        .next()
+        .unwrap_or(text)
+        .trim_end_matches('.')
 }
 
 /// Text that someone else wrote.
@@ -367,7 +388,8 @@ fn group(name: &str, instances: &[&Instance], current: bool, host: &str) -> (Ite
     let id = ItemId::Project(name.to_owned());
     let name = shown(name);
     let total = count(instances.len(), "instance");
-    let running = instances.iter().filter(|i| i.status == "Running").count();
+    let running = |i: &&&Instance| matches!(i.status.as_str(), "Running" | "Ready");
+    let running = instances.iter().filter(running).count();
     let detail = match (running, current) {
         (0, true) => format!("Has {total}. None is running."),
         (n, true) => format!("Has {total}, {n} running."),
@@ -375,8 +397,8 @@ fn group(name: &str, instances: &[&Instance], current: bool, host: &str) -> (Ite
         (n, false) => format!("Had {total}, {n} running."),
     };
     let badge = match current {
-        true => badge(Tone::Quiet, IconName::Folder, "Project"),
-        false => badge(Tone::Warn, IconName::ClockAlert, "Last known"),
+        true => badge(Tone::Quiet, icons::PROJECT, "Project"),
+        false => badge(Tone::Warn, icons::STALE, "Last known"),
     };
     let link = Link {
         from: ItemId::Host,
@@ -389,7 +411,7 @@ fn group(name: &str, instances: &[&Instance], current: bool, host: &str) -> (Ite
         place: Place::Group,
         kind: "project",
         of: format!("on {host}"),
-        icon: icon(IconName::Folder, current),
+        icon: icon(icons::PROJECT, current),
         tone: Tone::Quiet,
         dashed: false,
         old: !current,
@@ -419,13 +441,13 @@ fn more(project: &str, name: &str, rest: usize, current: bool) -> (Item, Link) {
         place: Place::Member(link.from.clone()),
         kind: "instances",
         of: format!("in {name}"),
-        icon: icon(IconName::Boxes, current),
+        icon: icon(icons::INSTANCE, current),
         tone: Tone::Quiet,
         dashed: false,
         old: !current,
         name: format!("{rest} more"),
         line: format!("In {name}"),
-        badge: badge(Tone::Quiet, IconName::Boxes, "Not shown"),
+        badge: badge(Tone::Quiet, icons::INSTANCE, "Not shown"),
         detail: format!("The map shows the first {SHOWN} instances of {name}."),
         action: OPEN_PROJECT,
     };
@@ -435,7 +457,7 @@ fn more(project: &str, name: &str, rest: usize, current: bool) -> (Item, Link) {
 fn icon(icon: IconName, current: bool) -> IconName {
     match current {
         true => icon,
-        false => IconName::ClockAlert,
+        false => icons::STALE,
     }
 }
 
@@ -465,17 +487,19 @@ fn member(
     let name = shown(&instance.name);
     let failed = instance.status == "Error";
     let status = match visible(&instance.status) {
-        _ if making => "Being created".into(),
+        _ if making => "Creating".into(),
         text if text.trim().is_empty() => "Status not known".into(),
         text => text,
     };
-    let (tone, state) = match status.as_str() {
-        _ if making => (Tone::Live, IconName::Info),
-        _ if failed => (Tone::Bad, IconName::CircleX),
-        _ if !current => (Tone::Warn, IconName::ClockAlert),
-        "Running" => (Tone::Good, IconName::Check),
-        _ => (Tone::Quiet, IconName::Info),
+    let meaning = match status.as_str() {
+        _ if making => Meaning::Progress,
+        _ if failed => Meaning::Failed,
+        _ if !current => Meaning::Stale,
+        "Running" | "Ready" => Meaning::Healthy,
+        "Starting" | "Stopping" | "Aborting" | "Freezing" | "Thawed" => Meaning::Progress,
+        _ => Meaning::Neutral,
     };
+    let (tone, state) = (Tone::from(meaning), meaning.icon());
     let line = aged(&status, current);
     let kind = match instance.kind.as_str() {
         "container" => "Container".to_owned(),
@@ -520,7 +544,7 @@ fn member(
         of: format!("in {project}"),
         icon: match failed || making {
             true => state,
-            false => icon(IconName::Box, current),
+            false => icon(icons::INSTANCE, current),
         },
         tone: if failed || making { tone } else { Tone::Quiet },
         dashed: failed,
@@ -560,15 +584,15 @@ fn coding_agent(
         None => format!("In {inside}."),
     };
     let badge = match current {
-        true => badge(Tone::Quiet, IconName::Bot, "Found"),
-        false => badge(Tone::Warn, IconName::ClockAlert, "Last known"),
+        true => badge(Tone::Quiet, icons::AGENT, "Found"),
+        false => badge(Tone::Warn, icons::STALE, "Last known"),
     };
     let item = Item {
         id: id.clone(),
         place: Place::Inside(ItemId::Instance(key.clone())),
         kind: "agent",
         of: format!("in {inside}"),
-        icon: icon(IconName::Bot, current),
+        icon: icon(icons::AGENT, current),
         tone: Tone::Quiet,
         dashed: false,
         old: !current,

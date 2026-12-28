@@ -103,13 +103,13 @@ Combine connection and health in one state, as Omacus does. The sidebar, Now and
 | Live, stopped | Stopped | Macus is stopped | Neutral |
 | Live, failed | Failed | Macus has a problem | Failed |
 | Stale, while the app checks again after it ended the connection itself | Connecting | Looking for Macus | In progress |
-| Stale otherwise | Not answering | Macus isn't answering | Stale |
-| Offline | Not answering | Macus isn't answering | Failed |
-| Missing | Not set up | Macus isn't set up here | Neutral |
+| Stale otherwise | Not answering | Macus isn’t answering | Stale |
+| Offline | Not answering | Macus isn’t answering | Failed |
+| Missing | Not set up | Macus isn’t set up here | Neutral |
 | Denied | No access | Macus refused access | Failed |
-| Incompatible | Wrong version | This app can't read this version of Macus | Failed |
+| Incompatible | Wrong version | This app can’t read this version of Macus | Failed |
 | Outdated | Update needed | Macus needs an update | Failed |
-| Unsupported | Not available | This build can't look for Macus | Neutral |
+| Unsupported | Not available | This build can’t look for Macus | Neutral |
 
 The sentence below the heading keeps today's explanation and the detail from the adapter. Settings still shows health, connection and freshness as three separate facts.
 

@@ -5,7 +5,7 @@ use crate::{
     parts::{Action, Fact, FactList},
     scene,
     status::Meaning,
-    step::{self, Words, card},
+    step::{self, CARD, Words, card},
     theme::{self, Palette},
 };
 use gpui_kit::{
@@ -23,8 +23,6 @@ const ICON: f32 = 14.;
 const ICON_GAP: f32 = 8.;
 /// The bar for the whole setup.
 const BAR: f32 = 320.;
-/// A card on its own.
-const CARD: f32 = 560.;
 /// The two cards of the review. A folder needs more room than a step.
 const FIGURES: f32 = 380.;
 const PLANNED: f32 = 324.;
@@ -60,9 +58,11 @@ impl Setup {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (picture, scroll) = (self.picture(), self.scroll.clone());
-        step::stage(self, room, picture, &scroll, window, cx, |this, cx| Words {
-            text: this.text(theme::palette(cx)).into_any_element(),
-            buttons: this.buttons(cx).map(IntoElement::into_any_element),
+        step::stage(self, room, picture, &scroll, window, cx, |this, _, cx| {
+            Words {
+                text: this.text(theme::palette(cx)).into_any_element(),
+                buttons: this.buttons(cx).map(IntoElement::into_any_element),
+            }
         })
     }
 

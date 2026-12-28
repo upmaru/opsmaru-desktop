@@ -7,11 +7,11 @@ mod camera;
 mod canvas;
 mod graph;
 mod layout;
+mod page;
 
 use crate::{
-    page::{self, Drawn, PageView},
+    icons,
     theme::{self, Material, Palette, palette},
-    titlebar::TitleBar,
 };
 use camera::{Camera, MARGIN, STEP};
 use canvas::{Curve, Lane};
@@ -19,10 +19,8 @@ use gpui_kit::{
     AccessibleAction, AnyElement, App, BorderStyle, Bounds, BoxShadow, Context, Div, Edges, Entity,
     EventEmitter, FocusHandle, Focusable, FontWeight, HitboxBehavior, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Render,
-    Rgba, Role, ScrollDelta, ScrollEvent, Size, Subscription, Window, accesskit,
-    assets::IconName,
-    canvas as drawing,
-    component::{FocusableExt, Icon, Theme, button::Button, live_region::LiveRegion},
+    Rgba, Role, ScrollDelta, ScrollEvent, Size, Subscription, Window, accesskit, canvas as drawing,
+    component::{FocusableExt, Icon, Theme, button::Button},
     container_query, div, point,
     prelude::*,
     px, rgb, rgba, size,
@@ -37,40 +35,10 @@ use std::{
 
 pub use agents::{Facts, Found, FoundAgent};
 pub use graph::ItemId;
+pub(crate) use page::MapPage;
 
 /// Whether the frame offers Map. It does not mention it before.
-pub const READY: bool = false;
-
-/// The page, once it is ready.
-pub(crate) struct MapPage {
-    facts: Rc<page::Facts>,
-}
-
-impl MapPage {
-    pub(crate) fn new(facts: Rc<page::Facts>, _: &mut Window, _: &mut Context<Self>) -> Self {
-        Self { facts }
-    }
-}
-
-impl EventEmitter<page::Ask> for MapPage {}
-
-impl PageView for MapPage {
-    fn receive(&mut self, facts: Rc<page::Facts>) {
-        self.facts = facts;
-    }
-
-    fn title_bar(&mut self, _: &mut Context<Self>) -> TitleBar {
-        TitleBar::new("Map")
-    }
-
-    fn draw(&mut self, _: &mut Window, _: &mut Context<Self>) -> Drawn {
-        Drawn::new(div(), "")
-    }
-
-    fn focus_handles(&self, _: &Window, _: &App) -> Vec<FocusHandle> {
-        Vec::new()
-    }
-}
+pub const READY: bool = true;
 
 /// What floats over the map keeps this distance from the edges, as in the
 /// approved design.
@@ -221,6 +189,13 @@ impl Map {
         self.place();
         self.fit_due = true;
         cx.notify();
+    }
+
+    /// Everything on the map that can have the focus now.
+    fn focus_handles(&self) -> Vec<FocusHandle> {
+        let open = self.selected.is_some().then_some(&self.open);
+        let all = [&self.focus].into_iter().chain(&self.controls).chain(open);
+        all.cloned().collect()
     }
 
     /// The item whose card is open.
@@ -615,7 +590,7 @@ impl Map {
     /// The button of the open card.
     fn act(&mut self, cx: &mut Context<Self>) {
         let item = self.selected.as_ref().and_then(|id| self.item(id));
-        if let Some(item) = item {
+        if let Some(item) = item.filter(|item| item.action.is_some()) {
             cx.emit(MapEvent::Open(item.id.clone()));
         }
     }
@@ -653,7 +628,10 @@ impl Map {
             let top = self.header + LEGEND_TOP;
             let below = legend.is_some() as u8 as f32;
             pill(p)
+                .id("map-note")
                 .debug_selector(|| "map-note".into())
+                .role(Role::Label)
+                .aria_label(note.text.clone())
                 .absolute()
                 .left(EDGE)
                 .top(top + (PILL + NOTE_GAP) * below)
@@ -968,7 +946,7 @@ impl Map {
                     map.zoom_by(1. / STEP, cx)
                 })
                 .w(px(34.))
-                .child(Icon::new(IconName::Minus).size(px(16.))),
+                .child(Icon::new(icons::ZOOM_OUT).size(px(16.))),
             )
             .child(
                 button(1, "map-fit", format!("Fit the map, {percent}"), Self::fit)
@@ -980,7 +958,7 @@ impl Map {
                     map.zoom_by(STEP, cx)
                 })
                 .w(px(34.))
-                .child(Icon::new(IconName::Plus).size(px(16.))),
+                .child(Icon::new(icons::ZOOM_IN).size(px(16.))),
             )
     }
 
@@ -1009,20 +987,22 @@ impl Map {
             .font_weight(FontWeight::MEDIUM)
             .child(Icon::new(badge.icon).size(px(14.)).flex_shrink_0())
             .child(div().truncate().child(badge.text.clone()));
-        let button = div()
-            .debug_selector(|| "map-open".into())
-            .relative()
-            .flex_shrink_0()
-            .child(
-                Button::new("map-open")
-                    .outline()
-                    .h(px(theme::ROW))
-                    .label(item.action)
-                    .track_focus(&self.open)
-                    .focus_ring(false)
-                    .on_click(cx.listener(|map, _, _, cx| map.act(cx))),
-            )
-            .children(theme::focus_ring(&self.open, window, cx));
+        let button = item.action.map(|action| {
+            div()
+                .debug_selector(|| "map-open".into())
+                .relative()
+                .flex_shrink_0()
+                .child(
+                    Button::new("map-open")
+                        .outline()
+                        .h(px(theme::ROW))
+                        .label(action)
+                        .track_focus(&self.open)
+                        .focus_ring(false)
+                        .on_click(cx.listener(|map, _, _, cx| map.act(cx))),
+                )
+                .children(theme::focus_ring(&self.open, window, cx))
+        });
         let highest = (self.clear().size.height - MARGIN).max(px(120.));
         Some(
             div()
@@ -1085,7 +1065,7 @@ impl Map {
                                 .child(item.detail.clone()),
                         ),
                 )
-                .child(button),
+                .children(button),
         )
     }
 
@@ -1109,8 +1089,10 @@ impl Map {
         drawing(measure, |_, _, _, _| {}).absolute().inset_0()
     }
 
-    /// Reads out the open card, or what is said about the whole map.
-    fn announcement(&self) -> String {
+    /// What the live region of the page says: the open card, or else what
+    /// there is to know about the whole map.
+    pub fn said(&mut self) -> String {
+        self.settle();
         match self.selected.as_ref().and_then(|id| self.item(id)) {
             Some(item) => format!("{}. {}. {}", item.name, item.badge.text, item.detail),
             None => self
@@ -1124,11 +1106,15 @@ impl Map {
 }
 
 impl Render for Map {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let map: Entity<Self> = cx.entity();
         let grabbed = self.drag.as_ref().is_some_and(|drag| drag.moved);
         self.settle();
+        if self.selected.is_none() && self.open.is_focused(window) {
+            // The item is gone, and its card with the button.
+            window.focus(&self.focus, cx);
+        }
         div()
             .id("map")
             .debug_selector(|| "map".into())
@@ -1151,12 +1137,6 @@ impl Render for Map {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_scroll(cx.listener(Self::scroll))
             .on_key_down(cx.listener(Self::key))
-            .child(
-                LiveRegion::new("map-news", self.announcement())
-                    .absolute()
-                    .size_0()
-                    .overflow_hidden(),
-            )
             .child(container_query(move |size, window, cx| {
                 map.update(cx, |map, cx| map.draw(size, window, cx))
             }))

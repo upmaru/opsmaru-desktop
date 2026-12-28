@@ -908,10 +908,10 @@ mod interactions {
         for (name, scenario) in SCENARIOS {
             let (heading, word) = match scenario {
                 Starting => ("Macus is starting", "Starting"),
-                Interrupted | Offline => ("Macus isn't answering", "Not answering"),
-                Missing => ("Macus isn't set up here", "Not set up"),
-                Unavailable => ("This build can't look for Macus", "Not available"),
-                Incompatible => ("This app can't read this version of Macus", "Wrong version"),
+                Interrupted | Offline => ("Macus isn’t answering", "Not answering"),
+                Missing => ("Macus isn’t set up here", "Not set up"),
+                Unavailable => ("This build can’t look for Macus", "Not available"),
+                Incompatible => ("This app can’t read this version of Macus", "Wrong version"),
                 Outdated => ("Macus needs an update", "Update needed"),
                 Denied => ("Macus refused access", "No access"),
                 Empty => ("Nothing here yet", "Ready"),
@@ -1572,9 +1572,9 @@ mod interactions {
             while let Some((name, keys)) = agents::scene(scenes) {
                 let at = format!("{name} at {width}");
                 let (page, heading) = match name {
-                    "ReadyFirst" => ("ready", "Macus is ready"),
+                    "ReadyFirst" => ("ready", "It’s yours. Let someone in."),
                     _ if name.starts_with("Ready") => ("ready", "Connect an agent"),
-                    _ => ("connect", "Connect this app"),
+                    _ => ("connect", "Let the app in"),
                 };
                 for key in keys.split_whitespace() {
                     press(window, key);

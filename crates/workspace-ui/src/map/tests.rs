@@ -4,15 +4,15 @@ use super::{
     graph::{Graph, Line, Place, Tone},
     layout::{CARD, Layout, card},
 };
-use crate::theme::palette;
+use crate::{icons, status::State, theme::palette};
 use gpui_kit::{
     Bounds, Context, Entity, Focusable, IntoElement, KeyUpEvent, Keystroke, Modifiers, MouseButton,
     PinchEvent, Pixels, PlatformInput, Point, Render, ScrollDelta, ScrollEvent, TestAppContext,
     TouchPhase, VisualTestContext, Window, div, point, prelude::*, px, size,
 };
 use observation::{
-    ConnectFailure, Connection, Health, Instance, InstanceKey, InstanceState, Instances, Outdated,
-    ProcessKey,
+    ConnectFailure, Event, Health, Instance, InstanceKey, InstanceState, Instances, Observation,
+    Outdated, PROTOCOL, ProcessKey, Product, Snapshot,
     pairing::{Access, Agent, Standing},
 };
 use std::{
@@ -54,8 +54,8 @@ fn facts(projects: &[(&str, usize)]) -> Facts {
         (0..*count).map(move |n| Arc::new(instance(project, &format!("box-{n:05}"), "Running")))
     });
     Facts {
-        connection: Connection::Live,
-        health: Some(Health::Ready),
+        observation: seen([Event::Authenticated(verified(Health::Ready))]),
+        settings: true,
         agents: vec![
             (Agent::ClaudeCode, access(Access::Changes)),
             (Agent::Codex, access(Access::LookOnly)),
@@ -69,6 +69,33 @@ fn facts(projects: &[(&str, usize)]) -> Facts {
         }),
         found: vec![],
     }
+}
+
+fn verified(health: Health) -> Snapshot {
+    Snapshot {
+        principal: "owner".into(),
+        target: "Host A".into(),
+        protocol: PROTOCOL,
+        health,
+        access_history: true,
+    }
+}
+
+/// What this app saw of Macus, in this order.
+fn seen(events: impl IntoIterator<Item = Event>) -> Observation {
+    let mut observation = Observation::new(Product::Macus, "Sample");
+    let generation = observation.begin();
+    for event in events {
+        assert!(observation.apply(&generation, event));
+    }
+    observation
+}
+
+fn lost() -> Observation {
+    seen([
+        Event::Authenticated(verified(Health::Ready)),
+        Event::Offline,
+    ])
 }
 
 fn small() -> Facts {
@@ -242,19 +269,81 @@ fn a_large_project_shows_a_hundred_and_how_many_more() {
 #[test]
 fn what_is_not_current_is_marked_with_a_word_and_an_icon() {
     let mut facts = small();
-    facts.connection = Connection::Stale;
+    facts.observation = lost();
     facts.instances.as_mut().unwrap().state = LOST;
     let graph = facts.graph();
     for item in &graph.items {
         if item.id == ItemId::Host {
-            assert_eq!(item.line, "Connection lost");
+            assert_eq!(item.line, "Not answering");
             continue;
         }
         assert!(item.old && item.line.starts_with("Last known"), "{item:?}");
-        assert_eq!(item.icon, super::IconName::ClockAlert, "{item:?}");
+        assert_eq!(item.icon, icons::STALE, "{item:?}");
     }
     assert!(graph.links.iter().all(|link| link.line == Line::LastKnown));
     assert!(graph.note.unwrap().text.starts_with("Last known"));
+}
+
+/// The map and the sidebar have the same word, color and icon.
+#[test]
+fn this_computer_has_the_one_state_of_macus() {
+    let ready = || Event::Authenticated(verified(Health::Ready));
+    let observations = [
+        seen([]),
+        seen([ready()]),
+        seen([Event::Authenticated(verified(Health::Starting))]),
+        seen([Event::Authenticated(verified(Health::Stopped))]),
+        seen([Event::Authenticated(verified(Health::Failed))]),
+        lost(),
+        seen([ready(), Event::Rechecking]),
+        seen([Event::Offline]),
+        seen([Event::Missing]),
+        seen([Event::Denied]),
+        seen([Event::Incompatible]),
+        seen([Event::Outdated]),
+        Observation::new(Product::Macus, "Sample"),
+    ];
+    let mut words = vec![];
+    for observation in observations {
+        let state = State::of(&observation);
+        let mut facts = small();
+        facts.observation = observation;
+        let graph = facts.graph();
+        let host = graph.items.iter().find(|item| item.id == ItemId::Host);
+        let host = host.unwrap();
+        assert_eq!(host.line, state.word());
+        assert_eq!(host.badge.text, state.word());
+        assert_eq!(host.badge.icon, state.meaning().icon(), "{state:?}");
+        assert_eq!(host.badge.tone, Tone::from(state.meaning()), "{state:?}");
+        words.push(state);
+    }
+    words.dedup();
+    assert_eq!(words.len(), 13, "{words:?}");
+}
+
+#[test]
+fn a_reason_fits_in_one_line() {
+    for why in [
+        Outdated::Closed,
+        Outdated::Unavailable,
+        Outdated::Interrupted,
+        Outdated::Incompatible,
+        Outdated::TooLarge,
+    ] {
+        let mut facts = small();
+        facts.instances.as_mut().unwrap().state = InstanceState::NotCurrent(why);
+        let note = facts.graph().note.unwrap().text;
+        assert!(note.len() < 72 && !note.ends_with('.'), "{note}");
+    }
+}
+
+/// The projects have the order of the sidebar.
+#[test]
+fn the_projects_of_docker_come_last() {
+    let graph = facts(&[("macus-docker", 1), ("Beta", 1), ("alpha", 1), ("zoo", 1)]).graph();
+    let projects = graph.items.iter().filter(|item| item.kind == "project");
+    let projects: Vec<_> = projects.map(|item| &*item.name).collect();
+    assert_eq!(projects, ["alpha", "Beta", "zoo", "macus-docker"]);
 }
 
 #[test]
@@ -279,7 +368,7 @@ fn a_map_without_a_list_says_why() {
         assert!(note.contains(text), "{note}");
     }
     let mut missing = facts(&[]);
-    missing.connection = Connection::Missing;
+    missing.observation = seen([Event::Missing]);
     missing.instances = None;
     missing.agents = vec![];
     let graph = missing.graph();
@@ -301,7 +390,7 @@ fn states_of_an_instance() {
     let failed = item(of("default", 0));
     assert!(failed.dashed && failed.tone == Tone::Bad && failed.line == "Error");
     let making = item(of("shop", 1));
-    assert!(!making.dashed && making.line == "Being created");
+    assert!(!making.dashed && making.line == "Creating");
     let line = |id: ItemId| graph.links.iter().find(|link| link.to == id).unwrap().line;
     assert_eq!(line(of("shop", 1)), Line::Making);
     assert_eq!(line(of("default", 0)), Line::Contains);
@@ -527,6 +616,10 @@ impl<'a> Page<'a> {
 
     fn read<T>(&mut self, read: impl FnOnce(&Map) -> T) -> T {
         self.map.read_with(self.window, |map, _| read(map))
+    }
+
+    fn said(&mut self) -> String {
+        self.map.update(self.window, |map, _| map.said())
     }
 
     fn cursor(&mut self) -> ItemId {
@@ -828,7 +921,7 @@ fn changes_do_not_move_what_is_in_view(cx: &mut TestAppContext) {
         assert_eq!(page.place(&of("shop", 0)), before, "{n}");
     }
     facts.instances.as_mut().unwrap().state = LOST;
-    facts.connection = Connection::Stale;
+    facts.observation = lost();
     page.receive(facts);
     assert_eq!(page.place(&of("shop", 0)), before);
     // Coming back to the page may arrange it anew.
@@ -989,10 +1082,13 @@ fn assistive_technology_reads_items_then_connections(cx: &mut TestAppContext) {
     let state = large.instances.as_mut().unwrap();
     state.state = LOST;
     page.receive(large);
-    assert!(page.tree().contains("Last known. The connection was lost."));
+    let note = "Last known. The live list was interrupted";
+    assert!(page.tree().contains(&format!(r#""label": "{note}""#)));
+    assert_eq!(page.said(), format!("{note}."));
     page.press("end enter");
-    let tree = page.tree();
-    assert!(tree.contains(&format!("{long}. Last known: Running. Container in b")));
+    let said = page.said();
+    let card = format!("{long}. Last known: Running. Container in b");
+    assert!(said.starts_with(&card), "{said}");
 }
 
 #[gpui_kit::test]

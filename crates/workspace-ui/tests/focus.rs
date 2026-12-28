@@ -34,8 +34,8 @@ use workspace_ui::{
 };
 
 /// Names in the sidebar of Macus, and their rows.
-const PAGES: [&str; 3] = ["Now", "History", "default"];
-const ROWS: [&str; 3] = ["go-now", "go-history", "project-default"];
+const PAGES: [&str; 4] = ["Now", "Map", "History", "default"];
+const ROWS: [&str; 4] = ["go-now", "go-map", "go-history", "project-default"];
 /// The choice of appearance, which only Omacus has on its pages.
 const OPTIONS: [&str; 3] = ["System", "Light", "Dark"];
 

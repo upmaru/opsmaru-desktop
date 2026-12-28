@@ -68,7 +68,7 @@ mod tests {
             .collect();
         let expected: [(&str, &[&str]); 3] = [
             ("Macus", &["Settings…", "-", "Quit Macus"]),
-            ("View", &["Now", "History"]),
+            ("View", &["Now", "Map", "History"]),
             ("Help", &["Connect an Agent…"]),
         ];
         let expected = expected.map(|(menu, items)| {

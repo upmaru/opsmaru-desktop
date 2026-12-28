@@ -77,7 +77,11 @@ fn kit_navigation_and_capability_removal(cx: &mut TestAppContext) {
     let view = slot.unwrap();
     w.simulate_accessibility_activation();
     assert!(tree(w).contains("History"));
-    for (page, key) in [(Page::Now, "enter"), (Page::History, "space")] {
+    for (page, key) in [
+        (Page::Now, "enter"),
+        (Page::Map, "enter"),
+        (Page::History, "space"),
+    ] {
         activate(w, key);
         w.update(|w, cx| {
             assert!(view.read(cx).focus(page).is_focused(w));

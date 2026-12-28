@@ -191,6 +191,27 @@ fn a_page_may_reach_behind_the_bar(cx: &mut TestAppContext) {
     assert_eq!(app.focused(), "Requests");
 }
 
+/// The test platform cannot move a window and panics when it is asked to.
+#[cfg(all(target_os = "macos", debug_assertions))]
+#[gpui_kit::test]
+#[should_panic(expected = "not implemented")]
+fn the_empty_bar_moves_the_window_also_over_a_page(cx: &mut TestAppContext) {
+    let mut app = Mac::new(cx, &LIST);
+    let page = with_page(&mut app);
+    page.update(app.w, |page, cx| {
+        page.behind = true;
+        cx.notify();
+    });
+    app.tree();
+    let bar = app.area("title-bar");
+    let at = gpui_kit::point(bar.left() + px(400.), bar.center().y);
+    let left = gpui_kit::MouseButton::Left;
+    app.w.simulate_mouse_down(at, left, Default::default());
+    let to = at + gpui_kit::point(px(2.), px(0.));
+    app.w
+        .simulate_mouse_move(to, Some(left), Default::default());
+}
+
 #[gpui_kit::test]
 fn the_frame_scrolls_a_long_page(cx: &mut TestAppContext) {
     let mut app = Mac::new(cx, &LIST);
@@ -238,7 +259,10 @@ fn what_lies_over_a_page_has_the_words_and_the_keys(cx: &mut TestAppContext) {
 fn the_sample_is_not_in_the_app(cx: &mut TestAppContext) {
     let mut app = Mac::new(cx, &LIST);
     let shown = app.tree();
-    assert!(!shown.contains("Map") && !shown.contains("Find") && !shown.contains("Sample"));
+    assert!(!shown.contains("Find") && !shown.contains("Sample"));
     let pages = app.view.read_with(app.w, |view, _| view.pages());
-    assert_eq!(pages, [Page::Now, Page::Instances, Page::History]);
+    assert_eq!(
+        pages,
+        [Page::Now, Page::Map, Page::Instances, Page::History]
+    );
 }

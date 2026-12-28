@@ -1048,11 +1048,21 @@ impl Render for Workspace {
         let page = match behind {
             false => page.child(bar).child(content.flex_1()),
             // The bar is above the content: it takes the presses, and Tab still
-            // comes to it first.
-            true => page
-                .relative()
-                .child(content.absolute().size_full().tab_group().tab_index(1))
-                .child(div().relative().block_mouse_except_scroll().child(bar)),
+            // comes to it first. No press gets to what else moves the window,
+            // so this does it with what the controls leave.
+            true => {
+                let empty = appearance::moves_window(div().flex_1().h_full());
+                let empty = div().id("behind-bar").absolute().inset_0().child(empty);
+                page.relative()
+                    .child(content.absolute().size_full().tab_group().tab_index(1))
+                    .child(
+                        div()
+                            .relative()
+                            .block_mouse_except_scroll()
+                            .child(empty)
+                            .child(div().relative().child(bar)),
+                    )
+            }
         };
         settings::menus(div(), &cx.entity(), self)
             .size_full()

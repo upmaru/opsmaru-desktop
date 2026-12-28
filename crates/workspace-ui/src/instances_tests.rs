@@ -169,7 +169,7 @@ fn every_state_of_the_list_has_its_words(cx: &mut TestAppContext) {
                 assert!(tree.contains(words), "{at}");
                 // Nothing here starts, stops, creates or deletes.
                 let mut buttons = labels(&tree, "Button");
-                buttons.retain(|b| !["Now", "History", "default"].contains(&b.as_str()));
+                buttons.retain(|b| !["Now", "Map", "History", "default"].contains(&b.as_str()));
                 buttons.retain(|b| !b.starts_with(crate::sidebar::this_mac()));
                 // The two controls only choose how the page looks.
                 let looks: &[&str] = match labels(&tree, "ListBox").is_empty() {
