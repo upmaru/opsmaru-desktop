@@ -1136,6 +1136,41 @@ fn moving_through_the_map_is_not_announced(cx: &mut TestAppContext) {
     assert_eq!(page.said(), "Last known. The live list was interrupted.");
 }
 
+/// The facts of an open card are spoken when they change, also after the owner
+/// moved to it in silence or something else was spoken.
+#[gpui_kit::test]
+fn a_change_of_the_open_card_is_announced(cx: &mut TestAppContext) {
+    let status = |name: &str, status: &str| {
+        let mut facts = small();
+        edit(&mut facts, |rows| {
+            let row = rows.iter_mut().find(|row| row.key() == key("shop", name));
+            *row.unwrap() = Arc::new(instance("shop", name, status));
+        });
+        facts
+    };
+    let mut page = Page::open(cx, small(), 960., 640.);
+    page.focus();
+    page.press("end enter up");
+    assert_eq!(page.selected(), Some(of("shop", 0)));
+    assert_eq!(page.said(), "");
+    // Another card changes.
+    page.receive(status("box-00001", "Stopped"));
+    assert_eq!(page.said(), "");
+    page.receive(status("box-00000", "Stopped"));
+    assert!(page.said().starts_with("box-00000. Stopped. "));
+    // The connection is lost, and then the card is not as it was.
+    let mut lost = small();
+    lost.instances.as_mut().unwrap().state = LOST;
+    page.receive(lost);
+    assert_eq!(page.said(), "Last known. The live list was interrupted.");
+    page.receive(status("box-00000", "Frozen"));
+    assert!(page.said().starts_with("box-00000. "), "{}", page.said());
+    // Closed, it says nothing.
+    page.press("escape");
+    page.receive(small());
+    assert_eq!(page.said(), "");
+}
+
 /// No key leaves the map or skips a column, whatever is on it, and the item is
 /// always in view.
 #[gpui_kit::test]
