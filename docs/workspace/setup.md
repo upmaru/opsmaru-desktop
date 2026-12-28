@@ -22,7 +22,7 @@ The page is laid out twice for each frame, first to measure the words. So give `
 | Setting up | The step, what it does, a bar, five marks and the numbers | Instances in outline | None. **Show all steps** opens the list |
 | Macus is running | The five marks, all done | The finished place | **Continue** |
 | Failed or interrupted | What was kept, the marks, and the list with the message at its step | None | **Try Again** |
-| Another answer: already set up, a missing copy, a Mac that cannot run it | The reason, and what to do | None | **Continue** or **Check Again** |
+| Another answer: already set up, a missing copy, a Mac that cannot run it, a setup that did not start or does not report | The reason, and what to do | None | **Continue** or **Check Again** |
 | Connect | The state of the connection, and how to undo it | The finished place, while Macus works | **Connect to workloads**, then **Continue** |
 | Ready | The command for an agent and its access | The finished place, unless the access cannot be read | **Open Macus**, or **Done** when it is opened later |
 
