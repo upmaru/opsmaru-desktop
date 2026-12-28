@@ -18,7 +18,8 @@ mod shell;
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
-    PlatformInput, PlatformTextSystem, Render, Window, div, prelude::*, px, rgb, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, PlatformTextSystem, Render, Window,
+    div, prelude::*, px, rgb, size,
 };
 use observation::{
     Event, Health, InstanceState, Instances, Observation, PROTOCOL, Product, Snapshot, Update,
@@ -225,6 +226,31 @@ impl Stage {
         }
     }
 
+    /// One press of the pointer, at this place in the window.
+    fn click(&mut self, x: f32, y: f32) {
+        let (position, button) = (gpui_kit::point(px(x), px(y)), MouseButton::Left);
+        self.press("");
+        self.app
+            .update_window(self.window, |_, w, cx| {
+                let down = MouseDownEvent {
+                    position,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                w.dispatch_event(PlatformInput::MouseDown(down), cx);
+                let up = MouseUpEvent {
+                    position,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                w.dispatch_event(PlatformInput::MouseUp(up), cx);
+            })
+            .unwrap();
+        self.press("");
+    }
+
     /// From Now to the page of a project of `sample::instance_rows`, with the
     /// focus on its tiles.
     fn project(&mut self, name: &str) {
@@ -308,6 +334,42 @@ impl Stage {
 
 /// The smallest window, the default one, and the size of the approved design.
 const SIZES: [(u32, u32); 3] = [(800, 540), (960, 640), (1280, 820)];
+
+/// The small panel on Now, from the picture and from both lists. The first is
+/// the one of the approved design.
+fn looks(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
+    use sample::Scenario::{Healthy, Interrupted};
+    // The instance at the left of the ring, in each size.
+    let left = [(367., 262.), (407., 309.), (555., 230.)];
+    for ((width, height), (x, y)) in SIZES.into_iter().zip(left) {
+        let open = |update| Stage::open(text.clone(), (width, height), update, None);
+        let mut stage = open(sample::sample(Healthy));
+        stage.click(x, y);
+        stage.save(out, &format!("Look-picture-{width}"));
+        for (name, keys) in [
+            ("instance", "tab tab enter"),
+            ("agent", "tab tab tab enter"),
+            // Where the button of the instance leads.
+            ("project", "tab tab enter enter"),
+        ] {
+            let mut stage = open(sample::sample(Healthy));
+            // GPUI reports a change of focus only in an active window.
+            stage.activate();
+            stage.press(keys);
+            stage.press("");
+            stage.save(out, &format!("Look-{name}-{width}"));
+        }
+        let mut stage = open(sample::sample(Healthy));
+        stage.receive(sample::sample(Interrupted));
+        stage.click(x, y + if width == 1280 { 0. } else { 44. });
+        stage.save(out, &format!("Look-lost-{width}"));
+        let mut stage = open(long_names());
+        stage.activate();
+        stage.press("tab tab enter");
+        stage.press("");
+        stage.save(out, &format!("Look-long-{width}"));
+    }
+}
 
 /// Open an instance as the owner does, by keyboard, and show each scene. The
 /// container and the virtual machine also show the details of a process.
@@ -1018,14 +1080,17 @@ fn main() {
             .expect("Pass a new directory for the synthetic PNGs"),
     );
     std::fs::create_dir(&out).expect("Output directory must be new");
-    // `Omacus`, `Panel`, `Instance`, `Action`, `Create`, `Shell`, `Setup`, `Agents` or a
-    // scenario of Macus.
+    // `Omacus`, `Look`, `Panel`, `Instance`, `Action`, `Create`, `Shell`,
+    // `Setup`, `Agents` or a scenario of Macus.
     // Everything without a name.
     let only = std::env::args().nth(2);
     let wanted = |name: &str| only.as_ref().is_none_or(|only| only == name);
     let text = gpui_kit::platform::current_platform(true).text_system();
     if wanted("Omacus") {
         now(&out, &text);
+    }
+    if wanted("Look") {
+        looks(&out, &text);
     }
     if wanted("Panel") {
         panel_frames(&out, &text);

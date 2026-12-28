@@ -705,8 +705,10 @@ impl Workspace {
             if !back {
                 projects.leave();
             }
-            if let Place::Project(name) = &place {
-                projects.instances.choose(name);
+            match &place {
+                Place::Project(name) => projects.instances.choose(name),
+                Place::Details(instance) => projects.instances.show(instance),
+                _ => {}
             }
         });
         window.focus(self.focus(page), cx);

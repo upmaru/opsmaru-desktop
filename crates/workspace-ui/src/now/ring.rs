@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     fonts::INTERFACE,
-    scene::{self, Kind, Places, Pose, Scene},
+    scene::{self, Kind, Places, Pose, Scene, Spots},
     status::State,
 };
 use gpui_kit::{Bounds, ClickEvent, Font, Hsla, Pixels, TextRun, canvas, fill, font, point, size};
@@ -154,6 +154,9 @@ pub(super) struct Laid {
     pub(super) picture: Cell<Bounds<Pixels>>,
     pub(super) hello: Cell<Bounds<Pixels>>,
     pub(super) list: Cell<Bounds<Pixels>>,
+    pub(super) agents: Cell<Bounds<Pixels>>,
+    /// Of everything that the owner can press in the picture.
+    pub(super) spots: Spots,
 }
 
 /// Notes the bounds of the positioned element around it.

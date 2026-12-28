@@ -19,6 +19,7 @@ use gpui_kit::{
     relative,
 };
 use jiff::tz::TimeZone;
+use look::{Look, Thing};
 use observation::{
     Instance, InstanceKey, InstanceRows,
     pairing::{Access, Agent, Standing},
@@ -29,11 +30,14 @@ use saying::{Main, Saying};
 use std::{rc::Rc, sync::Arc};
 use titlebar::{Control, Group, TitleBar};
 
+mod look;
 mod ring;
 mod saying;
 
 /// The height of one instance or agent.
 const ROW: f32 = 50.;
+/// The title of a list and the space below it.
+const TITLE: f32 = 22.;
 /// The title of the line of `parts::restriction`.
 const RESTRICTED: &str = "Not everything works right now";
 /// Beside the heading and the lists.
@@ -81,6 +85,11 @@ pub(super) struct Now {
     had: Option<FocusHandle>,
     ring: Ring,
     laid: Rc<Laid>,
+    /// The small panel, while it is open.
+    look: Option<Look>,
+    close: FocusHandle,
+    /// The button of the panel that leads on.
+    go_on: FocusHandle,
 }
 
 impl EventEmitter<Ask> for Now {}
@@ -145,7 +154,7 @@ fn allowed(standing: Standing) -> String {
 
 /// What the rows of one list have in common in a drawing.
 #[derive(Clone)]
-struct Look {
+struct Style {
     focus: FocusHandle,
     scroll: gpui_kit::ScrollHandle,
     at: usize,
@@ -153,7 +162,7 @@ struct Look {
     grey: bool,
 }
 
-impl Look {
+impl Style {
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
@@ -245,7 +254,7 @@ fn list(id: &'static str, name: SharedString, p: Palette, rows: impl IntoElement
                 .aria_level(2)
                 .aria_label(name.clone())
                 .px(px(10.))
-                .pb(px(6.))
+                .pb(px(TITLE - 16.))
                 .text_size(px(theme::SMALL))
                 .line_height(px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -274,6 +283,9 @@ impl Now {
             had: None,
             ring: Ring::default(),
             laid: Rc::default(),
+            look: None,
+            close: handle(),
+            go_on: handle(),
         }
     }
 
@@ -307,13 +319,6 @@ impl Now {
             Main::Create => Ask::Go(Place::NewInstance),
             Main::Again => Ask::TryAgain,
         });
-    }
-
-    fn open_row(&mut self, instance: Arc<Instance>, window: &mut Window, cx: &mut Context<Self>) {
-        // An open question comes first.
-        if !window.has_active_dialog(cx) {
-            cx.emit(Ask::Go(Place::Instance(instance)));
-        }
     }
 
     /// Move in the list that has the focus.
@@ -371,11 +376,15 @@ impl Now {
     fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Div, String) {
         let p = palette(cx);
         let saying = Saying::new(&self.facts, p);
+        self.keep_look(window);
         // Tab goes on to a list that is below the picture and out of view.
         let has = self.all_focus().find(|handle| handle.is_focused(window));
         let has = has.cloned();
         let follow = std::mem::take(&mut self.follow) || has.is_some() && has != self.had;
-        self.had = has;
+        // It comes back to the same place when the panel closes.
+        if self.look.is_none() {
+            self.had = has;
+        }
         // Rows can move. Remember where this one is now.
         let at = self.at_instance(&saying.rows);
         if let Some((place, _)) = &mut self.instance {
@@ -392,7 +401,13 @@ impl Now {
         let beside =
             width >= px(WIDE) && saying.access.is_none() && ring::fits_beside(&saying, window);
         let picture = (self.ring.scene(&self.facts, &saying).beside(beside))
-            .on_more(cx.listener(Self::show_list));
+            .on_more(cx.listener(Self::show_list))
+            .on_press(&self.laid.spots, {
+                let view = cx.weak_entity();
+                move |item, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.look_in_picture(item, window, cx));
+                }
+            });
         let (most, sentence) = match beside {
             true => (HELLO, SENTENCE),
             false => (ABOVE, ABOVE),
@@ -517,7 +532,8 @@ impl Now {
                 }
             }))
             .children(first)
-            .children(self.lists(saying, follow, window, cx));
+            .children(self.lists(&saying, follow, window, cx));
+        let look = self.small_panel(&saying, cx);
         let page = div()
             .relative()
             .flex()
@@ -527,7 +543,8 @@ impl Now {
             .min_h_0()
             .pt(px(theme::HEADER))
             .child(ring::dots(&self.laid, beside, p))
-            .child(page);
+            .child(page)
+            .children(look);
         (page, said)
     }
 
@@ -601,7 +618,7 @@ impl Now {
 
     fn lists(
         &self,
-        saying: Saying,
+        saying: &Saying,
         follow: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -637,9 +654,14 @@ impl Now {
         )
     }
 
-    fn instance_list(&self, saying: Saying, follow: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn instance_list(
+        &self,
+        saying: &Saying,
+        follow: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let p = palette(cx);
-        let Saying { rows, stale, .. } = saying;
+        let (rows, stale) = (saying.rows.clone(), saying.stale.clone());
         let name = match &stale {
             Some(at) => format!("Last known{at}"),
             None => "Instances".into(),
@@ -647,7 +669,7 @@ impl Now {
         let making = self.facts.instances.as_ref();
         let making = making.and_then(|data| data.making.clone());
         let at = self.at_instance(&rows);
-        let look = Look {
+        let style = Style {
             focus: self.instances.clone(),
             scroll: self.facts.scroll.clone(),
             at,
@@ -665,7 +687,7 @@ impl Now {
             let selector = id.to_string();
             let (title, small) = (visible(&instance.name), visible(&instance.project));
             let icon = icons::INSTANCE;
-            let row = look.row(
+            let row = style.row(
                 index,
                 id,
                 icon,
@@ -681,7 +703,7 @@ impl Now {
                 .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |view, cx| {
                         view.instance = Some((index, instance.key()));
-                        view.open_row(instance.clone(), window, cx)
+                        view.look_in_list(Thing::Instance(instance.key()), window, cx);
                     });
                 })
                 .into_any_element()
@@ -718,7 +740,7 @@ impl Now {
                 list("agents", "Agents".into(), p, none)
             });
         }
-        let look = Look {
+        let style = Style {
             focus: self.agents.clone(),
             scroll: self.facts.scroll.clone(),
             at: self.at_agent(),
@@ -730,23 +752,23 @@ impl Now {
             let id = SharedString::from(format!("row-agent-{}", agent as usize));
             let selector = id.to_string();
             let title = name.into();
-            look.row(
-                index,
-                id,
-                icons::AGENT,
-                title,
-                access.clone().into(),
-                None,
-                window,
-                cx,
-            )
-            .debug_selector(move || selector)
-            .aria_label(format!("{name}, {access}"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.agent = Some(agent);
-                cx.emit(Ask::Agent(agent));
-                cx.notify();
-            }))
+            style
+                .row(
+                    index,
+                    id,
+                    icons::AGENT,
+                    title,
+                    access.clone().into(),
+                    None,
+                    window,
+                    cx,
+                )
+                .debug_selector(move || selector)
+                .aria_label(format!("{name}, {access}"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.agent = Some(agent);
+                    this.look_in_list(Thing::Agent(agent), window, cx);
+                }))
         });
         let rows = div().flex().flex_col().children(rows);
         // The grey of old data is never the only sign.
@@ -754,7 +776,8 @@ impl Now {
             true => "Agents",
             false => "Agents, last known",
         };
-        Some(list("agents", name.into(), p, rows))
+        let list = list("agents", name.into(), p, rows).relative();
+        Some(list.child(ring::note(&self.laid, |laid| &laid.agents)))
     }
 }
 
@@ -793,13 +816,36 @@ impl PageView for Now {
             true if self.invites() => handles.push(self.invite.clone()),
             true => {}
         }
+        if let Some(look) = &self.look {
+            handles.extend(self.look_handles(look));
+        }
         handles
+    }
+
+    /// Of a button in the small panel, or of the whole panel.
+    fn fallback(&self, _: &Window, _: &App) -> Option<FocusHandle> {
+        let look = self.look.as_ref()?;
+        if !self.look_handles(look).is_empty() {
+            return Some(self.close.clone());
+        }
+        self.list_of(look)
+    }
+
+    /// Escape closes the small panel also while something else has the focus.
+    fn key(&mut self, key: &gpui_kit::Keystroke, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let closes = key.key == "escape" && !key.modifiers.modified();
+        let closes = closes && self.look.take().is_some();
+        if closes {
+            cx.notify();
+        }
+        closes
     }
 
     /// Its lists start at the top again.
     fn closed(&mut self, _: &mut Context<Self>) {
         self.instance = None;
         self.agent = None;
+        self.look = None;
         self.ring.forget();
     }
 }

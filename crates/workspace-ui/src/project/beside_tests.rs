@@ -810,6 +810,25 @@ fn the_page_goes_on_with_the_reading_of_the_details(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_small_panel_on_now_leads_to_the_details(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, &["db", "web"]);
+    page.click("go-now");
+    page.calls();
+    page.click("row-default/web");
+    assert_eq!(page.calls(), [], "The small panel reads nothing");
+    page.click("panel-go-on");
+    assert_eq!(page.selected(), on("web"));
+    assert_eq!(page.beside(), on("web"));
+    assert!(page.on_list());
+    // One reading, for the details. The instance did not open.
+    assert_eq!(page.calls(), [Select(on("web"))]);
+    let shown = page.report(reading());
+    assert!(!fact(&shown, "Memory").is_empty());
+    page.click("go-now");
+    assert_eq!(page.calls(), [Select(None)]);
+}
+
+#[gpui_kit::test]
 fn two_presses_open_the_instance_pressed_first(cx: &mut TestAppContext) {
     let names = ["a", "b", "c", "d", "e", "f"];
     for (width, height) in [(1280., 820.), (800., 540.)] {

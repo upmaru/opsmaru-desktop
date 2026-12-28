@@ -25,7 +25,7 @@ Needs section 1.
 
 - [x] 2.1 Say one true thing. Finish the heading, sentence, main button and notices for every state in the design. Test each state, the time of a lost connection and its absence, that no text claims anything about work or requests, one announcement for each change, and focus when a button goes away.
 - [x] 2.2 Draw the ring from the list and the agents with access, with the orb, the labels and the dots behind the picture, in the three layouts of the design. Test 0, 1, 5, 6, 17 and 10,000 instances, 0 to 3 agents, equal names in two projects, every status, an instance that starts elsewhere, names of 63 characters, both sides of each width, the smallest orb, and a missing picture.
-- [ ] 2.3 Finish the two lists and the small panel, also from the picture. Test by keyboard and accessible name, a deleted instance with its panel open, the edges of the window, and that no panel starts a reading.
+- [x] 2.3 Finish the two lists and the small panel, also from the picture. Test by keyboard and accessible name, a deleted instance with its panel open, the edges of the window, and that no panel starts a reading.
 - [ ] 2.4 Write the guide for Now and compare each scene with the approved picture in both appearances. List every difference that the design does not name.
 
 ## 3. Setup

@@ -15,7 +15,7 @@ pub(crate) use images::FILES;
 use observation::InstanceKey;
 pub use parts::Pose;
 use parts::Slot;
-pub use view::{Scene, Setup, Step, TILE, Tile};
+pub use view::{Item, Scene, Setup, Spots, Step, TILE, Tile};
 
 /// What an instance is, by its type in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
