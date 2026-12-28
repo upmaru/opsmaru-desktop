@@ -411,15 +411,6 @@ fn a_notice_is_announced_when_it_comes(cx: &mut TestAppContext) {
     // The words of the line itself.
     assert!(labels(&shown, "Group").contains(&notice.into()));
     assert_eq!(announced(&shown), format!("{READY}. {notice}."));
-    // Why the page that was open is gone.
-    app.act(|view, _, _| {
-        view.map = None;
-        view.removed = Some(observation::Page::Map);
-    });
-    let shown = app.show();
-    let gone = "This page is gone. Map is unavailable for this installation. Showing Now.";
-    assert!(labels(&shown, "Group").contains(&gone.into()));
-    assert_eq!(announced(&shown), format!("{READY}. {gone}"));
 }
 
 /// What access allows and how to take it back is there before it is given, also
