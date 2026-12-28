@@ -211,7 +211,7 @@ impl Controls {
         Self {
             input,
             list: cx.focus_handle().tab_stop(true),
-            copy: cx.focus_handle(),
+            copy: cx.focus_handle().tab_stop(true),
             places: Places::new(found.days, found.rows.len()),
             rows: found.rows,
             query: found.query,
