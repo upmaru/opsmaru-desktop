@@ -447,7 +447,10 @@ fn the_menu_opens_ready_from_every_page(cx: &mut TestAppContext) {
     let mut app = App::launch(cx, true);
     app.tell(InstanceState::Current);
     let pages = app.view.read_with(app.w, |view, _| view.pages());
-    assert_eq!(pages, [Page::Now, Page::Instances, Page::History]);
+    assert_eq!(
+        pages,
+        [Page::Now, Page::Map, Page::Instances, Page::History]
+    );
     for (times, page) in pages.into_iter().enumerate() {
         app.act(|view, w, cx| view.select(page, w, cx));
         app.tell(InstanceState::Current);

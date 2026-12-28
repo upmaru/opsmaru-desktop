@@ -73,8 +73,8 @@ fn connecting() -> Update {
 /// `default`.
 const FRAMES: [(&str, &str); 3] = [
     ("now", ""),
-    ("project", "down down enter"),
-    ("history", "home down enter"),
+    ("project", "down down down enter"),
+    ("history", "home down down enter"),
 ];
 
 /// The project with the longest name, above that of Docker, two agents and
@@ -226,16 +226,20 @@ impl Stage {
     }
 
     /// From Now to the page of a project of `sample::instance_rows`, with the
-    /// focus on its table.
+    /// focus on its tiles.
     fn project(&mut self, name: &str) {
         self.press(match name {
-            "default" => "down down enter",
-            "sample-project" => "down down down enter",
+            "default" => "down down down enter",
+            "sample-project" => "down down down down enter",
             // That of Docker is the last one.
-            _ => "down down down down enter",
+            _ => "down down down down down enter",
         });
-        // Only `default` can get a new instance.
-        self.press(if name == "default" { "tab tab" } else { "tab" });
+        // Past the two controls that choose how the page looks. Only `default`
+        // can get a new instance.
+        self.press(match name {
+            "default" => "tab tab tab tab",
+            _ => "tab tab tab",
+        });
     }
 
     /// The same, then its instance in this row of the whole list.
@@ -243,8 +247,9 @@ impl Stage {
         let project = &rows[row].project;
         self.project(project);
         let first = rows.iter().position(|row| row.project == *project);
-        for _ in first.unwrap()..=row {
-            self.press("down");
+        self.press("home");
+        for _ in first.unwrap()..row {
+            self.press("right");
         }
     }
 
@@ -328,6 +333,10 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         };
         let mut stage = open(web);
         stage.save(out, &format!("Instance-selected-{width}"));
+        // The same one in the list, and back.
+        stage.press("shift-tab enter");
+        stage.save(out, &format!("Instance-listed-{width}"));
+        stage.press("shift-tab enter tab tab");
         stage.press("enter");
         let key = rows[web].key();
         // Only a virtual machine has an agent, so that scene comes later.
@@ -585,7 +594,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let page = |update: Update| {
             let mut stage = Stage::open(text.clone(), (width, height), list(), None);
-            stage.press("down down enter");
+            stage.press("down down down enter");
             stage.receive(update);
             stage.press("");
             stage
@@ -711,7 +720,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let new = new_instance("Stopped");
         stage.receive(with(&state, true));
         let mut update = with(&state, true);
-        stage.press("tab tab down enter");
+        stage.press("tab tab tab tab home enter");
         update.opened = Some(sample::opened_among(
             vec![new.clone()],
             Scene::Live,

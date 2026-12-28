@@ -248,9 +248,15 @@ fn entries(app: &mut App) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The entries that assistive technology reads as open.
+/// The entries that assistive technology reads as open. A project also has two
+/// controls of which one is on.
 fn open(tree: &str) -> Vec<String> {
-    let open = |node: &serde_json::Value| node["role"] == "Button" && node["toggled"] == "True";
+    let open = |node: &serde_json::Value| {
+        node["role"] == "Button"
+            && node["toggled"] == "True"
+            && node["label"] != "Icons"
+            && node["label"] != "List"
+    };
     let nodes = nodes(tree).into_iter().filter(open);
     nodes
         .map(|node| node["label"].as_str().unwrap().to_owned())
@@ -275,6 +281,7 @@ fn the_entries_have_their_order_and_names(cx: &mut TestAppContext) {
         .collect();
     let expected = [
         "Now",
+        "Map",
         "History",
         "api",
         "default",
@@ -293,11 +300,11 @@ fn the_entries_have_their_order_and_names(cx: &mut TestAppContext) {
         below = area.bottom();
     }
     let buttons = labels(&shown, "Button");
-    for name in &expected[..8] {
+    for name in &expected[..9] {
         assert!(buttons.contains(&(*name).into()), "{name} in {buttons:?}");
     }
     assert!(buttons.contains(&format!("{}, Ready", this_mac())));
-    assert!(!shown.contains("Map") && !shown.contains("Find"));
+    assert!(!shown.contains("Find"));
     for title in ["Projects", "Agents"] {
         assert!(labels(&shown, "Heading").contains(&title.into()));
     }
@@ -307,6 +314,7 @@ fn the_entries_have_their_order_and_names(cx: &mut TestAppContext) {
 fn every_place_opens_by_pointer_and_by_keyboard(cx: &mut TestAppContext) {
     let mut app = App::new(cx, &SOME);
     let places = [
+        ("go-map", "Map", Place::Map),
         ("go-history", "History", Place::History),
         ("project-api", "api", project("api")),
         ("project-default", "default", project("default")),
@@ -325,7 +333,7 @@ fn every_place_opens_by_pointer_and_by_keyboard(cx: &mut TestAppContext) {
         assert_eq!(app.focused(), *name, "The focus stays in the sidebar");
     }
     app.focus_sidebar();
-    for (_, name, place) in &places[..5] {
+    for (_, name, place) in &places[..6] {
         let before = app.place();
         app.keys("down");
         assert_eq!(app.focused(), *name);
@@ -362,7 +370,7 @@ fn tab_visits_the_sidebar_once_and_then_the_bar_and_the_page(cx: &mut TestAppCon
     );
     assert_eq!(seen[4], "Now", "Around again");
     // From a page back to it, the sidebar is at the open entry.
-    app.keys("down down");
+    app.keys("down down down");
     assert_eq!(app.focused(), "api");
     app.keys("tab shift-tab");
     assert_eq!(app.focused(), "Now");
@@ -410,7 +418,7 @@ fn many_projects_scroll_and_this_mac_stays(cx: &mut TestAppContext) {
     let mac = app.area("this-mac");
     assert!(mac.bottom() <= px(540.));
     let all = entries(&mut app);
-    assert_eq!(all.len(), 2 + 60 + 1 + 1);
+    assert_eq!(all.len(), 3 + 60 + 1 + 1);
     app.focus_sidebar();
     for (id, name) in &all[1..all.len() - 1] {
         app.keys("down");
@@ -445,7 +453,7 @@ fn the_projects_of_docker_are_last_and_say_who_manages_them(cx: &mut TestAppCont
         .map(|(_, name)| name)
         .collect();
     assert_eq!(
-        names[2..6],
+        names[3..7],
         ["default", "zoo", "macus-containers", "macus-docker"]
     );
     for name in ["macus-containers", "macus-docker"] {
@@ -498,7 +506,7 @@ fn an_open_project_stays_when_its_last_instance_goes(cx: &mut TestAppContext) {
         .into_iter()
         .map(|(_, name)| name)
         .collect();
-    assert_eq!(names[..3], ["Now", "History", "default"]);
+    assert_eq!(names[..4], ["Now", "Map", "History", "default"]);
 }
 
 #[gpui_kit::test]
@@ -642,7 +650,7 @@ fn only_keyboard_focus_draws_a_ring_on_an_entry(cx: &mut TestAppContext) {
     }
     // The next key shows where the focus is.
     app.keys("down");
-    let row = app.area("go-history");
+    let row = app.area("go-map");
     assert_eq!(shown_ring(app.w), Some(row));
     app.keys("up");
     let row = app.area("go-now");
@@ -659,7 +667,7 @@ fn the_state_of_macus_is_announced_once(cx: &mut TestAppContext) {
     lost.apply(&generation, Event::Offline);
     let shown = app.receive(lost.clone(), list.clone());
     let said = announced(&shown);
-    assert_eq!(said.matches("Macus isn't answering").count(), 1, "{said}");
+    assert_eq!(said.matches("Macus isn’t answering").count(), 1, "{said}");
     assert!(labels(&shown, "Button").contains(&format!("{}, Not answering", this_mac())));
     for _ in 0..3 {
         // The next attempt.

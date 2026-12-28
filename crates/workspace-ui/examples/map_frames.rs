@@ -1,31 +1,37 @@
-//! How long the UI thread takes to drag and zoom the map with 500 instances,
-//! to take a new list, and to do nothing. All instances are invented. The
+//! How long the UI thread takes to drag and zoom the page Map with 500
+//! instances in the window of Macus, to take a new list, and to do nothing. All instances are invented. The
 //! frames are drawn by the platform's renderer without a window on the screen.
 //! Run it in a release build. Pass a number for another count.
 use gpui_kit::{
-    AppContext, Bounds, HeadlessAppContext, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PinchEvent, PlatformInput, TouchPhase, point, px, size,
+    AppContext, Bounds, HeadlessAppContext, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, PlatformInput, TouchPhase, point, px,
+    size,
 };
 use observation::{
-    Connection, Health, Instance, InstanceState, Instances,
-    pairing::{Access, Agent, Standing},
+    Event, Health, Instance, InstanceState, Instances, Observation, PROTOCOL, Product, Snapshot,
+    Update,
 };
 use std::{
     process::Command,
     sync::Arc,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
-use workspace_ui::map::{Facts, Map};
+use workspace_ui::{Desktop, WindowLayout, Workspace};
 
 const FRAMES: usize = 240;
 
 /// `change` renames the state of one instance.
-fn facts(count: usize, change: usize) -> Facts {
-    let access = |access| Standing::HasAccess {
-        access,
-        expires: SystemTime::now() + Duration::from_secs(86_400),
-        earlier: None,
+fn update(count: usize, change: usize) -> Update {
+    let mut observation = Observation::new(Product::Macus, "Sample");
+    let generation = observation.begin();
+    let snapshot = Snapshot {
+        principal: "owner".into(),
+        target: "Host A".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: true,
     };
+    observation.apply(&generation, Event::Authenticated(snapshot));
     let row = |n: usize| {
         Arc::new(Instance {
             project: format!("project-{:03}", n / 100),
@@ -38,20 +44,19 @@ fn facts(count: usize, change: usize) -> Facts {
             image: Some("Sample Linux 13".into()),
         })
     };
-    Facts {
-        connection: Connection::Live,
-        health: Some(Health::Ready),
-        agents: vec![
-            (Agent::ClaudeCode, access(Access::Changes)),
-            (Agent::Codex, access(Access::LookOnly)),
-        ],
-        instances: Some(Instances {
-            state: InstanceState::Current,
-            rows: (0..count).map(row).collect(),
-            more: false,
-            making: None,
-        }),
-        found: vec![],
+    let instances = Instances {
+        state: InstanceState::Current,
+        rows: (0..count).map(row).collect(),
+        more: false,
+        making: None,
+    };
+    Update {
+        observation,
+        detail: String::new(),
+        restricted: false,
+        access: None,
+        instances: Some(instances),
+        opened: None,
     }
 }
 
@@ -85,16 +90,24 @@ fn main() {
         gpui_kit::platform::current_headless_renderer,
     );
     app.update(workspace_ui::initialize);
-    let mut map = None;
+    let mut workspace = None;
     let window = app
         .open_window(size(px(1_280.), px(820.)), |window, cx| {
-            let view = cx.new(|cx| Map::new(window, cx));
-            map = Some(view.clone());
-            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+            let view = cx.new(|cx| {
+                let first = update(count, 0).observation;
+                let mut view = Workspace::new(first, window, cx);
+                view.bind(window, cx, |_, _| {});
+                view.offer_instances(|| {}, |_| {}, cx);
+                view
+            });
+            workspace = Some(view.clone());
+            let layout = WindowLayout::Sidebar;
+            let desktop = cx.new(|cx| Desktop::new(view, layout, window, cx));
+            cx.new(|cx| gpui_kit::base::Root::new(desktop, window, cx))
         })
         .expect("Headless window")
         .into();
-    let map = map.unwrap();
+    let workspace = workspace.unwrap();
     let draw = |app: &mut HeadlessAppContext| {
         app.update_window(window, |_, w, cx| w.draw(cx).clear(cx))
             .unwrap();
@@ -106,15 +119,27 @@ fn main() {
         })
         .unwrap();
     };
-    let start = Instant::now();
-    app.update(|cx| map.update(cx, |map, cx| map.receive(facts(count, 0), cx)));
+    app.update(|cx| workspace.update(cx, |view, cx| view.receive(update(count, 0), cx)));
     draw(&mut app);
+    // From Now to the entry below it.
+    let start = Instant::now();
+    for key in ["down", "enter"] {
+        app.update_window(window, |_, w, cx| {
+            let keystroke = Keystroke::parse(key).unwrap();
+            w.dispatch_keystroke(keystroke.clone(), cx);
+            // An entry opens when the key is released.
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    }
     report(
         &format!("First frame, {count} instances"),
         vec![start.elapsed()],
     );
 
-    let from = point(px(900.), px(30.));
+    // Below the title bar, which moves the window.
+    let from = point(px(900.), px(80.));
     let modifiers = Modifiers::default();
     let button = MouseButton::Left;
     let press = MouseDownEvent {
@@ -165,9 +190,9 @@ fn main() {
 
     let mut times = vec![];
     for change in 1..=60 {
-        let facts = facts(count, change);
+        let update = update(count, change);
         let start = Instant::now();
-        app.update(|cx| map.update(cx, |map, cx| map.receive(facts, cx)));
+        app.update(|cx| workspace.update(cx, |view, cx| view.receive(update, cx)));
         draw(&mut app);
         times.push(start.elapsed());
     }

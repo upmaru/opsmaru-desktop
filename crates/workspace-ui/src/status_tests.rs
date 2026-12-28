@@ -73,19 +73,19 @@ const TABLE: [(State, &str, &str, Meaning); 12] = [
     (
         State::Lost,
         "Not answering",
-        "Macus isn't answering",
+        "Macus isn’t answering",
         Meaning::Stale,
     ),
     (
         State::Offline,
         "Not answering",
-        "Macus isn't answering",
+        "Macus isn’t answering",
         Meaning::Failed,
     ),
     (
         State::NotSetUp,
         "Not set up",
-        "Macus isn't set up here",
+        "Macus isn’t set up here",
         Meaning::Neutral,
     ),
     (
@@ -97,7 +97,7 @@ const TABLE: [(State, &str, &str, Meaning); 12] = [
     (
         State::WrongVersion,
         "Wrong version",
-        "This app can't read this version of Macus",
+        "This app can’t read this version of Macus",
         Meaning::Failed,
     ),
     (
@@ -109,7 +109,7 @@ const TABLE: [(State, &str, &str, Meaning); 12] = [
     (
         State::NotAvailable,
         "Not available",
-        "This build can't look for Macus",
+        "This build can’t look for Macus",
         Meaning::Neutral,
     ),
 ];

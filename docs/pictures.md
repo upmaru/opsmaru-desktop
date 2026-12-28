@@ -1,6 +1,6 @@
 # Pictures of the workspace
 
-`workspace_ui::scene` draws the ring with this device's instances and agents, the ring of setup, and one instance for a tile. [Setup](workspace/setup.md) uses the ring of setup. No page uses the others yet. To see the pictures with invented data, open **Artwork** in the [offline design review](../README.md) and choose **Next scenario**.
+`workspace_ui::scene` draws the ring with this device's instances and agents, the ring of setup, and one instance for a tile. [Setup](workspace/setup.md) uses the ring of setup. The page of a project uses the tiles. No page uses the ring of this device yet. To see the pictures with invented data, open **Artwork** in the [offline design review](../README.md) and choose **Next scenario**.
 
 ## Use them
 

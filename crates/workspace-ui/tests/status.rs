@@ -81,7 +81,7 @@ const STATES: [State; 12] = [
     state(
         "Interrupted",
         "Not answering",
-        "Macus isn't answering",
+        "Macus isn’t answering",
         "This is what it looked like",
         WARN,
         STALE,
@@ -90,7 +90,7 @@ const STATES: [State; 12] = [
     state(
         "Missing",
         "Not set up",
-        "Macus isn't set up here",
+        "Macus isn’t set up here",
         "No service is configured for this installation. Complete setup in the host product.",
         NEUTRAL,
         NONE,
@@ -98,7 +98,7 @@ const STATES: [State; 12] = [
     state(
         "Offline",
         "Not answering",
-        "Macus isn't answering",
+        "Macus isn’t answering",
         "The local service is unreachable. Check its status on this machine.",
         DANGER,
         FAILED,
@@ -106,7 +106,7 @@ const STATES: [State; 12] = [
     state(
         "Unavailable",
         "Not available",
-        "This build can't look for Macus",
+        "This build can’t look for Macus",
         "This build has no live adapter. The local installation has not been checked.",
         NEUTRAL,
         NONE,
@@ -114,7 +114,7 @@ const STATES: [State; 12] = [
     state(
         "Incompatible",
         "Wrong version",
-        "This app can't read this version of Macus",
+        "This app can’t read this version of Macus",
         "This client cannot read the service version. Check the installed versions.",
         DANGER,
         FAILED,
@@ -139,7 +139,7 @@ const STATES: [State; 12] = [
         "Upgrading",
         "Ready",
         "Macus is ready",
-        "Incus is closed to clients, for example during an upgrade.",
+        "Incus is closed to clients, for example during an upgrade. Not everything works right now. Upgrade · verifying · Instance access closed · Resources unavailable.",
         OK,
         DONE,
     ),

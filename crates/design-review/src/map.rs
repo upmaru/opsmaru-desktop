@@ -1,8 +1,11 @@
 //! The map of agents, with invented agents and instances.
-use crate::sample;
-use gpui_kit::{Context, Entity, IntoElement, Pixels, Render, Window, div, prelude::*};
+use crate::sample::{self, Scenario};
+use gpui_kit::{
+    Context, Entity, IntoElement, Pixels, Render, Window, component::live_region::LiveRegion, div,
+    prelude::*,
+};
 use observation::{
-    Connection, Health, Instance, InstanceKey, InstanceState, Instances, Outdated,
+    Instance, InstanceKey, InstanceState, Instances, Outdated,
     pairing::{Access, Agent, Standing},
 };
 use std::{sync::Arc, time::Duration};
@@ -100,12 +103,13 @@ pub fn facts(scene: Scene) -> Facts {
         _ => None,
     };
     Facts {
-        connection: match scene {
-            Scene::LastKnown => Connection::Stale,
-            Scene::Missing => Connection::Missing,
-            _ => Connection::Live,
-        },
-        health: (scene != Scene::Missing).then_some(Health::Ready),
+        observation: sample::sample(match scene {
+            Scene::LastKnown => Scenario::Interrupted,
+            Scene::Missing => Scenario::Missing,
+            _ => Scenario::Healthy,
+        })
+        .observation,
+        settings: true,
         agents: match scene {
             Scene::Missing => vec![],
             _ => vec![
@@ -159,7 +163,13 @@ impl Review {
 }
 
 impl Render for Review {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.map.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let said = self.map.update(cx, |map, _| map.said());
+        div().size_full().child(self.map.clone()).child(
+            LiveRegion::new("map-news", said)
+                .absolute()
+                .size_0()
+                .overflow_hidden(),
+        )
     }
 }

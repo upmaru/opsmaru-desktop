@@ -5,7 +5,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | Page | View | Guide |
 | --- | --- | --- |
 | Now | `now::Now` | [Overview](../overview.md#now-on-macus) |
-| Map, not ready yet | `map::MapPage` | [Map](map.md) |
+| Map | `map::MapPage` | [Map](map.md) |
 | A project, with an open instance or the form for a new one | `project::Projects` | [Overview](../overview.md#projects) |
 | History | `history::History` | [The Mac app](../macus.md) |
 | Find, not ready yet. It lies over a page | `find::Find` | |
@@ -36,7 +36,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | `focus_handles` | Every control, in the bar too, that can go away while it has the focus |
 | `fallback` | Where the focus goes then. Without it, to the entry in the sidebar. |
 
-`own` on the drawing says that no other window has these words, so they are also said while Settings is in front. `behind` lets the content begin at the top of the window. The bar then lies over it and takes the presses there. Keep the height `theme::HEADER` free of anything to read or press.
+`own` on the drawing says that no other window has these words, so they are also said while Settings is in front. `behind` lets the content begin at the top of the window. The bar then lies over it and takes the presses there. Its empty part still moves the window. Keep the height `theme::HEADER` free of anything to read or press.
 
 A page asks with `cx.emit(Ask::…)`: go to a place, connect this app, try again, connect or manage an agent, open Settings, or put the focus back in the sidebar. A place can be an instance or the form for a new one. The frame asks first if that ends a used shell, and ignores a wish that is not possible. After any change of its own, a page calls `cx.notify()`.
 
@@ -59,9 +59,9 @@ These have a default, so a page writes only what it needs:
 - **Connect** says with `connect::Left` that the owner is done.
 - **Ready** gives the sidebar, Settings and the facts the access of agents.
 
-## Turn on Map and Find
+## Turn on Find
 
-`map::READY` and `find::READY` are false. While they are, the frame does not create the view, and no sidebar, title bar, menu or key mentions it. Setting one to true adds all of these.
+`find::READY` is false. While it is, the frame does not create the view, and no title bar, menu or key mentions it. Setting it to true adds all of these.
 
 The frame opens Find with `opened`, closes Ready first if it is open beside the sidebar, and puts Find over the whole window as long as `draw` gives a page. Then the page below gets no keys, and only Find speaks. Find takes the focus itself and gives it back.
 

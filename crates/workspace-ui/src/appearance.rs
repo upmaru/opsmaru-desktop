@@ -132,6 +132,24 @@ impl<V: Render> Desktop<V> {
     }
 }
 
+/// The height of the header, with nothing to see but what is in it. Kit moves
+/// the window from the empty space and follows the system's double-click
+/// setting. AppKit owns the actual traffic lights.
+#[cfg(target_os = "macos")]
+pub(crate) fn moves_window(controls: impl IntoElement) -> impl IntoElement {
+    gpui_kit::component::TitleBar::new()
+        .bg(gpui_kit::transparent_black())
+        .border_b_0()
+        .h(px(theme::HEADER))
+        .child(controls)
+}
+
+/// The window manager's decorations move the window.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn moves_window(controls: impl IntoElement) -> impl IntoElement {
+    div().flex().h(px(theme::HEADER)).child(controls)
+}
+
 impl<V: Render> Render for Desktop<V> {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
@@ -142,17 +160,7 @@ impl<V: Render> Render for Desktop<V> {
             false => div().flex_1().h_full().into_any_element(),
         };
 
-        // Kit moves the window from the empty space and follows the system's
-        // double-click setting. AppKit owns the actual traffic lights.
-        #[cfg(target_os = "macos")]
-        let bar = gpui_kit::component::TitleBar::new()
-            .bg(gpui_kit::transparent_black())
-            .border_b_0()
-            .h(px(theme::HEADER))
-            .child(controls);
-        // The window manager's decorations move the window.
-        #[cfg(not(target_os = "macos"))]
-        let bar = div().flex().h(px(theme::HEADER)).child(controls);
+        let bar = moves_window(controls);
 
         let content = div().flex().flex_1().min_h_0().child(self.content.clone());
         let desktop = div()
