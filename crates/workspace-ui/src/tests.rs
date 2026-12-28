@@ -32,7 +32,14 @@ pub(super) fn activate(window: &mut VisualTestContext, key: &str) {
 
 /// A button of the sidebar of Macus, with the projects that the tests use.
 pub(super) fn in_sidebar(label: &str) -> bool {
-    let places = ["Now", "History", "default", "other", "macus-containers"];
+    let places = [
+        "Now",
+        "Map",
+        "History",
+        "default",
+        "other",
+        "macus-containers",
+    ];
     places.contains(&label) || label.starts_with(crate::sidebar::this_mac())
 }
 

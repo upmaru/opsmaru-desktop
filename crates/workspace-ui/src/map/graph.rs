@@ -1,6 +1,6 @@
 //! What a map shows, without where or how. The canvas knows nothing about
 //! agents or instances, so another map only needs its own graph.
-use crate::theme::Palette;
+use crate::{status::Meaning, theme::Palette};
 use gpui_kit::assets::IconName;
 use observation::{InstanceKey, ProcessKey, pairing};
 
@@ -41,6 +41,18 @@ pub(super) enum Tone {
     Live,
     Warn,
     Bad,
+}
+
+impl From<Meaning> for Tone {
+    fn from(meaning: Meaning) -> Self {
+        match meaning {
+            Meaning::Healthy => Self::Good,
+            Meaning::Progress => Self::Live,
+            Meaning::Stale => Self::Warn,
+            Meaning::Failed => Self::Bad,
+            Meaning::Neutral => Self::Quiet,
+        }
+    }
 }
 
 impl Tone {
@@ -94,8 +106,8 @@ pub(super) struct Item {
     /// The rest is in the card that opens.
     pub badge: Badge,
     pub detail: String,
-    /// The words on the button that opens the item.
-    pub action: &'static str,
+    /// The words on the button that opens the item, if it has a place.
+    pub action: Option<&'static str>,
 }
 
 impl Item {
@@ -128,7 +140,7 @@ impl Line {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Making => "Being created",
+            Self::Making => "Creating",
             Self::Allowed => "Allowed",
             Self::Contains => "Contains",
             Self::LastKnown => "Last known",

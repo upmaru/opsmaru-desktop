@@ -1,26 +1,33 @@
-//! Opt-in, offline pictures of the map through GPUI's platform renderer. No
-//! screen capture. `cargo run -p design-review --example map -- <folder> [width]`
-#[path = "../src/map.rs"]
+//! Opt-in, offline pictures of the page Map in the window of Macus through
+//! GPUI's platform renderer. No screen capture.
+//! `cargo run -p design-review --example map -- <folder> [width]`
+#[path = "../src/agents.rs"]
 #[allow(dead_code)] // The review names the scenes.
+mod agents;
+#[path = "../src/map.rs"]
+#[allow(dead_code)] // These too.
 mod map;
 #[path = "../src/sample.rs"]
 #[allow(dead_code)] // The workspace needs the rest.
 mod sample;
 
 use gpui_kit::{
-    AnyWindowHandle, Context, Entity, Focusable, HeadlessAppContext, IntoElement, KeyUpEvent,
-    Keystroke, PlatformInput, Render, Window, div, prelude::*, px, rgb, size,
+    AnyWindowHandle, Context, Entity, HeadlessAppContext, IntoElement, KeyUpEvent, Keystroke,
+    PlatformInput, Render, Window, div, prelude::*, px, rgb, size,
 };
-use map::{Review, SCENES, Scene};
+use map::{SCENES, Scene};
+use observation::Update;
+use sample::Scenario;
 use std::{path::PathBuf, sync::Arc};
-use workspace_ui::{Choice, Desktop, WindowLayout, theme};
+use workspace_ui::{Choice, Desktop, WindowLayout, Workspace, theme};
 
 /// Marks every picture.
-struct Preview(Entity<Desktop<Review>>);
+struct Preview(Entity<Desktop<Workspace>>);
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = div().absolute().left(px(20.)).top(px(18.));
+        // Beside the place of the window buttons, which are not drawn here.
+        let label = div().absolute().left(px(96.)).top(px(18.));
         div().size_full().relative().child(self.0.clone()).child(
             label
                 .text_size(px(12.))
@@ -30,48 +37,66 @@ impl Render for Preview {
     }
 }
 
+/// What the app would get in this scene of the map.
+fn update(scene: Scene) -> Update {
+    let facts = map::facts(scene);
+    Update {
+        observation: facts.observation,
+        instances: facts.instances,
+        ..sample::sample(Scenario::Healthy)
+    }
+}
+
 struct Stage {
     app: HeadlessAppContext,
     window: AnyWindowHandle,
-    review: Entity<Review>,
-    desktop: Entity<Desktop<Review>>,
+    desktop: Entity<Desktop<Workspace>>,
 }
 
 impl Stage {
-    fn open(width: f32, height: f32) -> Self {
+    /// The app on Map, with the focus on the map.
+    fn open(width: f32, height: f32, first: Update) -> Self {
         let mut app = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             Arc::new(workspace_ui::assets::Source),
             gpui_kit::platform::current_headless_renderer,
         );
         app.update(workspace_ui::initialize);
-        let mut views = None;
+        let (mut desktop, mut workspace) = (None, None);
         let window = app
             .open_window(size(px(width), px(height)), |window, cx| {
-                let review = cx.new(|cx| Review::new(px(theme::HEADER), window, cx));
+                let view = cx.new(|cx| {
+                    // The access of agents is read once Macus is ready.
+                    let healthy = sample::sample(Scenario::Healthy);
+                    let mut view = Workspace::new(healthy.observation.clone(), window, cx);
+                    view.bind(window, cx, |_, _| {});
+                    view.offer_instances(|| {}, |_| {}, cx);
+                    view.offer_settings(|_| {}, cx);
+                    view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+                    view.use_clock(sample::clock);
+                    view.receive(healthy, cx);
+                    view
+                });
+                workspace = Some(view.clone());
                 let layout = WindowLayout::Sidebar;
-                let desktop = cx.new(|cx| Desktop::new(review.clone(), layout, window, cx));
-                views = Some((review, desktop.clone()));
-                let preview = cx.new(|_| Preview(desktop));
+                let inner = cx.new(|cx| Desktop::new(view, layout, window, cx));
+                desktop = Some(inner.clone());
+                let preview = cx.new(|_| Preview(inner));
                 cx.new(|cx| gpui_kit::base::Root::new(preview, window, cx))
             })
             .expect("Headless window")
             .into();
-        let (review, desktop) = views.unwrap();
         let mut stage = Self {
             app,
             window,
-            review,
-            desktop,
+            desktop: desktop.unwrap(),
         };
-        let map = stage.review.clone();
+        stage.draw();
+        let workspace = workspace.unwrap();
         stage
             .app
-            .update_window(window, |_, w, cx| {
-                let focus = map.read(cx).map.focus_handle(cx);
-                w.focus(&focus, cx);
-            })
-            .unwrap();
+            .update(|cx| workspace.update(cx, |view, cx| view.receive(first, cx)));
+        stage.press("down enter tab");
         stage
     }
 
@@ -88,7 +113,7 @@ impl Stage {
         }
     }
 
-    /// Twice, because an open card is measured first.
+    /// More than once, because an open card is measured first.
     fn draw(&mut self) {
         for _ in 0..3 {
             self.app.run_until_parked();
@@ -126,28 +151,34 @@ fn main() {
     let only = std::env::args()
         .nth(2)
         .map(|w| w.parse::<f32>().expect("A width"));
-    let sizes = [(1060., 820.), (960., 640.), (800., 540.)];
+    let sizes = [(1280., 820.), (960., 640.), (800., 540.)];
     for (width, height) in sizes {
         if only.is_some_and(|only| only != width) {
             continue;
         }
-        let mut stage = Stage::open(width, height);
-        for (name, scene) in SCENES {
+        // Agents inside an instance are not on the map of the app.
+        let scenes = SCENES.iter().filter(|(_, scene)| *scene != Scene::Inside);
+        for (name, scene) in scenes {
+            let mut stage = Stage::open(width, height, update(*scene));
             stage.save(&out, &format!("Map-{name}-{width}"));
-            if scene == Scene::Live {
-                // To a project, its first instance and the one below.
-                stage.press("right right down enter");
-                stage.save(&out, &format!("Map-Selected-{width}"));
-                stage.press("escape right");
-                stage.save(&out, &format!("Map-Moved-{width}"));
-                stage.press("home enter");
-                stage.save(&out, &format!("Map-Host-{width}"));
-                stage.press("escape 0");
+            if *scene != Scene::Live {
+                continue;
             }
-            let review = stage.review.clone();
-            stage
-                .app
-                .update(|cx| review.update(cx, |review, cx| review.next(cx)));
+            // To a project, its first instance and the one below.
+            stage.press("right right down enter");
+            stage.save(&out, &format!("Map-Selected-{width}"));
+            stage.press("escape right");
+            stage.save(&out, &format!("Map-Moved-{width}"));
+            stage.press("home enter");
+            stage.save(&out, &format!("Map-Agent-{width}"));
+        }
+        for (name, scenario) in [
+            ("Starting", Scenario::Starting),
+            ("Waiting", Scenario::Pending),
+            ("SixtyProjects", Scenario::Many),
+        ] {
+            let mut stage = Stage::open(width, height, sample::sample(scenario));
+            stage.save(&out, &format!("Map-{name}-{width}"));
         }
     }
 }
