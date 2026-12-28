@@ -126,20 +126,24 @@ pub fn show(index: usize, view: &mut Workspace, w: &mut Window, cx: &mut Context
     }
 }
 
-/// Each scene, its name and the keys that reach it. Tab goes to the tabs, the
-/// switch, the buttons for the access and then Copy.
+/// Each scene, its name and the keys that reach it. Tab goes to the tabs, Copy,
+/// the buttons for the access and then the switch.
 pub const SCENES: [(&str, Scene, &str); 21] = [
     ("ReadyFirst", Scene::First, "tab enter"),
     ("ReadyReading", Scene::Reading, ""),
     ("ReadyNoAccess", Scene::NoAccess, ""),
-    ("ReadyChosen", Scene::Chosen, "tab tab space"),
-    ("ReadyIssuing", Scene::Issuing, "tab tab tab enter"),
-    ("ReadyCopied", Scene::Copied, "tab tab tab enter"),
+    ("ReadyChosen", Scene::Chosen, "tab tab tab space"),
+    ("ReadyIssuing", Scene::Issuing, "tab tab enter"),
+    ("ReadyCopied", Scene::Copied, "tab tab enter"),
     ("ReadyLookOnly", Scene::LookOnly, ""),
     ("ReadyChanges", Scene::Changes, ""),
-    ("ReadyChanging", Scene::Changing, "tab tab space"),
-    ("ReadyChanged", Scene::Changed, "tab tab space"),
-    ("ReadyChangeFailed", Scene::ChangeFailed, "tab tab space"),
+    ("ReadyChanging", Scene::Changing, "tab tab tab tab space"),
+    ("ReadyChanged", Scene::Changed, "tab tab tab tab space"),
+    (
+        "ReadyChangeFailed",
+        Scene::ChangeFailed,
+        "tab tab tab tab space",
+    ),
     ("ReadyEarlierToken", Scene::Earlier, ""),
     ("ReadyElsewhere", Scene::Elsewhere, ""),
     ("ReadyEnded", Scene::Ended, ""),

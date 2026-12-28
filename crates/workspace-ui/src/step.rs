@@ -1,34 +1,29 @@
 //! What the full-window steps of the first run share.
 use crate::{
     scene,
-    scroll::RING_GAP,
     theme::{self, Palette},
 };
 use gpui_kit::{
-    AnyElement, App, AvailableSpace, Context, Div, Entity, FocusHandle, FontWeight, Pixels, Role,
-    ScrollHandle, Size, Window,
+    AnyElement, App, AvailableSpace, Context, Div, Entity, FocusHandle, FontWeight, Pixels, Rgba,
+    Role, ScrollHandle, Size, Window,
+    assets::IconName,
     base::{Progress, ProgressIndicator, ProgressTrack},
     canvas,
-    component::{
-        Disableable, FocusableExt,
-        button::{Button, ButtonVariants},
-        live_region::LiveRegion,
-    },
+    component::{Icon, live_region::LiveRegion},
     div,
     prelude::*,
     px, relative, rgb, size,
 };
 
-/// The width of the text, however wide the window.
-pub(crate) const COLUMN: f32 = 600.;
-
-/// A step below the strip that moves the window. `id` is for tests.
-pub(crate) fn frame(id: &'static str, announcement: String) -> Div {
+/// The root of Connect and Ready, with what a screen reader hears. `id` is for
+/// tests.
+pub(crate) fn frame(id: &'static str, announcement: String, fill: Rgba, p: Palette) -> Div {
     div()
         .debug_selector(|| id.to_owned())
+        .relative()
         .size_full()
-        .flex()
-        .flex_col()
+        .bg(fill)
+        .text_color(rgb(p.text))
         .text_size(px(theme::CONTROL))
         .child(
             LiveRegion::new((id, 0usize), announcement)
@@ -36,128 +31,10 @@ pub(crate) fn frame(id: &'static str, announcement: String) -> Div {
                 .size_0()
                 .overflow_hidden(),
         )
-        .child(div().flex_shrink_0().h(px(theme::HEADER)))
-}
-
-/// The part between the title strip and the buttons, which scrolls.
-pub(crate) fn page(scroll: &ScrollHandle, content: impl IntoElement) -> impl IntoElement {
-    div()
-        .id("step-scroll")
-        .flex()
-        .flex_col()
-        .items_center()
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .track_scroll(scroll)
-        .px(px(theme::GUTTER))
-        .pb(px(theme::GUTTER))
-        .child(content)
-}
-
-/// The buttons, which stay below the page.
-pub(crate) fn bar(p: Palette, buttons: impl IntoIterator<Item = AnyElement>) -> Div {
-    div()
-        .flex()
-        .justify_center()
-        .flex_shrink_0()
-        .border_t_1()
-        .border_color(rgb(p.divider))
-        .px(px(theme::GUTTER))
-        .py(px(theme::GAP))
-        .child(
-            div()
-                .w_full()
-                .max_w(px(COLUMN))
-                .flex()
-                .items_center()
-                .gap_2()
-                .children(buttons),
-        )
-}
-
-pub(crate) fn column() -> Div {
-    div()
-        .w_full()
-        .max_w(px(COLUMN))
-        .flex()
-        .flex_col()
-        .gap(px(theme::GAP))
-}
-
-/// Has the focus when a step opens, so that a screen reader starts here.
-pub(crate) fn title(
-    id: &'static str,
-    heading: &'static str,
-    focus: &FocusHandle,
-) -> impl IntoElement + use<> {
-    div()
-        .id(id)
-        .debug_selector(|| id.to_owned())
-        .track_focus(focus)
-        .role(Role::Heading)
-        .aria_level(1)
-        .aria_label(heading)
-        .text_size(px(theme::TITLE))
-        .line_height(px(26.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(heading)
-}
-
-pub(crate) fn paragraph(id: &'static str, text: impl Into<String>, p: Palette) -> impl IntoElement {
-    let text = text.into();
-    div()
-        .id(id)
-        .debug_selector(|| id.to_owned())
-        .role(Role::Paragraph)
-        .aria_label(text.clone())
-        .text_color(rgb(p.secondary))
-        .whitespace_normal()
-        .child(text)
-}
-
-/// The one filled button of a place.
-pub(crate) struct Primary {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub loading: bool,
-    pub disabled: bool,
-}
-
-impl Primary {
-    pub fn draw<T: 'static>(
-        self,
-        focus: &FocusHandle,
-        press: fn(&mut T, &mut Window, &mut Context<T>),
-        window: &mut Window,
-        cx: &mut Context<T>,
-    ) -> AnyElement {
-        let id = self.id;
-        div()
-            .debug_selector(|| id.to_owned())
-            .relative()
-            // The ring goes around the fill, on the page behind it.
-            .m(px(-RING_GAP))
-            .p(px(RING_GAP))
-            .children(theme::focus_ring(focus, window, cx))
-            .child(
-                Button::new(id)
-                    .label(self.label)
-                    .primary()
-                    .loading(self.loading)
-                    .disabled(self.disabled)
-                    .track_focus(focus)
-                    // A filled button has no border for Kit's ring to color.
-                    .focus_ring(false)
-                    .on_click(cx.listener(move |this, _, w, cx| press(this, w, cx))),
-            )
-            .into_any_element()
-    }
 }
 
 // The page of the approved design: a picture, a heading, a sentence and the
-// buttons, in the middle of the window. Welcome, the review and Setting up use
-// it. Connect and Ready still have the page above.
+// buttons, in the middle of the window.
 
 /// The height of the approved page. A larger window has space around it.
 const STAGE: f32 = 640.;
@@ -169,7 +46,9 @@ const BELOW: [f32; 2] = [36., 24.];
 const SMALLEST: f32 = 196.;
 /// The width of a sentence.
 const SENTENCE: f32 = 500.;
-/// The widest that cards get.
+/// A card on its own.
+pub(crate) const CARD: f32 = 560.;
+/// The widest that cards get beside each other.
 pub(crate) const CARDS: f32 = 720.;
 
 /// Draws a page that needs to know how much room it has.
@@ -240,10 +119,10 @@ pub(crate) fn stage<T: 'static>(
     scroll: &ScrollHandle,
     window: &mut Window,
     cx: &mut Context<T>,
-    words: fn(&mut T, &mut Context<T>) -> Words,
+    words: fn(&mut T, &mut Window, &mut Context<T>) -> Words,
 ) -> AnyElement {
     let p = theme::palette(cx);
-    let first = words(view, cx);
+    let first = words(view, window, cx);
     let text = height(Words::text(first.text), room, window, cx);
     let buttons = Words::buttons(first.buttons);
     let buttons = buttons.map_or(0., |buttons| height(buttons, room, window, cx));
@@ -255,7 +134,7 @@ pub(crate) fn stage<T: 'static>(
         None => (theme::HEADER, BELOW[1]),
     };
     let scrolls = full - above - below < text + buttons;
-    let Words { text, buttons } = words(view, cx);
+    let Words { text, buttons } = words(view, window, cx);
     div()
         .size_full()
         .flex()
@@ -381,6 +260,70 @@ pub(crate) fn card(p: Palette) -> Div {
         .py(px(7.))
         .text_size(px(theme::CONTROL))
         .line_height(px(20.))
+}
+
+/// The icon of a state and the switch of Ready take this much in a card, so
+/// that all text in it starts at one line.
+const MARK: f32 = 36.;
+pub(crate) const MARK_GAP: f32 = 8.;
+pub(crate) const INDENT: f32 = MARK + MARK_GAP;
+
+/// A state in a card: its icon, its name as a heading, what it means, and what
+/// the owner can do about it at the right.
+pub(crate) fn state(
+    id: &'static str,
+    (icon, color): (IconName, u32),
+    title: &'static str,
+    body: Option<AnyElement>,
+    buttons: Option<AnyElement>,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(theme::GAP))
+        .py(px(6.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .id(id)
+                        .debug_selector(|| id.to_owned())
+                        .role(Role::Heading)
+                        .aria_level(2)
+                        .aria_label(title)
+                        .flex()
+                        .items_center()
+                        .gap(px(MARK_GAP))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(
+                            div()
+                                .w(px(MARK))
+                                .flex()
+                                .justify_center()
+                                .child(Icon::new(icon).size(px(16.)).text_color(rgb(color))),
+                        )
+                        .child(title),
+                )
+                .children(body.map(|body| div().pl(px(INDENT)).child(body))),
+        )
+        .children(buttons)
+}
+
+/// An explanation in a card. Only there, because it is not `ink`.
+pub(crate) fn note(id: &'static str, text: impl Into<String>, p: Palette) -> impl IntoElement {
+    let text = text.into();
+    div()
+        .id(id)
+        .debug_selector(|| id.to_owned())
+        .role(Role::Paragraph)
+        .aria_label(text.clone())
+        .text_size(px(theme::RECORD))
+        .line_height(px(18.))
+        .text_color(rgb(p.secondary))
+        .whitespace_normal()
+        .child(text)
 }
 
 /// What the fill of a bar stands on. With increased contrast the usual color is

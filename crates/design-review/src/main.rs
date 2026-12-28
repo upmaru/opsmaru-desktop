@@ -1566,9 +1566,9 @@ mod interactions {
             while let Some((name, keys)) = agents::scene(scenes) {
                 let at = format!("{name} at {width}");
                 let (page, heading) = match name {
-                    "ReadyFirst" => ("ready", "Macus is ready"),
+                    "ReadyFirst" => ("ready", "It’s yours. Let someone in."),
                     _ if name.starts_with("Ready") => ("ready", "Connect an agent"),
-                    _ => ("connect", "Connect this app"),
+                    _ => ("connect", "Let the app in"),
                 };
                 for key in keys.split_whitespace() {
                     press(window, key);

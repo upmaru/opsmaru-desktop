@@ -34,7 +34,7 @@ Needs section 1, except 3.1 and 3.2. They started before it, because these pages
 
 - [x] 3.1 Give Welcome, the review and the answers instead of setup the new layout, with the material of the sidebar behind the page. Test the contrast of text on it over light and dark backdrops, the solid page with reduced transparency or increased contrast, every answer, changed figures, that nothing runs before the first press and nothing changes before **Set Up**, that every figure and step can be read without another press, and that text and buttons stay when the picture leaves.
 - [x] 3.2 Give Setting up its heading, bar, five marks and **Show all steps**. Replay the recorded setups: a full run, a cached download, a slow step, a failure in each of the eight stages, an interruption and a silent start. Test the marks, the opened list after a failure, one announcement for each step, and a bar that never moves back.
-- [ ] 3.3 Give Connect and Ready the new layout, for the whole window in the first run and beside the sidebar later. Test every state of access and every failure, copying, the switch, opening for one agent, a shell below that gets no key, and the smallest window.
+- [x] 3.3 Give Connect and Ready the new layout, for the whole window in the first run and beside the sidebar later. Test every state of access and every failure, copying, the switch, opening for one agent, a shell below that gets no key, and the smallest window.
 - [ ] 3.4 Write the guide for setup and compare each scene with the approved picture in both appearances. List every difference that the design does not name.
 
 ## 4. Projects
