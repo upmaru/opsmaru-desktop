@@ -449,10 +449,15 @@ impl Check<'_> {
                 assert_eq!(frame.count(icon, color), 0, "{at}: {other}");
             }
         }
-        // Nothing here waits for a person.
+        // Nothing here waits for a person. The ring has every color of the
+        // brand, so what is in the picture does not count.
+        let window = Bounds::new(Default::default(), size(px(WIDTH), px(HEIGHT)));
+        let picture = (self.page == "Now").then(|| screen.bounds("picture").intersect(&window));
         for reserved in ["ask", "ask-tint"] {
             let color = self.token(reserved);
-            assert!(!frame.pixels.contains(&color), "{at}: {reserved} in use");
+            let all = frame.pixels.iter().filter(|&&c| c == color).count();
+            let drawn = picture.map_or(0, |picture| frame.count(picture, color));
+            assert_eq!(all, drawn, "{at}: {reserved} in use");
         }
     }
 }

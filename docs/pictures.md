@@ -1,6 +1,6 @@
 # Pictures of the workspace
 
-`workspace_ui::scene` draws the ring with this device's instances and agents, the ring of setup, and one instance for a tile. [Setup](workspace/setup.md) uses the ring of setup. The page of a project uses the tiles. No page uses the ring of this device yet. To see the pictures with invented data, open **Artwork** in the [offline design review](../README.md) and choose **Next scenario**.
+`workspace_ui::scene` draws the ring with this device's instances and agents, the ring of setup, and one instance for a tile. Now uses the ring with the instances. [Setup](workspace/setup.md) uses the ring of setup. The page of a project uses the tiles. To see the pictures with invented data, open **Artwork** in the [offline design review](../README.md) and choose **Next scenario**.
 
 ## Use them
 
@@ -23,10 +23,12 @@ Tile::new(Kind::of(&instance.kind), State::Running)
 
 - **Instances.** The page decides the `State` of each and gives the words below its name. Five have a place. Running ones come first, then the order of the list. An instance keeps its place in `Places` until the list no longer has it. A count such as "12 more" stands for the others.
 - **Agents.** The app knows three kinds, and each has a place outside the ring. No picture shows the logo of another company.
+- **Long lists.** A page can give only the instances that have a place, with `total` for the count. `on_more` makes that count lead to the list by pointer. The keyboard needs another way there.
+- **Not known.** `known(instances, agents)` says what the app knows. The description never counts what it does not know.
 - **Unknown types and states** get an empty plinth, never a guess. `State::Working` needs a source that says someone works in the instance. A list does not.
 - **Orb.** `Rest` while Macus is stopped or does not answer, `Think` while it starts, `Awake` when it is ready. It is never less than 96 px wide.
-- **Last known.** The picture is gray, the orb rests and every note about an instance has the clock icon.
-- **Size.** A scene fills its parent, shrinks to fit and never grows beyond its full size. Below 620 px it has no names. A long name or note is shortened, so the page must give the whole text.
+- **Last known.** The picture is gray, the orb rests and every note about an instance has the clock icon. `since` gives the time, such as " at 10:48". A label without room for all of it leaves it out.
+- **Size.** A scene fills its parent, shrinks to fit and never grows beyond its full size. Below 620 px it has no names. With `beside(true)` it has its full size and room for a title in its upper left corner, from `Scene::WIDE` on and with `Scene::height_beside`. A long name or note is shortened, so the page must give the whole text.
 - **Text.** The picture is one image with a description for a screen reader and takes no Tab stop. The page gives the same facts as text. If a picture cannot be read, its place stays empty and the page works without it.
 
 The pictures never move. They are decoded away from the main thread when a page first shows one, and only those of the current appearance stay in memory. See [the files and how to draw them again](../crates/workspace-ui/assets/README.md#pictures).
@@ -42,4 +44,4 @@ Measured on Apple Silicon with macOS 27.2.1, with GPUI's headless renderer at 2x
 
 To write the pictures of the review to a folder, run `cargo run -p design-review --example artwork_frames -- <folder>`.
 
-Not covered here: a picture inside a real page, VoiceOver and Orca, a 1x display, Linux graphics drivers and installed products.
+Not covered here: VoiceOver and Orca, a 1x display, Linux graphics drivers and installed products.
