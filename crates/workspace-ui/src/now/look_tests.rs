@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     now::tests::{SOME, lost},
+    project::{Projects, tiles::Look},
     sidebar::tests::{App, instance},
     tests::{labels, nodes, observe},
 };
@@ -238,17 +239,93 @@ fn the_panel_closes_when_the_owner_goes_on(cx: &mut TestAppContext) {
     app.click("row-default/db");
     app.click("go-history");
     assert_eq!(panel(&app.click("go-now")), None);
-    // It leads to the instance, and to the access of the agent.
-    app.click("spot-other/shop");
-    app.click("panel-go-on");
-    assert_eq!(app.place(), Place::Project("other".into()));
-    assert_eq!(app.visits.take(), [Some(("other".into(), "shop".into()))]);
-    app.click("go-now");
+    // It leads to the access of the agent.
     app.click("spot-agent-0");
     let shown = app.click("panel-go-on");
     assert!(labels(&shown, "Heading").contains(&"Connect an agent".into()));
     let back = app.click("ready-done");
     assert_eq!(panel(&back), None);
+}
+
+/// The instance whose details show beside the others, if it is also selected.
+fn beside(app: &mut App) -> Option<InstanceKey> {
+    app.view.read_with(app.w, |view, cx| {
+        let list = &view.projects.read(cx).instances;
+        let key = list.beside()?.key().clone();
+        let at = list.cursor.selected()?;
+        (list.rows()?.get(at)?.key() == key).then_some(key)
+    })
+}
+
+#[gpui_kit::test]
+fn show_in_opens_the_project_with_the_instance_selected(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, &SOME);
+    app.roster.upsert(vec![instance("other", "web")]);
+    app.show();
+    let key = |project: &str, name: &str| Some((project.to_owned(), name.to_owned()));
+    // From a row and from the picture, also with an equal name elsewhere.
+    for (from, project) in [
+        ("row-default/web", "default"),
+        ("spot-other/web", "other"),
+        ("spot-default/web", "default"),
+    ] {
+        app.click(from);
+        // The owner went on in the sidebar once, before a list was back.
+        app.act(|view, _, cx| {
+            view.projects
+                .update(cx, |projects, _| projects.instances.stay_away())
+        });
+        app.click("panel-go-on");
+        assert_eq!(app.place(), Place::Project(project.into()), "{from}");
+        assert_eq!(beside(&mut app), key(project, "web"), "{from}");
+        assert!(app.focused().starts_with("web, "), "{from}");
+        app.click("go-now");
+    }
+    // As a list, where the focus is on the table and the row is selected.
+    app.act(|view, _, cx| {
+        let list = |projects: &mut Projects, cx: &mut Context<Projects>| {
+            projects.instances.show_as(Look::List, cx)
+        };
+        view.projects.update(cx, list);
+    });
+    app.click("row-default/web");
+    app.click("panel-go-on");
+    assert_eq!(beside(&mut app), key("default", "web"));
+    // The keys go on from there. Escape closes the details first.
+    app.keys("up");
+    assert_eq!(beside(&mut app), key("default", "db"));
+    app.keys("escape");
+    assert_eq!(beside(&mut app), None);
+    assert_eq!(app.place(), Place::Project("default".into()));
+    // Later the page starts without a selection, as always.
+    app.click("go-now");
+    app.click("project-default");
+    assert_eq!(beside(&mut app), None);
+    assert!(app.visits.take().is_empty(), "No instance opened");
+}
+
+#[gpui_kit::test]
+fn show_in_never_selects_another_instance(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, &SOME);
+    let web = Arc::new(instance("default", "web"));
+    // It is deleted between the press and the next list.
+    app.act(|view, window, cx| view.go(Place::Details(web.clone()), window, cx));
+    app.roster.remove(&[web.key()]);
+    app.show();
+    app.click("go-now");
+    app.act(|view, window, cx| view.go(Place::Details(web.clone()), window, cx));
+    app.tree();
+    assert_eq!(app.place(), Place::Project("default".into()));
+    assert_eq!(beside(&mut app), None);
+    // From an open instance, which closes.
+    let [db, shop] = [("default", "db"), ("other", "shop")].map(|(p, n)| Arc::new(instance(p, n)));
+    app.act(|view, window, cx| view.go(Place::Instance(db.clone()), window, cx));
+    app.tree();
+    app.act(|view, window, cx| view.go(Place::Details(shop.clone()), window, cx));
+    app.tree();
+    assert_eq!(app.visits.take(), [Some(db.key()), None]);
+    assert_eq!(app.place(), Place::Project("other".into()));
+    assert_eq!(beside(&mut app), Some(shop.key()));
 }
 
 #[gpui_kit::test]

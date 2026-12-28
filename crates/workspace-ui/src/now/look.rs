@@ -213,7 +213,7 @@ impl Now {
                     note: None,
                     go_on: Some((
                         format!("Show in {}", cell(1)).into(),
-                        Ask::Go(Place::Instance(instance)),
+                        Ask::Go(Place::Details(instance)),
                     )),
                 })
             }

@@ -349,6 +349,8 @@ fn looks(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         for (name, keys) in [
             ("instance", "tab tab enter"),
             ("agent", "tab tab tab enter"),
+            // Where the button of the instance leads.
+            ("project", "tab tab enter enter"),
         ] {
             let mut stage = open(sample::sample(Healthy));
             // GPUI reports a change of focus only in an active window.
