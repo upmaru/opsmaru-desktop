@@ -156,11 +156,12 @@ impl<'a> Fixture<'a> {
         self.show()
     }
 
-    /// Select a row of the list by keyboard and press Enter.
+    /// Select an instance of the project by keyboard and press Enter.
     fn open(&mut self, row: usize) -> String {
         self.focus_list();
-        for _ in 0..=row {
-            self.keys("down");
+        self.keys("home");
+        for _ in 0..row {
+            self.keys("right");
         }
         self.keys("enter")
     }
@@ -315,9 +316,12 @@ fn enter_opens_the_instance_and_escape_returns_to_it(cx: &mut TestAppContext) {
 fn every_way_in_and_out(cx: &mut TestAppContext) {
     let mut page = Fixture::new(cx, &[("default", "db"), ("default", "web")]);
     page.focus_list();
-    let list = page.keys("down down");
-    // The button names the row for assistive technology.
-    assert_eq!(buttons(&list), ["Open web in project default"]);
+    let list = page.keys("right");
+    // The button names the instance for assistive technology.
+    assert_eq!(
+        buttons(&list),
+        ["Icons", "List", "Open web in project default"]
+    );
     let button = page.w.debug_bounds("open-instance").unwrap().center();
     page.w.simulate_click(button, Default::default());
     assert_eq!(page.asked(), [Some(key("default", "web"))]);
@@ -329,9 +333,8 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     assert_eq!(page.asked(), [None]);
     assert!(page.on_list());
 
-    // A double-click on the first row.
-    let table = page.w.debug_bounds("instances").unwrap();
-    let row = table.origin + point(px(40.), px(48.));
+    // A double-click on the first tile.
+    let row = page.w.debug_bounds("tile-default/db").unwrap().center();
     page.w.simulate_event(gpui_kit::MouseDownEvent {
         position: row,
         button: gpui_kit::MouseButton::Left,
@@ -384,7 +387,8 @@ fn every_way_in_and_out(cx: &mut TestAppContext) {
     let sidebar = page.w.debug_bounds("project-default").unwrap().center();
     page.w.simulate_click(sidebar, Default::default());
     let list = page.show();
-    assert!(list.contains("Live list") && buttons(&list).is_empty());
+    assert!(list.contains("Live list"));
+    assert_eq!(buttons(&list), ["Icons", "List"]);
 }
 
 #[gpui_kit::test]
@@ -417,7 +421,7 @@ fn a_deleted_instance_says_so_and_no_namesake_takes_its_place(cx: &mut TestAppCo
     assert!(page.on_list());
 
     // Without rows there is no table to focus.
-    page.keys("down down enter");
+    page.keys("home right enter");
     page.product.open("default", "web");
     page.product
         .roster
@@ -461,7 +465,7 @@ fn going_back_waits_for_a_list_that_is_on_its_way(cx: &mut TestAppContext) {
     // Whether the instance is still there, and whether the owner moves on.
     for (exists, moves) in [(true, false), (true, true), (false, false)] {
         page.focus_list();
-        page.keys("home down enter");
+        page.keys("home right enter");
         page.product.open("default", "web");
         page.report(Report::Reading(reading(sample())));
         page.w.simulate_visibility_change(WindowVisibility::Hidden);

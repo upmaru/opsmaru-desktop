@@ -223,6 +223,8 @@ fn pixels(
             found
         };
         let (start, end) = (px(SIDEBAR + 1.), px(width));
+        // The first control is 8 px further. Its shadow reaches into the gap.
+        let gap = title.right() + px(3.);
         for part in [title, subtitle] {
             assert!(marks(part.left(), part.right(), part.top(), part.bottom()) > 50);
         }
@@ -231,7 +233,7 @@ fn pixels(
             ("at the bottom edge", marks(start, end, px(50.), px(54.))),
             (
                 "beside the title",
-                marks(title.right() + px(1.), end, px(0.), title.bottom()),
+                marks(title.right() + px(1.), gap, px(0.), title.bottom()),
             ),
         ] {
             assert_eq!(count, 0, "{at}: {count} marked pixels {what}");
