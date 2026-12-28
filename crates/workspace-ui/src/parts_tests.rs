@@ -58,7 +58,7 @@ impl Render for Page {
             )
             .child(
                 div().flex_1().min_w_0().child(
-                    NoticeLine::new("lost", Meaning::Stale, "Macus isn't answering", LONG).action(
+                    NoticeLine::new("lost", Meaning::Stale, "Macus isn’t answering", LONG).action(
                         Action::new("again", "Try again", again)
                             .primary()
                             .on_press(press("again")),
@@ -112,7 +112,7 @@ fn the_parts_read_as_whole_sentences(cx: &mut TestAppContext) {
         "Not answering",
         "Address: 10.92.0.11",
         "Memory: 1.2 of 2 GiB",
-        &format!("Macus isn't answering. {LONG}"),
+        &format!("Macus isn’t answering. {LONG}"),
         "Try again",
     ] {
         assert!(labels.contains(&format!("\"{name}\"")), "{name}: {labels}");

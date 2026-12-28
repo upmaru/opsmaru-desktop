@@ -385,7 +385,7 @@ fn one_live_region_outlasts_history_access_and_page_changes(cx: &mut TestAppCont
         view.update_in(w, |v, w, cx| v.select(page, w, cx));
         let expected = match page {
             Page::History => "Checking access",
-            _ => "Macus isn't answering.",
+            _ => "Macus isn’t answering.",
         };
         let heard = heard(w, &mut node);
         assert!(heard.starts_with(expected), "{heard}");

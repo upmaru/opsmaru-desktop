@@ -23,7 +23,7 @@ Section 1 comes first. Sections 2 to 5 can then be built at the same time. The [
 
 Needs section 1.
 
-- [ ] 2.1 Say one true thing. Finish the heading, sentence, main button and notices for every state in the design. Test each state, the time of a lost connection and its absence, that no text claims anything about work or requests, one announcement for each change, and focus when a button goes away.
+- [x] 2.1 Say one true thing. Finish the heading, sentence, main button and notices for every state in the design. Test each state, the time of a lost connection and its absence, that no text claims anything about work or requests, one announcement for each change, and focus when a button goes away.
 - [ ] 2.2 Draw the ring from the list and the agents with access, with the orb, the labels and the dots behind the picture, in the three layouts of the design. Test 0, 1, 5, 6, 17 and 10,000 instances, 0 to 3 agents, equal names in two projects, every status, an instance that starts elsewhere, names of 63 characters, both sides of each width, the smallest orb, and a missing picture.
 - [ ] 2.3 Finish the two lists and the small panel, also from the picture. Test by keyboard and accessible name, a deleted instance with its panel open, the edges of the window, and that no panel starts a reading.
 - [ ] 2.4 Write the guide for Now and compare each scene with the approved picture in both appearances. List every difference that the design does not name.
@@ -34,14 +34,14 @@ Needs section 1, except 3.1 and 3.2. They started before it, because these pages
 
 - [x] 3.1 Give Welcome, the review and the answers instead of setup the new layout, with the material of the sidebar behind the page. Test the contrast of text on it over light and dark backdrops, the solid page with reduced transparency or increased contrast, every answer, changed figures, that nothing runs before the first press and nothing changes before **Set Up**, that every figure and step can be read without another press, and that text and buttons stay when the picture leaves.
 - [x] 3.2 Give Setting up its heading, bar, five marks and **Show all steps**. Replay the recorded setups: a full run, a cached download, a slow step, a failure in each of the eight stages, an interruption and a silent start. Test the marks, the opened list after a failure, one announcement for each step, and a bar that never moves back.
-- [ ] 3.3 Give Connect and Ready the new layout, for the whole window in the first run and beside the sidebar later. Test every state of access and every failure, copying, the switch, opening for one agent, a shell below that gets no key, and the smallest window.
+- [x] 3.3 Give Connect and Ready the new layout, for the whole window in the first run and beside the sidebar later. Test every state of access and every failure, copying, the switch, opening for one agent, a shell below that gets no key, and the smallest window.
 - [ ] 3.4 Write the guide for setup and compare each scene with the approved picture in both appearances. List every difference that the design does not name.
 
 ## 4. Projects
 
 Needs section 1.
 
-- [ ] 4.1 Add tiles, the list and the switch between them. Test the same order and selection in both, arrow keys after a change of width, drawing only what is visible with 10,000 instances, unknown statuses, an empty project, a list that is not current, and Docker's projects.
+- [x] 4.1 Add tiles, the list and the switch between them. Test the same order and selection in both, arrow keys after a change of width, drawing only what is visible with 10,000 instances, unknown statuses, an empty project, a list that is not current, and Docker's projects.
 - [ ] 4.2 Add the details panel with the live reading, the names of detected agents, **Open**, **Open terminal** and the actions with their confirmation. Test each state of the reading, a held arrow key, a deleted instance, selecting another during a confirmation, the smallest window, and that no request is sent without a confirmation.
 - [ ] 4.3 Give the instance page and the terminal the new title bar and look, and keep the rest. Test each fact, agent, process and hidden value, the step from the panel without joining again, Escape level by level, and a shell through every way to leave.
 - [ ] 4.4 Move the form for a new instance and its progress to the page of `default`. Test the form from Now, Find and the page, leaving and coming back, each result, and that other projects do not offer it.
