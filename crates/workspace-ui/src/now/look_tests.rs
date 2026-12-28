@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     now::tests::{SOME, lost},
     project::{Projects, tiles::Look},
-    sidebar::tests::{App, instance},
+    sidebar::tests::{App, grant, instance},
     tests::{labels, nodes, observe},
 };
 use gpui_kit::TestAppContext;
@@ -194,6 +194,35 @@ fn a_deleted_instance_takes_its_panel_along(cx: &mut TestAppContext) {
     assert_eq!(panel(&app.show()), None);
     assert_eq!(app.focused(), "Now");
     assert!(app.visits.take().is_empty());
+}
+
+#[gpui_kit::test]
+fn an_agent_without_access_takes_its_panel_along(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &SOME, &[]);
+    let ends = [
+        (Agent::ClaudeCode, 600),
+        (Agent::Codex, 1200),
+        (Agent::Other, 1800),
+    ];
+    let grants = ends.map(|(agent, end)| (agent, grant(end)));
+    app.grants.replace(grants.into_iter().collect());
+    // This page reads the access again.
+    app.click("connect-agent");
+    app.click("ready-done");
+    // From the list. The panel stays when another agent goes.
+    app.click("row-agent-1");
+    assert_eq!(name(&app.wait_until(601)).as_deref(), Some("Codex"));
+    assert_eq!(app.focused(), "Manage…");
+    assert_eq!(panel(&app.wait_until(1201)), None);
+    let last = app.focused();
+    assert!(last.starts_with("Other MCP client, "), "The list: {last}");
+    // From the picture, and the last one.
+    app.focus_sidebar();
+    assert!(panel(&app.click("spot-agent-0")).is_some());
+    assert_eq!(app.focused(), "Manage…");
+    assert_eq!(panel(&app.wait_until(1801)), None);
+    assert!(app.find("row-agent-2").is_none());
+    assert_eq!(app.focused(), "Now");
 }
 
 #[gpui_kit::test]
