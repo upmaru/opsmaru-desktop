@@ -185,6 +185,23 @@ fn each_command_is_there_only_while_it_can_be_used() {
     assert_eq!(commands(|f| f.can.settings = false), [create, connect]);
 }
 
+/// An instance and its details are two targets, each the same in any state.
+#[test]
+fn an_instance_stays_the_same_target_in_another_state() {
+    let running = instance("default", "web");
+    let mut stopped = running.clone();
+    stopped.status = "Stopped".into();
+    let ways: [fn(Arc<observation::Instance>) -> Place; 2] = [Place::Instance, Place::Details];
+    let [page, details] = ways.map(|way| {
+        let [one, two] = [&running, &stopped].map(|i| Target::Go(way(Arc::new(i.clone()))));
+        assert!(one != two && one.is(&two));
+        assert_eq!(one.id(), two.id());
+        one
+    });
+    assert!(!page.is(&details));
+    assert_ne!(page.id(), details.id());
+}
+
 #[test]
 fn no_more_than_fifty_are_shown_and_the_others_are_counted() {
     let rows: Vec<_> = (0..300).map(|n| format!("box-{n:03}")).collect();
@@ -526,6 +543,42 @@ fn closing_gives_the_focus_back(cx: &mut TestAppContext) {
     assert!(is_open(&mut app));
     app.keys("escape");
     assert_eq!(app.focused(), "Now");
+}
+
+/// The small panel on Now goes when Find takes the focus, and its buttons with
+/// it.
+#[gpui_kit::test]
+fn the_small_panel_closes_below_it(cx: &mut TestAppContext) {
+    let mut app = mac(cx, &LIST);
+    for (from, button) in [
+        ("row-default/web", "Show in default"),
+        ("spot-default/web", "Show in default"),
+        ("row-agent-0", "Manage…"),
+    ] {
+        app.click(from);
+        assert_eq!(app.focused(), button, "{from}");
+        app.keys("cmd-k");
+        assert!(is_open(&mut app), "{from}");
+        assert!(app.find("small-panel").is_none(), "{from}");
+        input(&mut app, "x");
+        app.keys("escape");
+        assert!(!is_open(&mut app), "{from}");
+        assert!(app.find("small-panel").is_none(), "{from}");
+        assert_eq!(app.focused(), "Now", "{from}");
+        // The keys work from there.
+        app.keys("cmd-k");
+        assert!(is_open(&mut app), "{from}");
+        app.keys("escape");
+        // And Find leads on from the panel.
+        app.click(from);
+        app.keys("cmd-k");
+        input(&mut app, "history");
+        app.keys("enter");
+        assert_eq!(app.place(), Place::History, "{from}");
+        assert_ne!(app.focused(), "", "{from}");
+        app.click("go-now");
+        assert!(app.find("small-panel").is_none(), "{from}");
+    }
 }
 
 #[gpui_kit::test]
