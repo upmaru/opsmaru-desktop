@@ -186,7 +186,7 @@ The picture has five places inside and three outside. When Now opens, running in
 
 In a wide window the heading also stands above the picture if its text does not fit beside the ring, or if the page first explains access to workloads. The main button then stays in view. Text that is scrolled ends at the bar, and only the dots reach behind it.
 
-Without an answer from Macus, or with a list that is not current, the picture is grey and the orb rests. While Macus starts, the ring is empty and the orb thinks. A label gives the state in the words of the list. In a small window it leaves out the time, which the heading and the list have.
+Without an answer from Macus, or with a list that is not current, the picture is grey. The orb follows only Macus: it is awake while Macus is ready, also with an old list, thinks while Macus starts, and otherwise rests. While Macus starts, the ring is empty. A label gives the state in the words of the list. In a small window it leaves out the time, which the heading and the list have.
 
 The orb stays at least 96 px wide. Below that the design rules ask for the flat mark, so the picture never gets that small. The page scrolls.
 
@@ -350,14 +350,14 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | History of actions with proof | Requests recorded by the gateway |
 | Colored gradient over the sidebar, setup and the title area of Settings | The material of macOS, which shows what is behind the window |
 | Plus on Now connects an agent | The same, and **Create instance** when there are none |
-| Orb at rest on Now when all is quiet | Awake. It rests only while Macus is stopped or does not answer. |
+| Orb at rest on Now when all is quiet | Awake, as always while Macus is ready |
 | "This Mac" or "Idle" below an agent on Now | Its access, "Changes" or "Look only" |
 | Ring that fades out behind the heading on Now | Whole. The text ends before it. |
 | Lists of tasks and events on Now | Instances and Agents. With old data their names are gray, and the agents are called "last known". |
 | Amber cube for a stop that nobody confirmed | Absent, because the app cannot know it |
 | "Try again" | "Try Again", with the capitals of macOS |
 | Small panel with work, use, shared folders and **Open task** | The facts of the list and **Show in shop**, or the access of an agent and **Manage…**. With old data the first fact is called "Last known". |
-| Small panel that opens from a label, at different distances | Directly below what it is about, or above or beside it. Rows and drawings open it too, and its button has the focus. |
+| Small panel that opens from a label, at different distances | Directly below what it is about, or above or beside it. Rows and drawings open it too. Its button has the focus, or **Close** without one. |
 
 ## Choices for the owner
 

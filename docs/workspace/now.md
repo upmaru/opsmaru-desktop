@@ -28,8 +28,9 @@ The ring is the Linux system on this Mac. Instances are inside it, and agents wi
 
 - **Places.** There are five inside and three outside. When Now opens, running instances get the first places, then the order of the list decides. An instance keeps its place until it is deleted or you leave Now. **2 more** leads to the list.
 - **Drawings.** A container and a virtual machine look different, and so do running and stopped ones. Anything else is an empty plinth. The label gives the name and the state.
-- **Old data.** The picture is gray and the orb rests. Each state says since when, such as "Running at 10:48", with a clock icon. The time is left out if it is not known.
-- **While Macus starts,** the ring is empty and the orb thinks.
+- **Orb.** It is awake while Macus is ready, also with a list that is not current. It thinks while Macus starts, and otherwise rests.
+- **Old data.** The picture is gray. Each state says since when, such as "Running at 10:48", with a clock icon. The time is left out if it is not known.
+- **While Macus starts,** the ring is empty.
 
 | Width of the page without the sidebar | Layout |
 | --- | --- |
@@ -58,10 +59,10 @@ It opens below what it is about, or above or beside it if there is no room, and 
 
 | Key | What it does |
 | --- | --- |
-| Tab | To the bar, the button, **Instances** and then **Agents**. Each list is one stop. |
+| Tab | To **Connect an agent** in the bar, the button below the heading, **Instances** and then **Agents**, as far as they are there. Each list is one stop. While Macus is ready and no agent has access, **Connect an agent** stands in place of the list of agents. |
 | Up, Down, Home, End | Move in the list |
-| Enter, Space | Open the panel. Its button has the focus, so the same key again goes on. |
-| Shift-Tab in the panel | To **Close** |
+| Enter, Space | Open the panel. Its button has the focus, so the same key again goes on. Without a button **Close** has the focus, and the same key closes the panel. |
+| Shift-Tab in the panel | From its button to **Close** |
 | Tab beyond the panel, Escape | Close the panel |
 
 After Escape, **Close** or a press beside the panel, the focus is where it was before. A screen reader gets the picture as one image with a summary, and Tab skips it, because the lists have everything that it shows. A row is a button with its name, project and state.
