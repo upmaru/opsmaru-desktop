@@ -38,7 +38,9 @@ impl Entry {
             Self::Go(Place::Map) => "Map".into(),
             Self::Go(Place::History) => "History".into(),
             Self::Go(Place::Project(name)) => observation::visible(name).into(),
-            Self::Go(Place::Instance(instance)) => observation::visible(&instance.name).into(),
+            Self::Go(Place::Details(instance) | Place::Instance(instance)) => {
+                observation::visible(&instance.name).into()
+            }
             Self::Go(Place::NewInstance) => "Create an instance".into(),
             Self::Agent(agent) => agent_name(*agent).into(),
             Self::ThisMac => this_mac().into(),
@@ -51,7 +53,9 @@ impl Entry {
             Self::Go(Place::Map) => icons::MAP,
             Self::Go(Place::History) => icons::HISTORY,
             Self::Go(Place::Project(_)) => icons::PROJECT,
-            Self::Go(Place::Instance(_) | Place::NewInstance) => icons::INSTANCE,
+            Self::Go(Place::Details(_) | Place::Instance(_) | Place::NewInstance) => {
+                icons::INSTANCE
+            }
             Self::Agent(_) => icons::AGENT,
             Self::ThisMac => icons::THIS_MAC,
         }
@@ -64,7 +68,9 @@ impl Entry {
             Self::Go(Place::Map) => "go-map".into(),
             Self::Go(Place::History) => "go-history".into(),
             Self::Go(Place::Project(name)) => format!("project-{name}").into(),
-            Self::Go(Place::Instance(_) | Place::NewInstance) => "go-inside".into(),
+            Self::Go(Place::Details(_) | Place::Instance(_) | Place::NewInstance) => {
+                "go-inside".into()
+            }
             Self::Agent(agent) => format!("agent-{}", *agent as usize).into(),
             Self::ThisMac => "this-mac".into(),
         }

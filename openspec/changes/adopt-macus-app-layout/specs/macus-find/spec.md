@@ -53,6 +53,11 @@ Find SHALL open in front of the page with focus in its field. Escape, a click ou
 - **WHEN** the owner opens Find from a selected process and presses Escape
 - **THEN** the same process is selected and has the focus
 
+#### Scenario: Over the small panel on Now
+
+- **WHEN** the owner opens Find while the small panel on Now is open, and presses Escape
+- **THEN** the small panel is closed and the page Now has the focus
+
 #### Scenario: During a confirmation
 
 - **WHEN** a confirmation is open in the details of an instance and the owner opens Find

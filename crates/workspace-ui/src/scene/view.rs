@@ -11,6 +11,8 @@ use gpui_kit::{
     IntoElement, Pixels, Point, Role, SharedString, Window, assets::IconName, canvas,
     component::Icon, div, point, prelude::*, px, rgb, size,
 };
+use observation::InstanceKey;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// How units become pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,6 +146,23 @@ pub(super) fn fit(bounds: Bounds<Pixels>, agents: usize) -> Fit {
     }
 }
 
+/// One thing in the picture that the owner can point at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Item {
+    Instance(InstanceKey),
+    /// By its place in the list that the scene got.
+    Agent(usize),
+}
+
+/// Where the last drawing had each thing in the window, with its label.
+pub type Spots = Rc<RefCell<HashMap<Item, Bounds<Pixels>>>>;
+
+type Pick = Rc<dyn Fn(&Item, &mut Window, &mut App)>;
+
+/// How far a thing reaches to both sides of its place, above and below it, in
+/// units.
+const REACH: [f32; 3] = [64., 86., 44.];
+
 /// Text beside a drawing. Its size is in pixels and never changes, so only one
 /// edge and the room for it are given in units.
 #[derive(Clone)]
@@ -158,6 +177,11 @@ pub(super) struct Label {
     pub at: [f32; 2],
     pub above: bool,
     pub room: f32,
+    /// What it names, and what a press on it does.
+    pub item: Item,
+    /// The place of that thing.
+    pub foot: [f32; 2],
+    pub press: Option<Pick>,
 }
 
 impl Label {
@@ -178,8 +202,16 @@ impl Label {
             true => format!("{}{}", self.note, self.since).into(),
             false => self.note.clone(),
         };
+        let press = &self.press;
         div()
+            .id(SharedString::from(format!("label {:?}", self.item)))
             .debug_selector(move || format!("label {name}"))
+            .when_some(press.clone(), |label, press| {
+                let item = self.item.clone();
+                label
+                    .hover(|s| s.bg(rgb(p.hover)))
+                    .on_click(move |_, window, cx| press(&item, window, cx))
+            })
             .when_some(width, |label, width| label.w(width))
             .flex()
             .flex_col()
@@ -267,6 +299,7 @@ pub struct Scene {
     partial: bool,
     beside: bool,
     more: Option<Press>,
+    press: Option<(Spots, Pick)>,
 }
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -289,6 +322,7 @@ impl Scene {
             partial: false,
             beside: false,
             more: None,
+            press: None,
         }
     }
 
@@ -327,6 +361,17 @@ impl Scene {
     /// image without a Tab stop, so the page needs another way.
     pub fn on_more(mut self, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.more = Some(Box::new(press));
+        self
+    }
+
+    /// A press on an instance or an agent, or on its label, by pointer. The
+    /// scene notes where each of them is. The page needs another way there too.
+    pub fn on_press(
+        mut self,
+        spots: &Spots,
+        press: impl Fn(&Item, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.press = Some((spots.clone(), Rc::new(press)));
         self
     }
 
@@ -420,6 +465,7 @@ impl Scene {
 
     pub(super) fn labels(&self, cx: &App) -> Vec<Label> {
         let p = palette(cx);
+        let press = self.press.as_ref().map(|(_, press)| press.clone());
         let instances = self.taken().into_iter().map(|(slot, instance)| {
             let [x, y] = slot.at();
             let [x, y] = project(x, y, 0.);
@@ -444,9 +490,13 @@ impl Scene {
                     Slot::Right => 158.,
                     Slot::FrontRight => 150.,
                 },
+                item: Item::Instance(instance.key.clone()),
+                foot: [x, y],
+                press: press.clone(),
             }
         });
-        let agents = self.agents.iter().zip(AGENTS).map(|(agent, [x, y])| {
+        let agents = self.agents.iter().zip(AGENTS).enumerate();
+        let agents = agents.map(|(i, (agent, [x, y]))| {
             let [x, y] = project(x, y, 0.);
             Label {
                 name: agent.name.clone(),
@@ -456,10 +506,37 @@ impl Scene {
                 at: [x, y + 40.],
                 above: false,
                 room: 136.,
+                item: Item::Agent(i),
+                foot: [x, y],
+                press: press.clone(),
             }
         });
         instances.chain(agents).collect()
     }
+}
+
+/// The area of a drawing, for the pointer. Its label is on top of it.
+fn target(
+    item: &Item,
+    area: Bounds<Pixels>,
+    press: Pick,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let selector = match item {
+        Item::Instance((project, name)) => format!("spot-{project}/{name}"),
+        Item::Agent(i) => format!("spot-agent-{i}"),
+    };
+    let item = item.clone();
+    let mut target = div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .size_full()
+        .on_click(move |_, window, cx| press(&item, window, cx))
+        .into_any_element();
+    target.layout_as_root(area.size.map(Into::into), window, cx);
+    target.prepaint_at(area.origin, window, cx);
+    target
 }
 
 /// The name is other people's input.
@@ -479,6 +556,7 @@ impl RenderOnce for Scene {
         let plan = Plan::scene(&taken, agents, self.pose, self.past);
         let images = images::load(&plan.sheets(), window, cx);
         let labels = self.labels(cx);
+        let press = self.press.take();
         let p = palette(cx);
         let about = self.describe();
         let picture = canvas(
@@ -492,9 +570,31 @@ impl RenderOnce for Scene {
                     return (fit, None, Vec::new());
                 };
                 let names = bounds.size.width >= px(NAMES);
-                let mut labels: Vec<_> = (labels.into_iter().filter(|_| names))
-                    .map(|label| label.hang(bounds, fit, window, cx).0)
-                    .collect();
+                let mut drawn = Vec::new();
+                let mut spots = HashMap::new();
+                if let Some((_, press)) = &press {
+                    let [side, up, down] = REACH;
+                    for label in &labels {
+                        let [x, y] = label.foot;
+                        let area = Bounds::from_corners(
+                            fit.at([x - side, y - up]),
+                            fit.at([x + side, y + down]),
+                        );
+                        drawn.push(target(&label.item, area, press.clone(), window, cx));
+                        spots.insert(label.item.clone(), area);
+                    }
+                }
+                for label in labels.into_iter().filter(|_| names) {
+                    let item = label.item.clone();
+                    let (label, area) = label.hang(bounds, fit, window, cx);
+                    drawn.push(label);
+                    spots
+                        .entry(item)
+                        .and_modify(|spot| *spot = spot.union(&area));
+                }
+                if let Some((noted, _)) = &press {
+                    noted.replace(spots);
+                }
                 if let Some(rest) = rest {
                     let mut rest = div()
                         .id("more")
@@ -517,9 +617,9 @@ impl RenderOnce for Scene {
                     let area = rest.layout_as_root(free, window, cx);
                     let left = (fit.at(REST).x - area.width / 2.).min(bounds.right() - area.width);
                     rest.prepaint_at(point(left, fit.at(REST).y), window, cx);
-                    labels.push(rest);
+                    drawn.push(rest);
                 }
-                (fit, Some(images), labels)
+                (fit, Some(images), drawn)
             },
             move |_, (fit, images, labels), window, cx| {
                 if let Some(images) = images {

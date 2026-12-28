@@ -219,8 +219,9 @@ pub(super) struct List {
     table: Option<(Entity<TableState<Rows>>, Subscription)>,
     /// Of the two that choose the look.
     looks: [FocusHandle; 2],
-    /// The owner has come back from an instance. Once there are rows, the
-    /// page selects that instance if it still exists, and takes focus.
+    /// The owner has come back from an instance, or came to see it. Once there
+    /// are rows, the page selects that instance if it still exists, and takes
+    /// focus.
     returning: Option<Option<InstanceKey>>,
     /// The owner went on in the sidebar before the list was back.
     away: bool,
@@ -276,6 +277,14 @@ impl List {
             self.put_aside();
             self.returning = None;
         }
+    }
+
+    /// The owner opened the page of its project to see this instance. The page
+    /// selects it as if the owner came back from it.
+    pub(super) fn show(&mut self, instance: &Instance) {
+        self.choose(&instance.project);
+        self.returning = Some(Some(instance.key()));
+        self.away = false;
     }
 
     /// The instances no longer show, and nothing stays selected.
