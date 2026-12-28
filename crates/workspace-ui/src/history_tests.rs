@@ -1084,6 +1084,34 @@ fn the_details_have_the_whole_record_to_copy(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tab_reaches_the_button_that_copies(cx: &mut TestAppContext) {
+    let mut app = crate::sidebar::tests::App::new(cx, &[]);
+    app.act(|view, w, cx| view.select(Page::History, w, cx));
+    let mut update = saved(many(), &Default::default());
+    update.observation = crate::sidebar::tests::live();
+    app.act(|view, _, cx| view.receive(update, cx));
+    let filter = app.view.read_with(app.w, |view, cx| {
+        let history = view.history.read(cx);
+        history.controls.as_ref().unwrap().input.focus_handle(cx)
+    });
+    app.act(|_, w, cx| w.focus(&filter, cx));
+    app.keys("tab");
+    assert_eq!(app.focused(), "Find");
+    app.keys("tab");
+    assert_eq!(app.focused(), "Requests");
+    app.keys("down tab");
+    assert_eq!(app.focused(), "Copy record");
+    app.keys("shift-tab");
+    assert_eq!(app.focused(), "Requests");
+    app.keys("tab enter");
+    let text = app.w.read_from_clipboard().and_then(|item| item.text());
+    assert!(text.is_some_and(|text| text.starts_with("Recorded: ")));
+    // It goes with the details, and the list has the focus.
+    app.keys("escape");
+    assert_eq!(app.focused(), "Requests");
+}
+
+#[gpui_kit::test]
 fn the_list_takes_every_key_that_moves_in_it(cx: &mut TestAppContext) {
     let (view, w) = open(cx);
     view.update(w, |v, cx| v.receive(saved(many(), &Default::default()), cx));
