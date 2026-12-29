@@ -1260,6 +1260,17 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_facts_stand_below_the_bar_as_approved(cx: &mut TestAppContext) {
+    let page = Fixture::reading(cx, sample());
+    for (width, height) in [(1280., 820.), (960., 640.), (800., 540.)] {
+        page.w.simulate_resize(size(px(width), px(height)));
+        tree(page.w);
+        let facts = page.w.debug_bounds("instance-summary").unwrap();
+        assert_eq!(facts.top(), px(theme::HEADER + 10.), "{width}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_tables_use_the_width_of_the_page(cx: &mut TestAppContext) {
     let mut page = Fixture::reading(cx, sample());
     for width in [1280., 960., 800., 1600.] {
