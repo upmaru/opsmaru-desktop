@@ -7,8 +7,8 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | Now | `now::Now` | [Now](now.md) |
 | Map | `map::MapPage` | [Map](map.md) |
 | A project, with an open instance or the form for a new one | `project::Projects` | [Overview](../overview.md#projects) |
-| History | `history::History` | [The Mac app](../macus.md) |
-| Find. It lies over a page | `find::Find` | [Map and Find](map.md#find) |
+| History | `history::History` | [History](map.md#history) |
+| Find. It lies over a page | `find::Find` | [Find](map.md#find) |
 | Connect, in the first run | `connect::Connect` | [Setup](setup.md#connect-and-ready) |
 
 [Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus shows its projects and History with the same views.
