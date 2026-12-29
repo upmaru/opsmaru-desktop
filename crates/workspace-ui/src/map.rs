@@ -114,7 +114,7 @@ pub struct Map {
     show_due: bool,
     /// The item at the cursor went away, so the cursor is at another one, which
     /// may be out of view. It comes into view as soon as the focus ring shows.
-    /// Not once the owner has moved the map since.
+    /// Not once the owner has moved, zoomed or fitted the map since.
     strayed: bool,
     size: Size<Pixels>,
     header: Pixels,
@@ -455,6 +455,7 @@ impl Map {
 
     fn fit(&mut self, cx: &mut Context<Self>) {
         self.moved = false;
+        self.strayed = false;
         self.fit_view();
         cx.notify();
     }

@@ -1033,6 +1033,19 @@ fn at_the_end(page: &mut Page) {
 
 const SIZES: [(f32, f32); 2] = [(960., 640.), (800., 540.)];
 
+/// A place on the map without a card or a control.
+fn empty_place(page: &mut Page) -> Point<Pixels> {
+    page.read(|map| {
+        let clear = map.clear() + map.origin.get();
+        let free = |at: &Point<Pixels>| {
+            let whole = |place| map.camera.bounds(card(place)) + map.origin.get();
+            !map.places.iter().any(|place| whole(*place).contains(at))
+        };
+        let steps = (0..60).map(|step| clear.origin + point(px(10.), px(5. * step as f32)));
+        steps.into_iter().find(free).unwrap()
+    })
+}
+
 #[gpui_kit::test]
 fn a_deleted_card_far_away_brings_its_project_into_view(cx: &mut TestAppContext) {
     for (width, height) in SIZES {
@@ -1089,15 +1102,7 @@ fn a_deleted_card_does_not_move_the_map_before_it_has_the_focus(cx: &mut TestApp
         assert!(page.window.update(|w, _| zoom.is_focused(w)));
         // A press on the map gives it the focus without the ring, and must not
         // move the map below the pointer. The ring comes with the first key.
-        let empty = page.read(|map| {
-            let clear = map.clear() + map.origin.get();
-            let free = |at: &Point<Pixels>| {
-                let whole = |place| map.camera.bounds(card(place)) + map.origin.get();
-                !map.places.iter().any(|place| whole(*place).contains(at))
-            };
-            let steps = (0..60).map(|step| clear.origin + point(px(10.), px(5. * step as f32)));
-            steps.into_iter().find(free).unwrap()
-        });
+        let empty = empty_place(&mut page);
         page.click(empty);
         assert_eq!(page.selected(), None);
         assert!(page.window.update(|w, cx| {
@@ -1107,6 +1112,40 @@ fn a_deleted_card_does_not_move_the_map_before_it_has_the_focus(cx: &mut TestApp
         assert_eq!(page.read(|map| map.camera), before);
         page.press("a");
         assert!(in_view(&mut page, &project), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_map_that_the_owner_fits_after_a_card_was_deleted_stays_so(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        // The last project is outside the fitted map.
+        let mut facts = facts(&[("default", 96), ("shop", 96)]);
+        let mut page = Page::open(&mut *cx, facts.clone(), width, height);
+        let fitted = page.read(|map| map.camera);
+        page.focus();
+        page.press("end");
+        // The pointer hides the ring, and the map keeps the focus.
+        let none = Modifiers::default();
+        page.window
+            .simulate_mouse_move(point(px(300.), px(300.)), None, none);
+        page.draw();
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts);
+        let project = ItemId::Project("shop".into());
+        assert_eq!(page.cursor(), project);
+        assert!(page.read(|map| map.strayed));
+        let fit = page.bounds("map-fit").center();
+        page.click(fit);
+        assert_eq!(page.read(|map| map.camera), fitted, "{width}");
+        assert!(!in_view(&mut page, &project));
+        let empty = empty_place(&mut page);
+        page.click(empty);
+        // The ring shows, and the map still follows the window.
+        page.press("a");
+        assert_eq!(page.read(|map| map.camera), fitted, "{width}");
+        assert!(!page.read(|map| map.moved));
     }
 }
 
