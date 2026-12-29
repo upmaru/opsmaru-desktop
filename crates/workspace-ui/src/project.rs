@@ -13,6 +13,7 @@ use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
 pub(super) mod beside;
+mod platform;
 pub(super) mod tiles;
 
 /// What only this page asks for.

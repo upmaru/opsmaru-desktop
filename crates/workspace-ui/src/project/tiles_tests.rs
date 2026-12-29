@@ -402,33 +402,164 @@ fn a_press_selects_and_return_or_two_presses_open(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn tiles_get_an_edge_with_more_contrast(cx: &mut TestAppContext) {
+fn every_picture_and_platform_stays_in_its_tile(cx: &mut TestAppContext) {
     let (view, _, w) = open(cx);
-    show(&view, w, listed(many(2)));
-    for mode in [ThemeMode::Light, ThemeMode::Dark] {
-        for (material, edges) in [(Material::Solid, 0), (Material::Contrast, 2)] {
-            w.update(|w, cx| {
-                cx.set_global(material);
-                theme::apply(cx, mode, None);
-                w.refresh();
-            });
-            tree(w);
-            // GPUI paints an edge in strips. One starts at each corner.
-            let tiles = ["tile-default/web-00000", "tile-default/web-00001"];
-            let corners = tiles.map(|id| area(w, id).unwrap().origin);
-            let found = w.update(|w, cx| {
-                let line = gpui_kit::Hsla::from(rgb(palette(cx).divider));
-                let quads = w.painted_quads();
-                let edge = |corner: &gpui_kit::Point<gpui_kit::Pixels>| {
-                    let at = corner.scale(w.scale_factor());
-                    let mut quads = quads.iter();
-                    quads.any(|quad| quad.border_color == line && quad.bounds.origin == at)
-                };
-                corners.iter().filter(|corner| edge(corner)).count()
-            });
-            assert_eq!(found, edges, "{mode:?} {material:?}");
+    let kinds = ["container", "virtual-machine", "sample"];
+    let states = ["Running", "Stopped", "Error", "Starting", "Sample status"];
+    let rows: Vec<_> = (kinds.iter())
+        .flat_map(|kind| states.iter().map(move |state| (kind, state)))
+        .enumerate()
+        .map(|(n, (kind, state))| Instance {
+            kind: kind.to_string(),
+            ..instance("default", &format!("web-{n:05}"), state)
+        })
+        .collect();
+    let count = rows.len();
+    let current = listed(rows);
+    let making = Instances {
+        making: Some(current.rows[0].key()),
+        ..current.clone()
+    };
+    let past = Instances {
+        state: InstanceState::NotCurrent(Outdated::Interrupted),
+        ..current.clone()
+    };
+    let platforms = {
+        let p = w.update(|_, cx| palette(cx));
+        [
+            Platform::selected(p),
+            Platform::hovered(true, p),
+            Platform::resting(true, p).unwrap(),
+            Platform::focus(p),
+        ]
+    };
+    // All of them are in view.
+    resize(w, 1280., 2000.);
+    for data in [current, making, past] {
+        show(&view, w, data);
+        // A list that is not current has another title.
+        let title = area(w, "Instances");
+        let mut above = title.map_or(px(0.), |title| title.bottom());
+        for n in 0..count {
+            let tile = area(w, &format!("tile-default/web-{n:05}")).unwrap();
+            let picture = area(w, &format!("instance-picture-{n}")).unwrap();
+            let name = area(w, &format!("instance-cell-{n}-0")).unwrap();
+            assert_eq!(picture.intersect(&tile), picture, "{n}");
+            assert_eq!(name.intersect(&tile), name, "{n}");
+            assert!(tile.top() >= above, "{n}");
+            if (n + 1) % 5 == 0 {
+                above = tile.bottom();
+            }
+            let origin = picture.origin + gpui_kit::point(px(IN_PICTURE[0]), px(IN_PICTURE[1]));
+            for platform in platforms {
+                let [side, up, down] = platform.reach().map(px);
+                assert!(origin.x - side >= tile.left() && origin.x + side <= tile.right());
+                assert!(origin.y - up >= tile.top() && origin.y + down <= name.top());
+            }
         }
     }
+}
+
+#[gpui_kit::test]
+fn each_state_has_its_platform(cx: &mut TestAppContext) {
+    let (view, _, w) = open(cx);
+    show(&view, w, listed(many(1)));
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        for material in [Material::Solid, Material::Contrast] {
+            let p = w.update(|_, cx| {
+                cx.set_global(material);
+                theme::apply(cx, mode, None);
+                palette(cx)
+            });
+            let contrast = material == Material::Contrast;
+            let look = |platform: Platform| (platform.fill, platform.line);
+            // Its line says that it is selected, also without the color inside.
+            assert_eq!(
+                look(Platform::selected(p)),
+                (Some(p.selection), Some((1.6, p.focus)))
+            );
+            let edge = contrast.then_some((1., p.divider));
+            assert_eq!(look(Platform::hovered(contrast, p)), (Some(p.hover), edge));
+            assert_eq!(
+                Platform::resting(contrast, p).map(look),
+                edge.map(|edge| (None, Some(edge)))
+            );
+            assert_eq!(look(Platform::focus(p)), (None, Some((2.4, p.focus))));
+            // Each line is clear of the page.
+            assert!(theme::contrast(p.focus, p.canvas) >= 3., "{mode:?}");
+            assert!(!contrast || theme::contrast(p.divider, p.canvas) >= 3.);
+        }
+    }
+}
+
+/// Whether a tile has a rectangle behind it, filled or as an edge.
+fn boxed(w: Cx, id: &str) -> bool {
+    let tile = area(w, id).unwrap();
+    w.update(|w, _| {
+        let tile = tile.scale(w.scale_factor());
+        w.painted_quads().iter().any(|quad| quad.bounds == tile)
+    })
+}
+
+#[gpui_kit::test]
+fn no_tile_has_a_rectangle_and_all_of_it_can_be_pressed(cx: &mut TestAppContext) {
+    let (view, _, w) = open(cx);
+    show(&view, w, listed(many(3)));
+    let tile = "tile-default/web-00001";
+    for material in [Material::Solid, Material::Contrast] {
+        w.update(|w, cx| {
+            cx.set_global(material);
+            theme::apply(cx, ThemeMode::Light, None);
+            w.refresh();
+        });
+        focus_list(&view, w);
+        w.simulate_keystrokes("escape escape");
+        go(&view, w, Place::Project("default".into()));
+        assert!(!boxed(w, tile));
+        let whole = area(w, tile).unwrap();
+        let name = area(w, "instance-cell-1-0").unwrap();
+        let corner = whole.origin + gpui_kit::point(px(1.), px(1.));
+        for place in [name.center(), corner, whole.center()] {
+            w.simulate_mouse_move(place, None, Default::default());
+            tree(w);
+            assert!(!boxed(w, tile));
+            press(w, place, 1);
+            assert_eq!(selected(&view, w).as_deref(), Some("default/web-00001"));
+            assert!(!boxed(w, tile));
+            w.simulate_keystrokes("escape");
+            tree(w);
+            assert_eq!(selected(&view, w), None);
+            assert!(!boxed(w, tile));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_focus_shows_with_and_without_a_selection(cx: &mut TestAppContext) {
+    let (view, _, w) = open(cx);
+    show(&view, w, listed(many(3)));
+    let ring = |w: Cx| {
+        tree(w);
+        area(w, "tile-focus")
+    };
+    assert_eq!(ring(w), None);
+    // Only the keyboard shows it.
+    let second = area(w, "tile-default/web-00001").unwrap();
+    press(w, second.center(), 1);
+    assert_eq!(ring(w), None);
+    w.simulate_keystrokes("left");
+    let first = area(w, "tile-default/web-00000");
+    assert_eq!(selected(&view, w).as_deref(), Some("default/web-00000"));
+    assert_eq!(ring(w), first);
+    w.simulate_keystrokes("escape");
+    assert_eq!(selected(&view, w), None);
+    let first = {
+        tree(w);
+        area(w, "tile-default/web-00000")
+    };
+    assert_eq!(ring(w), first);
+    w.update(|w, cx| w.blur(cx));
+    assert_eq!(ring(w), None);
 }
 
 #[gpui_kit::test]

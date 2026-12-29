@@ -10,10 +10,22 @@ Show the instances of one project, and the details of one of them beside the oth
 
 Each project SHALL have a page with its name, the number of its instances and all of them, as tiles with pictures or as a list. Both SHALL show the same instances in the same order with name and state, and the list also type and image. Switching SHALL keep the selection, focus and the place in the list. The page MUST NOT show sections for tasks or shared folders and MUST NOT offer a web address while the app has no data for them.
 
+A tile SHALL show that it is selected or under the pointer with a flat platform on the ground under its picture, and MUST NOT have a rectangle behind it. The platform of a selected tile SHALL have an outline, so that the selection does not depend on its color alone. The keyboard focus SHALL have an outline of its own. The whole tile SHALL select its instance, name and state included.
+
 #### Scenario: Switch to the list
 
 - **WHEN** the owner switches from tiles to the list with an instance selected
 - **THEN** the same instance is selected and in view
+
+#### Scenario: Focus without a selection
+
+- **WHEN** the owner moves to the tiles with the keyboard and nothing is selected
+- **THEN** one tile shows the outline of the focus, and no platform is filled
+
+#### Scenario: Press the name
+
+- **WHEN** the owner presses the name below a picture
+- **THEN** that instance is selected and its platform shows it
 
 #### Scenario: Unknown status
 

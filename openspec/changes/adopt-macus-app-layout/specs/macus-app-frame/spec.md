@@ -159,7 +159,7 @@ The Macus layout SHALL work at 1280 by 820, at 960 by 640 and at 800 by 540 logi
 
 ### Requirement: Keyboard, VoiceOver and display settings
 
-Every function SHALL work with the keyboard and have a name, a role and a state for assistive technology. Each page SHALL have one level 1 heading and one live region. With reduced motion, every change SHALL show its final state at once. With reduced transparency or increased contrast at launch, the sidebar, the page of setup and the title area of Settings SHALL be solid. Whatever floats inside a window SHALL be solid in every case. With increased contrast, cards, tiles and panels SHALL have a border with at least 3:1 contrast. Color or dimming alone MUST NOT carry a meaning.
+Every function SHALL work with the keyboard and have a name, a role and a state for assistive technology. Each page SHALL have one level 1 heading and one live region. With reduced motion, every change SHALL show its final state at once. With reduced transparency or increased contrast at launch, the sidebar, the page of setup and the title area of Settings SHALL be solid. Whatever floats inside a window SHALL be solid in every case. With increased contrast, cards and panels SHALL have a border, and tiles the outline of their platform, with at least 3:1 contrast. Color or dimming alone MUST NOT carry a meaning.
 
 #### Scenario: Reduced motion
 

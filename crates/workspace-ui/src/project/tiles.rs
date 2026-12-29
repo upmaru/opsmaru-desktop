@@ -1,6 +1,6 @@
 //! The instances of a project as pictures, and where the owner is among them.
 //! The list shows the same instances and shares that place.
-use super::*;
+use super::{platform::Platform, *};
 use crate::{
     parts::{DetailsPanel, StateLabel},
     rows::Rows,
@@ -12,15 +12,20 @@ use gpui_kit::{ClickEvent, Div, SharedString, Stateful, WeakEntity, canvas};
 use observation::InstanceRows;
 use std::{cell::Cell, sync::Arc};
 
-const WIDTH: f32 = 178.;
-const HEIGHT: f32 = 190.;
-/// Between two tiles, both ways. A tall picture rises into it.
-const GAP: f32 = 12.;
-/// From the top of a tile to that of its picture.
-const PICTURE: f32 = -13.;
+/// Room for the picture with its platform and the outline of the focus.
+const WIDTH: f32 = 188.;
+const HEIGHT: f32 = 216.;
+/// Between two tiles side by side.
+const BESIDE: f32 = 2.;
+/// Above each row. Nothing of a tile reaches into it.
+const GAP: f32 = 8.;
+/// Where the picture has its origin in a tile, and where in its own area.
+const ORIGIN: [f32; 2] = [WIDTH / 2., 104.];
+const IN_PICTURE: [f32; 2] = [TILE[0] / 2., 99.];
 /// From the top of a tile to its name.
-const NAME: f32 = 132.;
-const RADIUS: f32 = 14.;
+const NAME: f32 = 164.;
+/// The pointer is over a tile, also over its name or state.
+const HOVER: &str = "tile";
 
 /// How the page shows its instances. It holds until the app quits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,7 +37,7 @@ pub(crate) enum Look {
 
 /// How many tiles are side by side.
 fn columns(width: f32) -> usize {
-    (((width + GAP) / (WIDTH + GAP)).floor() as usize).max(1)
+    (((width + BESIDE) / (WIDTH + BESIDE)).floor() as usize).max(1)
 }
 
 /// Where a key leads from this tile.
@@ -199,6 +204,7 @@ impl Shared {
         let view = self.view.clone();
         div()
             .id(id)
+            .group(HOVER)
             .debug_selector(move || selector)
             .relative()
             .flex()
@@ -210,23 +216,38 @@ impl Shared {
             .h(px(HEIGHT))
             .px(px(8.))
             .pt(px(NAME))
-            .rounded(px(RADIUS))
             .cursor_default()
             .role(Role::ListBoxOption)
             .aria_label(words.join(", "))
             .aria_selected(on)
             .aria_position_in_set(index + 1)
             .aria_size_of_set(self.rows.len())
-            .map(|s| match on {
-                true => s.bg(rgb(p.selection)),
-                false => s.hover(|s| s.bg(rgb(p.hover))),
+            // The picture stands on what is drawn before it.
+            .children(match on {
+                true => Some(Platform::selected(p).draw(ORIGIN)),
+                false => Platform::resting(contrast, p).map(|rest| rest.draw(ORIGIN)),
             })
-            .when(contrast, |s| s.border_1().border_color(rgb(p.divider)))
+            .when(!on, |s| {
+                let hovered = Platform::hovered(contrast, p).draw(ORIGIN);
+                let layer = div().absolute().inset_0().invisible();
+                s.child(layer.group_hover(HOVER, |s| s.visible()).child(hovered))
+            })
+            .when(self.at == index, |s| {
+                let ring = theme::focus_ring(&self.focus, window, cx);
+                s.children(ring.map(|_| {
+                    let ring = div()
+                        .absolute()
+                        .inset_0()
+                        .child(Platform::focus(p).draw(ORIGIN));
+                    ring.debug_selector(|| "tile-focus".into())
+                }))
+            })
             .child(
                 div()
+                    .debug_selector(move || format!("instance-picture-{index}"))
                     .absolute()
-                    .top(px(PICTURE))
-                    .left(px((WIDTH - TILE[0]) / 2.))
+                    .left(px(ORIGIN[0] - IN_PICTURE[0]))
+                    .top(px(ORIGIN[1] - IN_PICTURE[1]))
                     .child(picture),
             )
             .child(
@@ -241,9 +262,7 @@ impl Shared {
             )
             .child(state.label())
             .when(self.at == index, |s| {
-                let ring = theme::focus_ring(&self.focus, window, cx);
                 s.track_focus(&self.focus)
-                    .children(ring.map(|ring| ring.rounded(px(RADIUS))))
                     .when(self.follow, |s| s.child(bring_into_view(&self.scroll)))
             })
             .on_click(move |event: &ClickEvent, window, cx| {
@@ -317,7 +336,7 @@ impl Projects {
             let tiles = row * columns..((row + 1) * columns).min(count);
             div()
                 .flex()
-                .gap(px(GAP))
+                .gap(px(BESIDE))
                 .pt(px(GAP))
                 .children(tiles.map(|index| shared.tile(index, window, cx)))
                 .into_any_element()

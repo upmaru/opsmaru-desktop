@@ -106,6 +106,11 @@ type Sample = fn() -> observation::Update;
 /// this name.
 type Find = fn(&mut Rig, &str, u32) -> Option<(Bounds<Pixels>, Ring)>;
 
+/// Measures the ring of a control that is no rectangle.
+type Measure = fn(&mut Rig, &str, &Frame, u32) -> Result<f64, String>;
+/// The only controls that `Measure` is for. All others have a rectangle.
+type Shaped = (&'static [&'static str], Measure);
+
 /// A page in one state, and every control that Tab reaches in it.
 struct Scene {
     /// Its name in the sidebar.
@@ -442,8 +447,14 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
             view.offer_agents(agents::host(agents::Scene::Both), w, cx);
         });
     });
-    let scenes = [now::SCENES, map::SCENES, projects::SCENES, history::SCENES];
-    for scene in scenes.into_iter().flatten() {
+    let scenes: [(&[Scene], Option<Shaped>); 4] = [
+        (now::SCENES, None),
+        (map::SCENES, None),
+        (projects::SCENES, Some(projects::TILES)),
+        (history::SCENES, None),
+    ];
+    let scenes = (scenes.iter()).flat_map(|(scenes, own)| scenes.iter().map(move |s| (s, own)));
+    for (scene, own) in scenes {
         let page = scene.page;
         // Every page is there with a list.
         rig.receive(listed);
@@ -462,12 +473,17 @@ fn every_control_shows_a_whole_ring(rig: &mut Rig, tokens: &Tokens, appearance: 
             let name = rig.focused();
             assert_eq!(open, [page]);
             assert!(seen.insert(name.clone()), "{appearance} {page}: {name}");
-            let (area, ring) = rig.control(&name, focus, scene.find);
-            if let Some(frame) = rig.frame() {
-                match frame.measure(area, ring, focus) {
-                    Ok(ratio) => println!("{appearance} · {page} · {name}: {ratio:.2}"),
-                    Err(wrong) => panic!("{appearance} · {page} · {name}: {wrong}"),
-                }
+            let own = own.filter(|(names, _)| names.contains(&name.as_str()));
+            let measured = if let Some((_, measure)) = own {
+                (rig.frame()).map(|frame| measure(rig, &name, &frame, focus))
+            } else {
+                let (area, ring) = rig.control(&name, focus, scene.find);
+                (rig.frame()).map(|frame| frame.measure(area, ring, focus))
+            };
+            match measured {
+                Some(Ok(ratio)) => println!("{appearance} · {page} · {name}: {ratio:.2}"),
+                Some(Err(wrong)) => panic!("{appearance} · {page} · {name}: {wrong}"),
+                None => {}
             }
             if name == start {
                 break;

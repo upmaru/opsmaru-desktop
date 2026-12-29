@@ -215,7 +215,18 @@ The mockup says that the owner approves the agent first. That needs exOS, so Rea
 
 ### Project and instance pages
 
-Two controls switch between pictures and the list. The choice holds until the app quits. Tiles are 178 px wide. The list is today's table without the project column. Both show the same instances in the same order and keep one selection. Only visible rows are drawn.
+Two controls switch between pictures and the list. The choice holds until the app quits. Tiles are 188 px wide and 216 px high, with 2 px between them. The list is today's table without the project column. Both show the same instances in the same order and keep one selection. Only visible rows are drawn.
+
+No tile has a rectangle behind it. A flat platform with round corners lies on the ground under the picture instead, in the same projection. It is the outline of the plinth, 1.3 times as large, so it shows on every side. Name and state stay below it without a background.
+
+| State | Platform |
+| --- | --- |
+| Under the pointer | Filled with `hover` |
+| Selected | Filled with `selected`, with a line of 1.6 px in `focus` |
+| Keyboard focus, selected or not | A second line around it, 1.4 times the plinth, 2.4 px in `focus` |
+| Increased contrast | A line of 1 px in the stronger `line` color under every tile that is not selected. The others stay as above. |
+
+The whole tile can be pressed, name and state included. The picture, its platform and the line of the focus stay inside the tile, clear of the heading and the next tile.
 
 Selecting an instance opens its details panel, 288 px wide, at the right. The tiles use the width that is left, at least one column. Pressing Return, a double click or **Open** opens the instance page.
 
@@ -281,7 +292,7 @@ The pictures and the orb identify Upmaru products. `assets/NOTICE` says so for t
 - The menus hold Settings (⌘,), Now (⌘1), Map (⌘2), History (⌘3), Find (⌘K), Connect an Agent… and Quit.
 - Every page has one level 1 heading and one live region. A change is announced once. Percentages, times and moving through the map are not.
 - Reduce motion, as GPUI Kit reads it at launch, shows every final state at once. Otherwise a panel may take 200 ms and a control 120 ms. Nothing blinks, circles or flows, so the app does no work while nothing changes.
-- With reduce transparency or increase contrast the sidebar, the page of setup and the title area of Settings are solid. What floats is always solid. With increase contrast every card, tile and panel gets the stronger border.
+- With reduce transparency or increase contrast the sidebar, the page of setup and the title area of Settings are solid. What floats is always solid. With increase contrast every card and panel gets the stronger border, and every tile the outline of its platform.
 - States have a word and an icon. The grey of old data is never the only sign.
 - Long names end in an ellipsis. The full name is in the panel and is read by VoiceOver.
 
@@ -347,6 +358,7 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | Setup without a review, with a fixed size and time | A review with the real figures |
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
+| Rectangle behind a selected instance in a project | A flat platform on the ground under its picture, agreed with the owner |
 | Lines on the map for work, waiting, a refusal and a stop that nobody confirmed, from an agent to an instance | "Allowed", "Contains", "Creating", "Last known" and "Not working". This Mac and the projects stand between agents and instances. |
 | Map that opens at 100% | At 85% to 100%, so that more of it fits |
 | Open card on the map in the color of its state | The same if its card has a color, such as an instance that failed. Gray with a dark edge for the others, because running and stopped have no color on the map and blue is the focus. |
