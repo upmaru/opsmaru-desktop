@@ -552,7 +552,7 @@ fn reading_notice(
 
 fn facts_list(listed: &Instance, data: &Opened) -> impl IntoElement + use<> {
     let reading = data.reading.as_deref();
-    let [_, kind, _, image, _, cpu, memory] = instance::facts(listed, true, reading);
+    let [kind, image, _, cpu, memory] = instance::facts(listed, reading);
     let first = reading.and_then(|reading| reading.addresses().first());
     let address = first.map(|address| {
         let first = visible(&address.address);
@@ -577,11 +577,7 @@ fn facts_list(listed: &Instance, data: &Opened) -> impl IntoElement + use<> {
         }
     });
     let missing = || instance::MISSING.to_owned();
-    let resources = reading.map(|reading| reading.resources());
-    let share = resources.and_then(|resources| {
-        let total = resources.memory_total.filter(|total| *total > 0)?;
-        Some((resources.memory_used()? as f64 / total as f64) as f32)
-    });
+    let share = reading.and_then(instance::memory_share);
     let used = Fact::new(memory.0, memory.1);
     let list = FactList::new([
         Fact::new(kind.0, kind.1),
@@ -602,8 +598,8 @@ fn facts_list(listed: &Instance, data: &Opened) -> impl IntoElement + use<> {
         .child(list)
 }
 
-/// Something to know, below the buttons.
-fn note(
+/// Something to know, below the buttons or on the page of the instance.
+pub(crate) fn note(
     id: &'static str,
     tone: panel::Tone,
     icon: IconName,

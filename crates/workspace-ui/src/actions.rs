@@ -20,12 +20,10 @@ use panel::Tone;
 use parts::text;
 use project::Projects;
 use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
+use titlebar::Group;
 
 const STARTED: &str = "Started in the summary shows when it last started.";
 pub(super) const ELSEWHERE: &str = "This was in the installation selected before.";
-
-/// The least width for the buttons with a reason.
-const REASON: f32 = 280.;
 
 /// How the page reaches the product.
 #[derive(Clone)]
@@ -154,6 +152,14 @@ fn verb(action: Action) -> &'static str {
         Action::Restart => "Restart",
         Action::ForceStop => "Force stop",
         Action::ForceRestart => "Force restart",
+    }
+}
+
+fn button_id(action: Action) -> &'static str {
+    match action {
+        Action::Start => "action-start",
+        Action::Stop | Action::ForceStop => "action-stop",
+        Action::Restart | Action::ForceRestart => "action-restart",
     }
 }
 
@@ -480,6 +486,11 @@ impl Board {
         }
     }
 
+    /// The buttons beside the result of an action.
+    pub(super) fn news(&self) -> [&FocusHandle; 2] {
+        [&self.force, &self.dismiss]
+    }
+
     /// The confirmation in the details, if one is open.
     pub(super) fn inline(&self) -> Option<&Dialog> {
         self.dialog.as_ref().filter(|dialog| dialog.is_inline())
@@ -669,14 +680,7 @@ impl Projects {
         // Restart comes first, as on the page of the instance.
         let shown = actions.iter().rev().zip(&board.actions);
         offer.buttons = shown
-            .map(|(&action, focus)| {
-                let id = match action {
-                    Action::Start => "action-start",
-                    Action::Stop | Action::ForceStop => "action-stop",
-                    Action::Restart | Action::ForceRestart => "action-restart",
-                };
-                ask(id, action, focus)
-            })
+            .map(|(&action, focus)| ask(button_id(action), action, focus))
             .collect();
         if let Some(run) = board.run_on(Among::Instance(&key)) {
             let status = (list == InstanceState::Current).then_some(instance.status.as_str());
@@ -734,24 +738,57 @@ impl Projects {
     }
 
     /// The buttons and the result line for the open instance.
-    pub(super) fn action_bar(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> (Option<AnyElement>, Option<AnyElement>) {
-        let buttons = self
-            .opened_instance()
-            .and_then(|(instance, list)| self.action_buttons(instance, list, cx));
-        let key = self
-            .instances
-            .opened
-            .as_ref()
-            .map(|open| open.key().clone());
+    /// The actions of the open instance, for the title bar.
+    pub(super) fn action_controls(&self, cx: &mut Context<Self>) -> Option<Group> {
+        self.board.control.as_ref()?;
+        let (instance, list) = self.opened_instance()?;
+        let key = instance.key();
+        let (actions, why) = self.board.choices(instance, list, self.is_making(instance));
+        // Restart comes first, so that Stop stays at the edge.
+        let shown = actions.iter().rev().zip(&self.board.actions);
+        let controls = shown.map(|(&action, focus)| {
+            let (key, from) = (key.clone(), focus.clone());
+            let text = format!("{}…", verb(action));
+            let button = titlebar::Control::text(button_id(action), text, focus)
+                .name(format!("{} {}", verb(action), who(&key, true)))
+                .disabled(why.is_some());
+            // The page says why it is off, and the button says so to assistive
+            // technology.
+            let button = match &why {
+                Some(why) => button.description(why.clone()),
+                None => button,
+            };
+            button.on_press(cx.listener(move |this, _, window, cx| {
+                this.ask_action(key.clone(), action, &from, window, cx)
+            }))
+        });
+        let controls: Vec<_> = controls.collect();
+        (!controls.is_empty()).then(|| Group::new(controls))
+    }
+
+    /// What the page of the open instance says first: what became of the last
+    /// action, and why there is none now.
+    pub(super) fn action_news(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(opened) = &self.instances.opened else {
+            return Vec::new();
+        };
+        let among = Among::Instance(opened.key());
         let list = self.instances.data.as_ref();
         let live = self.connection == Connection::Live;
         let list = list.filter(|list| live && list.state == InstanceState::Current);
-        let rows = list.map(|list| &list.rows);
-        let line = key.and_then(|key| self.action_line(Among::Instance(&key), rows, cx));
-        (buttons, line)
+        let line = self.action_line(among, list.map(|list| &list.rows), cx);
+        // The line says that this one is under way.
+        let runs = self.board.run_on(among).filter(|run| run.outcome.is_none());
+        let why = self.board.control.as_ref().and(self.opened_choices());
+        let why = why.and_then(|(_, why)| why).filter(|_| runs.is_none());
+        let why = why.map(|why| {
+            text("action-reason", &why, palette(cx))
+                .flex_shrink_0()
+                .text_size(px(theme::RECORD))
+                .line_height(px(18.))
+                .into_any_element()
+        });
+        line.into_iter().chain(why).collect()
     }
 
     /// Show what the product says about the confirmation and the action.
@@ -960,63 +997,6 @@ impl Projects {
 
     /// The buttons for the open instance, with the reason if there is none
     /// that can be used.
-    fn action_buttons(
-        &self,
-        instance: &Instance,
-        list: InstanceState,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        self.board.control.as_ref()?;
-        let p = palette(cx);
-        let making = self.is_making(instance);
-        let (actions, why) = self.board.choices(instance, list, making);
-        let key = instance.key();
-        // Restart comes first, so that Stop stays at the edge.
-        let shown = actions.iter().rev().zip(&self.board.actions);
-        let buttons = shown.map(|(&action, focus)| {
-            let id = forms(action)[1];
-            let (key, from) = (key.clone(), focus.clone());
-            div()
-                .debug_selector(move || format!("action-{id}"))
-                .flex_shrink_0()
-                .child(
-                    Button::new(id)
-                        .label(verb(action))
-                        .accessibility_label(format!("{} {}", verb(action), who(&key, true)))
-                        .small()
-                        .outline()
-                        .disabled(why.is_some())
-                        .track_focus(focus)
-                        // This also describes the button to assistive
-                        // technology.
-                        .when_some(why.clone(), |button, why| button.tooltip(why))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.ask_action(key.clone(), action, &from, window, cx)
-                        })),
-                )
-        });
-        let buttons: Vec<_> = buttons.collect();
-        // Beside the tabs of a small window the reason would be a column of
-        // single words. The row wraps instead.
-        let least = if why.is_some() { REASON } else { 0. };
-        Some(
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(least))
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .children(why.map(|why| {
-                    text("action-reason", &why, p)
-                        .text_size(px(theme::SMALL))
-                        .text_right()
-                }))
-                .children(buttons)
-                .into_any_element(),
-        )
-    }
-
     /// Progress or result, if there is one for this place. `rows` are those
     /// of a current list.
     pub(super) fn action_line(

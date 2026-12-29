@@ -449,7 +449,7 @@ fn tab_reaches_the_actions_after_the_way_back(cx: &mut TestAppContext) {
         visit.report(Report::Reading(reading(3)), NOW);
     });
     page.focus(back);
-    page.keys("tab tab");
+    page.keys("tab");
     assert!(page.focused(first));
     page.keys("tab");
     assert!(page.focused(second));
@@ -1391,6 +1391,38 @@ fn force_follows_only_a_clean_attempt_out_of_time(cx: &mut TestAppContext) {
         let ended = page.finish(Outcome::Done);
         let done = if again { "restarted" } else { "stopped" };
         assert_eq!(said(&ended), format!("web in project default was {done}."));
+    }
+}
+
+#[gpui_kit::test]
+fn the_buttons_of_a_result_come_into_view_with_the_focus(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "Running");
+    page.change(|p| {
+        let visit = p.visit.as_mut().unwrap();
+        visit.report(Report::Reading(reading(30)), NOW);
+    });
+    page.w
+        .simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)));
+    page.stopping();
+    page.finish(Outcome::OutOfTime { force: true });
+    let top = |page: &mut Page| {
+        let view = page.view.clone();
+        page.w
+            .update(|_, cx| view.read(cx).projects.read(cx).scroll.offset().y)
+    };
+    for pick in [
+        (|view: &Projects| view.board.force.clone()) as fn(&Projects) -> FocusHandle,
+        |view| view.board.dismiss.clone(),
+    ] {
+        page.focus(back);
+        page.w.update(|_, cx| {
+            let scroll = &page.view.read(cx).projects.read(cx).scroll;
+            scroll.set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-90.)));
+        });
+        tree(page.w);
+        assert!(top(&mut page) < gpui_kit::px(0.));
+        page.focus(pick);
+        assert_eq!(top(&mut page), gpui_kit::px(0.));
     }
 }
 

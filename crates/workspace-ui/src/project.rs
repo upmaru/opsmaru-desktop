@@ -47,6 +47,8 @@ pub(super) struct Projects {
     /// The form for a new instance, and what became of it.
     pub(super) creation: creation::Board,
     pub(super) shells: shell::Shells,
+    /// The page is narrow, as last drawn. The bar is drawn after it.
+    pub(super) narrow: bool,
 }
 
 impl EventEmitter<Ask> for Projects {}
@@ -63,6 +65,7 @@ impl Projects {
             board: actions::Board::new(cx),
             creation: creation::Board::new(cx),
             shells: Default::default(),
+            narrow: false,
         }
     }
 
@@ -230,7 +233,11 @@ impl PageView for Projects {
             }))])
         });
         if let (Some(back), Some(title)) = (back, self.title()) {
-            return TitleBar::new(title).subtitle(project).back(back);
+            let bar = TitleBar::new(title).back(back);
+            return match self.has_open() {
+                true => self.instance_bar(bar, cx),
+                false => bar.subtitle(project),
+            };
         }
         let mac = sidebar::this_mac();
         let count = self.count();
@@ -252,6 +259,7 @@ impl PageView for Projects {
     }
 
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
+        self.narrow = instance::is_narrow(window);
         let facts = self.facts.clone();
         let (page, shown) = self.instances_panel(&facts, window, cx);
         let (said, news) = self.announce(&shown, palette(cx));

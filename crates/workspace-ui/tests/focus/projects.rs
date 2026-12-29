@@ -23,6 +23,7 @@ const STOP: &str = "Stop sample-web in project default";
 const FORCE: &str = "Force stop sample-web in project default";
 const DISMISS: &str = "Dismiss this result";
 
+const OPEN_SHELL: &str = "Open shell";
 /// The form for a new instance.
 const CREATE: &str = "Create instance";
 const BACK: &str = "Back to default";
@@ -91,12 +92,20 @@ pub const SCENES: &[Scene] = &[
             BACK,
             RESTART,
             STOP,
-            "Processes tab",
+            "Details",
             "Processes",
             "Show hidden values",
             COMMAND,
         ],
         open_instance,
+    ),
+    scene(
+        &[BACK, RESTART, STOP, "Terminal", "User", OPEN_SHELL],
+        |rig| {
+            open_instance(rig);
+            let tab = rig.bounds("tab-Terminal");
+            rig.click(tab.center());
+        },
     ),
     scene(
         &[BACK, "Name", "Container", "Debian 13", "Cancel", SEND],
@@ -475,9 +484,9 @@ fn find(rig: &mut Rig, name: &str, _: u32) -> Option<(Bounds<Pixels>, Ring)> {
     if let Some(found) = find_in_form(rig, name) {
         return Some(found);
     }
-    // Kit draws those on the page of an instance.
+    // On the page of an instance they are in the title bar.
     let ring = match rig.screen.debug_bounds("back") {
-        Some(_) => BORDER,
+        Some(_) => own([15.; 4]),
         None => own([8.; 4]),
     };
     Some(match name {
@@ -493,9 +502,12 @@ fn find(rig: &mut Rig, name: &str, _: u32) -> Option<(Bounds<Pixels>, Ring)> {
         "Cancel" => (rig.bounds("action-cancel"), own([8.; 4])),
         CREATE => (rig.bounds("create-instance"), own([16.; 4])),
         BACK => (rig.bounds("back"), own([16.; 4])),
-        "Processes tab" => (rig.bounds("tab-Processes"), own([8.; 4])),
+        "Details" => (rig.bounds("tab-Details"), own([15.; 4])),
+        "Terminal" => (rig.bounds("tab-Terminal"), own([15.; 4])),
+        "User" => (rig.bounds("shell-user"), BORDER),
+        OPEN_SHELL => (rig.bounds("open-shell"), own([8.; 4])),
         "Processes" => (rig.bounds("processes"), own([8.; 4])),
-        "Show hidden values" => (rig.bounds("hidden-values"), BORDER),
+        "Show hidden values" => (rig.bounds("hidden-values"), own([8.; 4])),
         // Its name holds the command line.
         COMMAND => (rig.bounds("process-command"), own([8.; 4])),
         _ => return None,

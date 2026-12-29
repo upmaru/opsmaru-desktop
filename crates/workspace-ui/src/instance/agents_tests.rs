@@ -88,8 +88,7 @@ impl<'a> Fixture<'a> {
     /// The middle of a row of the agents.
     fn row(&mut self, row: usize) -> Point<Pixels> {
         let table = self.area("agents");
-        let height = Size::default().table_row_height();
-        table.origin + point(px(40.), height * (row as f32 + 1.5))
+        table.origin + point(px(40.), px(HEADINGS + ROW * (row as f32 + 0.5)))
     }
 
     fn click(&mut self, at: Point<Pixels>, count: usize) -> String {
@@ -140,10 +139,12 @@ impl<'a> Fixture<'a> {
 
     /// The first process in view in the tree.
     fn first(&mut self) -> u64 {
-        let row = -self.tree_offset() / Size::default().table_row_height();
+        let row = -self.tree_offset() / px(ROW);
         self.opened(|open, _, cx| {
             let table = open.table.as_ref().unwrap().0.read(cx);
-            table.delegate().0.rows()[row.round() as usize].process.pid
+            table.delegate().reading.rows()[row.round() as usize]
+                .process
+                .pid
         })
         .unwrap()
     }
@@ -252,7 +253,7 @@ fn each_agent_has_its_folder_and_figures(cx: &mut TestAppContext) {
         ]
     );
     let columns = labels(&shown, "ColumnHeader");
-    for (name, _) in COLUMNS {
+    for (name, ..) in COLUMNS {
         assert!(columns.contains(&name.into()), "{name} in {columns:?}");
     }
     // Every process keeps its place in the tree.
@@ -264,7 +265,12 @@ fn each_agent_has_its_folder_and_figures(cx: &mut TestAppContext) {
         assert!(labels(&shown, "Row").contains(&row.into()), "{row}");
     }
     let one = page.read(several()[..5].into());
-    assert!(labels(&one, "Group").contains(&"1 agent".into()));
+    assert_eq!(
+        rows(&one),
+        ["Claude Code in /srv/one, PID 20, agent 1 of 1"]
+    );
+    // One is as easy to see as its number.
+    assert!(page.w.debug_bounds("agents-count").is_none());
 }
 
 #[gpui_kit::test]
@@ -325,7 +331,7 @@ fn a_long_folder_stays_in_its_column(cx: &mut TestAppContext) {
         // These columns are in view at every size, and all at the larger one.
         let table = page.area("agents");
         let last = if width < 900. { 3 } else { 5 };
-        let end: f32 = COLUMNS[..=last].iter().map(|(_, width)| width).sum();
+        let end: f32 = COLUMNS[..=last].iter().map(|(_, width, _)| width).sum();
         assert!(px(end) <= table.size.width, "{width}");
         assert!(table.right() <= px(width));
     }
@@ -483,7 +489,7 @@ fn selecting_an_agent_keeps_the_list_in_view(cx: &mut TestAppContext) {
     }
     // Four rows and the header, and the others scroll.
     let rows = page.area("agents").size.height;
-    assert_eq!(rows, Size::default().table_row_height() * 5. + px(2.));
+    assert_eq!(rows, px(HEADINGS + 4. * ROW));
     // The tree can still be reached and used.
     page.tab(true);
     assert!(page.on_processes());
@@ -642,6 +648,7 @@ fn the_tree_holds_its_place_when_the_list_changes_its_height(cx: &mut TestAppCon
     assert_eq!(page.place(), before);
     // At the top the list grows and the page does not move.
     page.focus(|open, _| open.back.clone());
+    page.scroll_to(px(0.));
     for agents in [4, 0, 2] {
         page.read(with(agents));
         assert_eq!(page.place().0, px(0.), "{agents}");
@@ -822,8 +829,8 @@ fn each_state_says_only_what_is_known(cx: &mut TestAppContext) {
             assert_eq!(buttons(&shown), ["Back to default"]);
             let [section, tree_] = ["agents-section", "processes"].map(|part| page.area(part));
             assert!(section.bottom() <= tree_.top());
-            let notice = page.area("instances-title");
-            assert!(notice.bottom() <= section.top() && section.right() <= px(width));
+            let summary = page.area("instance-summary");
+            assert!(summary.bottom() <= section.top() && section.right() <= px(width));
             assert!(tree_.size.height >= px(TABLE));
         }
     }

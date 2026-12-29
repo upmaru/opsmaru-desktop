@@ -987,7 +987,8 @@ mod interactions {
         let mut tree = click(window, "open-instance");
         for (name, scene) in SCENES {
             let (title, rows) = match scene {
-                Live | Many | Agents | ManyAgents => ("Live processes", true),
+                Live | Agents => ("processes, live", true),
+                Many | ManyAgents => ("processes, live. The rest are not listed.", true),
                 Waiting => ("Waiting for the first reading", false),
                 NotRunning => ("The instance is not running", false),
                 Gone => ("This instance no longer exists", false),
@@ -1003,10 +1004,14 @@ mod interactions {
                 _ => None,
             };
             let label = |text: &str| tree.contains(&format!(r#""label": "{text}""#));
-            assert!(label(name) && label(title), "{name}: {tree}");
-            // A tab has this name as well.
+            // The note begins with its title. The number ends with it.
+            let said = [format!(r#""label": "{title}. "#), format!(r#" {title}""#)];
+            let said = said.iter().any(|said| tree.contains(said));
+            assert!(label(name) && said, "{name}: {tree}");
+            // The heading has this name as well, unless nothing runs there.
             let named = tree.matches(r#""label": "Processes""#).count();
-            assert_eq!(named, 1 + usize::from(rows), "{name}");
+            let heading = usize::from(name != "Gone");
+            assert_eq!(named, heading + usize::from(rows), "{name}");
             for heading in ["No known agents", "Last known agents"] {
                 assert_eq!(label(heading), agents == Some(heading), "{name}");
             }
@@ -1030,7 +1035,7 @@ mod interactions {
             tree = click(window, "Next scenario");
         }
         // The scenes repeat, and the list keeps its own scenario.
-        assert!(tree.contains("Live processes"));
+        assert!(tree.contains("processes, live"));
         let list = click(window, "back");
         assert!(list.contains("Healthy") && list.contains("Live list"));
     }
@@ -1054,7 +1059,7 @@ mod interactions {
             assert!(window.debug_bounds("action-stop").is_none());
             tree = click(window, "Next scenario");
         }
-        assert!(tree.contains("Live processes"));
+        assert!(tree.contains("processes, live"));
         assert!(window.debug_bounds("action-stop").is_some());
     }
 
@@ -1063,7 +1068,7 @@ mod interactions {
         let window = open_review(cx);
         click(window, "project-default");
         click(window, "instance-cell-3-0");
-        assert!(click(window, "open-instance").contains("Live processes"));
+        assert!(click(window, "open-instance").contains("processes, live"));
         window.update(|_, cx| cx.set_reduce_motion(true));
         // It runs again after the second action.
         for (action, title, runs) in [
@@ -1074,7 +1079,7 @@ mod interactions {
             click(window, "action-confirm");
             let ended = click(window, "Next scenario");
             assert!(ended.contains(title), "{ended}");
-            assert_eq!(ended.contains("Live processes"), runs, "{ended}");
+            assert_eq!(ended.contains("processes, live"), runs, "{ended}");
             assert_eq!(ended.contains("The instance is not running"), !runs);
         }
     }
@@ -1279,9 +1284,9 @@ mod interactions {
                 (Page::Logs, false, 10 + 1),
                 (Page::Gallery, false, 10 + 1),
                 (Page::Gallery, true, 10 + 1),
-                // Next scenario, two actions, the user and Open shell. The way
-                // back has the ring of the app.
-                (Page::Terminal, false, 10 + 5),
+                // Next scenario and the user. The others have the ring of the
+                // app.
+                (Page::Terminal, false, 10 + 2),
                 (Page::Artwork, false, 10 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
@@ -1427,7 +1432,7 @@ mod interactions {
         }
         let marked = |window: &mut VisualTestContext| {
             let color = window.update(|_, cx| super::palette(cx).selection);
-            let state = window.debug_bounds("shell-state").unwrap();
+            let state = window.debug_bounds("shell-head").unwrap();
             window.update(|w, _| {
                 let color = gpui_kit::Background::from(gpui_kit::rgb(color));
                 let scale = w.scale_factor();
