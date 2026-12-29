@@ -861,7 +861,8 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // The first request may still arrive.
         let mut stage = page(list());
         stage.create(ended(InstanceKind::Container, CreationOutcome::NotFound));
-        stage.press("tab enter");
+        // Past the bar to **Back to the form**.
+        stage.press("tab tab tab tab tab enter");
         stage.create(form("FormReady"));
         save(&mut stage, "late");
         let mut stage = page(list());
@@ -878,7 +879,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let new = new_instance("Stopped");
         stage.receive(with(&state, true));
         let mut update = with(&state, true);
-        stage.press("tab tab tab tab home enter");
+        stage.press("tab tab tab tab tab home enter");
         update.opened = Some(sample::opened_among(
             vec![new.clone()],
             Scene::Live,
