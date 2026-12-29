@@ -6,7 +6,15 @@ Three ways to look around in Macus. The map shows what belongs together, Find le
 
 ## Map
 
-Four columns, from left to right: the agents with access, this computer, the projects and their instances. A line is either **Allowed**, for an agent that has access, or **Contains**. No line joins an agent and an instance.
+Four columns, from left to right: the agents with access, this computer, the projects and their instances. No line joins an agent and an instance. A legend at the top left names the kinds of lines that are on the map:
+
+| Line | Meaning |
+| --- | --- |
+| **Allowed** | The agent has access |
+| **Contains** | The project is on this computer, or the instance is in the project |
+| **Creating** | This app is having the instance created |
+| **Last known**, dashed | The access or the list is not current |
+| **Not working**, dashed | The agent cannot connect with the token it has, but an earlier token still works |
 
 A click on a card opens a panel at the bottom right with its facts and one button.
 

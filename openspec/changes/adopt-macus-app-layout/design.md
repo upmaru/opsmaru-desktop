@@ -347,7 +347,7 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | Setup without a review, with a fixed size and time | A review with the real figures |
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
-| Lines on the map for work, waiting, a refusal and a stop that nobody confirmed, from an agent to an instance | "Allowed" and "Contains". This Mac and the projects stand between agents and instances. |
+| Lines on the map for work, waiting, a refusal and a stop that nobody confirmed, from an agent to an instance | "Allowed", "Contains", "Creating", "Last known" and "Not working". This Mac and the projects stand between agents and instances. |
 | Map that opens at 100% | At 85% to 100%, so that more of it fits |
 | Open card on the map in the color of its state | The same if its card has a color, such as an instance that failed. Gray with a dark edge for the others, because running and stopped have no color on the map and blue is the focus. |
 | Panel on the map with **Review request**, or **Open task** and **Show in shop** | One button that opens the item |
