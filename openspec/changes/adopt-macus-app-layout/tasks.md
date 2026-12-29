@@ -44,7 +44,7 @@ Needs section 1.
 - [x] 4.1 Add tiles, the list and the switch between them. Test the same order and selection in both, arrow keys after a change of width, drawing only what is visible with 10,000 instances, unknown statuses, an empty project, a list that is not current, and Docker's projects.
 - [x] 4.2 Add the details panel with the live reading, the names of detected agents, **Open**, **Open terminal** and the actions with their confirmation. Test each state of the reading, a held arrow key, a deleted instance, selecting another during a confirmation, the smallest window, and that no request is sent without a confirmation.
 - [ ] 4.3 Give the instance page and the terminal the new title bar and look, and keep the rest. Test each fact, agent, process and hidden value, the step from the panel without joining again, Escape level by level, and a shell through every way to leave.
-- [ ] 4.4 Move the form for a new instance and its progress to the page of `default`. Test the form from Now, Find and the page, leaving and coming back, each result, and that other projects do not offer it.
+- [x] 4.4 Move the form for a new instance and its progress to the page of `default`. Test the form from Now, Find and the page, leaving and coming back, each result, and that other projects do not offer it.
 - [ ] 4.5 Write the guide for projects and compare each scene with the approved picture in both appearances. List every difference that the design does not name.
 
 ## 5. Map, Find and History
