@@ -74,7 +74,7 @@ fn opened(view: &View, w: Cx) -> Option<InstanceKey> {
 #[test]
 fn the_keys_follow_the_columns() {
     assert_eq!(
-        [100., 178., 367., 368., 1000.].map(columns),
+        [100., 188., 377., 378., 1000.].map(columns),
         [1, 1, 1, 2, 5]
     );
     // Three columns: 0 1 2 / 3 4 5 / 6 7.
