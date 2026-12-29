@@ -1,4 +1,4 @@
-# Map and Find
+# Map, Find and History
 
 The page shows which agents may use the instances on this computer, the projects and their instances. [`MapPage`](../../crates/workspace-ui/src/map/page.rs) connects it to the frame, and [`Map`](../../crates/workspace-ui/src/map.rs) is the view.
 
@@ -44,10 +44,10 @@ An arrow key at an edge stays on its card and brings it back into view.
 
 ```sh
 cargo run --locked --release -p workspace-ui --example map_frames
-cargo run --locked -p design-review --example map -- target/map
+TZ=UTC cargo run --locked -p design-review --example map -- target/map
 ```
 
-The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures of the map and of Find in Light and Dark. Neither opens a window.
+The first command measures the UI thread with 500 instances, or with the number given after `--`. The second writes pictures of the map, Find and History in Light and Dark. Neither opens a window.
 
 On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in each project and the whole window with its sidebar. This is the time to handle the input and to lay out and paint the frame on the UI thread. It leaves out the GPU and the display, and no screen reader was on. A frame at 60 Hz has 16.7 ms.
 
@@ -95,6 +95,23 @@ Still open, because a test has no real window or menu:
 - [ ] View > Find shows ⌘K, and opens Find also while the terminal has the focus.
 
 On an Apple M4 Max on 28 December 2026, an unoptimized build needed 7 ms to prepare 10,000 instances and about 3 ms for each search.
+
+## History
+
+[`History`](../../crates/workspace-ui/src/history.rs) shows the requests that the gateway recorded on this Mac. [The Mac app](../macus.md) explains where they come from and what each source means. Omacus has the same view with the filter on the page, because it has no title bar.
+
+- **Order.** The newest request first. The record and the search keep theirs, with the oldest first. At the top, new requests appear above the others. Further down they do not move what you read.
+- **Days.** Requests that follow each other on one day share a heading: Today, Yesterday or the date. The days and times are those of this computer. Every minute the page looks whether the day or the time zone changed. A new time zone can take some minutes more, because the time library keeps it for a while. If a clock was set back, a day can come twice. A time that cannot be read is below "Unknown day".
+- **A row** has the time, the method and path, how the request came in, what became of it, and its status. A status of 400 or more is red.
+- **The details** have the whole record, with the time as it was recorded. **Copy record** puts it on the clipboard as text.
+- **Changes.** The selected request stays the same one while requests come and go. If it leaves the results, the details close, and the focus goes to the list if it was in them. A record that is full drops its oldest requests, which are at the bottom.
+- **Size.** [`Lines`](../../crates/workspace-ui/src/history/lines.rs) draws only the rows in view, also with 50,000 requests.
+
+| Key | What it does |
+| --- | --- |
+| Up, Down | Select a request, also from the filter |
+| Page Up, Page Down, Home, End | The same in the list, by a page or to an end |
+| Escape | Close the details, then clear the filter, then go to Now |
 
 ## No map of the network yet
 

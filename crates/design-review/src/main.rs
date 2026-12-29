@@ -1171,20 +1171,26 @@ mod interactions {
             let window = open_review(cx);
             window.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
             labels(window);
-            let history = click(window, "go-history");
-            assert!(history.contains("Live history · 50000 requests"));
+            let top = click(window, "go-history");
+            assert!(top.contains("Live history · 50000 requests"));
+            // The newest request is at the top, the oldest rows at the end.
+            assert!(top.contains("2026-11-23T10:08:19.990Z") && !top.contains("T10:00:00.000Z"));
+            window.simulate_keystrokes("tab tab end");
+            let history = labels(window);
             for label in [
                 "2026-11-23T10:00:00.000Z",
                 "2026-11-23T10:00:00.040Z",
-                "3 dropped before",
-                "Sequence gap: 2",
-                "3 dropped before · Sequence gap: 2",
+                "3 dropped before this was recorded",
+                "Sequence gap: 2 before this was recorded",
+                "3 dropped before this was recorded · Sequence gap: 2",
             ] {
                 assert!(history.contains(label), "{label} at {width}");
             }
             // Rows 2, 3 and 4 follow lost records.
             assert_eq!(
-                history.matches("Records lost before this request").count(),
+                history
+                    .matches("Records lost before this was recorded")
+                    .count(),
                 3
             );
         }
@@ -1205,7 +1211,7 @@ mod interactions {
                 "SAMPLE DATA",
                 "5000 requests",
                 "Selected 1",
-                "/sample-instances/1",
+                "/sample-instances/49991",
                 "post",
             ] {
                 assert!(tree.contains(label), "{label}");

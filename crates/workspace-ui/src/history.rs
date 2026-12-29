@@ -1,18 +1,27 @@
-//! The requests recorded on this Mac, on a page of their own. Omacus has the
-//! same page.
+//! The requests recorded on this Mac, by day, with the details of the selected
+//! one beside them. Omacus has the same page, with the filter on it, because
+//! it has no title bar.
 use super::*;
-use crate::page::{Ask, Drawn, Facts, PageView};
-use gpui_kit::{
-    EventEmitter, Focusable, Keystroke, SharedString, Subscription,
-    component::{
-        FocusableExt, Icon, IconName,
-        empty::Empty,
-        input::{Input, InputEvent, InputState},
-        kbd::Kbd,
-        table::{Column, DataTable, TableDelegate, TableEvent, TableState},
-    },
+use crate::{
+    page::{Ask, Drawn, Facts, PageView},
+    parts::{Action, DetailsPanel, Fact, FactList, StateLabel},
+    scroll::bring_into_view,
+    status::Meaning,
 };
-use observation::{Access, AccessSource, RequestFields, Requests};
+use days::Day;
+use gpui_kit::{
+    ClipboardItem, EventEmitter, Focusable, FontFeatures, Keystroke, ScrollHandle, SharedString,
+    Subscription, Task,
+    component::{
+        Icon,
+        empty::Empty,
+        input::{InputEvent, InputState},
+    },
+    point,
+};
+use jiff::tz::TimeZone;
+use lines::{Line, Lines, Places};
+use observation::{Access, AccessSource, Request, RequestFields, Requests};
 use place::Place;
 use std::{
     rc::Rc,
@@ -20,156 +29,160 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
-use titlebar::TitleBar;
+use theme::Material;
+use titlebar::{Field, TitleBar};
 
-struct Results {
-    rows: Requests,
-    #[cfg(test)]
-    rendered: usize,
+mod days;
+mod lines;
+
+const FILTER: &str = "Filter requests";
+const LOSS_LABEL: &str = "Records lost before this was recorded";
+/// How often the page looks for another day or time zone.
+const MINUTE: Duration = Duration::from_secs(60);
+
+fn value(field: &Option<String>) -> &str {
+    field.as_deref().unwrap_or("—")
 }
 
-// The gateway writes UTC with milliseconds, such as 2026-11-23T10:15:02.412Z:
-// 24 record characters, about 187 px. The Time column holds the loss marker,
-// its gap, that time and the cell padding. Only the column reserves the
-// marker's space, so times without a marker keep their left edge.
-const MARKER: f32 = 14.;
-const MARKER_GAP: f32 = 4.;
-const LOSS_LABEL: &str = "Records lost before this request";
+/// The method and the path.
+fn title(row: &RequestFields) -> String {
+    format!("{} {}", value(&row.method), value(&row.path))
+}
 
-const COLUMNS: [(&str, f32); 8] = [
-    ("Time", 224.),
-    ("Protocol", 96.),
-    ("Method", 88.),
-    ("Path", 258.),
-    ("Status", 76.),
-    ("Outcome", 122.),
-    ("Admitted as", 156.),
-    // Dropped records and a sequence gap together, with single-digit counts,
-    // need 266 px and the cell padding.
-    ("Loss", 284.),
-];
-
-fn cell(row: &RequestFields, column: usize) -> String {
-    let field = match column {
-        0 => &row.time,
-        1 => &row.protocol,
-        2 => &row.method,
-        3 => &row.path,
-        4 => return row.status.map_or_else(|| "—".into(), |s| s.to_string()),
-        5 => &row.outcome,
-        6 => &row.admitted_as,
-        _ => {
-            return match (row.dropped_before, row.sequence_gap) {
-                (Some(d), Some(g)) => format!("{d} dropped before · Sequence gap: {g}"),
-                (Some(d), None) => format!("{d} dropped before"),
-                (None, Some(g)) => format!("Sequence gap: {g}"),
-                _ => String::new(),
-            };
+/// What the gateway or the reader says is missing. That is older than this
+/// request, so it belongs below it. The words name the time, not the place.
+fn loss(row: &RequestFields) -> Option<String> {
+    let gap = row.sequence_gap.map(|n| format!("Sequence gap: {n}"));
+    match (row.dropped_before, gap) {
+        (Some(n), gap) => {
+            let dropped = format!("{n} dropped before this was recorded");
+            Some(gap.map_or(dropped.clone(), |gap| format!("{dropped} · {gap}")))
         }
+        (None, gap) => gap.map(|gap| format!("{gap} before this was recorded")),
+    }
+}
+
+/// All of the record in one line, for assistive technology.
+fn spoken(row: &RequestFields) -> String {
+    let rest = RequestFields {
+        dropped_before: None,
+        sequence_gap: None,
+        ..row.clone()
     };
-    field.as_deref().unwrap_or("—").to_owned()
+    let parts = [Some(rest.search_text()), loss(row)];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
-impl TableDelegate for Results {
-    fn columns_count(&self, _: &App) -> usize {
-        COLUMNS.len()
+/// How the request was answered, by the class of its status.
+fn answer(row: &RequestFields) -> StateLabel {
+    let Some(status) = row.status else {
+        return StateLabel::new(Meaning::Neutral, "No status");
+    };
+    let meaning = match status {
+        400.. => Meaning::Failed,
+        _ => Meaning::Healthy,
+    };
+    StateLabel::new(meaning, status.to_string())
+}
+
+/// The parts of the record, for the details and to copy.
+fn facts(row: &RequestFields) -> Vec<(&'static str, String)> {
+    let mut facts = vec![
+        ("Recorded", value(&row.time).to_owned()),
+        ("Method", value(&row.method).to_owned()),
+        ("Path", value(&row.path).to_owned()),
+        ("Status", row.status.map_or("—".into(), |s| s.to_string())),
+        ("Outcome", value(&row.outcome).to_owned()),
+        ("Protocol", value(&row.protocol).to_owned()),
+        ("Admitted as", value(&row.admitted_as).to_owned()),
+    ];
+    facts.extend(loss(row).map(|loss| ("Lost", loss)));
+    facts
+}
+
+/// Requests as the page shows them, the newest first. The record has them the
+/// other way round, and every position on the page is one in here.
+#[derive(Clone)]
+struct Newest(Requests);
+
+impl Newest {
+    fn len(&self) -> usize {
+        self.0.len()
     }
-    fn rows_count(&self, _: &App) -> usize {
-        self.rows.len()
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
-    fn column(&self, i: usize, _: &App) -> Column {
-        let (name, width) = COLUMNS[i];
-        Column::new(name, name).width(px(width))
+
+    fn get(&self, position: usize) -> Option<&Arc<Request>> {
+        self.0.iter().nth_back(position)
     }
-    fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
-        Some(cell(self.rows.get(row)?.fields(), col).into())
+
+    fn iter(&self) -> impl Iterator<Item = &Arc<Request>> {
+        self.0.iter().rev()
     }
-    fn render_td(
-        &mut self,
-        row: usize,
-        col: usize,
-        _: &mut Window,
-        cx: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        #[cfg(test)]
-        {
-            self.rendered += 1;
+
+    fn position(&self, id: &str) -> Option<usize> {
+        self.iter().position(|row| row.fields().id == id)
+    }
+}
+
+/// The requests that fit the filter, with their days.
+struct Found {
+    rows: Newest,
+    days: Vec<Day>,
+    query: SharedString,
+    zone: TimeZone,
+}
+
+impl Found {
+    fn new(rows: Requests, query: SharedString, zone: TimeZone) -> Self {
+        Self {
+            days: days::days(rows.iter().rev(), &zone),
+            rows: Newest(rows),
+            query,
+            zone,
         }
-        let r = self.rows[row].fields();
-        let record = div()
-            // The bundled record font, whatever the platform's monospace
-            // default, so the Time column fits the same text everywhere.
-            .font_family(crate::fonts::RECORDS)
-            // Show record values and paths as written, without ligatures.
-            .font_features(gpui_kit::FontFeatures::disable_ligatures())
-            .text_size(px(theme::RECORD));
-        if col != 0 {
-            return record
-                .debug_selector(|| format!("history-cell-{row}-{col}"))
-                .truncate()
-                .child(cell(r, col));
-        }
-        let loss = r.dropped_before.is_some() || r.sequence_gap.is_some();
-        // The marker and the time share one line. A value longer than the
-        // gateway writes ends in an ellipsis; the cell label keeps it whole.
-        record
-            .debug_selector(|| format!("history-time-{row}"))
-            .flex()
-            .items_center()
-            .gap(px(MARKER_GAP))
-            .when(loss, |d| {
-                d.child(
-                    div()
-                        .id(("history-loss", row))
-                        .debug_selector(|| format!("history-loss-{row}"))
-                        .role(Role::Image)
-                        .aria_label(LOSS_LABEL)
-                        .flex_shrink_0()
-                        .child(
-                            // The palette's warn colour, as for stale status.
-                            Icon::new(IconName::TriangleAlert)
-                                .size(px(MARKER))
-                                .text_color(rgb(palette(cx).stale.text)),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .debug_selector(|| format!("history-time-text-{row}"))
-                    .min_w_0()
-                    .truncate()
-                    .child(cell(r, col)),
-            )
     }
 }
 
 struct Controls {
     input: Entity<InputState>,
-    table: Entity<TableState<Results>>,
+    /// Of the list.
+    list: FocusHandle,
+    copy: FocusHandle,
+    rows: Newest,
+    places: Places,
+    /// What `rows` and `places` are for.
+    query: SharedString,
+    zone: TimeZone,
+    selected: Option<usize>,
+    scroll: ScrollHandle,
+    /// Of the details.
+    beside: ScrollHandle,
+    /// The button in the details had the focus when they were drawn.
+    on_copy: bool,
+    #[cfg(test)]
+    drawn: Rc<std::cell::RefCell<Vec<usize>>>,
     _changes: Subscription,
-    _selection: Subscription,
+    /// The day ends, or the owner travels.
+    _clock: Task<()>,
 }
 
 impl Controls {
-    fn new(rows: Requests, focus: bool, w: &mut Window, cx: &mut Context<History>) -> Self {
+    fn new(
+        found: Found,
+        now: fn() -> std::time::SystemTime,
+        focus: bool,
+        w: &mut Window,
+        cx: &mut Context<History>,
+    ) -> Self {
         let input = cx.new(|cx| {
             InputState::new(w, cx)
-                .placeholder("Filter requests")
+                .placeholder(FILTER)
                 .validate(|s, _| s.len() <= 256)
-        });
-        let table = cx.new(|cx| {
-            TableState::new(
-                Results {
-                    rows,
-                    #[cfg(test)]
-                    rendered: 0,
-                },
-                w,
-                cx,
-            )
-            .loop_selection(false)
-            .col_selectable(false)
         });
         let changes = cx.subscribe(&input, |view, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change)
@@ -178,9 +191,18 @@ impl Controls {
                 view.filter_changed(cx);
             }
         });
-        let selection = cx.subscribe(&table, |_, _, event: &TableEvent, cx| {
-            if matches!(event, TableEvent::SelectRow(_) | TableEvent::ClearSelection) {
-                cx.notify();
+        let clock = cx.spawn(async move |view, cx| {
+            let mut seen = None;
+            loop {
+                let Ok(zone) = view.read_with(cx, |view: &History, _| (view.zone)()) else {
+                    return;
+                };
+                let next = Some((today(now, &zone), zone));
+                if seen.is_some() && seen != next && view.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+                seen = next;
+                cx.background_executor().timer(MINUTE).await;
             }
         });
         if focus {
@@ -188,35 +210,76 @@ impl Controls {
         }
         Self {
             input,
-            table,
+            list: cx.focus_handle().tab_stop(true),
+            copy: cx.focus_handle().tab_stop(true),
+            places: Places::new(found.days, found.rows.len()),
+            rows: found.rows,
+            query: found.query,
+            zone: found.zone,
+            selected: None,
+            scroll: ScrollHandle::new(),
+            beside: ScrollHandle::new(),
+            on_copy: false,
+            #[cfg(test)]
+            drawn: Rc::default(),
             _changes: changes,
-            _selection: selection,
+            _clock: clock,
         }
     }
-    fn publish(&self, rows: Requests, cx: &mut Context<History>) {
-        self.table.update(cx, |state, cx| {
-            // Kit selects by index. Reconcile against the selection at publication
-            // time, since the user can navigate while filtering.
-            let old = state.selected_row();
-            let next = old.and_then(|i| {
-                let request = state.delegate().rows.get(i)?.fields();
-                if rows.get(i).is_some_and(|r| r.fields().id == request.id) {
-                    Some(i)
-                } else {
-                    rows.iter().position(|r| r.fields().id == request.id)
-                }
-            });
-            state.delegate_mut().rows = rows;
-            if next != old {
-                if let Some(i) = next {
-                    state.set_selected_row(i, cx);
-                } else {
-                    state.clear_selection(cx);
-                }
+
+    /// Show these. The selected request stays the same one, if it is there.
+    fn publish(&mut self, found: Found) {
+        let same_filter = self.query == found.query;
+        let offset = -self.scroll.offset().y.as_f32();
+        let first = self.places.at(offset);
+        let within = offset - self.places.top(first);
+        let again = |old: usize| {
+            let id = &self.rows.get(old)?.fields().id;
+            match found
+                .rows
+                .get(old)
+                .is_some_and(|row| row.fields().id == *id)
+            {
+                true => Some(old),
+                false => found.rows.position(id),
             }
-            cx.notify();
-        });
+        };
+        let selected = self.selected.and_then(again);
+        // At the top, new requests appear above the others. Further down, they
+        // do not move what the owner reads.
+        let top = (same_filter && offset > 0.).then(|| again(first)).flatten();
+        self.places = Places::new(found.days, found.rows.len());
+        self.rows = found.rows;
+        self.query = found.query;
+        self.zone = found.zone;
+        self.selected = selected;
+        if let Some(top) = top {
+            let y = self.places.top(top) + within;
+            self.scroll.set_offset(point(px(0.), px(-y)));
+        } else if !same_filter {
+            self.scroll.set_offset(point(px(0.), px(0.)));
+            if let Some(row) = selected {
+                self.places.reveal(row, &self.scroll);
+            }
+        }
     }
+
+    fn select(&mut self, row: usize) {
+        if self.selected != Some(row) {
+            self.beside.set_offset(point(px(0.), px(0.)));
+        }
+        self.selected = Some(row);
+        self.places.reveal(row, &self.scroll);
+    }
+
+    fn selected(&self) -> Option<&RequestFields> {
+        Some(self.rows.get(self.selected?)?.fields())
+    }
+}
+
+fn today(now: fn() -> std::time::SystemTime, zone: &TimeZone) -> Option<jiff::civil::Date> {
+    let now = jiff::Timestamp::try_from(now()).ok()?;
+    Some(zone.to_datetime(now).date())
 }
 
 // Only announce a result count or cursor position in response to the user.
@@ -233,7 +296,7 @@ enum Feedback {
 pub(super) struct History {
     facts: Rc<Facts>,
     /// The page holds focus for a filter that is not there yet: the owner has
-    /// just opened the page, or the previous filter or table had focus. Ends
+    /// just opened the page, or the previous filter or list had focus. Ends
     /// when focus moves elsewhere.
     awaiting: bool,
     feedback: Feedback,
@@ -241,6 +304,8 @@ pub(super) struct History {
     data: Access,
     controls: Option<Controls>,
     pending: Option<Arc<AtomicBool>>,
+    /// Of this computer.
+    zone: fn() -> TimeZone,
 }
 
 fn filter(rows: &Requests, query: &str, cancelled: &AtomicBool) -> Option<Requests> {
@@ -276,13 +341,6 @@ fn label(source: AccessSource) -> &'static str {
     }
 }
 
-/// Kit's key label at the smallest text size allowed. Its own is smaller.
-fn key(name: &'static str) -> impl IntoElement {
-    div()
-        .debug_selector(|| format!("key-{name}"))
-        .child(Kbd::label(name).text_size(px(theme::SMALL)))
-}
-
 impl History {
     pub(super) fn new(facts: Rc<Facts>) -> Self {
         Self {
@@ -293,6 +351,7 @@ impl History {
             data: Access::default(),
             controls: None,
             pending: None,
+            zone: TimeZone::system,
         }
     }
 
@@ -375,40 +434,54 @@ impl History {
 
     fn search(&mut self, cx: &mut Context<Self>) {
         self.cancel();
-        let Some(controls) = &self.controls else {
+        let Some(controls) = &mut self.controls else {
             return;
         };
         let query = controls.input.read(cx).value();
         let rows = self.data.rows.clone();
+        let zone = (self.zone)();
         cx.notify();
         if query.is_empty() {
-            controls.publish(rows, cx);
+            controls.publish(Found::new(rows, query, zone));
             return;
         }
         let ticket = Arc::new(AtomicBool::new(false));
         self.pending = Some(ticket.clone());
         let cancel = ticket.clone();
-        let job = cx.background_spawn(async move { filter(&rows, &query, &cancel) });
+        let job = cx.background_spawn(async move {
+            let rows = filter(&rows, &query, &cancel)?;
+            Some(Found::new(rows, query, zone))
+        });
         cx.spawn(async move |view, cx| {
-            if let Some(rows) = job.await {
-                let _ = view.update(cx, |view, cx| view.finish(&ticket, rows, cx));
+            if let Some(found) = job.await {
+                let _ = view.update(cx, |view, cx| view.finish(&ticket, found, cx));
             }
         })
         .detach();
     }
 
-    fn finish(&mut self, ticket: &Arc<AtomicBool>, rows: Requests, cx: &mut Context<Self>) {
+    fn finish(&mut self, ticket: &Arc<AtomicBool>, found: Found, cx: &mut Context<Self>) {
         if self
             .pending
             .as_ref()
             .is_some_and(|t| Arc::ptr_eq(t, ticket))
         {
             self.pending = None;
-            if let Some(controls) = &self.controls {
-                controls.publish(rows, cx);
+            if let Some(controls) = &mut self.controls {
+                controls.publish(found);
                 cx.notify();
             }
         }
+    }
+
+    /// Close the details.
+    fn deselect(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed = self.controls.as_mut().and_then(|c| c.selected.take());
+        if closed.is_some() {
+            self.feedback = Feedback::Silent;
+            cx.notify();
+        }
+        closed.is_some()
     }
 
     fn clear_filter(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -424,29 +497,62 @@ impl History {
         true
     }
 
-    fn arrow(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(c) = &self.controls else {
+    /// The keys that choose a request. In the filter only the arrows do, since
+    /// the others move its cursor.
+    fn choose(&mut self, key: &str, w: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(c) = &mut self.controls else {
             return false;
         };
-        if !c.input.focus_handle(cx).is_focused(w) {
+        let in_list = c.list.is_focused(w);
+        if !in_list && !(matches!(key, "up" | "down") && c.input.focus_handle(cx).is_focused(w)) {
             return false;
         }
-        c.table.update(cx, |state, cx| {
-            let n = state.delegate().rows.len();
-            if n == 0 {
-                return;
-            }
+        let page = (c.scroll.bounds().size.height.as_f32() / lines::ROW) as usize;
+        let page = page.saturating_sub(1).max(1);
+        let Some(last) = c.rows.len().checked_sub(1) else {
+            return matches!(key, "up" | "down");
+        };
+        let row = match (key, c.selected) {
+            ("home", _) => 0,
+            ("end", _) => last,
+            ("up" | "down" | "pageup" | "pagedown", None) => 0,
+            ("up", Some(row)) => row.saturating_sub(1),
+            ("down", Some(row)) => (row + 1).min(last),
+            ("pageup", Some(row)) => row.saturating_sub(page),
+            ("pagedown", Some(row)) => (row + page).min(last),
+            _ => return false,
+        };
+        c.select(row);
+        self.filter_timer = None;
+        self.feedback = Feedback::Selection;
+        cx.notify();
+        true
+    }
+
+    /// A press on a request. It is named by its identifier, because the list
+    /// can move below the pointer.
+    fn press(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(c) = &mut self.controls else {
+            return;
+        };
+        w.focus(&c.list, cx);
+        if let Some(row) = c.rows.position(id) {
+            c.select(row);
             self.filter_timer = None;
             self.feedback = Feedback::Selection;
-            let index = match state.selected_row() {
-                None => 0,
-                Some(i) if key == "up" => i.saturating_sub(1),
-                Some(i) => (i + 1).min(n - 1),
-            };
-            state.set_selected_row(index, cx);
-            state.scroll_to_row(index, cx);
-        });
-        true
+        }
+        cx.notify();
+    }
+
+    fn copy(&self, cx: &mut Context<Self>) {
+        let Some(row) = self.controls.as_ref().and_then(Controls::selected) else {
+            return;
+        };
+        let lines = facts(row).into_iter();
+        let lines: Vec<_> = lines
+            .map(|(name, value)| format!("{name}: {value}"))
+            .collect();
+        cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
     }
 
     /// What the live region says. Without access it is also the page's only
@@ -459,11 +565,12 @@ impl History {
         match self.feedback {
             Feedback::Source => source,
             Feedback::Filter if self.pending.is_none() => self.results(controls, cx),
-            Feedback::Selection if controls.input.focus_handle(cx).is_focused(w) => {
-                let table = controls.table.read(cx);
-                table.selected_row().map_or_else(String::new, |i| {
-                    let count = table.delegate().rows.len();
-                    format!("Selected request {} of {count}", i + 1)
+            Feedback::Selection
+                if controls.input.focus_handle(cx).is_focused(w) || controls.list.is_focused(w) =>
+            {
+                let count = controls.rows.len();
+                controls.selected.map_or_else(String::new, |row| {
+                    format!("Selected request {} of {count}", row + 1)
                 })
             }
             _ => String::new(),
@@ -471,18 +578,26 @@ impl History {
     }
 
     fn results(&self, controls: &Controls, cx: &App) -> String {
-        let count = controls.table.read(cx).delegate().rows.len();
         if self.pending.is_some() {
-            "Filtering…".into()
-        } else if count == 0 && controls.input.read(cx).value().is_empty() {
-            "0 requests · No requests recorded".into()
-        } else if count == 0 {
-            "0 requests · No matching requests".into()
-        } else if count == 1 {
-            "1 request".into()
-        } else {
-            format!("{count} requests")
+            return "Filtering…".into();
         }
+        let count = match controls.rows.len() {
+            1 => "1 request".into(),
+            count => format!("{count} requests"),
+        };
+        match self.nothing(controls, cx) {
+            Some(why) => format!("{count} · {why}"),
+            None => count,
+        }
+    }
+
+    /// Why no request is there, once that is known.
+    fn nothing(&self, controls: &Controls, cx: &App) -> Option<&'static str> {
+        let settled = self.pending.is_none() && controls.rows.is_empty();
+        settled.then(|| match controls.input.read(cx).value().is_empty() {
+            true => "No requests recorded",
+            false => "No matching requests",
+        })
     }
 
     /// None without access.
@@ -490,89 +605,294 @@ impl History {
         if self.blocked() {
             return None;
         }
-        let p = palette(cx);
-        let mut panel = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .map(|s| match self.facts.is_macus() {
-                true => s.px(px(theme::PAGE)).pb(px(theme::PAGE)),
-                false => s.p(px(theme::GUTTER)),
-            })
-            .gap(px(theme::GAP));
         let awaiting = std::mem::take(&mut self.awaiting);
+        let zone = (self.zone)();
         if self.controls.is_none() {
-            self.controls = Some(Controls::new(self.data.rows.clone(), awaiting, w, cx));
+            let found = Found::new(self.data.rows.clone(), SharedString::default(), zone);
+            self.controls = Some(Controls::new(found, self.facts.clock, awaiting, w, cx));
+        } else if let Some(c) = &mut self.controls
+            && c.zone != zone
+        {
+            // The same requests, on the days of the new time zone.
+            let (rows, query) = (c.rows.0.clone(), c.query.clone());
+            c.publish(Found::new(rows, query, zone));
         }
         let controls = self.controls.as_ref()?;
-        let table = controls.table.read(cx);
-        let count = table.delegate().rows.len();
-        let ring = theme::focus_ring(&controls.table.focus_handle(cx), w, cx);
+        let p = palette(cx);
         let status = self.results(controls, cx);
-        let summary = format!("{} · {status}", label(self.data.source));
-        panel = panel
+        // Why there are none is in the middle of the page.
+        let count = status.split(" · ").next().unwrap_or_default();
+        let summary = format!("{} · {count}", label(self.data.source));
+        let summary = div()
+            .id("history-status")
+            .debug_selector(|| "history-status".into())
+            .role(Role::Label)
+            .aria_label(summary.clone())
+            .flex_shrink_0()
+            .px(px(theme::PAGE))
+            .pt(px(8.))
+            .text_size(px(theme::RECORD))
+            .line_height(px(18.))
+            .text_color(rgb(p.secondary))
+            .child(summary);
+        let filter = (!self.facts.is_macus()).then(|| {
+            div()
+                .flex()
+                .px(px(theme::GUTTER))
+                .py(px(theme::GAP))
+                .child(Field::new(&controls.input, FILTER))
+        });
+        let content = match controls.rows.is_empty() {
+            true => {
+                let why = self.nothing(controls, cx);
+                let why = why.map(|why| {
+                    let label = div().id("history-nothing").role(Role::Label);
+                    label.aria_label(why).child(why)
+                });
+                Empty::new().children(why).into_any_element()
+            }
+            false => self.list(controls, w, cx).into_any_element(),
+        };
+        let details = controls
+            .selected()
+            .map(|row| self.details(controls, row, w, cx));
+        let page = div().flex().flex_1().min_w_0().min_h_0().child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .children(filter)
+                .child(summary)
+                .child(content),
+        );
+        let page = page.children(details);
+        let on_copy = controls.copy.is_focused(w);
+        if let Some(controls) = &mut self.controls {
+            controls.on_copy = on_copy;
+        }
+        Some(page)
+    }
+
+    fn list(
+        &self,
+        controls: &Controls,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (rows, places) = (controls.rows.clone(), controls.places.clone());
+        let (zone, selected) = (controls.zone.clone(), controls.selected);
+        let today = today(self.facts.clock, &zone);
+        let view = cx.entity().downgrade();
+        #[cfg(test)]
+        let drawn = controls.drawn.clone();
+        #[cfg(test)]
+        drawn.borrow_mut().clear();
+        let days = places.clone();
+        let lines = Lines::new(places, selected, move |line, _, cx| match line {
+            Line::Day(day) => {
+                heading(day, days::name(days.days()[day].date, today), cx).into_any_element()
+            }
+            Line::Row(at) => {
+                #[cfg(test)]
+                drawn.borrow_mut().push(at);
+                let Some(request) = rows.get(at).cloned() else {
+                    return div().into_any_element();
+                };
+                let (view, on) = (view.clone(), selected == Some(at));
+                row(at, rows.len(), on, request.fields(), &zone, cx)
+                    .on_click(move |_, w, cx| {
+                        let id = &request.fields().id;
+                        let _ = view.update(cx, |view, cx| view.press(id, w, cx));
+                    })
+                    .into_any_element()
+            }
+        });
+        let ring = theme::focus_ring(&controls.list, w, cx);
+        div()
+            .debug_selector(|| "requests".into())
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            // The rows end at the focus ring, which stays clear of the edge of
+            // the window, whose corner is round.
+            .m(px(EDGE))
             .child(
                 div()
-                    .id("history-status")
-                    .role(Role::Label)
-                    .aria_label(summary.clone())
-                    .child(summary),
+                    .id("requests")
+                    .role(Role::ListBox)
+                    .aria_label("Requests")
+                    .track_focus(&controls.list)
+                    .size_full()
+                    .px(px(LIST - EDGE))
+                    .pb(px(theme::GUTTER))
+                    .overflow_y_scroll()
+                    .track_scroll(&controls.scroll)
+                    .child(lines),
             )
-            .child(
-                Input::new(&controls.input)
-                    .aria_label("Filter requests")
-                    .cleanable(true),
-            )
+            .children(ring)
+    }
+
+    /// The whole record of the selected request.
+    fn details(
+        &self,
+        controls: &Controls,
+        row: &RequestFields,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut shown = Vec::new();
+        shown.extend(days::full(row, &controls.zone).map(|time| Fact::new("Time", time)));
+        // The title and the state have the others.
+        let rest = facts(row).into_iter();
+        let rest = rest.filter(|(name, _)| !["Method", "Path", "Status"].contains(name));
+        shown.extend(rest.map(|(name, value)| match name {
+            "Recorded" => Fact::new(name, value).record(),
+            _ => Fact::new(name, value),
+        }));
+        let place = controls.selected.map_or(0, |row| row + 1);
+        let words = format!("Selected {place} of {}", controls.rows.len());
+        let copy = Action::new("copy-record", "Copy record", &controls.copy)
+            .icon(icons::COPY)
+            .on_press(cx.listener(|this, _, _, cx| this.copy(cx)));
+        let arrived = controls.copy.is_focused(w) && !controls.on_copy;
+        DetailsPanel::new(title(row), &controls.beside)
+            .state(answer(row))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(theme::SMALL))
-                    .text_color(rgb(p.secondary))
-                    .child(key("↑ ↓"))
-                    .child("Select request")
-                    .child(key("Esc"))
-                    .child("Clear filter, then return to Now"),
-            );
-        Some(if count == 0 {
-            panel.child(Empty::new().child(status))
-        } else {
-            panel
-                .when_some(table.selected_row(), |panel, i| {
-                    let row = &table.delegate().rows[i];
-                    let detail = format!("Selected {} · {}", i + 1, row.fields().search_text());
-                    panel.child(
-                        div()
-                            .id("selected-request")
-                            .role(Role::Group)
-                            .aria_label(detail.clone())
-                            .text_size(px(theme::RECORD))
-                            .truncate()
-                            .child(detail),
-                    )
-                })
+                    .id("selected-request")
+                    .role(Role::Group)
+                    .aria_label(words)
+                    .flex_shrink_0()
+                    .child(FactList::new(shown)),
+            )
+            .button(
+                div()
+                    .relative()
+                    .child(copy)
+                    .when(arrived, |s| s.child(bring_into_view(&controls.beside))),
+            )
+    }
+}
+
+/// At both sides of the list. With the padding of a row, its text starts below
+/// the title of the page.
+const LIST: f32 = 10.;
+/// Around the list.
+const EDGE: f32 = 4.;
+/// Room for a time such as 20:08:08.
+const TIME: f32 = 54.;
+
+fn heading(at: usize, name: SharedString, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id(("history-day", at))
+        .debug_selector(|| format!("history-day-{at}"))
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(name.clone())
+        .size_full()
+        .px(px(10.))
+        .pt(px(10.))
+        .text_size(px(theme::SMALL))
+        .line_height(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(palette(cx).secondary))
+        .child(name)
+}
+
+fn row(
+    at: usize,
+    count: usize,
+    on: bool,
+    request: &RequestFields,
+    zone: &TimeZone,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let p = palette(cx);
+    let quiet = if on { p.text } else { p.secondary };
+    let edge = on && theme::material(cx) == Material::Contrast;
+    let lost = loss(request);
+    let known = [&request.protocol, &request.admitted_as, &request.outcome];
+    let mut known: Vec<_> = known.into_iter().flatten().cloned().collect();
+    // Docker is admitted as docker.
+    known.dedup();
+    let marker = lost.is_some().then(|| {
+        div()
+            .id("history-loss")
+            .debug_selector(|| format!("history-loss-{at}"))
+            .role(Role::Image)
+            .aria_label(LOSS_LABEL)
+            .flex_shrink_0()
+            .child(
+                // The palette's warn colour, as for stale status.
+                Icon::new(icons::WARNING)
+                    .size(px(14.))
+                    .text_color(rgb(p.stale.text)),
+            )
+    });
+    let line = lost.into_iter().chain(known).collect::<Vec<_>>();
+    div()
+        .id(SharedString::from(format!("request {}", request.id)))
+        .debug_selector(|| format!("history-row-{at}"))
+        .role(Role::ListBoxOption)
+        .aria_label(spoken(request))
+        .aria_selected(on)
+        .aria_position_in_set(at + 1)
+        .aria_size_of_set(count)
+        .when(on, |s| s.aria_active_descendant())
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .size_full()
+        .px(px(10.))
+        .rounded(px(10.))
+        .cursor_default()
+        .map(|s| match on {
+            true => s.bg(rgb(p.selection)),
+            false => s.hover(|s| s.bg(rgb(p.hover))),
+        })
+        .when(edge, |s| s.border_1().border_color(rgb(p.text)))
+        .child(
+            div()
+                .debug_selector(|| format!("history-time-{at}"))
+                .flex_shrink_0()
+                .w(px(TIME))
+                // Each digit is as wide as the others.
+                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                .text_size(px(theme::SMALL))
+                .line_height(px(16.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(quiet))
+                .child(days::clock(request, zone)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
                 .child(
                     div()
-                        .debug_selector(|| "requests".into())
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .child(
-                            DataTable::new(&controls.table)
-                                .accessibility_label("Requests")
-                                // This container would clip Kit's ring.
-                                .focus_ring(false)
-                                .stripe(true),
-                        )
-                        .children(ring),
+                        .debug_selector(|| format!("history-title-{at}"))
+                        .truncate()
+                        .text_size(px(theme::CONTROL))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title(request)),
                 )
-        })
-    }
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(theme::RECORD))
+                        .line_height(px(18.))
+                        .text_color(rgb(quiet))
+                        .children(marker)
+                        .child(div().min_w_0().truncate().child(line.join(" · "))),
+                ),
+        )
+        .child(answer(request))
 }
 
 impl PageView for History {
@@ -581,7 +901,9 @@ impl PageView for History {
     }
 
     fn title_bar(&mut self, _: &mut Context<Self>) -> TitleBar {
-        TitleBar::new("History").subtitle("Requests recorded on this Mac")
+        let bar = TitleBar::new("History").subtitle("Requests recorded on this Mac");
+        let filter = self.controls.as_ref().map(|c| Field::new(&c.input, FILTER));
+        bar.children(filter)
     }
 
     fn draw(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Drawn {
@@ -602,16 +924,32 @@ impl PageView for History {
         }
     }
 
-    /// The filter, the table and, while it has focus, a menu of the filter.
+    /// The filter, the list, the button in the details and, while it has focus,
+    /// a menu of the filter.
     fn focus_handles(&self, w: &Window, cx: &App) -> Vec<FocusHandle> {
         let Some(c) = &self.controls else {
             return Vec::new();
         };
-        let mut handles = vec![c.input.focus_handle(cx), c.table.focus_handle(cx)];
+        let mut handles = vec![c.input.focus_handle(cx)];
+        if !c.rows.is_empty() {
+            handles.push(c.list.clone());
+        }
+        if c.selected.is_some() {
+            handles.push(c.copy.clone());
+        }
         if c.input.read(cx).has_selection_focus(w, cx) {
             handles.extend(w.focused(cx));
         }
         handles
+    }
+
+    /// Not the entry in the sidebar while the filter or the list is there.
+    fn fallback(&self, _: &Window, cx: &App) -> Option<FocusHandle> {
+        let c = self.controls.as_ref()?;
+        Some(match c.rows.is_empty() {
+            true => c.input.focus_handle(cx),
+            false => c.list.clone(),
+        })
     }
 
     fn closed(&mut self, _: &mut Context<Self>) {
@@ -631,17 +969,17 @@ impl PageView for History {
         self.awaiting = false;
     }
 
-    /// Escape clears the filter first, wherever the focus is. The arrow keys
-    /// select a request while the filter has it.
+    /// Wherever the focus is, Escape closes the details first, then clears the
+    /// filter, and then goes to Now.
     fn key_first(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
         match key.key.as_str() {
             "escape" => {
-                if !self.clear_filter(w, cx) {
+                if !self.deselect(cx) && !self.clear_filter(w, cx) {
                     cx.emit(Ask::Go(Place::Now));
                 }
                 true
             }
-            key @ ("up" | "down") if self.arrow(key, w, cx) => {
+            name if !key.modifiers.modified() && self.choose(name, w, cx) => {
                 w.prevent_default();
                 true
             }
@@ -649,7 +987,7 @@ impl PageView for History {
         }
     }
 
-    /// The table does.
+    /// The list does.
     fn scrolls_itself(&self, _: &App) -> bool {
         true
     }

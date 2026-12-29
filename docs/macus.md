@@ -16,18 +16,18 @@ The window and Mac menu share a runtime subscription. Close the window to keep t
 
 The client ends the connection itself when nothing shows it any more, for example after the window was hidden, and connects again when the window shows. Until Macus answers or an attempt fails, it reports that it checks again, not that the connection was lost. A server that closes, a network error and a failed attempt count as lost, with the time.
 
-Open **History** to focus the request filter once access is verified. If access is lost while you use the filter or table, focus moves to **History** in the sidebar and returns to the filter with access. Focus anywhere else stays where it is. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result. Use horizontal scrolling for later columns. Escape clears a nonempty filter. Escape with an empty filter returns to Now.
+Open **History** to focus the request filter once access is verified. If access is lost while you use the filter, the list or the details, focus moves to **History** in the sidebar and returns to the filter with access. Focus anywhere else stays where it is. Search is case insensitive across displayed fields, including admission and loss details. Up and Down select a result and show its whole record beside the list. Escape closes the details first, then clears the filter, and then returns to Now. See [how the page works](workspace/map.md#history).
 
 | Source | What you can see |
 | --- | --- |
 | Checking access | The initial owner check is pending. Requests stay hidden. |
 | Saved history | The selected owner's files are readable, including offline. The first read loads up to 5,000 recent records. |
 | Catching up with local history | The reader follows rotation while it waits for file and stream records to overlap. |
-| Live history | The gateway's recent batch and pushes join saved records. The table retains up to 50,000 requests. |
+| Live history | The gateway's recent batch and pushes join saved records. The list retains up to 50,000 requests. |
 | Cannot verify local history | Ownership or file checks failed. |
 | Access denied | Authorization was refused or revoked. |
 
-A warning by the time marks loss. The Loss column distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
+The newest request is first. A warning in the second line of a request marks records that were lost before it was recorded, so they would stand below it. The text beside it distinguishes reported drops from gaps in sequence numbers. Selection follows the request while it remains in the results. Losing access or changing installation clears the rows, filter and selection.
 
 **Update required** means that the selected Macus is running but answers 404 for `/live`, so it is too old to show its status here. Saved history stays available. The app asks again when that Macus restarts and publishes its endpoint, not on a timer.
 

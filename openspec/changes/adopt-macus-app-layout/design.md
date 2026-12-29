@@ -251,7 +251,7 @@ Inside the terminal Command-K already clears the text, as in the Terminal app of
 
 ### History
 
-Keep the reader, its limits, filter, source labels and gap marker. The filter moves to the title bar. A selected request opens a details panel in place of the line above the table. Rows are grouped by day. The subtitle says "Requests recorded on this Mac", so nobody takes it for the history of what agents did.
+Keep the reader, its limits, filter, source labels and gap marker. The filter moves to the title bar. A selected request opens a details panel in place of the line above the table. Rows are grouped by day, with the newest request first as in the approved screen. The subtitle says "Requests recorded on this Mac", so nobody takes it for the history of what agents did.
 
 ### Pictures and orb
 
