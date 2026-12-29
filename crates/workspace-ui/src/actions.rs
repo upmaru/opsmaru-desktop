@@ -737,7 +737,6 @@ impl Projects {
         cx.notify();
     }
 
-    /// The buttons and the result line for the open instance.
     /// The actions of the open instance, for the title bar.
     pub(super) fn action_controls(&self, cx: &mut Context<Self>) -> Option<Group> {
         self.board.control.as_ref()?;
@@ -995,8 +994,6 @@ impl Projects {
         Some(dialog)
     }
 
-    /// The buttons for the open instance, with the reason if there is none
-    /// that can be used.
     /// Progress or result, if there is one for this place. `rows` are those
     /// of a current list.
     pub(super) fn action_line(

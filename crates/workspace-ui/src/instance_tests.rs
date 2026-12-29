@@ -1204,8 +1204,11 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
         memory_total: Some(2 << 30),
         memory_available: Some((2 << 30) - (412 << 20)),
     };
-    let full = Reading::new(sample(), 5_210, (1..=11).map(address).collect(), resources);
-    let shown = page.report(Report::Reading(full));
+    let with = |addresses: u32| {
+        let addresses = (1..=addresses).map(address).collect();
+        Report::Reading(Reading::new(sample(), 5_210, addresses, resources.clone()))
+    };
+    let shown = page.report(with(11));
     let groups = labels(&shown, "Group");
     for fact in [
         "Type: Container",
@@ -1222,9 +1225,22 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
     assert!(addresses.ends_with("192.0.2.8, 3 more"), "{addresses}");
     assert!(shown.contains("5 of 5,210 processes, live. The rest are not listed."));
 
-    // Two columns. In a small window the addresses have the whole width.
-    for (width, narrow) in [(1280., false), (960., false), (800., true)] {
+    // Two columns. More than two addresses have the whole width, and in a
+    // small window any have.
+    for (width, addresses, whole) in [
+        (1280., 0, false),
+        (1280., 2, false),
+        (1280., 3, true),
+        (1280., 11, true),
+        (960., 1, false),
+        (960., 2, false),
+        (960., 3, true),
+        (800., 0, true),
+        (800., 2, true),
+        (800., 3, true),
+    ] {
         page.w.simulate_resize(size(px(width), px(820.)));
+        page.report(with(addresses));
         tree(page.w);
         let mut area = |id| page.w.debug_bounds(id).unwrap();
         let [kind, image, started] = ["fact-Type", "fact-Image", "fact-Started"].map(&mut area);
@@ -1238,7 +1254,8 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
         // From one gutter to the other.
         let end = px(width - theme::PAGE);
         assert_eq!(cpu.right(), end, "{width}");
-        assert_eq!(addresses.right() == end, narrow, "{width}");
+        assert_eq!(addresses.right() == end, whole, "{width}");
+        assert!(whole || addresses.right() == kind.right(), "{width}");
     }
 }
 

@@ -1032,8 +1032,12 @@ fn section_head(
         )
 }
 
-/// The facts in two columns. Where these are narrow, the addresses get the
-/// whole width below them.
+/// The most addresses that stand in a column of the facts. The number decides
+/// and not their height, so that the page does not jump.
+const BESIDE: usize = 2;
+
+/// The facts in two columns. Where these are narrow, and where there are many
+/// addresses, the addresses get the whole width below.
 fn summary(
     listed: &Instance,
     reading: Option<&Reading>,
@@ -1049,7 +1053,8 @@ fn summary(
     let addresses = Fact::new("Addresses", addresses(reading)).record();
     let mut first = vec![kind, image, started];
     let mut last = Some(addresses);
-    if !narrow {
+    let many = reading.is_some_and(|reading| reading.addresses().len() > BESIDE);
+    if !narrow && !many {
         first.extend(last.take());
     }
     let column = |id, facts| {
