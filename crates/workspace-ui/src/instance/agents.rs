@@ -18,8 +18,8 @@ const ROWS: usize = 4;
 /// Where the section is among the parts of the page.
 pub(super) const SECTION: usize = 2;
 const MINUTE: Duration = Duration::from_secs(60);
-const CURRENT: &str = "Found by program name. A listed agent's process exists. The app cannot tell whether it is working or waiting.";
-const LAST: &str = "Found by program name. A listed agent's process existed at the last reading. The app cannot tell whether it was working or waiting.";
+const CURRENT: &str = "Found by program name. A listed agent’s process exists. The app cannot tell whether it is working or waiting.";
+const LAST: &str = "Found by program name. A listed agent’s process existed at the last reading. The app cannot tell whether it was working or waiting.";
 
 /// How long ago something started, or a dash if its clock and this one differ.
 fn age(started_at: Option<i64>, now: Option<i64>) -> String {

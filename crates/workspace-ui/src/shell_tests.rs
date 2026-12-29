@@ -702,7 +702,7 @@ fn every_end_has_its_words(cx: &mut TestAppContext) {
         (
             AgentSilent,
             "The shell did not open",
-            "The virtual machine's agent does not answer. It may still be starting, or it has no Incus agent.".into(),
+            "The virtual machine’s agent does not answer. It may still be starting, or it has no Incus agent.".into(),
         ),
         (
             Unavailable(NoShell::NotRunning),

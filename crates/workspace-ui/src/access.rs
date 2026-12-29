@@ -112,10 +112,10 @@ fn failure(why: ConnectFailure) -> &'static str {
             "The macus command in this app is too old to connect it. Update Macus and connect again."
         }
         ConnectFailure::Identity => {
-            "This app's stored key or certificate cannot be used safely. It was not changed. Check the app-identity folder in Library/Application Support/Macus."
+            "This app’s stored key or certificate cannot be used safely. It was not changed. Check the app-identity folder in Library/Application Support/Macus."
         }
         ConnectFailure::DockerOnly => {
-            "Macus already trusts this app's certificate, but for Docker only. Remove it with incus config trust remove, then connect again."
+            "Macus already trusts this app’s certificate, but for Docker only. Remove it with incus config trust remove, then connect again."
         }
         ConnectFailure::Refused => {
             "Macus did not accept this app. Check that Macus is running, then connect again."

@@ -177,7 +177,7 @@ impl Words {
             ShellEnd::NoSh => failed("This image has no sh, which a shell needs."),
             ShellEnd::NoSu => failed("This image has no su, so only root can open a shell."),
             ShellEnd::AgentSilent => failed(
-                "The virtual machine's agent does not answer. It may still be starting, or it has no Incus agent.",
+                "The virtual machine’s agent does not answer. It may still be starting, or it has no Incus agent.",
             ),
             ShellEnd::Exited(None | Some(0)) | ShellEnd::Withdrawn => over(String::new()),
             ShellEnd::Exited(Some(status)) => over(format!("Its exit status was {status}.")),
