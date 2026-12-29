@@ -20,10 +20,19 @@ fn moment(row: &RequestFields) -> Option<Timestamp> {
 }
 
 /// The part of a time as the gateway writes it that names the minute, such as
-/// `2026-11-23T10:15`. Every time zone in use differs by whole minutes.
+/// `2026-11-23T10:15`. Every time zone in use differs by whole minutes. None
+/// if the seconds after it are written in another way or cannot be read.
 fn minute(row: &RequestFields) -> Option<&str> {
     let time = row.time.as_deref()?.strip_suffix('Z')?;
-    time.get(..16)
+    let (minute, seconds) = time.split_at_checked(16)?;
+    let mut seconds = seconds.strip_prefix(':')?.splitn(2, '.');
+    let (whole, fraction) = (seconds.next()?, seconds.next());
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    let read = whole.len() == 2
+        && digits(whole)
+        && whole < "60"
+        && fraction.is_none_or(|part| (1..=9).contains(&part.len()) && digits(part));
+    read.then_some(minute)
 }
 
 pub(super) fn days<'a>(rows: impl Iterator<Item = &'a Arc<Request>>, zone: &TimeZone) -> Vec<Day> {
@@ -32,8 +41,8 @@ pub(super) fn days<'a>(rows: impl Iterator<Item = &'a Arc<Request>>, zone: &Time
     for (first, row) in rows.enumerate() {
         let row = row.fields();
         let this = minute(row);
-        // Most requests share the minute of the last one. A time that cannot
-        // be read is never compared, only its day.
+        // Most requests share the minute of the last one, and need no reading
+        // of the whole time.
         if this.is_some() && this == last {
             continue;
         }
