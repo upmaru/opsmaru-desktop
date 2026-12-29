@@ -63,6 +63,31 @@ These have a default, so a page writes only what it needs:
 
 The frame opens Find with `opened`, closes Ready first if it is open beside the sidebar, and puts Find over the whole window as long as `draw` gives a page. Then the page below gets no keys, and only Find speaks. Find takes the focus itself and gives it back.
 
+## Speed
+
+`cargo run --locked --release -p workspace-ui --example frames` measures the window of Macus with 10,000 instances, or with the number given after `--`. That is as many as the app reads. A folder after the number gets a picture of what was measured.
+
+On an Apple M4 Max with macOS 27.2.1 on 30 December 2026, in milliseconds. This is the time to handle the input and to lay out and paint the next frame on the UI thread, without the graphics processor, the display and a screen reader. A frame at 60 Hz has 16.7 ms.
+
+| | 100 projects of 100, median / longest | One project of 10,000, median / longest |
+| --- | ---: | ---: |
+| Now, with the first list | 4.5 / 5.2 | 4.5 / 4.6 |
+| Opening the map | 40.8 / 41.7 | 8.2 / 11.0 |
+| Opening History | 2.0 / 2.2 | 1.9 / 2.3 |
+| History, when its 50,000 records arrive | 4.0 / 5.3 | 3.8 / 4.3 |
+| Opening a project | 2.5 / 2.6 | 2.5 / 3.8 |
+| Opening Find | 6.6 / 8.0 | 5.6 / 5.6 |
+| Going back to Now | 2.7 / 2.8 | 2.8 / 2.8 |
+| Find, each key | 3.5 / 4.8 | |
+| Map, drag, each frame | 3.8 / 9.8 | |
+| Map, zoom, each frame | 9.0 / 11.5 | |
+| Map, a new list with one change | 17.6 / 18.4 | |
+| Scrolling a project, each frame | | 0.5 / 0.6 |
+
+Each page was opened in ten new windows. Only the map takes longer than one frame, about 41 ms once when it opens and 18 ms for a changed list. A second run gave the same medians for the 100 projects, within 0.2 ms. Another program was busy during its second half, and nothing but the map took longer than 11 ms then.
+
+Now without input for one minute had 0.35 ms of work, less than 0.1% of one core. That is the workspace alone, with a clock that the program moves. The whole app in a window on the screen, with the display and the connection to Macus, is not measured yet.
+
 ## Which files are whose
 
 The [design](../../openspec/changes/adopt-macus-app-layout/design.md#build-order-and-files) lists the files of each track. These are shared and belong to the frame, so a change there is a pull request of its own:
