@@ -347,7 +347,18 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | Setup without a review, with a fixed size and time | A review with the real figures |
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
+| Lines on the map for work, waiting, a refusal and a stop that nobody confirmed, from an agent to an instance | "Allowed", "Contains", "Creating", "Last known" and "Not working". This Mac and the projects stand between agents and instances. |
+| Map that opens at 100% | At 85% to 100%, so that more of it fits |
+| Open card on the map in the color of its state | The same if its card has a color, such as an instance that failed. Gray with a dark edge for the others, because running and stopped have no color on the map and blue is the focus. |
+| Panel on the map with **Review request**, or **Open task** and **Show in shop** | One button that opens the item |
+| Lines on the map that reach the card | The same, but they stop before the focus ring while the keyboard shows it |
+| Find 600 px wide, also with tasks, a terminal, addresses, requests and what happened | 560 px, with names and commands that the app has |
+| Find says what an agent does in an instance | Project and state, or "last known" |
 | History of actions with proof | Requests recorded by the gateway |
+| "Search history" without Find in the title bar of History | "Filter requests" beside Find, which every page has |
+| Agent, reason and outcome in words for each entry of History | Method and path, how it came in, what became of it, and the HTTP status |
+| Times without seconds in History | With seconds, because many requests share a minute |
+| A closing sentence about agents below History | A line above the list with the source and the number of requests |
 | Colored gradient over the sidebar, setup and the title area of Settings | The material of macOS, which shows what is behind the window |
 | Plus on Now connects an agent | The same, and **Create instance** when there are none |
 | Orb at rest on Now when all is quiet | Awake. It rests while Macus is stopped or does not answer, and with a list that is not current. |
