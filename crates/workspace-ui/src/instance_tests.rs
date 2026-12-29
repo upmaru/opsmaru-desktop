@@ -1206,7 +1206,7 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
     };
     let with = |addresses: u32| {
         let addresses = (1..=addresses).map(address).collect();
-        Report::Reading(Reading::new(sample(), 5_210, addresses, resources.clone()))
+        Report::Reading(Reading::new(sample(), 5_210, addresses, resources))
     };
     let shown = page.report(with(11));
     let groups = labels(&shown, "Group");
