@@ -1,5 +1,5 @@
 //! A page needs nothing of the frame but this connection. The two samples take
-//! the places of Map and Find, which are free until those are ready.
+//! the places of Map and Find.
 use super::*;
 use crate::{
     Workspace,
@@ -23,7 +23,7 @@ fn with_page(app: &mut Mac) -> Entity<Sample> {
         let facts = view.facts(cx);
         let sample = cx.new(|cx| Sample::new(facts, cx));
         Workspace::listen(&sample, window, cx);
-        view.map = Some(Rc::new(sample.clone()));
+        view.map = Rc::new(sample.clone());
         page = Some(sample);
         cx.notify();
     });
@@ -36,7 +36,7 @@ fn with_over(app: &mut Mac) {
         let facts = view.facts(cx);
         let over = cx.new(|cx| Over::new(facts, cx));
         Workspace::listen(&over, window, cx);
-        view.find = Some(Rc::new(over));
+        view.find = Rc::new(over);
         cx.notify();
     });
 }

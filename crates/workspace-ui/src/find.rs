@@ -28,9 +28,6 @@ use std::rc::Rc;
 
 mod search;
 
-/// Whether the frame offers Find.
-pub const READY: bool = true;
-
 const WIDTH: f32 = 560.;
 /// Of a panel with many results, which then ends inside a row and so shows
 /// that there are more. A low window makes it lower.

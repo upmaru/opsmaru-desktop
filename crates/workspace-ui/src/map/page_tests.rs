@@ -33,7 +33,7 @@ impl<'a> App<'a> {
             let facts = view.facts(cx);
             let own = cx.new(|cx| MapPage::new(facts, window, cx));
             Workspace::listen(&own, window, cx);
-            view.map = Some(Rc::new(own.clone()));
+            view.map = Rc::new(own.clone());
             page = Some(own);
             view.select(Page::Map, window, cx);
         });

@@ -218,7 +218,6 @@ impl RenderOnce for Action {
 #[derive(IntoElement)]
 pub struct StateLabel {
     meaning: Meaning,
-    icon: IconName,
     text: SharedString,
 }
 
@@ -226,15 +225,8 @@ impl StateLabel {
     pub fn new(meaning: Meaning, text: impl Into<SharedString>) -> Self {
         Self {
             meaning,
-            icon: meaning.icon(),
             text: text.into(),
         }
-    }
-
-    /// Another icon than the one of the meaning.
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = icon;
-        self
     }
 }
 
@@ -266,7 +258,7 @@ impl RenderOnce for StateLabel {
             .text_size(px(theme::SMALL))
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
-            .child(Icon::new(self.icon).size(px(14.)).flex_shrink_0())
+            .child(Icon::new(self.meaning.icon()).size(px(14.)).flex_shrink_0())
             .child(div().min_w_0().truncate().child(text))
     }
 }

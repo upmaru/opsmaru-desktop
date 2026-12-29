@@ -87,14 +87,13 @@ pub struct Workspace {
     /// The first page of Macus.
     pub(super) first: Entity<now::Now>,
     pub(super) side: sidebar::Side,
-    /// Once it is ready.
-    pub(super) map: Option<Rc<dyn AnyPage>>,
+    pub(super) map: Rc<dyn AnyPage>,
     pub(super) history: Entity<history::History>,
     /// The pages of instances, once the product offers them.
     pub(super) projects: Entity<Projects>,
     pub(super) offers_instances: bool,
-    /// Lies over the page, once it is ready.
-    pub(super) find: Option<Rc<dyn AnyPage>>,
+    /// Lies over the page while it is open.
+    pub(super) find: Rc<dyn AnyPage>,
     /// Of the control at the right of every bar.
     find_focus: FocusHandle,
     /// Find is open, so the keys are not for the page.
@@ -149,16 +148,10 @@ impl Workspace {
         Self::listen(&first, window, cx);
         let history = cx.new(|_| history::History::new(facts.clone()));
         Self::listen(&history, window, cx);
-        let map = map::READY.then(|| {
-            let map = cx.new(|cx| map::MapPage::new(facts.clone(), window, cx));
-            Self::listen(&map, window, cx);
-            Rc::new(map) as Rc<dyn AnyPage>
-        });
-        let find = find::READY.then(|| {
-            let find = cx.new(|cx| find::Find::new(facts.clone(), window, cx));
-            Self::listen(&find, window, cx);
-            Rc::new(find) as Rc<dyn AnyPage>
-        });
+        let map = cx.new(|cx| map::MapPage::new(facts.clone(), window, cx));
+        Self::listen(&map, window, cx);
+        let find = cx.new(|cx| find::Find::new(facts.clone(), window, cx));
+        Self::listen(&find, window, cx);
         let projects = cx.new(|cx| Projects::new(facts, cx));
         Self::listen(&projects, window, cx);
         cx.subscribe_in(&projects, window, |this, _, ask, window, cx| match ask {
@@ -176,11 +169,11 @@ impl Workspace {
             now: Default::default(),
             first,
             side,
-            map,
+            map: Rc::new(map),
             history,
             projects,
             offers_instances: false,
-            find,
+            find: Rc::new(find),
             find_focus: cx.focus_handle().tab_stop(true),
             finding: false,
             again: None,
@@ -457,7 +450,7 @@ impl Workspace {
         } else {
             let adapter = self.observe.is_some();
             let mut pages = vec![Now];
-            pages.extend((adapter && self.map.is_some()).then_some(Map));
+            pages.extend(adapter.then_some(Map));
             pages.extend((adapter && self.offers_instances).then_some(Instances));
             pages.extend(adapter.then_some(History));
             pages
@@ -822,7 +815,7 @@ impl Workspace {
         Some(match self.page {
             Page::Now if !self.is_macus() => return None,
             Page::Now => Rc::new(self.first.clone()),
-            Page::Map => return self.map.clone(),
+            Page::Map => self.map.clone(),
             Page::History => Rc::new(self.history.clone()),
             Page::Instances => Rc::new(self.projects.clone()),
         })
@@ -831,19 +824,20 @@ impl Workspace {
     /// What has the keys: Find while it is open, and else the page.
     fn top(&self) -> Option<Rc<dyn AnyPage>> {
         match self.finding {
-            true => self.find.clone(),
+            true => Some(self.find.clone()),
             false => self.view(),
         }
     }
 
     fn views(&self) -> impl Iterator<Item = Rc<dyn AnyPage>> + use<> {
-        let pages: [Rc<dyn AnyPage>; 3] = [
+        let pages: [Rc<dyn AnyPage>; 5] = [
             Rc::new(self.first.clone()),
             Rc::new(self.history.clone()),
             Rc::new(self.projects.clone()),
+            self.map.clone(),
+            self.find.clone(),
         ];
-        let later = [self.map.clone(), self.find.clone()];
-        pages.into_iter().chain(later.into_iter().flatten())
+        pages.into_iter()
     }
 
     /// Draw when this page has something new, and do what it asks for.
@@ -906,7 +900,7 @@ impl Workspace {
     }
 
     pub(super) fn can_find(&self) -> bool {
-        self.find.is_some() && !self.first_run()
+        !self.first_run()
     }
 
     /// Open Find over the page. Ready goes, because Find leads on from there.
@@ -918,21 +912,16 @@ impl Workspace {
         if self.cover.is_some() {
             self.leave_ready(window, cx);
         }
-        if let Some(find) = &self.find {
-            find.clone().opened(cx);
-        }
+        self.find.clone().opened(cx);
         cx.notify();
     }
 
     /// The bar above the open page of Macus.
     fn title_bar(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let bar = self.view().map(|view| view.title_bar(cx));
-        let find = self
-            .find
-            .is_some()
-            .then(|| Group::new([titlebar::Control::find(&self.find_focus)]));
+        let find = Group::new([titlebar::Control::find(&self.find_focus)]);
         bar.unwrap_or_else(titlebar::TitleBar::untitled)
-            .children(find)
+            .child(find)
             .into_any_element()
     }
 
@@ -998,11 +987,9 @@ impl Render for Workspace {
         // With Settings in front, that window says what changes.
         let front = !self.settings_in_front(cx);
         let drawn = self.draw_page(window, cx);
-        let over = self.find.clone().map(|find| {
-            find.receive(facts, cx);
-            find.draw(window, cx)
-        });
-        let over = over.filter(|over| over.page.is_some());
+        self.find.receive(facts, cx);
+        let over = self.find.draw(window, cx);
+        let over = Some(over).filter(|over| over.page.is_some());
         self.finding = over.is_some();
         let (behind, words) = (drawn.behind, drawn.said);
         let (speaks, own) = match &over {

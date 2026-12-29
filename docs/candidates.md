@@ -33,11 +33,11 @@ The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. 
 
 ## Embedded design files
 
-`resources` in the manifest has exactly these 45 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
+`resources` in the manifest has exactly these 44 entries. Each gives the byte offset, size and SHA-256 of the file in the executable.
 
 | Kind | Paths | Source |
 | --- | --- | --- |
-| Icons | `icons/` with `activity.svg`, `bot.svg`, `box.svg`, `boxes.svg`, `check.svg`, `chevron-left.svg`, `chevrons-up-down.svg`, `circle.svg`, `circle-check.svg`, `circle-dashed.svg`, `circle-x.svg`, `clock-alert.svg`, `close.svg`, `copy.svg`, `folder.svg`, `info.svg`, `laptop.svg`, `layout-grid.svg`, `list.svg`, `loader.svg`, `minus.svg`, `monitor.svg`, `network.svg`, `plus.svg`, `refresh-cw.svg`, `rotate-ccw-clock.svg`, `search.svg`, `settings.svg`, `terminal.svg` and `triangle-alert.svg` | The `gpui-kit-assets` crate pinned in `Cargo.lock` |
+| Icons | `icons/` with `activity.svg`, `bot.svg`, `box.svg`, `check.svg`, `chevron-left.svg`, `chevrons-up-down.svg`, `circle.svg`, `circle-check.svg`, `circle-dashed.svg`, `circle-x.svg`, `clock-alert.svg`, `close.svg`, `copy.svg`, `folder.svg`, `info.svg`, `laptop.svg`, `layout-grid.svg`, `list.svg`, `loader.svg`, `minus.svg`, `monitor.svg`, `network.svg`, `plus.svg`, `refresh-cw.svg`, `rotate-ccw-clock.svg`, `search.svg`, `settings.svg`, `terminal.svg` and `triangle-alert.svg` | The `gpui-kit-assets` crate pinned in `Cargo.lock` |
 | Fonts | `fonts/` with `HostGrotesk-Regular.ttf`, `HostGrotesk-Medium.ttf`, `HostGrotesk-SemiBold.ttf` and `JetBrainsMono-Regular.ttf` | [Committed design files](../crates/workspace-ui/assets/README.md) |
 | Themes | `upmaru.json` | Committed design files |
 | Mark | `mark.svg` | Committed design files |
@@ -45,7 +45,7 @@ The tar contains exactly one executable named `opsmaru-desktop` with mode 0755. 
 
 The builder reads each file from its source, checks it against its committed record where there is one, and finds the same bytes in the executable. The verifier rejects a missing, damaged or unlisted file and names it.
 
-The icons are the ones the workspace draws. Its views name all 30 of them, those of Macus in [`icons.rs`](../crates/workspace-ui/src/icons.rs). Some of these wait for the page that uses them. Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
+The icons are the ones the workspace draws. Its views name all 29 of them, those of Macus in [`icons.rs`](../crates/workspace-ui/src/icons.rs). Kit embeds the rest of its default set of 107 icons too. The workspace never draws those, so the manifest does not list them. The archive hash still covers them.
 
 ### Licenses the product must ship
 
