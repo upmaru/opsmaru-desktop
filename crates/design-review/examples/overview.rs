@@ -131,6 +131,32 @@ fn installation() -> Installation {
     }
 }
 
+/// The Tab stops of each page, in order. A new control in a title bar needs its
+/// name here, and every scene still reaches the control that it means.
+const NOW: &[&str] = &["sidebar", "Create instance", "Find", "instances", "agents"];
+/// The list, and the details beside it once an instance is selected.
+const PROJECT: &[&str] = &[
+    "sidebar",
+    "Create instance",
+    "Icons",
+    "List",
+    "Find",
+    "instances",
+    "Terminal",
+    "Open",
+    "Start or Restart",
+    "Stop",
+];
+/// The process table comes after the agents, if the instance has any.
+const INSTANCE: &[&str] = &[
+    "Back",
+    "Find",
+    "tabs",
+    "Start or Restart",
+    "Stop",
+    "first list",
+];
+
 /// One headless window with the workspace.
 struct Stage {
     app: HeadlessAppContext,
@@ -226,6 +252,19 @@ impl Stage {
         }
     }
 
+    /// Go with Tab from one stop of a page to another, in either direction.
+    fn reach(&mut self, stops: &[&str], from: &str, to: &str) {
+        let place = |name: &str| {
+            let found = stops.iter().position(|stop| *stop == name);
+            found.unwrap_or_else(|| panic!("No Tab stop {name}"))
+        };
+        let (from, to) = (place(from), place(to));
+        let key = if from < to { "tab" } else { "shift-tab" };
+        for _ in 0..from.abs_diff(to) {
+            self.press(key);
+        }
+    }
+
     /// One press of the pointer, at this place in the window.
     fn click(&mut self, x: f32, y: f32) {
         let (position, button) = (gpui_kit::point(px(x), px(y)), MouseButton::Left);
@@ -260,12 +299,10 @@ impl Stage {
             // That of Docker is the last one.
             _ => "down down down down down enter",
         });
-        // Past the two controls that choose how the page looks. Only `default`
-        // can get a new instance.
-        self.press(match name {
-            "default" => "tab tab tab tab",
-            _ => "tab tab tab",
-        });
+        // Only `default` can get a new instance.
+        let can = |stop: &&str| name == "default" || *stop != "Create instance";
+        let stops: Vec<_> = PROJECT.iter().copied().filter(can).collect();
+        self.reach(&stops, "sidebar", "instances");
     }
 
     /// The same, then its instance in this row of the whole list.
@@ -346,15 +383,16 @@ fn looks(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let mut stage = open(sample::sample(Healthy));
         stage.click(x, y);
         stage.save(out, &format!("Look-picture-{width}"));
-        for (name, keys) in [
-            ("instance", "tab tab enter"),
-            ("agent", "tab tab tab enter"),
+        for (name, list, keys) in [
+            ("instance", "instances", "enter"),
+            ("agent", "agents", "enter"),
             // Where the button of the instance leads.
-            ("project", "tab tab enter enter"),
+            ("project", "instances", "enter enter"),
         ] {
             let mut stage = open(sample::sample(Healthy));
             // GPUI reports a change of focus only in an active window.
             stage.activate();
+            stage.reach(NOW, "sidebar", list);
             stage.press(keys);
             stage.press("");
             stage.save(out, &format!("Look-{name}-{width}"));
@@ -365,7 +403,8 @@ fn looks(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         stage.save(out, &format!("Look-lost-{width}"));
         let mut stage = open(long_names());
         stage.activate();
-        stage.press("tab tab enter");
+        stage.reach(NOW, "sidebar", "instances");
+        stage.press("enter");
         stage.press("");
         stage.save(out, &format!("Look-long-{width}"));
     }
@@ -396,9 +435,12 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let mut stage = open(web);
         stage.save(out, &format!("Instance-selected-{width}"));
         // The same one in the list, and back.
-        stage.press("shift-tab enter");
+        stage.reach(PROJECT, "instances", "List");
+        stage.press("enter");
         stage.save(out, &format!("Instance-listed-{width}"));
-        stage.press("shift-tab enter tab tab");
+        stage.reach(PROJECT, "List", "Icons");
+        stage.press("enter");
+        stage.reach(PROJECT, "Icons", "instances");
         stage.press("enter");
         let key = rows[web].key();
         // Only a virtual machine has an agent, so that scene comes later.
@@ -409,9 +451,9 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.save(out, &format!("Instance-{name}-{width}"));
         }
         stage.receive(update(Some(sample::opened(Scene::Live, &key))));
-        // Past the tabs and the two actions to the table, then the process with the longest
-        // command line.
-        stage.press("tab tab tab tab down down down down down down down");
+        // The process with the longest command line.
+        stage.reach(INSTANCE, "Back", "first list");
+        stage.press("down down down down down down down");
         stage.save(out, &format!("Instance-details-{width}"));
         stage.press("tab enter");
         stage.save(out, &format!("Instance-values-{width}"));
@@ -423,7 +465,8 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // GPUI reports a change of focus, which scrolls the page, only in an
         // active window.
         stage.activate();
-        stage.press("tab tab tab tab down down");
+        stage.reach(INSTANCE, "Back", "first list");
+        stage.press("down down");
         stage.save(out, &format!("Instance-agent-selected-{width}"));
         stage.press("end");
         stage.save(out, &format!("Instance-agent-last-{width}"));
@@ -509,9 +552,9 @@ fn panel_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
                 outcome,
             }),
         };
-        // Past the terminal, the page and Restart to Stop.
         let mut stage = open(web, Scene::Live);
-        stage.press("tab tab tab tab enter");
+        stage.reach(PROJECT, "instances", "Stop");
+        stage.press("enter");
         stage.act(Actions {
             ask: Some(Ask {
                 id: 1,
@@ -532,7 +575,8 @@ fn panel_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         }
 
         let mut stage = open(web, Scene::Live);
-        stage.press("shift-tab enter");
+        stage.reach(PROJECT, "instances", "List");
+        stage.press("enter");
         save(&mut stage, "beside-list");
     }
 }
@@ -610,61 +654,33 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let engine = find("macus-containers", "sample-engine");
         save(&mut open(engine), "Docker");
 
-        // Tab reaches the tabs, Restart and then Stop.
         let ready = |row: usize| AskState::Ready(actions::subject(&rows[row]).ok().unwrap());
-        for (name, row, keys, action, state) in [
-            (
-                "ask-checking",
-                web,
-                "tab tab tab enter",
-                Action::Stop,
-                AskState::Checking,
-            ),
-            (
-                "ask-stop",
-                web,
-                "tab tab tab enter",
-                Action::Stop,
-                ready(web),
-            ),
-            (
-                "ask-restart",
-                web,
-                "tab tab enter",
-                Action::Restart,
-                ready(web),
-            ),
-            (
-                "ask-saved",
-                build,
-                "tab tab enter",
-                Action::Start,
-                ready(build),
-            ),
-            (
-                "ask-temporary",
-                desktop,
-                "tab tab enter",
-                Action::Start,
-                ready(desktop),
-            ),
+        for (name, row, action, state) in [
+            ("ask-checking", web, Action::Stop, AskState::Checking),
+            ("ask-stop", web, Action::Stop, ready(web)),
+            ("ask-restart", web, Action::Restart, ready(web)),
+            ("ask-saved", build, Action::Start, ready(build)),
+            ("ask-temporary", desktop, Action::Start, ready(desktop)),
             (
                 "ask-refused",
                 web,
-                "tab tab tab enter",
                 Action::Stop,
                 AskState::Blocked(Blocked::Temporary),
             ),
             (
                 "ask-replaced",
                 web,
-                "tab tab enter",
                 Action::Restart,
                 AskState::Blocked(Blocked::Replaced),
             ),
         ] {
             let mut stage = open(row);
-            stage.press(keys);
+            let button = match action {
+                Action::Stop => "Stop",
+                _ => "Start or Restart",
+            };
+            stage.reach(INSTANCE, "Back", button);
+            stage.press("enter");
             stage.act(ask(row, action, state));
             save(&mut stage, name);
         }
@@ -683,7 +699,9 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             let mut stage = open(web);
             let late = Outcome::OutOfTime { force: true };
             stage.act(run(web, action, Some(late.clone())));
-            stage.press("tab tab tab tab enter");
+            // The line with the result has the button.
+            stage.reach(INSTANCE, "Back", "Stop");
+            stage.press("tab enter");
             stage.act(Actions {
                 run: run(web, action, Some(late)).run,
                 ..ask(web, action.forced().unwrap(), ready(web))
@@ -705,6 +723,9 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let mut before = run(web, Action::Stop, Some(actions::result("UnknownAccepted")));
         before.run.as_mut().unwrap().elsewhere = true;
         stage.act(before);
+        // Only Now shows what became of it in another installation.
+        stage.reach(PROJECT, "instances", "sidebar");
+        stage.press("home enter");
         save(&mut stage, "list-elsewhere");
     }
 }
@@ -760,7 +781,8 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // The form starts on its name.
         let open = || {
             let mut stage = page(list());
-            stage.press("tab enter");
+            stage.reach(PROJECT, "sidebar", "Create instance");
+            stage.press("enter");
             stage.create(form("FormReady"));
             stage.press("");
             stage
@@ -770,7 +792,7 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.save(out, &format!("Create-{name}-{width}"));
         };
         let mut stage = page(list());
-        stage.press("tab");
+        stage.reach(PROJECT, "sidebar", "Create instance");
         save(&mut stage, "button");
         save(&mut page(sample::sample(Scenario::Empty)), "first");
 
@@ -861,8 +883,9 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         // The first request may still arrive.
         let mut stage = page(list());
         stage.create(ended(InstanceKind::Container, CreationOutcome::NotFound));
-        // Past the bar to **Back to the form**.
-        stage.press("tab tab tab tab tab enter");
+        // The line with the result has **Back to the form**.
+        stage.reach(PROJECT, "sidebar", "Find");
+        stage.press("tab enter");
         stage.create(form("FormReady"));
         save(&mut stage, "late");
         let mut stage = page(list());
@@ -879,7 +902,8 @@ fn creation_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         let new = new_instance("Stopped");
         stage.receive(with(&state, true));
         let mut update = with(&state, true);
-        stage.press("tab tab tab tab tab home enter");
+        stage.reach(PROJECT, "sidebar", "instances");
+        stage.press("home enter");
         update.opened = Some(sample::opened_among(
             vec![new.clone()],
             Scene::Live,
