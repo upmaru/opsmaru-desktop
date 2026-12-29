@@ -112,6 +112,10 @@ pub struct Map {
     fit_due: bool,
     /// Bring the cursor into view when the map is drawn, after fitting it.
     show_due: bool,
+    /// The item at the cursor went away, so the cursor is at another one, which
+    /// may be out of view. It comes into view as soon as the focus ring shows.
+    /// Not once the owner has moved, zoomed or fitted the map since.
+    strayed: bool,
     size: Size<Pixels>,
     header: Pixels,
     focus: FocusHandle,
@@ -162,6 +166,7 @@ impl Map {
             moved: false,
             fit_due: true,
             show_due: false,
+            strayed: false,
             size: Size::default(),
             header: px(0.),
             focus,
@@ -267,6 +272,7 @@ impl Map {
         if self.index(&self.cursor).is_none() {
             let parent = parent.filter(|id| self.index(id).is_some());
             self.cursor = parent.unwrap_or(ItemId::Host);
+            self.strayed = true;
         }
         if let Some(id) = &self.selected
             && self.index(id).is_none()
@@ -400,6 +406,7 @@ impl Map {
     }
 
     fn show_cursor(&mut self) {
+        self.strayed = false;
         if self.fit_due {
             self.show_due = true;
             return;
@@ -442,11 +449,13 @@ impl Map {
         self.camera.keep(self.layout.bounds(), self.size);
         self.moved = true;
         self.reveal_due = false;
+        self.strayed = false;
         cx.notify();
     }
 
     fn fit(&mut self, cx: &mut Context<Self>) {
         self.moved = false;
+        self.strayed = false;
         self.fit_view();
         cx.notify();
     }
@@ -648,6 +657,7 @@ impl Map {
         if self.fit_due || (resized && !self.moved) {
             self.fit_view();
         }
+        self.show_due |= self.strayed && self.shows_ring(window);
         if std::mem::take(&mut self.show_due) {
             self.show_cursor();
         }

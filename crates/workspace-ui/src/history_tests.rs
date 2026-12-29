@@ -1013,6 +1013,57 @@ fn fifty_thousand_requests_get_their_days() {
 }
 
 #[gpui_kit::test]
+fn a_time_that_cannot_be_read_has_no_day_within_a_minute_that_has(cx: &mut TestAppContext) {
+    computer::travel(0);
+    computer::wait_until("2026-11-24T13:00:00Z");
+    // The record has the oldest first.
+    let times = ["01Z", "xxZ", "02Z"];
+    let times = times.map(|end| (end, format!("2026-11-23T10:15:{end}")));
+    let rows = times.each_ref().map(|(id, time)| (*id, &**time));
+    let (view, w) = on_computer(cx, &rows);
+    let three = ["Unknown day", "Yesterday", "Yesterday"];
+    assert_eq!(headings(w), three);
+    // The filter finds all three, then the two that follow each other.
+    w.simulate_keystrokes("1 0 : 1 5");
+    assert_eq!(headings(w), three);
+    w.simulate_keystrokes("escape x x");
+    assert_eq!(headings(w), ["Unknown day"]);
+    w.simulate_keystrokes("escape : 0 2");
+    assert_eq!(headings(w), ["Yesterday"]);
+    assert_eq!(controls(&view, w, |c, _| c.rows.len()), 1);
+}
+
+#[test]
+fn only_a_time_that_can_be_read_shares_the_day_of_its_minute() {
+    let dates = |end: &str| -> Vec<Option<String>> {
+        let times = ["02Z", end, "01Z"].map(|end| format!("2026-11-23T10:15:{end}"));
+        let rows: Requests = times.iter().map(|time| timed(time, time)).collect();
+        let days = days::days(rows.iter(), &TimeZone::UTC);
+        days.iter()
+            .map(|day| day.date.map(|date| date.to_string()))
+            .collect()
+    };
+    let day = || Some("2026-11-23".to_owned());
+    for end in ["00Z", "59Z", "02.4Z", "02.412Z", "02.412345678Z", "02,5Z"] {
+        assert_eq!(dates(end), [day()], "{end}");
+    }
+    for end in [
+        "xxZ",
+        "Z",
+        "2Z",
+        "61Z",
+        "+1Z",
+        "02.Z",
+        "02.xZ",
+        "02.0123456789Z",
+        "02ZZ",
+        "02 Z",
+    ] {
+        assert_eq!(dates(end), [day(), None, day()], "{end}");
+    }
+}
+
+#[gpui_kit::test]
 fn a_selected_request_that_leaves_gives_the_focus_to_the_list(cx: &mut TestAppContext) {
     let (view, w) = open(cx);
     let context = Default::default();

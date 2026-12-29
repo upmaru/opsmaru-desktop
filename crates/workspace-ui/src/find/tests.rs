@@ -14,8 +14,9 @@ use crate::{
     tests::{announced, labels, nodes},
 };
 use gpui_kit::{
-    AnyView, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, Modifiers, MouseButton,
-    Render, TestAppContext, Window, div, prelude::*, px, size,
+    AnyView, App, Bounds, Context, Entity, FocusHandle, IntoElement, KeyBinding, Modifiers,
+    MouseButton, Pixels, Render, ScrollDelta, ScrollEvent, TestAppContext, Window, div, point,
+    prelude::*, px, size,
 };
 use observation::{
     Action, Actions, InstanceState, Instances, Observation, Outdated, Page, Product, ShellState,
@@ -478,6 +479,126 @@ fn the_chosen_result_stays_the_same_while_the_list_changes(cx: &mut TestAppConte
     app.show();
     app.keys("down");
     assert_eq!(chosen(&mut app), "web-build in shop, Running");
+}
+
+/// 300 instances match, and the chosen one is far down.
+fn far_down<'a>(cx: &'a mut TestAppContext, width: f32, height: f32) -> Mac<'a> {
+    let names: Vec<_> = (0..300).map(|n| format!("box-{n:03}")).collect();
+    let list: Vec<_> = names.iter().map(|name| ("shop", &**name)).collect();
+    let mut app = mac(cx, &list);
+    app.w.simulate_resize(size(px(width), px(height)));
+    app.keys("cmd-k");
+    input(&mut app, "box");
+    for _ in 0..40 {
+        app.keys("down");
+    }
+    assert!(in_view(&mut app, "find-result-40"));
+    app
+}
+
+/// All of it is in the part of the list that shows.
+fn in_view(app: &mut Mac, id: &str) -> bool {
+    let (list, item) = (app.area("find-results"), app.area(id));
+    item.top() >= list.top() && item.bottom() <= list.bottom()
+}
+
+const SIZES: [(f32, f32); 2] = [(800., 540.), (1280., 820.)];
+
+#[gpui_kit::test]
+fn a_chosen_result_far_down_that_goes_away_is_seen_to_be_gone(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let mut app = far_down(&mut *cx, width, height);
+        app.roster.remove(&[("shop".into(), "box-040".into())]);
+        let shown = app.show();
+        assert_eq!(announced(&shown), "box-040 is gone.");
+        assert!(in_view(&mut app, "find-gone"), "{width}");
+        let visits = app.visits.borrow().len();
+        app.keys("enter");
+        assert!(is_open(&mut app));
+        assert_eq!(app.visits.borrow().len(), visits);
+        assert_eq!(app.place(), Place::Now);
+        // Another change while it is gone leaves the list where the owner has
+        // moved it.
+        let before = wheel(&mut app, -200.);
+        app.roster.upsert(vec![stopped("box-100")]);
+        app.show();
+        assert_eq!(app.area("find-result-0"), before);
+        // It comes back at its place.
+        app.roster.upsert(vec![instance("shop", "box-040")]);
+        app.show();
+        assert!(chosen(&mut app).starts_with("box-040"));
+        assert!(in_view(&mut app, "find-result-40"), "{width}");
+        // From what is gone, the arrows go on at its place.
+        app.roster.remove(&[("shop".into(), "box-040".into())]);
+        app.show();
+        app.keys("down");
+        assert!(chosen(&mut app).starts_with("box-041"));
+        assert!(in_view(&mut app, "find-result-40"), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_chosen_result_that_moves_stays_in_view(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let mut app = far_down(&mut *cx, width, height);
+        let earlier = (0..9).map(|n| instance("shop", &format!("box-00{n}-a")));
+        app.roster.upsert(earlier.collect());
+        app.show();
+        assert!(chosen(&mut app).starts_with("box-040"));
+        assert!(in_view(&mut app, "find-result-49"), "{width}");
+        // With so many before it that it is the last one shown.
+        let earlier = (0..9).map(|n| instance("shop", &format!("box-01{n}-a")));
+        app.roster.upsert(earlier.collect());
+        app.show();
+        assert!(chosen(&mut app).starts_with("box-040"));
+        assert!(in_view(&mut app, "find-result-49"), "{width}");
+        // Those before it go away.
+        let earlier = (0..30).map(|n| ("shop".into(), format!("box-{n:03}")));
+        app.roster.remove(&earlier.collect::<Vec<_>>());
+        app.show();
+        assert!(chosen(&mut app).starts_with("box-040"));
+        assert!(in_view(&mut app, "find-result-28"), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_new_state_does_not_move_the_list(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let mut app = far_down(&mut *cx, width, height);
+        let before = wheel(&mut app, 900.);
+        assert!(!in_view(&mut app, "find-result-40"));
+        app.roster
+            .upsert(vec![stopped("box-040"), stopped("box-002")]);
+        app.show();
+        assert!(chosen(&mut app).ends_with("Stopped"));
+        assert_eq!(app.area("find-result-0"), before, "{width}");
+        // Nor do others that come behind it.
+        app.roster.upsert(vec![instance("shop", "box-041-a")]);
+        app.show();
+        assert_eq!(app.area("find-result-0"), before, "{width}");
+    }
+}
+
+fn stopped(name: &str) -> observation::Instance {
+    observation::Instance {
+        status: "Stopped".into(),
+        ..instance("shop", name)
+    }
+}
+
+/// Move the list with the wheel. Where its first row is then.
+fn wheel(app: &mut Mac, by: f32) -> Bounds<Pixels> {
+    let before = app.area("find-result-0");
+    let position = app.area("find-results").center();
+    app.w.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+        ..Default::default()
+    });
+    app.tree();
+    let after = app.area("find-result-0");
+    assert_ne!(before, after);
+    after
 }
 
 #[gpui_kit::test]

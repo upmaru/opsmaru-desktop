@@ -1013,6 +1013,158 @@ fn a_deleted_card_leaves_the_keyboard_on_its_project(cx: &mut TestAppContext) {
     assert_eq!(page.cursor(), ItemId::Host);
 }
 
+/// All of the card is in the part of the map that nothing covers.
+fn in_view(page: &mut Page, id: &ItemId) -> bool {
+    let place = page.place(id);
+    let clear = page.read(|map| map.clear() + map.origin.get());
+    clear.union(&place) == clear
+}
+
+/// The keyboard is on the last instance of `shop`, far below its project.
+fn at_the_end(page: &mut Page) {
+    page.focus();
+    page.press("end");
+    assert_eq!(page.cursor(), of("shop", 95));
+    assert!(in_view(page, &of("shop", 95)));
+    for id in [ItemId::Project("shop".into()), ItemId::Host] {
+        assert!(!in_view(page, &id), "{id:?}");
+    }
+}
+
+const SIZES: [(f32, f32); 2] = [(960., 640.), (800., 540.)];
+
+/// A place on the map without a card or a control.
+fn empty_place(page: &mut Page) -> Point<Pixels> {
+    page.read(|map| {
+        let clear = map.clear() + map.origin.get();
+        let free = |at: &Point<Pixels>| {
+            let whole = |place| map.camera.bounds(card(place)) + map.origin.get();
+            !map.places.iter().any(|place| whole(*place).contains(at))
+        };
+        let steps = (0..60).map(|step| clear.origin + point(px(10.), px(5. * step as f32)));
+        steps.into_iter().find(free).unwrap()
+    })
+}
+
+#[gpui_kit::test]
+fn a_deleted_card_far_away_brings_its_project_into_view(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let first = facts(&[("default", 3), ("shop", 96)]);
+        let mut page = Page::open(&mut *cx, first.clone(), width, height);
+        at_the_end(&mut page);
+        let mut facts = first.clone();
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts.clone());
+        let project = ItemId::Project("shop".into());
+        assert_eq!(page.cursor(), project);
+        assert!(in_view(&mut page, &project), "{width}");
+        // Only once: what the owner does then stays.
+        let delta = ScrollDelta::Pixels(point(px(-300.), px(-200.)));
+        page.scroll(point(px(400.), px(300.)), delta, Modifiers::default());
+        let moved = page.place(&project);
+        assert!(!in_view(&mut page, &project));
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts);
+        assert_eq!(page.place(&project), moved, "{width}");
+
+        // The project goes away too.
+        page.receive(first.clone());
+        at_the_end(&mut page);
+        let mut facts = first;
+        edit(&mut facts, |rows| rows.retain(|row| row.project != "shop"));
+        page.receive(facts);
+        assert_eq!(page.cursor(), ItemId::Host);
+        assert!(in_view(&mut page, &ItemId::Host), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_deleted_card_does_not_move_the_map_before_it_has_the_focus(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let mut facts = facts(&[("default", 3), ("shop", 96)]);
+        let mut page = Page::open(&mut *cx, facts.clone(), width, height);
+        at_the_end(&mut page);
+        let zoom = page.read(|map| map.controls[0].clone());
+        page.window.update(|w, cx| w.focus(&zoom, cx));
+        page.draw();
+        let before = page.read(|map| map.camera);
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts.clone());
+        let project = ItemId::Project("shop".into());
+        assert_eq!(page.cursor(), project);
+        assert_eq!(page.read(|map| map.camera), before);
+        assert!(page.window.update(|w, _| zoom.is_focused(w)));
+        // A press on the map gives it the focus without the ring, and must not
+        // move the map below the pointer. The ring comes with the first key.
+        let empty = empty_place(&mut page);
+        page.click(empty);
+        assert_eq!(page.selected(), None);
+        assert!(page.window.update(|w, cx| {
+            let map = page.map.read(cx);
+            map.focus.is_focused(w)
+        }));
+        assert_eq!(page.read(|map| map.camera), before);
+        page.press("a");
+        assert!(in_view(&mut page, &project), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_map_that_the_owner_fits_after_a_card_was_deleted_stays_so(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        // The last project is outside the fitted map.
+        let mut facts = facts(&[("default", 96), ("shop", 96)]);
+        let mut page = Page::open(&mut *cx, facts.clone(), width, height);
+        let fitted = page.read(|map| map.camera);
+        page.focus();
+        page.press("end");
+        // The pointer hides the ring, and the map keeps the focus.
+        let none = Modifiers::default();
+        page.window
+            .simulate_mouse_move(point(px(300.), px(300.)), None, none);
+        page.draw();
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts);
+        let project = ItemId::Project("shop".into());
+        assert_eq!(page.cursor(), project);
+        assert!(page.read(|map| map.strayed));
+        let fit = page.bounds("map-fit").center();
+        page.click(fit);
+        assert_eq!(page.read(|map| map.camera), fitted, "{width}");
+        assert!(!in_view(&mut page, &project));
+        let empty = empty_place(&mut page);
+        page.click(empty);
+        // The ring shows, and the map still follows the window.
+        page.press("a");
+        assert_eq!(page.read(|map| map.camera), fitted, "{width}");
+        assert!(!page.read(|map| map.moved));
+    }
+}
+
+#[gpui_kit::test]
+fn the_focus_comes_back_to_a_card_in_view(cx: &mut TestAppContext) {
+    for (width, height) in SIZES {
+        let mut facts = facts(&[("default", 3), ("shop", 96)]);
+        let mut page = Page::open(&mut *cx, facts.clone(), width, height);
+        at_the_end(&mut page);
+        page.window.update(|w, cx| w.blur(cx));
+        edit(&mut facts, |rows| {
+            rows.pop();
+        });
+        page.receive(facts);
+        page.focus();
+        assert!(in_view(&mut page, &ItemId::Project("shop".into())));
+    }
+}
+
 /// A page that shows the map, or something else.
 struct Pages(Entity<Map>, bool);
 
