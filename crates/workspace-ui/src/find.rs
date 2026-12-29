@@ -61,7 +61,8 @@ pub(crate) struct Find {
     /// What was chosen is not there any more.
     gone: bool,
     scroll: ScrollHandle,
-    /// Bring the chosen result into view with the next drawing.
+    /// Bring the chosen result into view with the next drawing, or the line
+    /// that says that it is gone.
     follow: bool,
     /// The focus went back to where it was, which can be gone by now.
     returned: bool,
@@ -125,7 +126,8 @@ impl Find {
         self.follow = true;
     }
 
-    /// Show what the app knows now. The chosen result stays the same item.
+    /// Show what the app knows now. The chosen result stays the same item, and
+    /// comes into view if it moved. Otherwise the list stays where it is.
     fn follow_facts(&mut self, cx: &App) {
         let indexed = self.indexed.as_ref();
         if indexed.is_some_and(|indexed| Index::same(indexed, &self.facts)) {
@@ -140,11 +142,15 @@ impl Find {
         };
         match self.results.position(chosen) {
             Some(at) => {
+                self.follow |= self.gone || self.at != at;
                 self.at = at;
                 self.chosen = self.results.items.get(at).cloned();
                 self.gone = false;
             }
-            None => self.gone = true,
+            None => {
+                self.follow |= !self.gone;
+                self.gone = true;
+            }
         }
     }
 
@@ -450,7 +456,8 @@ impl PageView for Find {
         let p = palette(cx);
         let dark = cx.theme().is_dark();
         let text: SharedString = self.input.read(cx).value();
-        if self.follow && self.at == 0 {
+        // The line about what is gone is above the first result.
+        if self.follow && (self.at == 0 || self.gone) {
             self.scroll.set_offset(point(px(0.), px(0.)));
         }
         let list = self.list(&text, window, cx);

@@ -70,7 +70,7 @@ Command-K, the button in the title bar and the View menu open Find over the page
 - **Without text** it lists pages, projects, agents and commands, but no instances.
 - **Order.** The whole name comes first, then names that begin with the text, then names that contain it. Last come those where each word is in the name or, for an instance, in its project. Places and commands stay in groups, and the group with the better first result is on top.
 - **Limits.** 256 characters and 50 results, with the number of the others below, such as "250 more".
-- **Changes.** The chosen result stays the same item when the list changes. If it goes away, Find says so, and Return opens nothing.
+- **Changes.** The chosen result stays the same item when the list changes. If it moves in the list, it stays in view. If it goes away, a line at the top says so, the list goes there, and Return opens nothing.
 - **Old or missing instances.** An instance from an old list says "last known". Without a list, Find says why instances cannot be searched.
 - **Questions.** Find leads on by the rules of the sidebar, so leaving a used shell asks first. A confirmation in the details of an instance stays below Find, and ends without sending anything when the owner chooses another place. Find does not open while a dialog asks something, such as the confirmation on the page of an instance.
 

@@ -42,7 +42,7 @@ Find SHALL accept at most 256 characters and show at most 50 results, with the n
 #### Scenario: Chosen instance is deleted
 
 - **WHEN** the chosen result disappears just before the owner presses Return
-- **THEN** nothing opens, and Find says that it is gone
+- **THEN** nothing opens, and Find says that it is gone, also if the owner had moved far down the list
 
 ### Requirement: Open and close Find
 
