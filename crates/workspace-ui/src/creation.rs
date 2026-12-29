@@ -8,8 +8,8 @@ use gpui_kit::{
     AnyElement, Subscription,
     assets::IconName,
     component::{
-        Disableable, FocusableExt, Sizable,
-        button::{Button, ButtonVariants},
+        Disableable, Sizable,
+        button::Button,
         input::{Input, InputEvent, InputState},
         progress::Progress,
         radio::{Radio, RadioGroup},
@@ -21,15 +21,17 @@ use observation::{
     Unsent, visible,
 };
 use panel::Tone;
-use parts::{Action, text};
+use parts::{Action, Fact, FactList, text};
 use project::Projects;
 use std::rc::Rc;
 
+const SEND: &str = "Create and start";
 const CHECK: &str = "Check that this Mac is online and that Macus has free space.";
-/// The width of the names of the fields, and the height of a line.
-const LABEL: f32 = 72.;
-const LINE: f32 = 22.;
+/// The width of the names of the fields, as in a [`FactList`].
+const LABEL: f32 = 96.;
 const NAME: f32 = 320.;
+/// Between a choice and its focus ring.
+const ROOM: f32 = 6.;
 const KINDS: [InstanceKind; 2] = [InstanceKind::Container, InstanceKind::Machine];
 
 /// How the page reaches the product.
@@ -350,29 +352,32 @@ fn repeats(run: &Creation) -> bool {
         )
 }
 
-/// A field with its name before it.
-fn field(name: &'static str, p: Palette) -> gpui_kit::Div {
-    div().flex().items_start().gap(px(theme::GAP)).child(
-        div()
-            .flex_shrink_0()
-            .w(px(LABEL))
-            .text_color(rgb(p.secondary))
-            .child(name),
-    )
+/// A field with its name before it, as tall as a control at least. A line
+/// parts it from the one above, as the facts below it.
+fn field(name: &'static str, first: bool, p: Palette) -> gpui_kit::Div {
+    div()
+        .flex()
+        .py(px(7.))
+        .when(!first, |s| s.border_t_1().border_color(rgb(p.divider)))
+        .child(
+            div()
+                .flex_shrink_0()
+                .w(px(LABEL))
+                .pr_2()
+                .line_height(px(theme::ROW))
+                .text_color(rgb(p.secondary))
+                .child(name),
+        )
 }
 
-/// A fact that the owner agrees to with the click.
-fn fact(name: &'static str, id: &'static str, value: &str, p: Palette) -> impl IntoElement + use<> {
-    field(name, p).child(
-        div()
-            .id(id)
-            .debug_selector(|| id.into())
-            .role(Role::Group)
-            .aria_label(format!("{name}: {value}"))
-            .flex_1()
-            .min_w_0()
-            .child(value.to_owned()),
-    )
+/// One of several. Kit draws a whole focus ring only around a border, and this
+/// one has no color without the focus.
+fn choice(id: &'static str) -> Radio {
+    Radio::new(id)
+        .border_1()
+        .rounded(px(6.))
+        .px(px(ROOM - 1.))
+        .py(px(2.))
 }
 
 impl Form {
@@ -863,11 +868,7 @@ impl Projects {
     }
 
     /// The form in place of the list, and what the live region says.
-    pub(super) fn creation_view(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(AnyElement, String)> {
+    pub(super) fn creation_view(&mut self, cx: &mut Context<Self>) -> Option<(AnyElement, String)> {
         let p = palette(cx);
         let list = self.creation_list();
         let board = &self.creation;
@@ -896,11 +897,14 @@ impl Projects {
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
                 .children(form.in_view(index, &self.scroll))
         };
-        let small = |id, words: &str| text(id, words, p).text_size(px(theme::SMALL));
-        let name = field("Name", p).child(
+        let small = |id, words: &str| {
+            text(id, words, p)
+                .text_size(px(theme::RECORD))
+                .line_height(px(18.))
+        };
+        let name = field("Name", true, p).child(
             part(0)
                 .child(
                     div()
@@ -909,13 +913,14 @@ impl Projects {
                         .child(
                             Input::new(&form.name)
                                 .aria_label("Name")
-                                .small()
                                 // What was sent stays on the page.
                                 .disabled(sending),
                         ),
                 )
                 .child(
                     small("create-name-hint", &hint)
+                        // Clear of the focus ring of the field.
+                        .pt(px(4.))
                         .when(wrong.is_some(), |s| s.text_color(rgb(p.denied.text))),
                 ),
         );
@@ -925,16 +930,14 @@ impl Projects {
         let kinds = RadioGroup::horizontal("create-kind")
             .selected_index(KINDS.iter().position(|kind| *kind == form.kind))
             .child(
-                Radio::new("create-container")
+                choice("create-container")
                     .label("Container")
-                    .small()
                     .disabled(sending)
                     .debug_selector(|| "create-container".into()),
             )
             .child(
-                Radio::new("create-machine")
+                choice("create-machine")
                     .label("Virtual machine")
-                    .small()
                     .disabled(sending || !machines)
                     .debug_selector(|| "create-machine".into()),
             )
@@ -945,17 +948,17 @@ impl Projects {
                 "Has its own Linux system. Slower to start and uses more memory."
             }
         };
-        let kind = field("Kind", p).child(
+        let kind = field("Kind", false, p).child(
             part(1)
                 .child(
                     div()
                         .id("kind")
                         .flex()
                         .items_center()
-                        .min_h(px(LINE))
+                        .min_h(px(theme::ROW))
                         .role(Role::Group)
                         .aria_label("Kind")
-                        .child(kinds),
+                        .child(div().ml(px(-ROOM)).child(kinds)),
                 )
                 .child(small("create-kind-about", about))
                 .when(!machines, |s| {
@@ -966,9 +969,8 @@ impl Projects {
         let images = RadioGroup::horizontal("create-image")
             .selected_index(Image::ALL.iter().position(|image| *image == form.image))
             .children(Image::ALL.map(|image| {
-                Radio::new(image.title())
+                choice(image.title())
                     .label(image.title())
-                    .small()
                     .disabled(sending || !image.offered_as(form.kind))
                     .debug_selector(move || format!("create-{}", image.title()))
             }))
@@ -976,17 +978,17 @@ impl Projects {
                 this.choose_image(Image::ALL[*image], window, cx)
             }));
         let left_out = Image::ALL.into_iter().find(|i| !i.offered_as(form.kind));
-        let image = field("Image", p).child(
+        let image = field("Image", false, p).child(
             part(2)
                 .child(
                     div()
                         .id("image")
                         .flex()
                         .items_center()
-                        .min_h(px(LINE))
+                        .min_h(px(theme::ROW))
                         .role(Role::Group)
                         .aria_label("Image")
-                        .child(images),
+                        .child(div().ml(px(-ROOM)).child(images)),
                 )
                 .children(left_out.map(|image| {
                     small(
@@ -1000,32 +1002,35 @@ impl Projects {
         let space = facts.filter(|facts| facts.defaults.root_disk).map(|facts| {
             let free = gib(facts.free);
             let words = format!("{free} are free in Macus. The image needs space too.");
-            fact("Space", "create-space", &words, p)
+            Fact::new("Space", words)
         });
         let extras = facts.and_then(extras);
         let source = format!(
             "{IMAGE_SERVER}, the public image server for Incus and LXC. Macus downloads the image if it does not have it yet."
         );
-        let fields = panel::group("create-form", p).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(theme::GAP))
-                .text_size(px(theme::CONTROL))
-                .child(name)
-                .child(kind)
-                .child(image)
-                .child(fact("Size", "create-size", &size(form.kind, facts), p))
-                .children(space)
-                .children(extras.map(|extras| fact("Profile", "create-extras", &extras, p)))
-                .child(fact("Source", "create-source", &source, p))
-                .child(fact(
-                    "Project",
-                    "create-project",
-                    observation::CREATION_PROJECT,
-                    p,
-                )),
-        );
+        let agreed = [
+            Some(Fact::new("Size", size(form.kind, facts))),
+            space,
+            extras.map(|extras| Fact::new("Profile", extras)),
+            Some(Fact::new("Source", source)),
+            Some(Fact::new("Project", observation::CREATION_PROJECT)),
+        ];
+        let fields = div()
+            .debug_selector(|| "create-form".into())
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .text_size(px(theme::CONTROL))
+            .line_height(px(20.))
+            .child(name)
+            .child(kind)
+            .child(image)
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(rgb(p.divider))
+                    .child(FactList::new(agreed.into_iter().flatten())),
+            );
 
         // The result of the last click on this form, or of an earlier form
         let result = board.run().filter(|run| run.outcome.is_some());
@@ -1033,45 +1038,27 @@ impl Projects {
             .map(|run| line(run, false, p).draw(["creation-line", "creation-detail"], None, [], p));
         // The buttons, which stay below the form
         let check = (hurdle == Some(Obstacle::Unread)).then(|| {
-            div().debug_selector(|| "create-check".into()).child(
-                Button::new("create-check")
-                    .label("Check again")
-                    .outline()
-                    .track_focus(&form.check)
-                    .on_click(cx.listener(|this, _, _, _| {
-                        if let Some(control) = &this.creation.control {
-                            (control.check)();
-                        }
-                    })),
-            )
+            Action::new("create-check", "Check again", &form.check).on_press(cx.listener(
+                |this, _, _, _| {
+                    if let Some(control) = &this.creation.control {
+                        (control.check)();
+                    }
+                },
+            ))
         });
-        let cancel = div().debug_selector(|| "create-cancel".into()).child(
-            Button::new("create-cancel")
-                .label("Cancel")
-                .outline()
-                // The click can no longer be taken back here.
-                .disabled(sending)
-                .track_focus(&form.cancel)
-                .on_click(cx.listener(|this, _, window, cx| this.leave_form(window, cx))),
-        );
-        let send = div()
-            .debug_selector(|| "create-send".into())
-            .relative()
-            .m(px(-scroll::RING_GAP))
-            .p(px(scroll::RING_GAP))
-            .children(theme::focus_ring(&form.send, window, cx))
-            .child(
-                Button::new("create-send")
-                    .label("Create and start")
-                    .primary()
-                    .loading(sending)
-                    .disabled(sending || why.is_some())
-                    .track_focus(&form.send)
-                    .focus_ring(false)
-                    // This also describes the button to assistive technology.
-                    .when_some(why, |button, why| button.tooltip(why))
-                    .on_click(cx.listener(|this, _, _, cx| this.send_form(cx))),
-            );
+        let cancel = Action::new("create-cancel", "Cancel", &form.cancel)
+            // The click can no longer be taken back here.
+            .disabled(sending)
+            .on_press(cx.listener(|this, _, window, cx| this.leave_form(window, cx)));
+        let send = Action::new("create-send", SEND, &form.send)
+            .primary()
+            // The button itself has the reason for assistive technology.
+            .name(match &why {
+                Some(why) => format!("{SEND}. {why}"),
+                None => SEND.into(),
+            })
+            .disabled(sending || why.is_some())
+            .on_press(cx.listener(|this, _, _, cx| this.send_form(cx)));
         let now = match sending {
             true => Some(match board.run() {
                 Some(run) => under_way(run, false),
