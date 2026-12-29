@@ -295,6 +295,14 @@ impl<'a> Fixture<'a> {
         self.focused(|shell, cx| shell.console.as_ref().unwrap().focus_handle(cx))
     }
 
+    /// The instance that is open.
+    fn title(&mut self) -> Option<String> {
+        self.view.read_with(self.w, |view, cx| {
+            let opened = view.projects.read(cx).instances.opened.as_ref();
+            opened.map(|open| open.key().1.clone())
+        })
+    }
+
     fn page(&mut self) -> (Page, bool) {
         self.view.read_with(self.w, |view, cx| {
             (view.page, view.projects.read(cx).instances.opened.is_some())
@@ -358,16 +366,13 @@ fn tabs(tree: &str) -> Vec<(String, bool)> {
 }
 
 fn on(terminal: bool) -> Vec<(String, bool)> {
-    vec![
-        ("Processes".into(), !terminal),
-        ("Terminal".into(), terminal),
-    ]
+    vec![("Details".into(), !terminal), ("Terminal".into(), terminal)]
 }
 
 // Tabs
 
 #[gpui_kit::test]
-fn the_page_opens_on_processes_every_time(cx: &mut TestAppContext) {
+fn the_page_opens_on_its_details_every_time(cx: &mut TestAppContext) {
     let mut page = Fixture::new(cx);
     let tree = page.settle();
     assert_eq!(tabs(&tree), on(false));
@@ -411,7 +416,6 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
             .clone();
         w.focus(&back, cx);
     });
-    page.key("tab");
     page.key("tab");
     assert!(
         page.focused(|shell, _| shell.tabs.clone()) || {
@@ -458,7 +462,7 @@ fn tabs_follow_the_keyboard_and_assistive_technology(cx: &mut TestAppContext) {
 fn a_shell_and_the_reading_continue_across_tabs(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
     page.host.used.set(true);
-    let tree = page.click("tab-Processes");
+    let tree = page.click("tab-Details");
     assert_eq!(dialog(&tree), None);
     assert_eq!(page.host.alive.get(), 1);
     assert_eq!(page.host.left.get(), 0);
@@ -478,40 +482,82 @@ fn without_a_shell_from_the_host_there_are_no_tabs(cx: &mut TestAppContext) {
     assert!(page.w.debug_bounds("instance-summary").is_some());
 }
 
-/// At the smallest window, with the buttons and their longest texts.
+/// Every control of the bar at every size, with the longest texts and names.
 #[gpui_kit::test]
-fn the_top_row_has_room_for_everything(cx: &mut TestAppContext) {
-    let mut page = Fixture::open(cx);
-    for current in [true, false] {
+fn the_title_bar_has_room_for_everything(cx: &mut TestAppContext) {
+    let mut page = Fixture::new(cx);
+    let long = "w".repeat(63);
+    for (name, current) in [("web", true), (&long, true), (&long, false)] {
+        page.click("back");
+        let named = Instance {
+            name: name.into(),
+            ..web("Running")
+        };
+        page.roster.complete(vec![named]);
+        page.show();
+        page.act(|view, w, cx| {
+            view.projects
+                .update(cx, |view, cx| view.open_instance(0, w, cx))
+        });
+        page.show();
+        page.click("tab-Terminal");
+        page.click("open-shell");
+        page.tell(OPEN);
         if !current {
             page.roster.outdated(Outdated::Interrupted);
             page.show();
         }
-        page.settle();
-        let mut row: Vec<_> = [
-            "tab-Processes",
-            "tab-Terminal",
-            "action-restart",
-            "action-stop",
-        ]
-        .map(|id| page.w.debug_bounds(id).unwrap_or_else(|| panic!("{id}")))
-        .into();
-        let panel = page.w.debug_bounds("instance-panel").unwrap();
-        let own = row.split_off(2);
-        let below = own[0].top() >= row[0].bottom();
-        // Only a reason beside them can move the buttons to a row of their own.
-        assert!(!current || !below);
-        for pair in row.windows(2).chain(own.windows(2)) {
-            assert!(pair[0].right() <= pair[1].left(), "{pair:?}");
-            assert_eq!(pair[0].center().y, pair[1].center().y);
+        for (width, height) in [(1280., 820.), (960., 640.), (800., 540.)] {
+            page.w.simulate_resize(size(px(width), px(height)));
+            let tree = page.settle();
+            let mut find = |id| page.w.debug_bounds(id);
+            let row = [
+                "back",
+                "page-title",
+                "instance-state",
+                "tab-Details",
+                "tab-Terminal",
+                "action-restart",
+                "action-stop",
+                "find",
+            ];
+            let row: Vec<_> = row.into_iter().filter_map(&mut find).collect();
+            // A small window has the state below the name.
+            let narrow = width < 900.;
+            assert_eq!(row.len(), 8 - usize::from(narrow), "{width}");
+            let state = ["Running", "Running, last known"][usize::from(!current)];
+            match narrow {
+                true => {
+                    let below = format!("{state} · default");
+                    assert!(labels(&tree, "Label").contains(&below), "{below}");
+                }
+                false => {
+                    let whole = format!("Status: {state}");
+                    assert!(labels(&tree, "Group").contains(&whole), "{whole}");
+                }
+            }
+            for pair in row.windows(2) {
+                assert!(pair[0].right() <= pair[1].left(), "{width} {pair:?}");
+            }
+            assert!(row.last().unwrap().right() <= px(width));
+            // The name gets shorter and is read whole.
+            assert!(labels(&tree, "Heading").contains(&name.to_owned()));
+            assert!(row[1].size.width >= px(60.), "{width} {:?}", row[1]);
+            let bar = page.w.debug_bounds("title-bar").unwrap();
+            for control in &row {
+                assert!(control.top() >= bar.top() && control.bottom() <= bar.bottom());
+            }
+            // One panel holds the rest of the page.
+            let panel = page.w.debug_bounds("shell-panel").unwrap();
+            assert_eq!(panel.right(), px(width - EDGE));
+            assert_eq!(panel.bottom(), px(height - EDGE));
+            assert!(bar.bottom() <= panel.top());
+            let state = page.w.debug_bounds("shell-state").unwrap();
+            let terminal = page.w.debug_bounds("shell-terminal").unwrap();
+            assert!(state.bottom() <= terminal.top());
+            assert!(terminal.bottom() <= panel.bottom());
+            assert!(terminal.size.height >= px(300.), "{terminal:?}");
         }
-        assert!(below || row[1].right() <= own[0].left());
-        let back = page.w.debug_bounds("back").unwrap();
-        assert!(back.bottom() <= row[0].top());
-        assert!(own[1].right() <= panel.right() - px(theme::GUTTER) + px(1.));
-        let terminal = page.w.debug_bounds("shell-terminal").unwrap();
-        assert!(terminal.size.height >= px(300.), "{terminal:?}");
-        assert!(terminal.bottom() <= px(540.));
     }
 }
 
@@ -551,7 +597,7 @@ fn a_shell_opens_once_for_the_chosen_user(cx: &mut TestAppContext) {
 fn focus_is_not_taken_from_where_the_owner_went(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
     page.click("open-shell");
-    page.click("tab-Processes");
+    page.click("tab-Details");
     let tree = page.tell(OPEN);
     assert!(!page.terminal_focused());
     // The other tab says it as well, and then goes on with its own.
@@ -764,7 +810,7 @@ fn asked(tree: &str) -> bool {
 /// Each way out of the page.
 type Way = (&'static str, fn(&mut Fixture), (Page, bool));
 
-fn ways() -> [Way; 4] {
+fn ways() -> [Way; 9] {
     fn outside(page: &mut Fixture, key: &str) {
         page.act(|view, w, cx| {
             let back = view
@@ -798,12 +844,67 @@ fn ways() -> [Way; 4] {
             },
             (Page::Now, false),
         ),
+        (
+            "history",
+            |page| {
+                page.click("go-history");
+            },
+            (Page::History, false),
+        ),
+        (
+            "map",
+            |page| {
+                page.click("go-map");
+            },
+            (Page::Map, false),
+        ),
+        (
+            "its project",
+            |page| {
+                page.click("project-default");
+            },
+            list,
+        ),
+        (
+            "another project",
+            |page| {
+                page.click("project-other");
+            },
+            list,
+        ),
+        // As the map and Now do it.
+        (
+            "another instance",
+            |page| page.act(|view, w, cx| view.go(crate::place::Place::Instance(db()), w, cx)),
+            (Page::Instances, true),
+        ),
     ]
+}
+
+/// In another project than the one with the shell.
+fn db() -> Arc<Instance> {
+    let mut db = web("Running");
+    (db.project, db.name) = ("other".into(), "db".into());
+    db.into()
+}
+
+/// Back to the instance with the shell, from wherever a way led.
+fn return_to_terminal(page: &mut Fixture) {
+    page.act(|view, w, cx| view.go(crate::place::Place::Project("default".into()), w, cx));
+    page.show();
+    page.act(|view, w, cx| {
+        view.projects
+            .update(cx, |view, cx| view.open_instance(0, w, cx))
+    });
+    page.show();
+    page.click("tab-Terminal");
 }
 
 #[gpui_kit::test]
 fn an_unused_shell_ends_without_a_question(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
+    page.roster.upsert(vec![Arc::unwrap_or_clone(db())]);
+    page.show();
     for (name, leave, to) in ways() {
         page.click("open-shell");
         page.tell(OPEN);
@@ -811,21 +912,18 @@ fn an_unused_shell_ends_without_a_question(cx: &mut TestAppContext) {
         let tree = page.settle();
         assert!(!asked(&tree), "{name}");
         assert_eq!(page.page(), to, "{name}");
+        assert_eq!(page.title().is_some(), to.1, "{name}");
+        assert_ne!(page.title().as_deref(), Some("web"), "{name}");
         assert_eq!(page.host.alive.get(), 0, "{name}");
-        page.act(|view, w, cx| view.select(Page::Instances, w, cx));
-        page.show();
-        page.act(|view, w, cx| {
-            view.projects
-                .update(cx, |view, cx| view.open_instance(0, w, cx))
-        });
-        page.show();
-        page.click("tab-Terminal");
+        return_to_terminal(&mut page);
     }
 }
 
 #[gpui_kit::test]
 fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
     let mut page = Fixture::terminal(cx);
+    page.roster.upsert(vec![Arc::unwrap_or_clone(db())]);
+    page.show();
     for (name, leave, to) in ways() {
         page.click("open-shell");
         page.tell(OPEN);
@@ -847,17 +945,13 @@ fn a_used_shell_ends_only_when_the_owner_says_so(cx: &mut TestAppContext) {
         let tree = page.key("enter");
         assert!(!asked(&tree), "{name}");
         assert_eq!(page.page(), to, "{name}");
+        assert_eq!(page.title().is_some(), to.1, "{name}");
+        assert_ne!(page.title().as_deref(), Some("web"), "{name}");
         assert_eq!(page.host.alive.get(), 0, "{name}");
-        page.act(|view, w, cx| view.select(Page::Instances, w, cx));
-        page.show();
-        page.act(|view, w, cx| {
-            view.projects
-                .update(cx, |view, cx| view.open_instance(0, w, cx))
-        });
-        page.show();
-        page.click("tab-Terminal");
+        return_to_terminal(&mut page);
     }
-    assert_eq!(page.host.left.get(), 4);
+    // And once from the other instance, on the way back from it.
+    assert_eq!(page.host.left.get(), ways().len() + 1);
 }
 
 #[gpui_kit::test]
@@ -1332,7 +1426,7 @@ fn a_shell_can_end_below_the_page(cx: &mut TestAppContext) {
 fn a_shell_can_end_behind_the_other_tab_and_the_page(cx: &mut TestAppContext) {
     let mut page = Fixture::open(cx);
     page.act(|view, w, cx| view.offer_agents(agents(&Default::default()), w, cx));
-    page.click("tab-Processes");
+    page.click("tab-Details");
     assert!(choose(&mut page));
     page.tell(ended(ShellEnd::Lost));
     let tree = page.click("ready-done");

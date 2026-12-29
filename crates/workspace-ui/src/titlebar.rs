@@ -25,7 +25,7 @@ use gpui_kit::{
 
 /// A group, with its border.
 const GROUP: f32 = 34.;
-const CONTROL: f32 = 30.;
+pub(crate) const CONTROL: f32 = 30.;
 /// The narrowest control, and one with an icon alone.
 const SQUARE: f32 = 34.;
 const ICON: f32 = 16.;
@@ -134,7 +134,7 @@ impl RenderOnce for TitleBar {
 
 /// What a group and a filter have in common. Solid, because GPUI cannot blur
 /// what is behind it in the window.
-fn pill(cx: &App) -> Div {
+pub(crate) fn pill(cx: &App) -> Div {
     let p = palette(cx);
     div()
         .flex()
@@ -189,6 +189,7 @@ pub struct Control {
     icon: Option<IconName>,
     text: Option<SharedString>,
     name: Option<SharedString>,
+    description: Option<SharedString>,
     /// It sends `Find`, and shows the keys that do so too.
     find: bool,
     on: Option<bool>,
@@ -204,6 +205,7 @@ impl Control {
             icon: None,
             text: None,
             name: None,
+            description: None,
             find: false,
             on: None,
             disabled: false,
@@ -243,6 +245,19 @@ impl Control {
             ..Self::text("find", "Find", focus).with_icon(icons::FIND)
         }
         .on_press(|_, window, cx| window.dispatch_action(Box::new(Find), cx))
+    }
+
+    /// What assistive technology reads instead of the text.
+    pub fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// What assistive technology reads after the name, such as why it is
+    /// disabled.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
     }
 
     pub fn with_icon(mut self, icon: IconName) -> Self {
@@ -335,6 +350,7 @@ impl RenderOnce for Control {
             .text_color(rgb(if self.disabled { p.secondary } else { p.text }))
             .role(Role::Button)
             .aria_label(name)
+            .when_some(self.description, |s, words| s.aria_description(words))
             .when_some(self.on, |s, on| s.aria_toggled(Toggled::from(on)))
             .when_some(keys.as_ref(), |s, keys| s.aria_keyshortcuts(spoken(keys)))
             .track_focus(&self.focus)

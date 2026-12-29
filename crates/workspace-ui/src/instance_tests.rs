@@ -237,7 +237,7 @@ impl<'a> Fixture<'a> {
     pub(super) fn selected(&mut self) -> Option<u64> {
         self.opened(|open, _, cx| {
             let table = open.table.as_ref()?.0.read(cx);
-            let row = table.delegate().0.rows().get(table.selected_row()?)?;
+            let row = table.delegate().reading.rows().get(table.selected_row()?)?;
             assert_eq!(open.selected.as_ref().unwrap().key, row.process.key());
             Some(row.process.pid)
         })
@@ -406,7 +406,7 @@ fn a_deleted_instance_says_so_and_no_namesake_takes_its_place(cx: &mut TestAppCo
     assert!(!gone.contains(SCRIPT));
     assert!(announced(&gone).starts_with("This instance no longer exists. It was deleted"));
     assert!(labels(&gone, "Heading").contains(&"web".into()));
-    assert!(gone.contains("Status: Running (last known)"));
+    assert!(gone.contains("Status: Running, last known"));
     assert!(!gone.contains("worker") && !gone.contains("example"));
     // Its table had focus.
     assert!(page.on_back());
@@ -618,8 +618,21 @@ fn keys_stay_inside_the_instance(cx: &mut TestAppContext) {
     assert!(page.on_processes());
     page.keys("escape");
     assert!(page.on_list());
+    // Then the selection of the project goes, and then the project.
+    let view = page.view.clone();
+    let shows = |page: &mut Fixture| page.w.update(|_, cx| view.read(cx).page);
+    page.keys("escape");
+    assert_eq!(shows(&mut page), Page::Instances);
+    assert!(page.w.debug_bounds("details-panel").is_none());
+    page.keys("escape");
+    assert_eq!(shows(&mut page), Page::Now);
 
     // From the sidebar they still do.
+    let sidebar = page.w.debug_bounds("project-default").unwrap().center();
+    page.w.simulate_click(sidebar, Default::default());
+    page.show();
+    page.focus_list();
+    page.keys("right");
     page.keys("enter");
     page.asked();
     let view = page.view.clone();
@@ -640,8 +653,8 @@ fn rows_give_the_level_and_the_parent(cx: &mut TestAppContext) {
     processes.push(process(40, 39, "from-outside", &[]));
     let mut page = Fixture::reading(cx, processes);
     let shown = page.show();
-    assert!(labels(&shown, "Heading").contains(&"Live processes".into()));
-    assert!(shown.contains("6 processes"));
+    assert!(labels(&shown, "Heading").contains(&"Processes".into()));
+    assert!(shown.contains("6 processes, live"));
     assert_eq!(
         labels(&shown, "Row")
             .into_iter()
@@ -690,10 +703,10 @@ fn top(page: &mut Fixture, pid: u64) -> Pixels {
     tree(page.w);
     page.opened(|open, _, cx| {
         let table = open.table.as_ref().unwrap().0.read(cx);
-        let rows = table.delegate().0.rows();
+        let rows = table.delegate().reading.rows();
         let row = rows.iter().position(|row| row.process.pid == pid).unwrap();
         let list = table.vertical_scroll_handle.0.borrow();
-        Size::default().table_row_height() * row as f32 + list.base_handle.offset().y
+        px(ROW) * row as f32 + list.base_handle.offset().y
     })
     .unwrap()
 }
@@ -716,7 +729,7 @@ fn selection_and_scroll_follow_a_process(cx: &mut TestAppContext) {
         page.report(Report::Reading(reading(many(&mut pids.clone()))));
         assert_eq!(page.selected(), Some(pid), "{pids:?}");
         // The top of the list is as far as it can go.
-        let row = Size::default().table_row_height();
+        let row = px(ROW);
         let highest = row * (pid - pids.start) as f32;
         assert_eq!(top(&mut page, pid), place.min(highest), "{pids:?}");
         assert!(page.on_processes());
@@ -743,7 +756,7 @@ fn selection_and_scroll_follow_a_process(cx: &mut TestAppContext) {
         .base_handle
         .set_offset(point(px(0.), px(-1_000.)));
     page.w.update(|w, _| w.refresh());
-    let first = 100 + (1_000. / Size::default().table_row_height().as_f32()) as u64;
+    let first = 100 + (1_000. / ROW) as u64;
     let place = top(&mut page, first);
     page.report(Report::Reading(reading(many(&mut (80..200)))));
     assert_eq!(top(&mut page, first), place);
@@ -1098,9 +1111,11 @@ fn every_state_has_its_words_and_no_control(cx: &mut TestAppContext) {
                         title => title,
                     };
                     let at = format!("{title} {words} {before} {width} {mode:?}");
-                    assert!(labels(&shown, "Heading").contains(&title.into()), "{at}");
-                    let groups = labels(&shown, "Group");
-                    assert!(groups.iter().any(|l| l.contains(words)), "{at}");
+                    // One note has all of it.
+                    let mut notes = labels(&shown, "Group");
+                    notes.retain(|l| l.starts_with(&format!("{title}. ")));
+                    assert_eq!(notes.len(), 1, "{at}");
+                    assert!(notes[0].contains(words), "{at}");
                     let said = announced(&shown);
                     assert!(said.contains(title) && said.contains(words), "{at}: {said}");
                     assert_eq!(shown.contains("child of init"), kept, "{at}");
@@ -1116,15 +1131,18 @@ fn every_state_has_its_words_and_no_control(cx: &mut TestAppContext) {
                         Some(area)
                     };
                     let summary = inside("instance-summary").unwrap();
-                    let notice = inside("instances-title").unwrap();
-                    let icon = inside("instances-icon").unwrap();
-                    assert!(summary.bottom() <= notice.top(), "{at}");
-                    assert!(icon.right() <= notice.right(), "{at}");
-                    let reason = inside("instance-reason").unwrap();
-                    assert!(notice.bottom() <= reason.top(), "{at}");
-                    if kept {
+                    let note = inside("instance-reading").unwrap();
+                    let title = inside("processes-title").unwrap();
+                    assert!(summary.bottom() <= title.top(), "{at}");
+                    if !kept {
+                        // In place of the processes.
+                        assert!(title.bottom() <= note.top(), "{at}");
+                        assert!(inside("processes").is_none(), "{at}");
+                    } else {
+                        // Before anything that is not current.
+                        assert!(note.bottom() <= summary.top(), "{at}");
                         let table = inside("processes").unwrap();
-                        assert!(reason.bottom() <= table.top(), "{at}");
+                        assert!(title.bottom() <= table.top(), "{at}");
                         assert!(table.size.height >= px(TABLE), "{at}");
                         assert!(table.bottom() <= px(height), "{at}");
                     }
@@ -1132,7 +1150,8 @@ fn every_state_has_its_words_and_no_control(cx: &mut TestAppContext) {
                     let web = vec![instance("default", "web")];
                     page.product.roster.complete(web);
                     let live = page.report(Report::Reading(reading(sample())));
-                    assert!(live.contains("Live processes"), "{at}");
+                    assert!(live.contains("5 processes, live"), "{at}");
+                    assert!(page.w.debug_bounds("instance-reading").is_none(), "{at}");
                     assert!(!live.contains("since") && live.contains("child of init"));
                 }
             }
@@ -1152,7 +1171,7 @@ fn an_outage_says_which_part_is_missing(cx: &mut TestAppContext) {
     page.view.update(page.w, |v, cx| v.receive(update, cx));
     let shown = tree(page.w);
     assert!(shown.contains("Last known processes") && shown.contains("was interrupted"));
-    assert!(shown.contains("child of init") && shown.contains("Running (last known)"));
+    assert!(shown.contains("child of init") && shown.contains("Status: Running, last known"));
 
     page.product.open("default", "web");
     page.product.report(Report::Lost);
@@ -1168,11 +1187,12 @@ fn an_outage_says_which_part_is_missing(cx: &mut TestAppContext) {
 fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
     let mut page = Fixture::reading(cx, vec![]);
     let empty = page.show();
-    for fact in ["Started (UTC)", "CPU", "Memory", "Addresses"] {
+    for fact in ["Started", "CPU", "Memory", "Addresses"] {
         let label = format!("{fact}: —");
         assert!(labels(&empty, "Group").contains(&label), "{label}");
     }
-    assert!(empty.contains("0 processes") && !empty.contains("Processes"));
+    assert!(empty.contains("0 processes, live"));
+    assert!(page.w.debug_bounds("processes").is_none());
 
     let address = |n: u32| Address {
         address: format!("192.0.2.{n}"),
@@ -1184,15 +1204,17 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
         memory_total: Some(2 << 30),
         memory_available: Some((2 << 30) - (412 << 20)),
     };
-    let full = Reading::new(sample(), 5_210, (1..=11).map(address).collect(), resources);
-    let shown = page.report(Report::Reading(full));
+    let with = |addresses: u32| {
+        let addresses = (1..=addresses).map(address).collect();
+        Report::Reading(Reading::new(sample(), 5_210, addresses, resources))
+    };
+    let shown = page.report(with(11));
     let groups = labels(&shown, "Group");
     for fact in [
-        "Project: default",
         "Type: Container",
         "Status: Running",
         "Image: Sample 1",
-        "Started (UTC): 2023-11-14 22:13",
+        "Started: 2023-11-14 22:13 UTC",
         "CPU: — of 4 CPUs",
         "Memory: 412 MiB of 2 GiB",
     ] {
@@ -1201,7 +1223,73 @@ fn the_summary_shows_missing_values_as_missing(cx: &mut TestAppContext) {
     let addresses = groups.iter().find(|l| l.starts_with("Addresses")).unwrap();
     assert!(addresses.starts_with("Addresses: 192.0.2.1 (eth0), 192.0.2.2,"));
     assert!(addresses.ends_with("192.0.2.8, 3 more"), "{addresses}");
-    assert!(shown.contains("5 of 5,210 processes. The rest are not listed."));
+    assert!(shown.contains("5 of 5,210 processes, live. The rest are not listed."));
+
+    // Two columns. More than two addresses have the whole width, and in a
+    // small window any have.
+    for (width, addresses, whole) in [
+        (1280., 0, false),
+        (1280., 2, false),
+        (1280., 3, true),
+        (1280., 11, true),
+        (960., 1, false),
+        (960., 2, false),
+        (960., 3, true),
+        (800., 0, true),
+        (800., 2, true),
+        (800., 3, true),
+    ] {
+        page.w.simulate_resize(size(px(width), px(820.)));
+        page.report(with(addresses));
+        tree(page.w);
+        let mut area = |id| page.w.debug_bounds(id).unwrap();
+        let [kind, image, started] = ["fact-Type", "fact-Image", "fact-Started"].map(&mut area);
+        let [cpu, memory, addresses] = ["fact-CPU", "fact-Memory", "fact-Addresses"].map(area);
+        for [above, below] in [[kind, image], [image, started], [started, addresses]] {
+            assert!(above.bottom() <= below.top(), "{width}");
+            assert_eq!(above.left(), below.left(), "{width}");
+        }
+        assert_eq!((cpu.top(), memory.left()), (kind.top(), cpu.left()));
+        assert!(kind.right() < cpu.left(), "{width}");
+        // From one gutter to the other.
+        let end = px(width - theme::PAGE);
+        assert_eq!(cpu.right(), end, "{width}");
+        assert_eq!(addresses.right() == end, whole, "{width}");
+        assert!(whole || addresses.right() == kind.right(), "{width}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_tables_use_the_width_of_the_page(cx: &mut TestAppContext) {
+    let mut page = Fixture::reading(cx, sample());
+    for width in [1280., 960., 800., 1600.] {
+        page.w.simulate_resize(size(px(width), px(820.)));
+        tree(page.w);
+        let widths = page.opened(|open, _, cx| {
+            let table = open.table.as_ref().unwrap().0.read(cx);
+            let columns = &table.delegate().columns;
+            columns.all.iter().map(|(_, width)| *width).sum::<f32>()
+        });
+        let table = page.w.debug_bounds("processes").unwrap();
+        let room = table.size.width - px(2. * AROUND);
+        assert_eq!(px(widths.unwrap()), room, "{width}");
+        assert_eq!(table.right(), px(width - theme::PAGE + AROUND));
+    }
+}
+
+#[test]
+fn columns_share_the_room_and_keep_their_least_widths() {
+    let least: f32 = COLUMNS.iter().map(|(_, least, _)| least).sum();
+    let shares: f32 = COLUMNS.iter().map(|(.., share)| share).sum();
+    assert!((shares - 1.).abs() < 0.001);
+    for room in [0., least, 540., 700.5, 1_020., 3_000.] {
+        let columns = Columns::new(&COLUMNS, room);
+        let all: f32 = columns.all.iter().map(|(_, width)| width).sum();
+        assert!((all - room.max(least)).abs() < 0.01, "{room}: {all}");
+        for ((_, width), (name, least, _)) in columns.all.iter().zip(COLUMNS) {
+            assert!(*width >= least, "{room} {name}");
+        }
+    }
 }
 
 #[test]

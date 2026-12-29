@@ -150,10 +150,10 @@ const PROJECT: &[&str] = &[
 /// The process table comes after the agents, if the instance has any.
 const INSTANCE: &[&str] = &[
     "Back",
-    "Find",
     "tabs",
     "Start or Restart",
     "Stop",
+    "Find",
     "first list",
 ];
 
@@ -483,6 +483,23 @@ fn instances(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             stage.press("");
             stage.save(out, &format!("Instance-{name}-{width}"));
         }
+
+        // Every name and value is far too long.
+        let list = long_names();
+        let rows: Vec<_> = (list.instances.iter())
+            .flat_map(|list| list.rows.iter().map(|row| (**row).clone()))
+            .collect();
+        let mut stage = Stage::open(text.clone(), (width, height), list, None);
+        stage.press("");
+        stage.instance(&rows, 0);
+        stage.press("enter");
+        let key = rows[0].key();
+        stage.receive(Update {
+            opened: Some(sample::opened_among(rows, Scene::Agents, &key, None)),
+            ..long_names()
+        });
+        stage.press("");
+        stage.save(out, &format!("Instance-long-names-{width}"));
     }
 }
 
@@ -699,8 +716,8 @@ fn action_frames(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
             let mut stage = open(web);
             let late = Outcome::OutOfTime { force: true };
             stage.act(run(web, action, Some(late.clone())));
-            // The line with the result has the button.
-            stage.reach(INSTANCE, "Back", "Stop");
+            // The line with the result has the button, at the start of the page.
+            stage.reach(INSTANCE, "Back", "Find");
             stage.press("tab enter");
             stage.act(Actions {
                 run: run(web, action, Some(late)).run,

@@ -1,7 +1,7 @@
 use super::{Control, Field, Find, Group, TitleBar};
 use crate::{
     icons,
-    tests::{activate, tree},
+    tests::{activate, nodes, tree},
     theme::{self, Material, palette},
 };
 use gpui_kit::{
@@ -233,6 +233,52 @@ fn the_controls_say_what_they_are(cx: &mut TestAppContext) {
     });
     let json = serde_json::from_str(&tree(window)).unwrap();
     assert!(named(&json, "List").to_lowercase().contains("true"));
+}
+
+/// One control, and what assistive technology gets of it.
+struct Spoken(fn(&FocusHandle) -> Control, FocusHandle);
+
+impl Render for Spoken {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().child(Group::new([(self.0)(&self.1)]))
+    }
+}
+
+fn spoken_of(cx: &mut TestAppContext, control: fn(&FocusHandle) -> Control) -> serde_json::Value {
+    cx.update(crate::initialize);
+    let (_, window) = cx.add_window_view(|_, cx| Spoken(control, cx.focus_handle()));
+    window.simulate_accessibility_activation();
+    window.run_until_parked();
+    let nodes = nodes(&tree(window));
+    let mut buttons = nodes.into_iter().filter(|node| node["role"] == "Button");
+    let button = buttons.next().unwrap();
+    assert!(buttons.next().is_none());
+    button
+}
+
+#[gpui_kit::test]
+fn a_name_is_read_instead_of_the_text(cx: &mut TestAppContext) {
+    let plain = spoken_of(cx, |focus| Control::text("stop", "Stop…", focus));
+    assert_eq!(plain["label"], "Stop…");
+    let named = spoken_of(cx, |focus| {
+        Control::text("stop", "Stop…", focus).name("Stop web in default")
+    });
+    assert_eq!(named["label"], "Stop web in default");
+    assert!(named["description"].is_null(), "{named}");
+}
+
+#[gpui_kit::test]
+fn a_description_is_read_beside_the_name(cx: &mut TestAppContext) {
+    let plain = spoken_of(cx, |focus| Control::text("stop", "Stop…", focus));
+    assert!(plain["description"].is_null(), "{plain}");
+    // Also for a control that is off, which is what it is for.
+    let off = spoken_of(cx, |focus| {
+        Control::text("stop", "Stop…", focus)
+            .description("The list is not current.")
+            .disabled(true)
+    });
+    assert_eq!(off["label"], "Stop…");
+    assert_eq!(off["description"], "The list is not current.");
 }
 
 /// The edge of a group and of the choice that holds show against what is

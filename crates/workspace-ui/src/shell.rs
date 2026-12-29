@@ -7,7 +7,7 @@ use gpui_kit::{
     assets::IconName,
     base::{Tab, Tabs, actions::Confirm},
     component::{
-        Disableable, Icon, Sizable, WindowExt,
+        Icon, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         dialog::{DialogFooter, DialogId},
         input::{Input, InputEvent, InputState},
@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use observation::{Instance, InstanceState, NoShell, ShellEnd, ShellState, ShellUser};
 use panel::Tone;
-use parts::text;
+use parts::{Action, text};
 use project::Projects;
 use std::{rc::Rc, sync::Arc, time::Duration};
 
@@ -27,6 +27,8 @@ const PROBABLY: &str = "Programs in the shell have probably ended too.";
 /// How long the bell marks the state line, and how long a refusal stays.
 const MARK: Duration = Duration::from_millis(600);
 const REFUSAL: Duration = Duration::from_secs(5);
+/// Between the panel and the edges of the page.
+const EDGE: f32 = 14.;
 /// The width of the user field.
 const USER: f32 = 140.;
 
@@ -119,7 +121,7 @@ pub(super) struct Shell {
     shell_said: Option<String>,
     page_said: String,
     speaks: bool,
-    _events: [Subscription; 2],
+    _typed: Subscription,
 }
 
 fn reason(why: NoShell, status: &str) -> String {
@@ -215,11 +217,6 @@ impl Shell {
                 cx.notify();
             }
         });
-        // Focus must not go to a tab that is scrolled out of view.
-        let entered = cx.on_focus_in(&tabs, window, |this, _, cx| {
-            this.scroll.set_offset(Default::default());
-            cx.notify();
-        });
         Self {
             shown: false,
             tabs,
@@ -237,7 +234,7 @@ impl Shell {
             shell_said: None,
             page_said: String::new(),
             speaks: false,
-            _events: [typed, entered],
+            _typed: typed,
         }
     }
 
@@ -661,63 +658,63 @@ impl Projects {
     // The page
 
     /// The two tabs, if the host offers a shell.
-    pub(super) fn instance_tabs(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    pub(super) fn instance_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.shells.offered.then_some(())?;
         let shell = &self.instances.opened.as_ref()?.shell;
         let p = palette(cx);
-        let ring = window.last_input_was_keyboard();
+        // The fill of a choice is faint. Give it an edge for those who ask for
+        // more contrast.
+        let more = cx.try_global::<theme::Material>() == Some(&theme::Material::Contrast);
+        // As a control of the title bar, but a tab. Arrow keys move between
+        // them.
         let tab = |label: &'static str, position, terminal| {
             let selected = shell.shown == terminal;
+            let edge = match selected && more {
+                true => rgb(p.text).into(),
+                false => gpui_kit::transparent_black(),
+            };
             Tab::new(label)
                 .debug_selector(move || format!("tab-{label}"))
                 .accessibility_label(label)
                 .selected(selected)
                 .set_position(position, 2)
-                .h(px(24.))
-                .px_2()
-                .rounded(px(theme::CONTROL_RADIUS))
+                .flex()
+                .items_center()
+                .h(px(titlebar::CONTROL))
+                .px(px(8.))
+                .rounded_full()
                 .border_2()
-                .border_color(gpui_kit::transparent_black())
-                .cursor_pointer()
+                .border_color(edge)
+                .text_size(px(theme::RECORD))
+                .line_height(px(20.))
+                .cursor_default()
+                .text_color(rgb(p.text))
                 .map(|tab| match selected {
-                    true => tab
-                        .bg(rgb(p.selection))
-                        .text_color(rgb(p.text))
-                        .font_weight(FontWeight::SEMIBOLD),
+                    true => tab.bg(rgb(p.selection)).font_weight(FontWeight::SEMIBOLD),
                     false => tab
-                        .text_color(rgb(p.secondary))
+                        .font_weight(FontWeight::MEDIUM)
                         .hover(|style| style.bg(rgb(p.hover))),
                 })
-                .when(ring, |tab| {
-                    tab.focus(|style| style.border_color(rgb(p.focus)))
-                })
+                .focus_visible(|style| style.border_color(rgb(p.focus)))
                 .on_click(cx.listener(move |this, _, _, cx| this.show_tab(terminal, cx)))
                 .child(label)
         };
-        Some(
-            Tabs::new("instance-tabs")
-                .debug_selector(|| "instance-tabs".into())
-                .aria_label("Instance")
-                .track_focus(&shell.tabs)
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_1()
-                .child(tab("Processes", 1, false))
-                .child(tab("Terminal", 2, true))
-                .into_any_element(),
-        )
+        let tabs = Tabs::new("instance-tabs")
+            .debug_selector(|| "instance-tabs".into())
+            .aria_label("Instance")
+            .track_focus(&shell.tabs)
+            .flex()
+            .items_center()
+            .child(tab("Details", 1, false))
+            .child(tab("Terminal", 2, true));
+        Some(titlebar::pill(cx).px(px(1.)).child(tabs).into_any_element())
     }
 
-    /// The page on the Terminal tab, below its top row, and what the live
-    /// region says. It does not scroll. The terminal does.
+    /// The page on the Terminal tab, below `news`, and what the live region
+    /// says. It does not scroll. The terminal does.
     pub(super) fn terminal_view(
         &mut self,
-        top: impl IntoElement,
+        news: Vec<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, String)> {
@@ -759,14 +756,11 @@ impl Projects {
             .flex_1()
             .min_w_0()
             .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .rounded(px(theme::CONTROL_RADIUS))
-            .when(shell.marked, |s| s.bg(rgb(p.selection)))
+            .gap(px(8.))
             .child(
                 Icon::new(words.icon)
-                    .small()
+                    .size(px(16.))
+                    .flex_shrink_0()
                     .text_color(rgb(words.tone.text)),
             )
             .child(
@@ -786,6 +780,34 @@ impl Projects {
             });
         let form = (!shell.runs()).then(|| self.shell_form(shell, closed.is_some(), invalid, cx));
         let ring = theme::focus_ring(&shell.panel, window, cx);
+        let head = div()
+            .debug_selector(|| "shell-head".into())
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(4.))
+            .px(px(16.))
+            .py(px(10.))
+            // The panel does not cut its corners. This is inside its border.
+            .rounded_t(px(theme::CARD_RADIUS - 1.))
+            .border_b_1()
+            .border_color(rgb(p.divider))
+            .when(shell.marked, |s| s.bg(rgb(p.selection)))
+            .text_size(px(theme::RECORD))
+            .line_height(px(18.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme::GAP))
+                    .child(line)
+                    .children(form),
+            )
+            .when(!body.is_empty(), |s| {
+                s.child(text("shell-reason", body, p).line_height(px(18.)))
+            });
+        // One panel around the state and the terminal. The text stands clear
+        // of its edge, and the terminal has a part of that itself.
         let content = div()
             .id("shell-panel")
             .debug_selector(|| "shell-panel".into())
@@ -797,38 +819,21 @@ impl Projects {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .gap(px(theme::GAP))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(theme::GAP))
-                            .min_h(px(theme::ROW))
-                            .child(line)
-                            .children(form),
-                    )
-                    .when(!body.is_empty(), |s| {
-                        s.child(text("shell-reason", body, p).px_2())
-                    }),
-            )
+            .rounded(px(theme::CARD_RADIUS))
+            .border_1()
+            .border_color(rgb(p.divider))
+            .overflow_hidden()
+            .child(head)
             .children(shell.terminal().map(|shell| {
                 div()
                     .debug_selector(|| "shell-terminal".into())
                     .flex_1()
                     .min_h_0()
-                    .rounded(px(theme::CONTROL_RADIUS))
-                    .border_1()
-                    .border_color(rgb(p.divider))
-                    .overflow_hidden()
+                    .px(px(12.))
+                    .py(px(8.))
                     .child(shell.view())
             }))
-            .children(ring);
+            .children(ring.map(|ring| ring.rounded(px(theme::CARD_RADIUS))));
         let page = div()
             .id("instance-panel")
             .debug_selector(|| "instance-panel".into())
@@ -837,10 +842,13 @@ impl Projects {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .px(px(theme::PAGE))
-            .pb(px(theme::PAGE))
+            .px(px(EDGE))
+            .pb(px(EDGE))
             .gap(px(theme::GAP))
-            .child(top)
+            .when(!news.is_empty(), |s| {
+                // In line with the title.
+                s.child(instance::top(news).pt(px(4.)).px(px(theme::PAGE - EDGE)))
+            })
             .child(content);
         Some((page.into_any_element(), announcement))
     }
@@ -871,19 +879,13 @@ impl Projects {
                     ),
             )
             .child(
-                div().debug_selector(|| "open-shell".into()).child(
-                    Button::new("open-shell")
-                        .label("Open shell")
-                        .small()
-                        .outline()
-                        .disabled(closed || invalid)
-                        .track_focus(&shell.open)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(user) = this.open_shell(window, cx) {
-                                cx.emit(project::Ask::Shell(user));
-                            }
-                        })),
-                ),
+                Action::new("open-shell", "Open shell", &shell.open)
+                    .disabled(closed || invalid)
+                    .on_press(cx.listener(|this, _, window, cx| {
+                        if let Some(user) = this.open_shell(window, cx) {
+                            cx.emit(project::Ask::Shell(user));
+                        }
+                    })),
             )
     }
 }

@@ -2,13 +2,12 @@
 //! processes and the details of the selected one. Nothing here changes a
 //! process.
 use super::*;
-use access::known;
 use gpui_kit::{
-    Focusable, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription, Task,
+    AnyElement, Background, Edges, Focusable, Pixels, ScrollHandle, ScrollStrategy, SharedString,
+    Stateful, Subscription, Task,
     assets::IconName,
     component::{
         FocusableExt, Sizable, Size,
-        button::Button,
         table::{Column, DataTable, TableDelegate, TableEvent, TableState},
     },
     point,
@@ -18,28 +17,45 @@ use observation::{
     Reading, ReadingState, visible,
 };
 use panel::Tone;
-use parts::{Notice, heading, notice, text};
-use project::{Projects, beside::Beside};
+use parts::{Action, Fact, FactList, Notice, notice, text};
+use project::{
+    Projects,
+    beside::{self, Beside},
+    tiles::Condition,
+};
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use titlebar::TitleBar;
 
 mod agents;
 
-const COLUMNS: [(&str, f32); 5] = [
-    ("Name", 188.),
-    ("PID", 76.),
-    ("CPU time", 108.),
-    ("Memory", 88.),
-    ("Started (UTC)", 144.),
+/// Each with its least width, and its share of the rest.
+const COLUMNS: [(&str, f32, f32); 5] = [
+    ("Name", 160., 0.28),
+    ("PID", 66., 0.02),
+    ("CPU time", 96., 0.2),
+    ("Memory", 76., 0.15),
+    ("Started (UTC)", 136., 0.35),
 ];
 /// Deeper processes keep the indent of this level. The row label has the rest.
 const DEEPEST: usize = 8;
-const INDENT: f32 = 12.;
-/// The table keeps its header and a few rows when the window is small. The
+const INDENT: f32 = 16.;
+/// A row of a table, with the line below it, and the row of its headings.
+const ROW: f32 = 33.;
+const HEADINGS: f32 = 29.;
+/// The table keeps its headings and a few rows when the window is small. The
 /// page scrolls instead.
-const TABLE: f32 = 128.;
+const TABLE: f32 = HEADINGS + 3. * ROW;
+/// Between the parts of the page.
+const BETWEEN: f32 = 20.;
+/// Between a table and the ring around it, so that this does not touch text.
+const AROUND: f32 = 8.;
+/// The most that the state takes of the title bar. Those of Incus are short.
+const STATE: f32 = 200.;
+/// Below this width of the page the facts and the bar need another layout.
+const NARROW: f32 = 620.;
 /// About four lines of a command line.
 const COMMAND: f32 = 76.;
 pub(super) const MISSING: &str = "—";
@@ -72,6 +88,14 @@ pub(super) fn utc(seconds: i64) -> String {
     }
     let (hour, minute) = (second / 3_600, second / 60 % 60);
     format!("{year}-{month:02}-{date:02} {hour:02}:{minute:02}")
+}
+
+/// The same with its clock, or a dash alone.
+fn started_at(seconds: i64) -> String {
+    match utc(seconds) {
+        time if time == MISSING => time,
+        time => format!("{time} UTC"),
+    }
 }
 
 fn bytes(bytes: u64) -> String {
@@ -170,28 +194,89 @@ fn parent(reading: &Reading, process: &Process) -> String {
     }
 }
 
+/// The columns in this much room. They fill it, or take more if they have to.
+struct Columns {
+    room: f32,
+    all: Vec<(&'static str, f32)>,
+}
+
+impl Columns {
+    fn new(columns: &[(&'static str, f32, f32)], room: f32) -> Self {
+        let least: f32 = columns.iter().map(|(_, least, _)| least).sum();
+        let rest = (room - least).max(0.);
+        let width = |least: &f32, share: &f32| (least + rest * share).floor();
+        let mut all: Vec<_> = columns
+            .iter()
+            .map(|(name, least, share)| (*name, width(least, share)))
+            .collect();
+        // Whole pixels, and the last one gets what they leave.
+        let taken: f32 = all.iter().map(|(_, width)| width).sum();
+        if let Some((_, last)) = all.last_mut() {
+            *last += (least + rest - taken).max(0.);
+        }
+        Self { room, all }
+    }
+
+    fn column(&self, at: usize) -> Column {
+        let (name, width) = self.all[at];
+        let edges = Edges {
+            top: px(6.),
+            right: px(10.),
+            bottom: px(6.),
+            left: px(0.),
+        };
+        // They follow the width of the window.
+        let column = Column::new(name, name).width(px(width)).paddings(edges);
+        column.resizable(false)
+    }
+}
+
+/// The room that a table has.
+fn room(window: &Window) -> f32 {
+    project::tiles::room(window, false)
+}
+
+pub(super) fn is_narrow(window: &Window) -> bool {
+    room(window) + 2. * theme::PAGE < NARROW
+}
+
 /// The tree, always fully expanded. Command lines and working directories
 /// must not appear in it.
-pub(super) struct Processes(Arc<Reading>);
+pub(super) struct Processes {
+    reading: Arc<Reading>,
+    columns: Columns,
+}
 
 impl TableDelegate for Processes {
     fn columns_count(&self, _: &App) -> usize {
         COLUMNS.len()
     }
     fn rows_count(&self, _: &App) -> usize {
-        self.0.rows().len()
+        self.reading.rows().len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
-        let (name, width) = COLUMNS[i];
-        Column::new(name, name).width(px(width))
+        self.columns.column(i)
+    }
+    fn render_header(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) -> Header {
+        table_header(cx)
+    }
+    fn th_bg(&self, _: usize, cx: &App) -> Option<Background> {
+        Some(rgb(palette(cx).canvas).into())
+    }
+    fn render_last_empty_col(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        div()
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
-        Some(cell(&self.0.rows().get(row)?.process, col).into())
+        Some(cell(&self.reading.rows().get(row)?.process, col).into())
     }
     /// The place in the tree. Figures that change with each reading stay in
     /// the cells, so that a new reading does not repeat the selected row.
     fn row_label(&self, row: usize, _: &App) -> Option<SharedString> {
-        let row = self.0.rows().get(row)?;
+        let row = self.reading.rows().get(row)?;
         let mut label = format!(
             "{}, PID {}, level {}",
             cell(&row.process, 0),
@@ -199,7 +284,7 @@ impl TableDelegate for Processes {
             row.level + 1
         );
         if let Some(parent) = row.parent {
-            let parent = &self.0.rows()[parent].process;
+            let parent = &self.reading.rows()[parent].process;
             label.push_str(&format!(", child of {}", cell(parent, 0)));
         }
         Some(label.into())
@@ -211,7 +296,7 @@ impl TableDelegate for Processes {
         _: &mut Window,
         _: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let shown = &self.0.rows()[row];
+        let shown = &self.reading.rows()[row];
         let indent = if col == 0 {
             INDENT * shown.level.min(DEEPEST) as f32
         } else {
@@ -230,8 +315,22 @@ impl TableDelegate for Processes {
     }
 }
 
+type Header = Stateful<gpui_kit::Div>;
+
+fn table_header(cx: &App) -> Header {
+    div()
+        .id("header")
+        .text_size(px(theme::SMALL))
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(palette(cx).secondary))
+}
+
 /// A table whose rows are processes of a reading.
 trait Follows: TableDelegate {
+    const COLUMNS: &'static [(&'static str, f32, f32)];
+
+    fn columns(&mut self) -> &mut Columns;
     fn reading(&self) -> &Arc<Reading>;
     fn replace(&mut self, reading: Arc<Reading>);
     /// The process in a row, or none past the last one.
@@ -244,15 +343,57 @@ trait Follows: TableDelegate {
 }
 
 impl Follows for Processes {
+    const COLUMNS: &'static [(&'static str, f32, f32)] = &COLUMNS;
+
+    fn columns(&mut self) -> &mut Columns {
+        &mut self.columns
+    }
     fn reading(&self) -> &Arc<Reading> {
-        &self.0
+        &self.reading
     }
     fn replace(&mut self, reading: Arc<Reading>) {
-        self.0 = reading;
+        self.reading = reading;
     }
     fn key(reading: &Reading, row: usize) -> Option<ProcessKey> {
         Some(reading.rows().get(row)?.process.key())
     }
+}
+
+/// A table without a frame, with its columns in the room that the page has now.
+/// The ring around it stands clear of its text.
+fn table<T: Follows>(
+    id: &'static str,
+    label: &'static str,
+    table: &Entity<TableState<T>>,
+    window: &mut Window,
+    cx: &mut Context<Projects>,
+) -> gpui_kit::Div {
+    let room = room(window);
+    table.update(cx, |state, cx| {
+        if state.delegate_mut().columns().room != room {
+            *state.delegate_mut().columns() = Columns::new(T::COLUMNS, room);
+            state.refresh(cx);
+        }
+    });
+    let ring = theme::focus_ring(&table.focus_handle(cx), window, cx);
+    div()
+        .debug_selector(move || id.into())
+        .relative()
+        .min_w_0()
+        .mx(px(-AROUND))
+        .px(px(AROUND))
+        .overflow_hidden()
+        .line_height(px(20.))
+        .child(
+            DataTable::new(table)
+                .accessibility_label(label)
+                .bordered(false)
+                .with_size(Size::Size(px(ROW)))
+                .header_row_height(px(HEADINGS))
+                // This container would clip Kit's ring.
+                .focus_ring(false),
+        )
+        .children(ring)
 }
 
 /// Replace the reading. Kit selects and scrolls by position, so keep both on
@@ -286,7 +427,7 @@ fn publish<T: Follows>(
     {
         let list = state.vertical_scroll_handle.0.borrow();
         let offset = list.base_handle.offset();
-        let row = Size::default().table_row_height();
+        let row = px(ROW);
         let y = offset.y + row * (from as f32 - to as f32);
         list.base_handle.set_offset(point(offset.x, y.min(px(0.))));
     }
@@ -373,7 +514,7 @@ pub(super) struct Open {
     /// The Terminal tab.
     pub(super) shell: shell::Shell,
     table: Option<(Entity<TableState<Processes>>, [Subscription; 2])>,
-    /// Where the table is among the parts of the page, as last drawn.
+    /// Where the processes are among the parts of the page, as last drawn.
     table_item: usize,
     /// A new reading must not move what the owner reads.
     hold: bool,
@@ -386,6 +527,8 @@ pub(super) struct Open {
     values: FocusHandle,
     command: FocusHandle,
     command_scroll: ScrollHandle,
+    /// The buttons of an action are at the start of the page.
+    _start: [Subscription; 2],
     feedback: Feedback,
     /// The state last announced, and whether it is still the first. The first
     /// one also names the instance.
@@ -394,14 +537,14 @@ pub(super) struct Open {
 }
 
 impl Open {
-    fn new(listed: Arc<Instance>, window: &mut Window, cx: &mut Context<Projects>) -> Self {
+    fn new(
+        listed: Arc<Instance>,
+        start: [&FocusHandle; 2],
+        window: &mut Window,
+        cx: &mut Context<Projects>,
+    ) -> Self {
         let [back, values, command] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
         // Focus must not go to a control that is scrolled out of view.
-        cx.on_focus(&back, window, |this, _, cx| {
-            this.scroll.set_offset(Default::default());
-            cx.notify();
-        })
-        .detach();
         for handle in [&values, &command] {
             cx.on_focus(handle, window, |this, _, cx| {
                 this.scroll.scroll_to_bottom();
@@ -427,6 +570,12 @@ impl Open {
             values,
             command,
             command_scroll: ScrollHandle::new(),
+            _start: start.map(|handle| {
+                cx.on_focus(handle, window, |this, _, cx| {
+                    this.scroll.set_offset(Default::default());
+                    cx.notify();
+                })
+            }),
             feedback: Feedback::State,
             said: None,
             first: true,
@@ -505,7 +654,7 @@ impl Open {
         self.agents.update(reading.as_ref(), cx);
         match (&self.table, reading) {
             (Some((table, _)), Some(reading)) => {
-                if !Arc::ptr_eq(&table.read(cx).delegate().0, &reading) {
+                if !Arc::ptr_eq(&table.read(cx).delegate().reading, &reading) {
                     table.update(cx, |state, cx| publish(state, reading, cx));
                 }
             }
@@ -525,7 +674,7 @@ impl Open {
     fn show_selected(&mut self, cx: &mut Context<Projects>) {
         let process = self.table.as_ref().and_then(|(table, _)| {
             let table = table.read(cx);
-            let row = table.delegate().0.rows().get(table.selected_row()?)?;
+            let row = table.delegate().reading.rows().get(table.selected_row()?)?;
             Some(row.process.clone())
         });
         if let (Some(selected), Some(process)) = (&self.selected, &process)
@@ -734,17 +883,17 @@ pub(super) fn not_current(since: SystemTime) -> Option<String> {
     ))
 }
 
-/// The summary: each fact's name and value.
-pub(super) fn facts(
-    listed: &Instance,
-    current: bool,
-    reading: Option<&Reading>,
-) -> [(&'static str, String); 7] {
+/// How much of its memory the instance uses.
+pub(super) fn memory_share(reading: &Reading) -> Option<f32> {
+    let resources = reading.resources();
+    let total = resources.memory_total.filter(|total| *total > 0)?;
+    Some((resources.memory_used()? as f64 / total as f64) as f32)
+}
+
+/// Each fact's name and value. The title bar has the name, the project and the
+/// status.
+pub(super) fn facts(listed: &Instance, reading: Option<&Reading>) -> [(&'static str, String); 5] {
     let list = |column| instances::cell(listed, column);
-    let mut status = list(3);
-    if !current && status != MISSING {
-        status.push_str(" (last known)");
-    }
     let started = reading.and_then(Reading::started_at);
     let resources = reading.map(Reading::resources).unwrap_or_default();
     let percent = resources
@@ -763,11 +912,12 @@ pub(super) fn facts(
         Some(total) => format!("{} of {}", used.as_deref().unwrap_or(MISSING), bytes(total)),
     };
     [
-        ("Project", list(1)),
         ("Type", list(2)),
-        ("Status", status),
         ("Image", list(4)),
-        ("Started (UTC)", started.map_or_else(|| MISSING.into(), utc)),
+        (
+            "Started",
+            started.map_or_else(|| MISSING.into(), started_at),
+        ),
         ("CPU", cpu),
         ("Memory", memory),
     ]
@@ -791,18 +941,21 @@ fn addresses(reading: Option<&Reading>) -> String {
     shown.join(", ")
 }
 
-/// How many processes there are, and whether all are listed.
-fn total(reading: &Reading) -> String {
+/// How many processes there are, whether they are current and whether all are
+/// listed. As drawn beside the title, and as assistive technology reads it.
+fn total(reading: &Reading, live: bool) -> (String, String) {
     let (listed, total) = (reading.rows().len() as u64, reading.total());
-    match total {
-        _ if total > listed => format!(
-            "{} of {} processes. The rest are not listed.",
-            count(listed),
-            count(total)
-        ),
-        1 => "1 process".into(),
-        _ => format!("{} processes", count(total)),
+    let state = if live { "live" } else { "last known" };
+    let (all, listed) = (count(total), count(listed));
+    if all != listed {
+        let rest = "The rest are not listed.";
+        return (
+            format!("{listed} of {all}, {state}. {rest}"),
+            format!("{listed} of {all} processes, {state}. {rest}"),
+        );
     }
+    let unit = if total == 1 { "process" } else { "processes" };
+    (format!("{all}, {state}"), format!("{all} {unit}, {state}"))
 }
 
 fn record() -> gpui_kit::Div {
@@ -827,13 +980,117 @@ fn labeled(label: &'static str, value: impl IntoElement, p: Palette) -> gpui_kit
         .child(value)
 }
 
-fn fact(label: &'static str, value: String, p: Palette) -> impl IntoElement {
-    let shown = div().text_size(px(theme::RECORD)).line_clamp(2);
-    labeled(label, shown.child(value.clone()), p)
-        .id(label)
-        .debug_selector(|| format!("instance-{label}"))
-        .role(Role::Group)
-        .aria_label(format!("{label}: {value}"))
+/// The heading of a part of the page, with a number in quieter text, and a
+/// note below it.
+fn section_head(
+    [id, count, note]: [&'static str; 3],
+    title: &'static str,
+    number: Option<(String, String)>,
+    words: String,
+    p: Palette,
+) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .gap(px(2.))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(6.))
+                .line_height(px(20.))
+                .child(
+                    div()
+                        .id(id)
+                        .debug_selector(|| id.into())
+                        .role(Role::Heading)
+                        .aria_level(2)
+                        .aria_label(title)
+                        .flex_shrink_0()
+                        .text_size(px(theme::HEADING))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .children(number.map(|(shown, spoken)| {
+                    div()
+                        .id(count)
+                        .debug_selector(|| count.into())
+                        .role(Role::Group)
+                        .aria_label(spoken)
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(theme::RECORD))
+                        .text_color(rgb(p.secondary))
+                        .child(shown)
+                })),
+        )
+        .child(
+            text(note, &words, p)
+                .text_size(px(theme::RECORD))
+                .line_height(px(18.)),
+        )
+}
+
+/// The most addresses that stand in a column of the facts. The number decides
+/// and not their height, so that the page does not jump.
+const BESIDE: usize = 2;
+
+/// The facts in two columns. Where these are narrow, and where there are many
+/// addresses, the addresses get the whole width below.
+fn summary(
+    listed: &Instance,
+    reading: Option<&Reading>,
+    narrow: bool,
+    p: Palette,
+) -> impl IntoElement + use<> {
+    let [kind, image, started, cpu, memory] =
+        facts(listed, reading).map(|(name, value)| Fact::new(name, value));
+    let memory = match reading.and_then(memory_share) {
+        Some(share) => memory.share(share),
+        None => memory,
+    };
+    let addresses = Fact::new("Addresses", addresses(reading)).record();
+    let mut first = vec![kind, image, started];
+    let mut last = Some(addresses);
+    let many = reading.is_some_and(|reading| reading.addresses().len() > BESIDE);
+    if !narrow && !many {
+        first.extend(last.take());
+    }
+    let column = |id, facts| {
+        let column = div().id(id).flex_1().min_w_0();
+        column.child(FactList::new(facts))
+    };
+    div()
+        .debug_selector(|| "instance-summary".into())
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(if narrow { 20. } else { 40. }))
+                .child(column("facts", first))
+                .child(column("use", vec![cpu, memory])),
+        )
+        .children(last.map(|addresses| {
+            let line = div().border_t_1().border_color(rgb(p.divider));
+            line.child(FactList::new([addresses]))
+        }))
+}
+
+/// A state of the reading in words.
+fn reading_note(notice: &Notice, since: Option<String>, p: Palette) -> AnyElement {
+    let lines = [Some(notice.body.clone()), since].into_iter().flatten();
+    beside::note(
+        "instance-reading",
+        notice.tone,
+        notice.icon,
+        notice.title(),
+        lines,
+        p,
+    )
 }
 
 impl Projects {
@@ -865,7 +1122,8 @@ impl Projects {
         self.follow_panel();
         self.instances.choose(&instance.project);
         cx.emit(project::Ask::Inside);
-        let mut opened = Open::new(instance, window, cx);
+        let start = self.board.news();
+        let mut opened = Open::new(instance, start, window, cx);
         open(Some(opened.key().clone()));
         // The product goes on with the reading that the details showed.
         let same = beside.filter(|beside| beside.key() == opened.key());
@@ -902,53 +1160,35 @@ impl Projects {
         self.instances.opened.as_ref()?;
         let p = palette(cx);
         let connection = self.connection;
-        let current = self
-            .instances
-            .data
-            .clone()
-            .and_then(|data| known(connection, data))
-            .is_some_and(|data| data.state == InstanceState::Current);
-        let (buttons, action) = self.action_bar(cx);
-        let tabs = self.instance_tabs(window, cx);
+        let news = self.action_news(cx);
         let open = self.instances.opened.as_mut()?;
-        // The way back is in the bar above.
-        let controls = (tabs.is_some() || buttons.is_some()).then(|| {
-            div()
-                .flex()
-                .flex_wrap()
-                .flex_shrink_0()
-                .items_center()
-                .gap(px(theme::GAP))
-                .children(tabs)
-                .children(buttons)
-        });
-        // One part of the page, so that the others keep their places.
-        let top = div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .gap(px(theme::GAP))
-            .children(controls)
-            .children(action);
         if open.shell.shown() {
-            return self.terminal_view(top, window, cx);
+            return self.terminal_view(news, window, cx);
         }
         let mut announcement = String::new();
-        let mut body = None;
-        let mut runs = false;
+        let mut notice = None;
         // The first answer after opening or showing the view is on its way.
         if let Some(data) = open.data.clone() {
-            let notice = describe(&data, connection, status, p);
-            announcement = open.announcement(notice.words());
-            runs = data.state != ReadingState::Gone;
-            body = Some((data, notice));
+            let words = describe(&data, connection, status, p);
+            announcement = open.announcement(words.words());
+            notice = Some((data, words));
         }
+        let runs = (notice.as_ref()).is_some_and(|(data, _)| data.state != ReadingState::Gone);
         let reading = open.data.as_ref().and_then(|data| data.reading.clone());
         let live = connection == Connection::Live
             && (open.data.as_ref()).is_some_and(|data| data.state == ReadingState::Live);
         let agents = open.agents_section(live, clock, window, cx);
-        let current = current && open.data.as_ref().is_none_or(|data| data.listed);
-        let facts = facts(&open.listed, current, reading.as_deref());
+        // What is not current is said before anything of it. Why there are no
+        // processes is said in their place.
+        let note = notice.filter(|_| !live).map(|(data, notice)| {
+            let since = data.since.filter(|_| reading.is_some());
+            reading_note(&notice, since.and_then(not_current), p)
+        });
+        let (first, instead) = match reading.is_some() || !runs {
+            true => (note, None),
+            false => (None, note),
+        };
+        let news = news.into_iter().chain(first).collect();
         let mut page = div()
             .id("instance-panel")
             .debug_selector(|| "instance-panel".into())
@@ -960,90 +1200,54 @@ impl Projects {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(theme::PAGE))
+            .pt(px(4.))
             .pb(px(theme::PAGE))
-            .gap(px(theme::GAP))
-            .child(top)
-            .child(
-                div()
-                    .debug_selector(|| "instance-summary".into())
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .child(
-                        div()
-                            .grid()
-                            .grid_cols(4)
-                            .gap_x(px(theme::GAP))
-                            .gap_y_2()
-                            .children(facts.map(|(label, value)| fact(label, value, p))),
-                    )
-                    .child({
-                        let addresses = addresses(reading.as_deref());
-                        labeled("Addresses", record().child(addresses.clone()), p)
-                            .id("Addresses")
-                            .debug_selector(|| "instance-Addresses".into())
-                            .role(Role::Group)
-                            .aria_label(format!("Addresses: {addresses}"))
-                    })
-                    .when(runs, |s| {
-                        // Low enough that the smallest window has room for the
-                        // whole list of agents.
-                        s.child(
-                            text("instance-script", SCRIPT, p)
-                                .text_size(px(theme::SMALL))
-                                .line_height(px(16.)),
-                        )
-                    }),
-            );
-        if let Some((data, notice)) = body {
-            let since = data
-                .since
-                .filter(|_| reading.is_some())
-                .and_then(not_current);
-            page = page.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(heading(&notice))
-                            .children(
-                                reading
-                                    .as_ref()
-                                    .map(|r| text("instance-count", &total(r), p)),
-                            ),
-                    )
-                    .when(!notice.body.is_empty(), |s| {
-                        let mut body = notice.body.clone();
-                        if let Some(since) = since {
-                            body = format!("{body} {since}");
-                        }
-                        s.child(text("instance-reason", &body, p))
-                    }),
-            );
-        }
+            .gap(px(BETWEEN))
+            .child(top(news))
+            .child(summary(
+                &open.listed,
+                reading.as_deref(),
+                is_narrow(window),
+                p,
+            ));
         let held = open.held(&self.scroll, window, cx);
         let mark = agents::SECTION + usize::from(agents.is_some());
-        // A reading without processes has no agents either, and says so.
         page = page.children(agents);
-        if let Some(reading) = reading.filter(|r| !r.rows().is_empty()) {
+        if runs {
             // The page can scroll to one of its parts, but not to a place in
             // it. This part takes no room and marks the place to hold.
             let place = held.unwrap_or_default();
             let marker = div().h_0().flex_shrink_0().mt(-place);
-            page = page.child(marker.mb(place - px(theme::GAP)));
+            page = page.child(marker.mb(place - px(BETWEEN)));
             if held.is_some() {
                 self.scroll.scroll_to_top_of_item(mark);
             }
             open.table_item = mark + 1;
+            let number = reading.as_ref().map(|reading| total(reading, live));
+            let head = section_head(
+                ["processes-title", "instance-count", "instance-script"],
+                "Processes",
+                number,
+                SCRIPT.into(),
+                p,
+            );
+            // A reading can be without processes, and says so.
+            let rows = reading.filter(|r| !r.rows().is_empty());
+            let fills = rows.is_some();
+            let table = rows.map(|reading| open.process_table(reading, window, cx));
             page = page
-                .child(open.process_table(reading, window, cx))
+                .child(
+                    div()
+                        .debug_selector(|| "processes-section".into())
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .when(fills, |s| s.flex_grow_1())
+                        .gap(px(8.))
+                        .child(head)
+                        .children(instead)
+                        .children(table),
+                )
                 .children(open.details(window, p, cx));
             if std::mem::take(&mut open.reveal) {
                 self.scroll.scroll_to_bottom();
@@ -1051,6 +1255,51 @@ impl Projects {
         }
         Some((page.into_any_element(), open.shell.beside(announcement, p)))
     }
+
+    /// The state, the two views and the actions of the open instance, for the
+    /// title bar. A narrow one has the state below the name.
+    pub(super) fn instance_bar(&self, bar: TitleBar, cx: &mut Context<Self>) -> TitleBar {
+        let Some(open) = &self.instances.opened else {
+            return bar;
+        };
+        let project = visible(self.instances.project());
+        let state = self.open_condition(open);
+        let bar = match self.narrow {
+            true => bar.subtitle(format!("{} · {project}", state.spoken())),
+            false => bar.subtitle(project).child(
+                div()
+                    .id("instance-state")
+                    .debug_selector(|| "instance-state".into())
+                    .role(Role::Group)
+                    .aria_label(format!("Status: {}", state.spoken()))
+                    .flex_shrink_0()
+                    .max_w(px(STATE))
+                    .child(state.whole_label()),
+            ),
+        };
+        bar.children(self.instance_tabs(cx))
+            .children(self.action_controls(cx))
+    }
+
+    /// Its status, and whether the list that says so is current.
+    fn open_condition(&self, open: &Open) -> Condition {
+        let list = self.list();
+        let current = list.is_some_and(|list| list.state == InstanceState::Current)
+            && open.data.as_ref().is_none_or(|data| data.listed);
+        Condition::of(&open.listed, self.is_making(&open.listed), !current)
+    }
+}
+
+/// What a page of the instance says first. It is one part of the page also if
+/// there is nothing, so that the others keep their places.
+pub(super) fn top(news: Vec<AnyElement>) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .gap(px(theme::GAP))
+        .when(news.is_empty(), |s| s.mb(px(-BETWEEN)))
+        .children(news)
 }
 
 impl Open {
@@ -1061,8 +1310,9 @@ impl Open {
         cx: &mut Context<Projects>,
     ) -> impl IntoElement + use<> {
         let (table, _) = self.table.get_or_insert_with(|| {
+            let columns = Columns::new(&COLUMNS, room(window));
             let table = cx.new(|cx| {
-                TableState::new(Processes(reading), window, cx)
+                TableState::new(Processes { reading, columns }, window, cx)
                     .loop_selection(false)
                     .col_selectable(false)
             });
@@ -1081,23 +1331,10 @@ impl Open {
             });
             (table, [selection, focus])
         });
-        let ring = theme::focus_ring(&table.focus_handle(cx), window, cx);
-        div()
-            .debug_selector(|| "processes".into())
-            .relative()
+        self::table("processes", "Processes", table, window, cx)
             .flex_1()
             .flex_shrink_0()
             .min_h(px(TABLE))
-            .min_w_0()
-            .overflow_hidden()
-            .child(
-                DataTable::new(table)
-                    .accessibility_label("Processes")
-                    // This container would clip Kit's ring.
-                    .focus_ring(false)
-                    .stripe(true),
-            )
-            .children(ring)
     }
 
     fn details(
@@ -1132,22 +1369,17 @@ impl Open {
             "Show hidden values"
         };
         let button = selected.hides().then(|| {
+            let button = Action::new("hidden-values", label, &self.values);
+            // A click leaves the focus in the table, so that arrow keys go on
+            // there.
             div()
-                .debug_selector(|| "hidden-values".into())
-                .flex_shrink_0()
-                .child(
-                    Button::new("hidden-values")
-                        .label(label)
-                        .small()
-                        .outline()
-                        .track_focus(&self.values)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(open) = &mut this.instances.opened {
-                                open.toggle_values();
-                                cx.notify();
-                            }
-                        })),
-                )
+                .capture_any_mouse_down(|_, window, _| window.prevent_default())
+                .child(button.on_press(cx.listener(|this, _, _, cx| {
+                    if let Some(open) = &mut this.instances.opened {
+                        open.toggle_values();
+                        cx.notify();
+                    }
+                })))
         });
         let ring = theme::focus_ring(&self.command, window, cx);
         let scroll = self.command_scroll.clone();

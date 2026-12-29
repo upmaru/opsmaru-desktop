@@ -156,6 +156,11 @@ impl Condition {
     pub(crate) fn label(&self) -> StateLabel {
         StateLabel::new(self.meaning, self.word.clone())
     }
+
+    /// The same where nothing else says that it is not current.
+    pub(crate) fn whole_label(&self) -> StateLabel {
+        StateLabel::new(self.meaning, self.spoken())
+    }
 }
 
 /// The tiles as last drawn.

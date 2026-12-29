@@ -2,20 +2,21 @@
 //! Both tables share one selected process. Nothing here says what an agent
 //! does, because a process list cannot prove it.
 use super::*;
+use gpui_kit::component::Icon;
 use observation::{Agent, AgentRow};
 
-const COLUMNS: [(&str, f32); 6] = [
-    ("Agent", 104.),
-    ("Folder", 182.),
-    ("Age", 104.),
-    ("CPU time", 108.),
-    ("Memory", 88.),
-    ("Processes below", 116.),
+const COLUMNS: [(&str, f32, f32); 6] = [
+    ("Agent", 120., 0.24),
+    ("Folder", 124., 0.2),
+    ("Age", 96., 0.04),
+    ("CPU time", 96., 0.18),
+    ("Memory", 76., 0.12),
+    ("Processes below", 98., 0.22),
 ];
 /// The table scrolls beyond these rows.
 const ROWS: usize = 4;
 /// Where the section is among the parts of the page.
-pub(super) const SECTION: usize = 3;
+pub(super) const SECTION: usize = 2;
 const MINUTE: Duration = Duration::from_secs(60);
 const CURRENT: &str = "Found by program name. A listed agent's process exists. The app cannot tell whether it is working or waiting.";
 const LAST: &str = "Found by program name. A listed agent's process existed at the last reading. The app cannot tell whether it was working or waiting.";
@@ -50,6 +51,7 @@ fn known_agents() -> String {
 
 struct Agents {
     reading: Arc<Reading>,
+    columns: Columns,
     /// The time that ages count to, in seconds since 1970.
     now: Option<i64>,
 }
@@ -82,6 +84,11 @@ impl Agents {
 }
 
 impl Follows for Agents {
+    const COLUMNS: &'static [(&'static str, f32, f32)] = &COLUMNS;
+
+    fn columns(&mut self) -> &mut Columns {
+        &mut self.columns
+    }
     fn reading(&self) -> &Arc<Reading> {
         &self.reading
     }
@@ -102,8 +109,20 @@ impl TableDelegate for Agents {
         self.reading.agents().len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
-        let (name, width) = COLUMNS[i];
-        Column::new(name, name).width(px(width))
+        self.columns.column(i)
+    }
+    fn render_header(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) -> Header {
+        table_header(cx)
+    }
+    fn th_bg(&self, _: usize, cx: &App) -> Option<Background> {
+        Some(rgb(palette(cx).canvas).into())
+    }
+    fn render_last_empty_col(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        div()
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         Some(self.cell(row, col)?.1.into())
@@ -133,13 +152,26 @@ impl TableDelegate for Agents {
         _: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let text = self.cell(row, col).map(|(text, _)| text);
-        let text = record()
+        let cell = match col {
+            0 => div()
+                .text_size(px(theme::CONTROL))
+                .font_weight(FontWeight::MEDIUM),
+            _ => record(),
+        };
+        let text = cell
             .debug_selector(|| format!("agent-cell-{row}-{col}"))
+            .min_w_0()
             .truncate()
             // The end of a folder names the project.
             .when(col == 1, |s| s.text_ellipsis_start())
             .children(text);
-        div().child(text)
+        let icon = (col == 0).then(|| Icon::new(icons::AGENT).size(px(16.)).flex_shrink_0());
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .children(icon)
+            .child(text)
     }
 }
 
@@ -343,34 +375,19 @@ impl Open {
                 " Only the {listed} listed processes were checked."
             ));
         }
-        let number = (found > 0).then(|| match found {
-            1 => "1 agent".to_owned(),
-            n => format!("{} agents", count(n as u64)),
+        // One is as easy to see as its number.
+        let number = (found > 1).then(|| {
+            let found = count(found as u64);
+            (found.clone(), format!("{found} agents"))
         });
         let now = self.agents.now;
         let table = self.agents.table.as_ref().map(|(table, _)| {
             // The page is being drawn, and the table with it.
             table.update(cx, |state, _| state.delegate_mut().now = now);
-            let ring = theme::focus_ring(&table.focus_handle(cx), window, cx);
-            // The header, the rows and the border around them.
-            let rows = (found.min(ROWS) + 1) as f32;
-            let height = Size::default().table_row_height() * rows + px(2.);
-            div()
-                .debug_selector(|| "agents".into())
-                .relative()
-                .mt_1()
-                .h(height)
+            let height = HEADINGS + ROW * found.min(ROWS) as f32;
+            super::table("agents", "Agents", table, window, cx)
+                .h(px(height))
                 .flex_shrink_0()
-                .min_w_0()
-                .overflow_hidden()
-                .child(
-                    DataTable::new(table)
-                        .accessibility_label("Agents")
-                        // This container would clip Kit's ring.
-                        .focus_ring(false)
-                        .stripe(true),
-                )
-                .children(ring)
         });
         Some(
             div()
@@ -378,24 +395,14 @@ impl Open {
                 .flex()
                 .flex_col()
                 .flex_shrink_0()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("agents-title")
-                                .role(Role::Heading)
-                                .aria_level(3)
-                                .aria_label(title)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .children(number.map(|number| text("agents-count", &number, p))),
-                )
-                .child(text("agents-note", &note, p).text_size(px(theme::SMALL)))
+                .gap(px(8.))
+                .child(section_head(
+                    ["agents-title", "agents-count", "agents-note"],
+                    title,
+                    number,
+                    note,
+                    p,
+                ))
                 .children(table),
         )
     }
@@ -409,8 +416,13 @@ impl Open {
         if self.agents.table.is_some() {
             return;
         }
+        let agents = Agents {
+            reading,
+            columns: Columns::new(&COLUMNS, room(window)),
+            now: None,
+        };
         let table = cx.new(|cx| {
-            TableState::new(Agents { reading, now: None }, window, cx)
+            TableState::new(agents, window, cx)
                 .loop_selection(false)
                 .col_selectable(false)
         });

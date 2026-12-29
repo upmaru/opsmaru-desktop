@@ -216,11 +216,12 @@ See [how it works and what the access history shows](macus.md#create-an-instance
 
 Select an instance and choose **Open**, press Enter or double-click it. The view shows what runs inside that instance. The way back in the bar, Escape, Command-[ or the project in the sidebar returns to the project with the same instance selected.
 
-**While the view is open, or the details of a selected instance show, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Opening another page, closing the details, or hiding or closing the window ends that. Going back to the project shows the details again, which read the instance until you press Escape there. Reading changes nothing in the instance. The view has two tabs: **Processes**, which it opens on and which changes no process, and [**Terminal**](#terminal).
+**While the view is open, or the details of a selected instance show, Macus runs a small script inside the running instance every 2 seconds to read it.** The view says so. Opening another page, closing the details, or hiding or closing the window ends that. Going back to the project shows the details again, which read the instance until you press Escape there. Reading changes nothing in the instance. The view has two tabs in its title bar: **Details**, which it opens on and which changes no process, and [**Terminal**](#terminal).
 
 | Part | What it shows |
 | --- | --- |
-| Summary | Project, type, status and image from the list. Start time, CPU use, memory and addresses from inside the instance. The first reading after a start has no CPU use. At most eight addresses are listed, with the number of the others. |
+| Title bar | Name, project and status from the list. In a small window the status is below the name. |
+| Summary | Type and image from the list. Start time, CPU use, memory and addresses from inside the instance. The first reading after a start has no CPU use. At most eight addresses are listed, with the number of the others. |
 | Agents | The coding agents among the processes. See [below](#coding-agents). |
 | Processes | Name, PID, CPU time, memory and start time. Each process is below its parent, in PID order, and always visible. There is no filter, sorting or collapsing. Indents stop after eight levels. Macus lists at most 4,096 processes, and the view says how many there are. |
 | Selected process | State, parent, working directory and command line. No other process shows its command line, and only a coding agent also shows its directory. Macus sends at most 4 KiB of a command line, and a note appears when the end may be missing. |
@@ -232,7 +233,7 @@ Times are in UTC. A dash marks a missing value.
 | State | Color | Icon | Processes |
 | --- | --- | --- | --- |
 | Waiting for the first reading | Cyan | Information | None yet. |
-| Live processes | Green | Check in a circle | Current. They change when Macus sends a new reading. |
+| Live | None | None | Current, and the number of processes says so. They change when Macus sends a new reading. |
 | Last known processes | Amber | Clock with an alert | From the last reading, with the reason and the time since when they are not current. |
 | No current reading | Amber | Clock with an alert | None, with the reason. |
 | The instance is not running | Gray | Information | Cleared. The view continues by itself when the instance starts. |
@@ -272,7 +273,7 @@ The rules follow packages, source code and documentation, and were not checked o
 
 #### Start, stop and restart
 
-The buttons are in the details of a selected instance and at the right of the tabs of an open one. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
+The buttons are in the details of a selected instance and in the title bar of an open one. Each opens a question that names the instance, its project, type and creation time, and says what will happen. Nothing is sent before you confirm there. **Cancel** has focus first, and Escape cancels.
 
 | Status or place | What is offered |
 | --- | --- |
@@ -304,7 +305,7 @@ See [how it works and what the access history shows](macus.md#start-stop-and-res
 
 **Terminal** opens a shell in the instance, on the Mac only. **What you do in it can change or break the instance, like a shell opened with the `incus` command.** Macus records that a shell was opened, not what you type.
 
-1. Choose **Terminal** beside **Processes**. With the keyboard, Tab to the tabs, then use the arrow keys and Enter.
+1. Choose **Terminal** beside **Details**. With the keyboard, Tab to the tabs, then use the arrow keys and Enter.
 2. Leave **User** at `root` or type another user of the instance. Every image without `su` has only root.
 3. Choose **Open shell**. The user's own login shell starts, and focus moves into it.
 
@@ -322,7 +323,7 @@ No other key with Command is sent. The wheel scrolls through the last 5,000 line
 
 | You | The shell |
 | --- | --- |
-| Change to **Processes** or choose **Connect an Agent…** | Continues |
+| Change to **Details** or choose **Connect an Agent…** | Continues |
 | Close the window with Macus in the menu bar | Continues. The menu says **Shell open in 1 instance**. |
 | Go back or open another page | Ends |
 | Choose **Quit Macus**, or close the window without the menu | Ends |
@@ -352,7 +353,7 @@ Run the [interactive offline review](../README.md#offline-design-review) for the
 cargo run --locked -p design-review --example overview -- target/overview
 ```
 
-The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 216 PNGs of the pages at 1280 × 820, 960 × 640 and 800 × 540 in Light and Dark. 126 of them show Now in each of the review's 19 scenarios, while it connects and with long names. Healthy, Interrupted, Upgrading, Closed, Empty, Many and the long names also show a project and History, and Many shows the project with the longest name. Another 144 show an instance: its details beside the tiles and beside the list, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, and a virtual machine. Another 78 show the details in each state, with a confirmation, and with the progress and results of an action. The last 150 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances.
+The example uses GPUI's headless renderer and the bundled icons and fonts. It writes 216 PNGs of the pages at 1280 × 820, 960 × 640 and 800 × 540 in Light and Dark. 126 of them show Now in each of the review's 19 scenarios, while it connects and with long names. Healthy, Interrupted, Upgrading, Closed, Empty, Many and the long names also show a project and History, and Many shows the project with the longest name. Another 150 show an instance: its details beside the tiles and beside the list, each state, a selected process with hidden and shown values, coding agents with one selected in both tables, a virtual machine, and long names. Another 78 show the details in each state, with a confirmation, and with the progress and results of an action. The last 150 show the Terminal tab: each state of an invented shell, the question before pasting several lines, the one before a shell ends, and the same one over the page that connects an agent. File names give the scenario, page, logical width and appearance. Pixel dimensions depend on the renderer scale. Compare the same scenario and size across appearances.
 
 The frames use the solid sidebar fallback and exclude native window controls. Check blur, window dragging, screen readers and installed product behavior separately.
 
