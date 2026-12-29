@@ -50,6 +50,8 @@ const HEADINGS: f32 = 29.;
 const TABLE: f32 = HEADINGS + 3. * ROW;
 /// Between the parts of the page.
 const BETWEEN: f32 = 20.;
+/// Above the facts. A line of news is as close to the bar as in the terminal.
+const ABOVE: f32 = 10.;
 /// Between a table and the ring around it, so that this does not touch text.
 const AROUND: f32 = 8.;
 /// The most that the state takes of the title bar. Those of Incus are short.
@@ -1188,7 +1190,7 @@ impl Projects {
             true => (note, None),
             false => (None, note),
         };
-        let news = news.into_iter().chain(first).collect();
+        let news: Vec<_> = news.into_iter().chain(first).collect();
         let mut page = div()
             .id("instance-panel")
             .debug_selector(|| "instance-panel".into())
@@ -1200,7 +1202,7 @@ impl Projects {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(theme::PAGE))
-            .pt(px(4.))
+            .pt(px(if news.is_empty() { ABOVE } else { 4. }))
             .pb(px(theme::PAGE))
             .gap(px(BETWEEN))
             .child(top(news))

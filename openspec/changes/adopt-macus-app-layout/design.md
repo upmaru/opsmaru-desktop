@@ -236,7 +236,7 @@ Selecting an instance opens its details panel, 288 px wide, at the right. The ti
 | Instance page, Details | Today's page: all facts, agents, processes, process details and the note about reading an instance |
 | Instance page, Terminal | Today's terminal. **Open terminal** leads here, and the shell still opens only with **Open shell**. |
 
-A confirmation takes the place of the buttons where the owner pressed, and its rules do not change. There are no start and stop controls on tiles, rows, Now, the map or in Find. All of these open the instance.
+A confirmation takes the place of the buttons where the owner pressed, and its rules do not change. On the instance page the buttons are in the title bar, so there it is a dialog over the page. There are no start and stop controls on tiles, rows, Now, the map or in Find. All of these open the instance.
 
 **Create instance** is on the page of `default`, because the form creates there. The form takes the place of the page's content, as now. Progress and result stay on that page and as one line on Now.
 
@@ -333,14 +333,14 @@ The design is the reference, not a suggestion. Each task with a visible result n
 | 1.7 | The sidebar and title bar, as on every screen, in Light and Dark |
 | 1.3, 2.1 to 2.4 | Now with a request, Now when all is quiet, Now when Macus does not answer, and the small panel of an instance |
 | 1.3, 3.1 to 3.4 | Welcome, Setting up and Ready |
-| 4.1 to 4.5 | The page of a project with one instance selected, in Light and Dark |
+| 4.1 to 4.5 | The page of a project with one instance selected, in Light and Dark. The page of an instance, with its details and with an open shell, in Light and Dark, approved on 29 December 2026. |
 | 5.1, 5.2 | The map of agents, in Light and Dark. The map of the network gives only its controls and its panel. |
 | 5.3 | Find over the page Now |
 | 5.4 | History with one entry selected |
 
 Such a task is done only when its pictures in Light and Dark were compared with those screens. Compare at 1,280 × 820 first, because the screens were drawn for that size. Then compare at 960 × 640 and 800 × 540. For setup, compare the content with the approved 880 × 640 page. For Settings, compare its own window at 720 × 640 and 600 × 480. The pull request shows the pictures, lists every difference, small ones too, and gives the reason for each. A difference that is not in the list below needs the owner's agreement.
 
-Some parts have no approved screen: the review before setup, Connect, the tabs General, Agents and This Mac, the instance page, the terminal, the form for a new instance, and the pages at 960 × 640 and 800 × 540. They use the parts of the nearest approved screen, and their pull request shows them to the owner as new. A later feature that needs a screen or a part that the design does not cover gets its look agreed with the owner before it is built.
+Some parts have no approved screen: the review before setup, Connect, the tabs General, Agents and This Mac, the list of a project, the instance page and the terminal in other states than the approved ones, the form for a new instance, and the pages at 960 × 640 and 800 × 540. They use the parts of the nearest approved screen, and their pull request shows them to the owner as new. A later feature that needs a screen or a part that the design does not cover gets its look agreed with the owner before it is built.
 
 ## Differences from the mockup
 
@@ -359,6 +359,14 @@ Some parts have no approved screen: the review before setup, Connect, the tabs G
 | Settings with Permissions, Agents, Models and This Mac | General, Agents and This Mac |
 | Tasks, shared folders and web address in a project | Absent |
 | Rectangle behind a selected instance in a project | A flat platform on the ground under its picture, agreed with the owner |
+| Pictures in a project that reach over the heading, with the name close below | Clear of the heading, 4% larger, and the name 10 px lower, so that the platform has room |
+| Type and image of an instance in one line | Two rows, because an image can have a long name |
+| Internet, or who uses an instance, in its details | Address, CPU, memory and the names of the agents found in it |
+| Rounded figures, as in "12% of 2" and "1.2 of 2 GiB" | "12.4% of 4 CPUs" and "438 MiB of 2 GiB", as on the instance page. More addresses are counted, as in "1 more". |
+| **Open terminal** and **Open task** in the details | **Open terminal** and **Open**, with the actions that fit now in a second row |
+| Nothing below the instances of a project | A line that says where start and stop are, and that `incus` makes other changes |
+| Title bar of an instance without Find | With Find at the right, as on every page |
+| Lines of the terminal 20 px high | 18 px, so that more of them fit |
 | Lines on the map for work, waiting, a refusal and a stop that nobody confirmed, from an agent to an instance | "Allowed", "Contains", "Creating", "Last known" and "Not working". This Mac and the projects stand between agents and instances. |
 | Map that opens at 100% | At 85% to 100%, so that more of it fits |
 | Open card on the map in the color of its state | The same if its card has a color, such as an instance that failed. Gray with a dark edge for the others, because running and stopped have no color on the map and blue is the focus. |
