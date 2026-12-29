@@ -25,7 +25,7 @@ A click on a card opens a panel at the bottom right with its facts and one butto
 | A project, or "20 more" | **Open project** |
 | An instance | **Open instance** |
 
-- **Places.** An item keeps its place until it is gone or you leave the map, so nothing moves when the list changes. A new item takes a free place or one below the others.
+- **Places.** An item keeps its place until it is gone or you leave the map, so nothing moves when the list changes. A new item takes a free place or one below the others. If the item with the keyboard goes away, its project gets the keyboard and comes into view, or this computer if the project is gone too.
 - **Order.** Projects have the order of the sidebar.
 - **Large projects.** The map shows the first 100 instances of a project, then one card with the number of the others.
 - **Size.** The map opens at the size that fits, from 85% to 100%. In a small window a part of it is outside the view. It fits again when the window changes, until you move or zoom it.

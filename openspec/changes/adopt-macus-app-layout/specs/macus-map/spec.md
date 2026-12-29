@@ -56,4 +56,4 @@ The map SHALL take one Tab stop. The arrow keys SHALL move between connected and
 #### Scenario: Card disappears
 
 - **WHEN** the instance of the focused card is deleted
-- **THEN** focus moves to the card of its project
+- **THEN** focus moves to the card of its project, which comes into view
