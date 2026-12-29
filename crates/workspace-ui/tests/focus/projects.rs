@@ -1,6 +1,9 @@
 //! The page of a project, and an instance that is open on it.
 use super::*;
-use observation::{Action, Actions, Ask, AskState, Outcome, Run, Subject};
+use observation::{
+    Action, Actions, Ask, AskState, CreationOutcome, CreationStage, Creations, Defaults, Facts,
+    Image, InstanceKind, InstanceName, Order, Outcome, Run, Subject,
+};
 
 const COMMAND: &str = "Command line: sample-web --port 8080 --password hidden value";
 
@@ -15,14 +18,31 @@ const STOP: &str = "Stop sample-web in project default";
 const FORCE: &str = "Force stop sample-web in project default";
 const DISMISS: &str = "Dismiss this result";
 
+/// The form for a new instance.
+const CREATE: &str = "Create instance";
+const BACK: &str = "Back to default";
+const SEND: &str = "Create and start";
+const UNREAD: &str = "Create and start. The app could not check Macus.";
+const AGAIN: &str = "Back to the form for debian";
+
+/// Kit's ring on one of several choices.
+const CHOICE: Ring = Ring {
+    radii: [6.; 4],
+    ..BORDER
+};
+
 pub const SCENES: &[Scene] = &[
-    scene(&["Icons", "List", TILE], |rig| look(rig, "show-tiles")),
+    scene(&[CREATE, "Icons", "List", TILE], |rig| {
+        offer_form(rig);
+        look(rig, "show-tiles");
+    }),
     scene(
-        &["Icons", "List", TILE, TERMINAL, OPEN, RESTART, STOP],
+        &[CREATE, "Icons", "List", TILE, TERMINAL, OPEN, RESTART, STOP],
         select,
     ),
     scene(
         &[
+            CREATE,
             "Icons",
             "List",
             "Instances table",
@@ -38,13 +58,13 @@ pub const SCENES: &[Scene] = &[
         },
     ),
     // In place of the buttons.
-    scene(&["Icons", "List", TILE, "Cancel", STOP], |rig| {
+    scene(&[CREATE, "Icons", "List", TILE, "Cancel", STOP], |rig| {
         select(rig);
         ask(rig);
     }),
     scene(
         &[
-            "Icons", "List", TILE, TERMINAL, OPEN, RESTART, STOP, FORCE, DISMISS,
+            CREATE, "Icons", "List", TILE, TERMINAL, OPEN, RESTART, STOP, FORCE, DISMISS,
         ],
         |rig| {
             // The confirmation of the scene before is still there.
@@ -56,7 +76,7 @@ pub const SCENES: &[Scene] = &[
     ),
     scene(
         &[
-            "Back to default",
+            BACK,
             RESTART,
             STOP,
             "Processes tab",
@@ -65,6 +85,45 @@ pub const SCENES: &[Scene] = &[
             COMMAND,
         ],
         open_instance,
+    ),
+    scene(
+        &[BACK, "Name", "Container", "Debian 13", "Cancel", SEND],
+        |rig| {
+            open_form(rig, Some(true));
+        },
+    ),
+    // The app could not check Macus.
+    scene(
+        &[
+            BACK,
+            "Name",
+            "Container",
+            "Debian 13",
+            "Check again",
+            "Cancel",
+            UNREAD,
+        ],
+        |rig| open_form(rig, None),
+    ),
+    // What became of it, above the list with the instance that was selected.
+    scene(
+        &[
+            CREATE, "Icons", "List", AGAIN, DISMISS, TILE, TERMINAL, OPEN, RESTART, STOP,
+        ],
+        |rig| {
+            open_form(rig, Some(true));
+            let cancel = rig.bounds("create-cancel");
+            rig.click(cancel.center());
+            create(rig, failed);
+            rig.point(gpui_kit::point(px(1.), px(1.)));
+        },
+    ),
+    scene(
+        &[CREATE, "Icons", "List", TILE, TERMINAL, OPEN, RESTART, STOP],
+        |rig| {
+            create(rig, Creations::default);
+            look(rig, "show-tiles");
+        },
     ),
 ];
 
@@ -181,10 +240,68 @@ fn open_instance(rig: &mut Rig) {
     rig.key("down");
 }
 
+fn offer_form(rig: &mut Rig) {
+    rig.both(|views, _, cx| {
+        views.workspace.update(cx, |view, cx| {
+            view.offer_creation(|| 1, || {}, || {}, |_, _| {}, cx);
+        });
+    });
+}
+
+fn create(rig: &mut Rig, state: fn() -> Creations) {
+    rig.both(|views, w, cx| {
+        let workspace = &views.workspace;
+        workspace.update(cx, |view, cx| view.receive_creations(state(), w, cx));
+    });
+}
+
+/// The form with what Macus says about itself, `None` if it cannot be read.
+fn answered(machines: Option<bool>) -> Creations {
+    let mut state = Creations::default();
+    state.open(1);
+    state.checked(machines.map(|machines| Facts {
+        machines,
+        defaults: Defaults {
+            root_disk: true,
+            ..Default::default()
+        },
+        free: 24 << 30,
+    }));
+    state
+}
+
+fn open_form(rig: &mut Rig, machines: Option<bool>) {
+    look(rig, "create-instance");
+    create(
+        rig,
+        match machines {
+            Some(_) => || answered(Some(true)),
+            None => || answered(None),
+        },
+    );
+}
+
+fn failed() -> Creations {
+    let mut state = answered(Some(true));
+    let order = Order {
+        name: InstanceName::new("debian").unwrap(),
+        kind: InstanceKind::Container,
+        image: Image::Debian,
+    };
+    assert!(state.send(1, order, &listed().instances.unwrap()));
+    state.advance(CreationStage::Creating);
+    state.finish(CreationOutcome::NotCreated(None));
+    state.close();
+    state
+}
+
 fn find(rig: &mut Rig, name: &str, _: u32) -> Option<(Bounds<Pixels>, Ring)> {
     // The main button has its ring around it. Only a confirmation has one.
     if name == STOP && rig.screen.debug_bounds("action-confirm").is_some() {
         return Some((rig.bounds("action-confirm").dilate(px(4.)), own([12.; 4])));
+    }
+    if let Some(found) = find_in_form(rig, name) {
+        return Some(found);
     }
     // Kit draws those on the page of an instance.
     let ring = match rig.screen.debug_bounds("back") {
@@ -203,12 +320,32 @@ fn find(rig: &mut Rig, name: &str, _: u32) -> Option<(Bounds<Pixels>, Ring)> {
         FORCE => (rig.bounds("action-force"), own([8.; 4])),
         DISMISS => (rig.bounds("action-dismiss"), own([8.; 4])),
         "Cancel" => (rig.bounds("action-cancel"), own([8.; 4])),
-        "Back to default" => (rig.bounds("back"), own([16.; 4])),
+        CREATE => (rig.bounds("create-instance"), own([16.; 4])),
+        BACK => (rig.bounds("back"), own([16.; 4])),
         "Processes tab" => (rig.bounds("tab-Processes"), own([8.; 4])),
         "Processes" => (rig.bounds("processes"), own([8.; 4])),
         "Show hidden values" => (rig.bounds("hidden-values"), BORDER),
         // Its name holds the command line.
         COMMAND => (rig.bounds("process-command"), own([8.; 4])),
+        _ => return None,
+    })
+}
+
+/// The form, and the line about what became of it.
+fn find_in_form(rig: &mut Rig, name: &str) -> Option<(Bounds<Pixels>, Ring)> {
+    Some(match name {
+        AGAIN => (rig.bounds("creation-again"), BORDER),
+        DISMISS if rig.screen.debug_bounds("creation-dismiss").is_some() => {
+            (rig.bounds("creation-dismiss"), BORDER)
+        }
+        _ if rig.screen.debug_bounds("create-page").is_none() => return None,
+        "Name" => (rig.bounds("create-name"), BORDER),
+        "Container" => (rig.bounds("create-container"), CHOICE),
+        "Debian 13" => (rig.bounds("create-Debian 13"), CHOICE),
+        "Check again" => (rig.bounds("create-check"), own([8.; 4])),
+        "Cancel" => (rig.bounds("create-cancel"), own([8.; 4])),
+        // The main button has its ring around it.
+        SEND | UNREAD => (rig.bounds("create-send").dilate(px(4.)), own([12.; 4])),
         _ => return None,
     })
 }

@@ -535,7 +535,7 @@ impl Projects {
             self.instances.words = Default::default();
             return view;
         }
-        if let Some(view) = self.creation_view(window, cx) {
+        if let Some(view) = self.creation_view(cx) {
             self.instances.words = Default::default();
             return view;
         }

@@ -1,13 +1,14 @@
 //! All instances here are invented. The product's own rules decide, without a
 //! connection.
 use super::*;
+use crate::place::Place;
 use crate::tests::{activate, observe, tree};
-use gpui_kit::{TestAppContext, VisualTestContext};
+use gpui_kit::{KeyBinding, TestAppContext, VisualTestContext};
 use observation::{
     Defaults, DownloadProgress, Event, Extra, Instance, InstanceKey, Message, Opened, Outdated,
     PROTOCOL, Roster, Snapshot, Update, Visit,
 };
-use std::{cell::RefCell, time::SystemTime};
+use std::{cell::RefCell, sync::Arc, time::SystemTime};
 
 const GIB: u64 = 1 << 30;
 
@@ -45,8 +46,12 @@ impl Product {
 }
 
 fn listed(name: &str) -> Instance {
+    inside("default", name)
+}
+
+fn inside(project: &str, name: &str) -> Instance {
     Instance {
-        project: "default".into(),
+        project: project.into(),
         name: name.into(),
         kind: "container".into(),
         status: "Running".into(),
@@ -293,6 +298,57 @@ impl<'a> Page<'a> {
             .update(|w, cx| handle.is_focused(w) || handle.contains_focused(w, cx))
     }
 
+    fn go(&mut self, place: Place) -> String {
+        let view = self.view.clone();
+        self.w
+            .update(|w, cx| view.update(cx, |view, cx| view.go(place, w, cx)));
+        self.show()
+    }
+
+    /// Find this and open the first result.
+    fn find(&mut self, words: &str) -> String {
+        self.w.update(|_, cx| {
+            cx.bind_keys([KeyBinding::new("cmd-k", crate::titlebar::Find, None)]);
+        });
+        self.keys("cmd-k");
+        self.w.simulate_input(words);
+        self.keys("enter")
+    }
+
+    /// The name of the control with the focus.
+    fn at(&mut self) -> String {
+        let shown: serde_json::Value = serde_json::from_str(&tree(self.w)).unwrap();
+        let focus = shown["gpui_focus"].as_str().expect("a focused control");
+        let name = &shown["nodes"][focus]["aria"]["label"];
+        name.as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Tab goes from `first` through these and on to `after`, and Shift-Tab
+    /// the same way back.
+    fn tab_stops(&mut self, first: &str, others: &[&str]) {
+        assert_eq!(self.at(), first);
+        for name in others {
+            self.keys("tab");
+            assert_eq!(self.at(), *name);
+        }
+        for name in others.iter().rev().skip(1).chain([&first]) {
+            self.keys("shift-tab");
+            assert_eq!(self.at(), *name, "back");
+        }
+    }
+
+    /// The form is on the page of `default`, with the focus in its name.
+    fn is_form(&mut self, from: &str) {
+        let place = self
+            .view
+            .read_with(self.w, |view, cx| (view.page, view.place(cx)));
+        let project = Place::Project("default".into());
+        assert_eq!(place, (crate::Page::Instances, project), "{from}");
+        assert!(self.has("create-page") && self.has("back"), "{from}");
+        assert!(!self.has("instances"), "{from}");
+        assert!(self.focused(|b| part(b, 0)), "{from}");
+    }
+
     fn has(&mut self, id: &'static str) -> bool {
         self.w.debug_bounds(id).is_some()
     }
@@ -326,12 +382,10 @@ fn labels(tree: &str, role: &str) -> Vec<String> {
 
 /// Why **Create and start** cannot be used.
 fn blocked(tree: &str) -> Option<String> {
-    let nodes = nodes(tree);
-    let send = nodes
-        .iter()
-        .find(|node| node["label"] == "Create and start");
-    let send = send.expect("The button is there");
-    send["description"].as_str().map(str::to_owned)
+    let buttons = labels(tree, "Button");
+    let mut names = buttons.iter().filter_map(|name| name.strip_prefix(SEND));
+    let why = names.next().expect("The button is there");
+    why.strip_prefix(". ").map(str::to_owned)
 }
 
 fn said(tree: &str) -> String {
@@ -468,7 +522,7 @@ fn the_form_names_what_the_profile_adds(cx: &mut TestAppContext) {
         &"Profile: Your default profile also adds: projects (disk), limits.processes.".into()
     ));
     page.facts(Some(facts()));
-    assert!(!page.has("create-extras"));
+    assert!(!page.has("fact-Profile"));
 }
 
 #[gpui_kit::test]
@@ -718,6 +772,194 @@ fn leaving_the_form_sends_nothing_and_forgets_it(cx: &mut TestAppContext) {
     assert!(!page.has("create-page") && page.has("create-instance"));
 }
 
+/// `default` has no instance, so that Now offers to create one.
+fn empty(cx: &mut TestAppContext) -> Page<'_> {
+    let page = Page::new(cx, &[]);
+    page.calls();
+    page
+}
+
+#[gpui_kit::test]
+fn each_way_in_opens_the_same_form(cx: &mut TestAppContext) {
+    let shop = || Place::Project("shop".into());
+    let mut page = empty(cx);
+    page.go(Place::Now);
+    page.click("create-instance");
+    page.is_form("Now");
+    assert_eq!(page.calls(), [Call::Open]);
+    page.keys("escape");
+    assert!(page.focused(|board| board.create.clone()));
+    assert_eq!(page.calls(), [Call::Close]);
+    page.click("create-instance");
+    page.is_form("the empty page");
+    page.keys("escape");
+    page.change(|product| {
+        let rows = vec![listed("web"), inside("shop", "cart")];
+        product.roster.upsert(rows);
+    });
+    page.click("create-instance");
+    page.is_form("the bar of the page");
+    page.keys("escape");
+    page.calls();
+    for from in [
+        Place::Now,
+        Place::Map,
+        Place::History,
+        shop(),
+        Place::Project("default".into()),
+        Place::Instance(Arc::new(inside("shop", "cart"))),
+    ] {
+        let name = format!("Find from {from:?}");
+        page.go(from);
+        page.find("create instance");
+        page.is_form(&name);
+        assert_eq!(page.calls(), [Call::Open], "{name}");
+        // The way back is the page of `default`, wherever the owner was.
+        page.keys("escape");
+        assert!(page.has("instances") && page.has("tile-default/web"));
+        assert!(!page.has("tile-shop/cart"), "{name}");
+        assert!(page.focused(|board| board.create.clone()), "{name}");
+        assert_eq!(page.calls(), [Call::Close], "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn find_over_the_form_leaves_it_alone(cx: &mut TestAppContext) {
+    let mut page = Page::form(cx, facts());
+    page.name("mine");
+    page.find("create instance");
+    // Closed again without a choice.
+    page.keys("cmd-k");
+    page.w.simulate_input("history");
+    page.keys("escape");
+    assert_eq!(page.named(), "mine");
+    page.is_form("the form");
+    assert_eq!(page.calls(), []);
+    page.find("history");
+    assert!(!page.has("create-page"));
+    assert_eq!(page.calls(), [Call::Close]);
+}
+
+#[gpui_kit::test]
+fn the_form_is_forgotten_on_every_other_page(cx: &mut TestAppContext) {
+    let mut page = Page::form(cx, facts());
+    page.change(|product| product.roster.upsert(vec![inside("shop", "cart")]));
+    for to in [
+        Place::Now,
+        Place::Map,
+        Place::History,
+        Place::Project("shop".into()),
+        Place::Details(Arc::new(listed("web"))),
+        Place::Instance(Arc::new(listed("web"))),
+    ] {
+        let name = format!("{to:?}");
+        page.name("mine");
+        page.go(to);
+        assert!(!page.has("create-page"), "{name}");
+        assert!(page.calls().contains(&Call::Close), "{name}");
+        page.go(Place::Project("default".into()));
+        assert!(!page.has("create-page") && page.has("instances"), "{name}");
+        page.click("create-instance");
+        page.facts(Some(facts()));
+        page.is_form(&name);
+        assert_eq!(page.named(), "debian", "{name}");
+        assert_eq!(page.calls(), [Call::Open], "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn other_projects_do_not_offer_it(cx: &mut TestAppContext) {
+    let mut page = Page::sent(cx);
+    page.stage(CreationStage::Creating);
+    let names = ["shop", "macus-containers", "macus-docker"];
+    page.change(|product| {
+        let rows = names.map(|name| inside(name, "cart"));
+        product.roster.upsert(rows.to_vec());
+    });
+    // Neither do they show what goes on in `default`.
+    let nothing = |page: &mut Page, at: &str| {
+        for id in ["create-instance", "create-page", "creation-line"] {
+            assert!(!page.has(id), "{at}: {id}");
+        }
+        let shown = page.show();
+        let buttons = labels(&shown, "Button");
+        assert!(!buttons.iter().any(|b| b.contains("Create")), "{buttons:?}");
+    };
+    for name in names {
+        page.go(Place::Project(name.into()));
+        nothing(&mut page, name);
+        page.keys("tab");
+        assert!(!page.focused(|board| board.create.clone()), "{name}");
+    }
+    page.finish(CreationOutcome::NotCreated(None));
+    nothing(&mut page, "with a result");
+    // Its last instance is gone.
+    page.change(|product| product.roster.complete(vec![listed("web")]));
+    nothing(&mut page, "without instances");
+    page.go(Place::Project("default".into()));
+    assert!(page.has("create-instance") && page.has("creation-line"));
+    assert_eq!(page.orders(), []);
+}
+
+#[gpui_kit::test]
+fn tab_reaches_every_button_and_goes_back(cx: &mut TestAppContext) {
+    let mut page = Page::form(cx, facts());
+    let [cancel, last] = ["Cancel", SEND];
+    page.tab_stops("Name", &["Container", "Debian 13", cancel, last]);
+    page.keys("shift-tab shift-tab");
+    // Find is at the right end of the bar.
+    page.tab_stops("Back to default", &["Find", "Name"]);
+    page.keys("tab tab");
+    // One more while the app could not check Macus.
+    page.facts(None);
+    let blocked = format!("{SEND}. The app could not check Macus.");
+    let stops = ["Container", "Debian 13", "Check again", cancel, &blocked];
+    page.tab_stops("Name", &stops);
+    page.keys("tab tab tab enter");
+    assert_eq!(page.calls(), [Call::Check]);
+    // The button is gone, and the focus stays in the form.
+    page.facts(Some(facts()));
+    page.keys("tab");
+    assert!(!page.has("create-check") && page.has("create-page"));
+    assert_eq!(page.orders(), []);
+}
+
+#[gpui_kit::test]
+fn tab_reaches_the_buttons_of_each_result(cx: &mut TestAppContext) {
+    use CreationOutcome::*;
+    let mut page = Page::sent(cx);
+    page.stage(CreationStage::Creating);
+    page.change(|product| product.roster.upsert(vec![listed("debian")]));
+    let sent = page.product.borrow().state.clone();
+    let (open, again) = ("Open debian", "Back to the form for debian");
+    for (outcome, way) in [
+        (Done, Some(open)),
+        (NotStarted(None), Some(open)),
+        (Exists, Some(open)),
+        (NotCreated(None), Some(again)),
+        (MadeByAnother(None), Some(again)),
+        (Failed(None), Some(again)),
+        (NotFound, Some(again)),
+        (Unknown, None),
+    ] {
+        page.change(|product| product.state = sent.clone());
+        // It ends while the owner is somewhere else, and is there later.
+        page.go(Place::History);
+        page.finish(outcome);
+        for place in [Place::Now, Place::Project("default".into())] {
+            page.go(place);
+            assert!(page.has("creation-line"));
+        }
+        let (view, w) = (page.view.clone(), &mut *page.w);
+        let create = view.read_with(w, |view, cx| view.projects.read(cx).creation.create.clone());
+        w.update(|w, cx| w.focus(&create, cx));
+        let stops = ["Icons", "List", "Find"].into_iter();
+        let stops = stops.chain(way).chain(["Dismiss this result"]);
+        page.tab_stops("Create instance", &stops.collect::<Vec<_>>());
+    }
+    assert_eq!(page.calls(), []);
+}
+
 #[gpui_kit::test]
 fn another_installation_closes_the_form(cx: &mut TestAppContext) {
     let mut page = Page::form(cx, facts());
@@ -821,7 +1063,7 @@ fn an_older_state_changes_nothing(cx: &mut TestAppContext) {
         let shown = receive(&mut page, old);
         assert!(page.has("create-page"));
         assert_eq!(blocked(&shown).as_deref(), Some("Checking Macus…"));
-        assert!(!page.has("create-space"));
+        assert!(!page.has("fact-Space"));
         let send = page.w.debug_bounds("create-send").unwrap().center();
         page.w.simulate_click(send, Default::default());
         assert_eq!(page.calls(), []);
@@ -898,8 +1140,8 @@ fn a_result_comes_into_view(cx: &mut TestAppContext) {
     scroll.set_offset(gpui_kit::point(px(0.), end));
     page.show();
     assert_eq!(scroll.offset().y, end);
-    assert!(page.focused(|b| part(b, 0)), "The click left it here");
-    page.keys("tab shift-tab");
+    assert_eq!(page.at(), SEND);
+    page.keys("shift-tab shift-tab shift-tab shift-tab");
     assert!(scroll.offset().y > end);
     assert!(page.focused(|b| part(b, 0)));
     let name = page.w.debug_bounds("create-name").unwrap();
