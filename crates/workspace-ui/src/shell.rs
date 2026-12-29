@@ -788,6 +788,8 @@ impl Projects {
             .gap(px(4.))
             .px(px(16.))
             .py(px(10.))
+            // The panel does not cut its corners. This is inside its border.
+            .rounded_t(px(theme::CARD_RADIUS - 1.))
             .border_b_1()
             .border_color(rgb(p.divider))
             .when(shell.marked, |s| s.bg(rgb(p.selection)))

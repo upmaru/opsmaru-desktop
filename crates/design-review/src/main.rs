@@ -1438,7 +1438,16 @@ mod interactions {
                 let scale = w.scale_factor();
                 w.painted_quads().iter().any(|quad| {
                     let top = quad.bounds.origin.y.as_f32() / scale;
-                    quad.background == color && (top - f32::from(state.top())).abs() < 1.
+                    let ours =
+                        quad.background == color && (top - f32::from(state.top())).abs() < 1.;
+                    // It stays within the round corners of the panel. GPUI draws
+                    // it in parts, and a square one starts beside the corner.
+                    let round = workspace_ui::theme::CARD_RADIUS - 1.;
+                    let corner = quad.corner_radii.top_left.as_f32() / scale;
+                    let shown = quad.bounds.intersect(&quad.content_mask.bounds);
+                    let inside = shown.left().as_f32() / scale - f32::from(state.left());
+                    assert!(!ours || corner >= round || inside >= round, "{quad:?}");
+                    ours
                 })
             })
         };
