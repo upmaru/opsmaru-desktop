@@ -275,6 +275,16 @@ The card, the pages and the texts are built now with sample data and are only in
 - `page.rs` and `workspace.rs` belong to the frame. No other track changes them.
 - **Turning the parts on** joins the tracks in `crates/desktop` and the frame, so the tasks of section 9 come one after another.
 
+### Ready and the frame in task 5.1
+
+One pull request carries both contributions so the three views use the same words. Only the review app selects the project route with sample data. The product keeps the direct route.
+
+- **The frame** adds `Facts.agent_route` in `page.rs` and fills it from Ready in `workspace.rs`. The same track uses it on Now for the agent row in `now.rs`, the panel in `now/look.rs` and the agent’s note on the ring in `now/ring.rs`.
+- **Ready** owns the route and shared words in `access.rs`, the controls and texts in `ready.rs`, `ready/view.rs` and `ready/words.rs`, and the tests of all three views in `ready/tests.rs`. Its sample scenes live in `crates/design-review/src/agents.rs`.
+- **Ready** also owns the agent panel and its tests in `map/agents.rs`. For 5.1 only, its changes in `map/page.rs` and `map.rs` pass the route to the graph and refresh it when the route changes.
+
+Before the next change to a file shared here, compare the overlapping edits with what has merged into `develop`. Keep both contributions and rerun the affected checks. Independent files can proceed in parallel.
+
 ## Matching the approved design
 
 The owner approved pictures of these screens in Light and Dark. They are not in this repository, so the tasks use these names:
