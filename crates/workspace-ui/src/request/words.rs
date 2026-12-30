@@ -630,7 +630,11 @@ fn beyond(container: &Container, normal: &Normal, at: &Moment) -> Vec<Row> {
         row("CPUs".into(), wants.cpus, each.cpus, count),
         row("Memory".into(), wants.memory, each.memory, size),
         row("Disk".into(), wants.disk, each.disk, size),
-        another(&container.image, &normal.image, at),
+        another(&container.image, &normal.image, at).map(|[wants, normal]| Row {
+            name: "Image".into(),
+            wants,
+            normal: format!("Normal: {normal}"),
+        }),
     ];
     let all = |what: &str| format!("{what} of all containers in {project}");
     let mut together = Vec::new();
@@ -658,19 +662,16 @@ fn beyond(container: &Container, normal: &Normal, at: &Moment) -> Vec<Row> {
 }
 
 /// Says in few words how two images differ.
-fn another(image: &Image, normal: &Image, at: &Moment) -> Option<Row> {
+fn another(image: &Image, normal: &Image, at: &Moment) -> Option<[String; 2]> {
     let days = [image, normal].map(|image| at.day(image.made));
-    let [wants, normal] = match () {
-        _ if image.digest == normal.digest => return None,
-        _ if image.release != normal.release => [brief(&image.release), brief(&normal.release)],
-        _ if days[0] != days[1] => days,
-        _ => ["Another one".into(), days[1].clone()],
-    };
-    Some(Row {
-        name: "Image".into(),
-        wants,
-        normal: format!("Normal: {normal}"),
-    })
+    match () {
+        _ if image.digest == normal.digest => None,
+        _ if image.release != normal.release => {
+            Some([brief(&image.release), brief(&normal.release)])
+        }
+        _ if days[0] != days[1] => Some(days),
+        _ => Some(["Another one".into(), days[1].clone()]),
+    }
 }
 
 fn about_container(container: &Container, at: &Moment) -> Vec<Point> {
@@ -776,11 +777,21 @@ pub(super) fn terms(
         Some(format!("Was {}", words(before)))
     };
     let count = |n: u64| n.to_string();
+    // The one that becomes normal.
+    let new = proposal.image();
     let image = format!(
         "{} from {}. A newer one asks again.",
-        brief(&container.image.release),
-        at.day(container.image.made)
+        brief(&new.release),
+        at.day(new.made)
     );
+    let old = before.and_then(|before| {
+        let [_, was] = another(new, &before.image, at)?;
+        Some(match before.image.release == new.release {
+            true if was == at.day(new.made) => "Was another one of that day".into(),
+            true => format!("Was from {was}"),
+            false => format!("Was {was}"),
+        })
+    });
     let first = before.is_none();
     Terms {
         question: match first {
@@ -807,7 +818,7 @@ pub(super) fn terms(
                 format!("Up to {}, and no access to your files", size(each.disk)),
                 was(each.disk, before.map(|b| b.each.disk), size),
             ),
-            ("Image", image, None),
+            ("Image", image, old),
             (
                 "Network",
                 "The one all containers share, with internet".into(),

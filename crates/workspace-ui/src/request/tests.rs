@@ -505,6 +505,15 @@ fn totals_have_room_for_what_is_there() {
         Err((Field::Memory, Problem::NotWhole))
     );
     assert!(proposal.normal(proposal.offered()) == normal(2));
+    // A suggestion fits, however large it is.
+    let mut large = normal(2);
+    large.totals.disk = 20_000 * GIB;
+    let large = Proposal::new(&large, totals(2, 4, 3, 20), limits(2, 2, 10));
+    assert_eq!(large.read(Field::Disk, "20000"), Ok(20_000 * GIB));
+    assert_eq!(
+        large.read(Field::Disk, "20001"),
+        Err(Problem::Above(20_000))
+    );
 
     // A suggestion that is too small, or not a whole number, is rounded up.
     let mut small = normal(1);
@@ -535,6 +544,34 @@ fn the_second_step_says_what_changes() {
         words::before(Field::Cpus, Some(6), &normal(1)),
         (false, "As before".into())
     );
+    // The image that becomes normal is the one to read about, and what it was.
+    let about = |before: Image, new: Image| {
+        let suggested = Normal {
+            image: new,
+            ..normal(2)
+        };
+        let proposal = Proposal::new(&suggested, totals(2, 4, 3, 20), limits(2, 2, 10));
+        let container = because(vec![Why::Above(Normal {
+            image: before,
+            ..normal(1)
+        })]);
+        let terms = words::terms(&request, &container, &proposal, &moment());
+        let (name, new, was) = terms.each[3].clone();
+        assert_eq!(name, "Image");
+        (new, was.unwrap_or_default())
+    };
+    let (new, was) = about(image(18), image(3));
+    assert!(new.starts_with("Debian 12 from 17 December."), "{new}");
+    assert_eq!(was, "Was from 2 December");
+    let other = |release: &str, digest: &str| Image {
+        release: release.into(),
+        digest: digest.into(),
+        ..image(2)
+    };
+    let eleven = other("Debian 11", "another");
+    assert_eq!(about(eleven, image(2)).1, "Was Debian 11");
+    let twin = other("Debian 12", "another");
+    assert_eq!(about(twin, image(2)).1, "Was another one of that day");
     let hint = words::room(&proposal(), totals(9, 9, 100, 500));
     assert_eq!(
         hint,
@@ -1038,6 +1075,81 @@ fn a_wrong_total_cannot_be_sent(cx: &mut TestAppContext) {
     assert!(announced(&app.tree()).starts_with("This can’t become your normal."));
     assert!(app.bounds("request-third").is_none());
     assert_eq!(app.buttons(), ["Approve once", "Deny"]);
+}
+
+#[gpui_kit::test]
+fn each_total_is_checked_at_its_field(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    // What the project has with this container, and what it is offered.
+    let fields = [
+        ("Containers", 3, "3"),
+        ("CPUs", 6, "6"),
+        ("Memory", 5, "6"),
+        ("Disk", 30, "30"),
+    ];
+    for (index, (name, least, offered)) in fields.into_iter().enumerate() {
+        let small = (least - 1).to_string();
+        for (text, problem) in [
+            ("", "enter a number."),
+            (&small[..], "at least "),
+            ("10000", "at most 9999"),
+            ("two", "use a whole number."),
+        ] {
+            app.set_field(index, text);
+            let tree = app.tree();
+            let problem = format!("{name}: {problem}");
+            assert!(announced(&tree).starts_with(&problem), "{problem}");
+            let said = labels(&tree, "TextInput");
+            for (at, field) in said.iter().enumerate() {
+                assert_eq!(field.contains(&problem), at == index, "{field}");
+            }
+            // The button is off, by pointer and by keyboard.
+            app.click("request-approve");
+            app.press("enter");
+            assert!(app.calls().is_empty(), "{problem}");
+        }
+        app.set_field(index, offered);
+    }
+    app.click("request-approve");
+    assert_eq!(
+        app.calls(),
+        [Call::Answer(Answer::ApproveAsNormal(normal(2)))]
+    );
+}
+
+#[gpui_kit::test]
+fn a_first_normal_goes_out_with_the_last_button_only(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(first()));
+    app.click("request-third");
+    assert_eq!(app.question(), "Make this the normal?");
+    let main = "Approve and make this the normal";
+    assert_eq!(app.buttons(), [main, "Back"]);
+    app.set_field(0, "7");
+    app.click("request-back");
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    app.click("request-third");
+    let fields = labels(&app.tree(), "TextInput");
+    assert_eq!(fields[0], "Containers together");
+    assert!(app.calls().is_empty());
+    app.click("request-approve");
+    let mut chosen = first().suggested.unwrap();
+    chosen.totals.containers = 7;
+    assert_eq!(app.calls(), [Call::Answer(Answer::ApproveAsNormal(chosen))]);
+}
+
+#[gpui_kit::test]
+fn the_end_takes_the_second_step_away(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.set_field(1, "9");
+    app.pass(240);
+    assert_eq!(app.question(), "web-preview wasn’t created");
+    assert!(labels(&app.tree(), "TextInput").is_empty());
+    assert!(app.focused(|card| &card.close));
+    app.update(|card, window, cx| card.show_normal(window, cx));
+    assert_eq!(app.buttons(), ["Close"]);
+    assert!(app.calls().is_empty());
 }
 
 #[gpui_kit::test]

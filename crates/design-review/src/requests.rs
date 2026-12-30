@@ -73,7 +73,7 @@ const PANEL: Place = Place::MenuBar;
 
 /// Each scene, where it is, and the keys that reach it. The focus starts on
 /// **Deny**, with the main button after it and the third choice before it.
-const SCENES: [(&str, Scene, Place, &str); 45] = [
+const SCENES: [(&str, Scene, Place, &str); 46] = [
     ("RequestOpen", Open, WINDOW, "tab shift-tab"),
     ("RequestOpenPanel", Open, PANEL, "tab shift-tab"),
     ("RequestFolder", Folder, WINDOW, "tab shift-tab"),
@@ -105,6 +105,7 @@ const SCENES: [(&str, Scene, Place, &str); 45] = [
     ("RequestLongNamesPanel", LongNames, PANEL, ""),
     ("NormalNew", Above, WINDOW, "shift-tab enter"),
     ("NormalFirst", First, WINDOW, "shift-tab enter"),
+    ("NormalAllAbove", AllAbove, WINDOW, "shift-tab enter"),
     (
         "NormalTooLittle",
         Above,

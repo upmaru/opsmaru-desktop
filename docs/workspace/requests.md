@@ -16,7 +16,7 @@ An agent can ask for a project of its own, for the project of another agent, or 
 
 An agent works in a repository or in a folder without one. The card says which, and gives a folder only its own name, so the code that reads the requests has to refuse a path. A folder belongs to one agent, so nobody can ask to join its project, and the model has no such request.
 
-For a container, the box has every reason that Macus gives, warnings first. If a container goes beyond your normal, it shows only the amounts that differ. **Approve and make this the new normal…** is there only if Macus suggests a normal. It leads to a second step with the limits of each container and four totals that you can change. Nothing is sent before the last button there. A total that is too small for what the project has with this container cannot be sent.
+For a container, the box has every reason that Macus gives, warnings first. If a container goes beyond your normal, it shows only the amounts that differ. **Approve and make this the new normal…** is there only if Macus suggests a normal. It leads to a second step with the limits of each container and four totals that you can change. What differs from before says what it was, also the image. Nothing is sent before the last button there. A total that is too small for what the project has with this container cannot be sent, and neither can one above 9,999. That is a limit of the app, unless Macus suggests more.
 
 An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
 
@@ -40,7 +40,7 @@ Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, a
 
 ## Synthetic pictures
 
-Run this from the repository root with a fresh output directory. It writes 360 PNGs: 45 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
+Run this from the repository root with a fresh output directory. It writes 368 PNGs: 46 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
 
 ```sh
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests

@@ -148,6 +148,10 @@ impl Proposal {
         self.each
     }
 
+    pub(super) fn image(&self) -> &Image {
+        &self.image
+    }
+
     pub(super) fn offered(&self) -> Totals {
         self.offered
     }
@@ -164,12 +168,12 @@ impl Proposal {
         // Too long for a number is too much as well.
         let value = text.parse().unwrap_or(u64::MAX);
         let least = field.shown(self.needed.get(field));
-        // What is there already always fits.
-        let most = MOST.max(least);
+        // What the product suggests always fits.
+        let most = MOST.max(field.shown(self.offered.get(field)));
         match value {
             _ if value < least => Err(Problem::Below(least)),
             _ if value > most => Err(Problem::Above(most)),
-            _ => Ok(value * field.unit()),
+            _ => Ok(value.saturating_mul(field.unit())),
         }
     }
 
