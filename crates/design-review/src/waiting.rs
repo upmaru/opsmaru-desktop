@@ -5,7 +5,7 @@ use crate::{
 };
 use gpui_kit::{AnyView, App, Window, prelude::*};
 use observation::pairing::Agent;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use workspace_ui::{Asking, WaitingRequest, Workspace};
 
 const SCENES: [&str; 6] = [
@@ -45,10 +45,29 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
     };
     cx.new(|cx| {
         let mut update = sample::sample(Scenario::Healthy);
-        if scene != "WaitingFull" {
-            let list = update.instances.as_mut().unwrap();
-            list.rows = list.rows.iter().take(4).cloned().collect();
-        }
+        let list = update.instances.as_mut().unwrap();
+        let projects = [
+            ("billing", "build"),
+            ("billing", "db"),
+            ("shop", "app"),
+            ("shop", "web"),
+            ("shop", "worker"),
+            ("shop", "workstation"),
+        ];
+        let count = if scene == "WaitingFull" { 6 } else { 4 };
+        list.rows = list
+            .rows
+            .iter()
+            .zip(projects)
+            .take(count)
+            .map(|(row, (project, name))| {
+                Arc::new(observation::Instance {
+                    project: project.into(),
+                    name: name.into(),
+                    ..(**row).clone()
+                })
+            })
+            .collect();
         let mut view = Workspace::new(update.observation.clone(), window, cx);
         view.embed();
         view.use_clock(clock);

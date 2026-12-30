@@ -45,11 +45,25 @@ struct Gate {
     name: &'static str,
     slot: Option<Slot>,
     tone: Pair,
+    scale: f32,
 }
 
 impl Gate {
+    /// The label behind a free place has a fixed height even as the ring
+    /// shrinks. Leave it alone and fit only the outline below it.
+    fn below(&mut self, area: Bounds<Pixels>, fit: Fit) {
+        let Some(slot) = self.slot else { return };
+        let [x, y] = slot.at();
+        let foot = fit.at(project(x, y, 8.));
+        if area.left() <= foot.x && foot.x <= area.right() && area.bottom() < foot.y {
+            let room = f32::from(foot.y - area.bottom()) - 4.;
+            let height = -project(-30., -30., 60.)[1] * fit.scale;
+            self.scale = self.scale.min((room / height).max(0.));
+        }
+    }
+
     fn draw(self, placed: &Placed, fit: Fit, window: &mut Window) {
-        let at = |[x, y]| fit.at(project(x, y, 0.));
+        let at = |[x, y]: [f32; 2]| fit.at(project(x, y, 0.));
         let dash = px(5. * fit.scale);
         let mut stroke = |points: &[Point<Pixels>], closed| {
             let mut line = PathBuilder::stroke(px(1.7 * fit.scale)).dash_array(&[dash, dash]);
@@ -75,9 +89,9 @@ impl Gate {
         if placed.part == Part::Plinth && placed.at == project(x, y, 0.) {
             let level = |height| {
                 [[-30., -30.], [30., -30.], [30., 30.], [-30., 30.]]
-                    .map(|[a, b]| fit.at(project(x + a, y + b, height)))
+                    .map(|[a, b]| fit.at(project(x + a * self.scale, y + b * self.scale, height)))
             };
-            let (foot, top) = (level(8.), level(68.));
+            let (foot, top) = (level(8.), level(8. + 60. * self.scale));
             stroke(&foot, true);
             stroke(&top, true);
             for (a, b) in foot.into_iter().zip(top) {
@@ -400,6 +414,7 @@ impl Scene {
             name,
             slot,
             tone,
+            scale: 1.,
         });
         self
     }
@@ -684,8 +699,9 @@ impl RenderOnce for Scene {
                 };
                 // The labels wait for the picture that they explain.
                 let Some(images) = images else {
-                    return (fit, None, Vec::new());
+                    return (fit, None, Vec::new(), None);
                 };
+                let mut gate = gate;
                 let names = bounds.size.width >= px(NAMES);
                 let mut drawn = Vec::new();
                 let mut spots = HashMap::new();
@@ -704,6 +720,9 @@ impl RenderOnce for Scene {
                 for label in labels.into_iter().filter(|_| names) {
                     let item = label.item.clone();
                     let (label, area) = label.hang(bounds, fit, window, cx);
+                    if let Some(gate) = &mut gate {
+                        gate.below(area, fit);
+                    }
                     drawn.push(label);
                     spots
                         .entry(item)
@@ -776,9 +795,9 @@ impl RenderOnce for Scene {
                     rest.prepaint_at(point(left, fit.at(REST).y), window, cx);
                     drawn.push(rest);
                 }
-                (fit, Some(images), drawn)
+                (fit, Some(images), drawn, gate)
             },
-            move |_, (fit, images, labels), window, cx| {
+            move |_, (fit, images, labels, gate), window, cx| {
                 if let Some(images) = images {
                     paint(&images, plan.0, fit, gate, window);
                 }
@@ -913,5 +932,32 @@ impl RenderOnce for Tile {
             .flex_shrink_0()
             .overflow_hidden()
             .child(picture.size_full())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn waiting_outline_clears_the_label_behind_it() {
+    for scale in [1., 0.8, 0.68] {
+        let fit = Fit {
+            origin: point(px(0.), px(0.)),
+            scale,
+        };
+        let mut gate = Gate {
+            agent: 0,
+            name: "Agent",
+            slot: Some(Slot::FrontRight),
+            tone: Pair { text: 0, fill: 0 },
+            scale: 1.,
+        };
+        let [x, y] = Slot::BackRight.at();
+        let at = fit.at(project(x, y, -44.));
+        let label = Bounds::new(at - point(px(45.), px(0.)), size(px(90.), px(LABEL)));
+        gate.below(label, fit);
+        let [x, y] = Slot::FrontRight.at();
+        let a = 30. * gate.scale;
+        let top = fit.at(project(x - a, y - a, 8. + 2. * a));
+        assert!(top.y >= label.bottom() + px(3.9));
+        assert!(gate.scale > 0.5);
     }
 }
