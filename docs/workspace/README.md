@@ -88,6 +88,24 @@ Each page was opened in ten new windows. Only the map takes longer than one fram
 
 Now without input for one minute had 0.35 ms of work, less than 0.1% of one core. That is the workspace alone, with a clock that the program moves. The whole app in a window on the screen, with the display and the connection to Macus, is not measured yet.
 
+## Checks at one revision
+
+**Fixtures and invented data only.** On 30 December 2026 the [native checks](../../README.md#verify-a-clean-native-build) passed at `ebb0ccf`, with every page of the new layout in place. They are formatting, the locked build, isolation, the tests and Clippy with warnings denied.
+
+| Target | Where | Passed | Failed | Ignored |
+| --- | --- | ---: | ---: | ---: |
+| Apple Silicon | Apple M4 Max, macOS 27.2.1 | 1,132 | 0 | 4 |
+| x86-64 Linux | CI, Ubuntu 24.04 | 1,093 | 0 | 2 |
+| ARM64 Linux | CI, Ubuntu 24.04 | 1,093 | 0 | 2 |
+
+[CI](https://github.com/upmaru/opsmaru-desktop/actions/runs/52699847353) built each target from a clean checkout, Apple Silicon too. The Mac in the table used an existing build folder. The candidate was built and verified on all three targets, and strict OpenSpec validation passed.
+
+- **Ignored:** one test takes ten minutes. On the Mac, one mounts disk images, and two run only as part of other tests. On Linux, one needs a running Omacus service.
+- **Linux pixels:** CI has no graphics device there, so tests that compare pixels skipped that part.
+- **Still open: a real Linux desktop.** Nobody opened the app or design review on one at this revision. Drawing, the keyboard, window sizes and Orca were not checked there. The [earlier observations](../design-verification.md#native-wayland-and-orca) are of an older revision.
+
+Also not covered: design review by hand, VoiceOver, a real Macus and a real Omacus.
+
 ## Which files are whose
 
 The [design](../../openspec/changes/adopt-macus-app-layout/design.md#build-order-and-files) lists the files of each track. These are shared and belong to the frame, so a change there is a pull request of its own:
