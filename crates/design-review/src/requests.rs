@@ -245,7 +245,6 @@ fn container(scene: Scene) -> Container {
                 each: limits(8, 16, 100),
                 images: vec![image(18), image(2)],
                 totals: totals(4, 24, 48, 300),
-                ..normal(1)
             }),
             ..shop
         },

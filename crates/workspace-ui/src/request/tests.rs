@@ -576,15 +576,16 @@ fn extends(before: Vec<Image>, wants: Image) -> Container {
 /// that belongs to this request. It is never corrected.
 #[test]
 fn a_suggestion_that_does_not_belong_to_the_request_is_withheld() {
+    type Change = fn(&mut Normal);
     let (a, b) = (image(18), image(2));
     let extended = || extends(vec![a.clone()], b.clone());
     assert!(create(extended()).proposal().is_some());
-    let change = |change: fn(&mut Normal)| {
+    let change = |change: Change| {
         let mut suggested = extended().suggested.unwrap();
         change(&mut suggested);
         suggests(suggested, extended())
     };
-    let wrong: [(&str, fn(&mut Normal)); 14] = [
+    let wrong: [(&str, Change); 13] = [
         ("only A, and the request has B", |n| {
             n.images.pop();
         }),
@@ -607,7 +608,6 @@ fn a_suggestion_that_does_not_belong_to_the_request_is_withheld() {
         ("no room for this container", |n| {
             n.totals.memory = 5 * GIB - 1
         }),
-        ("a total below the one before", |n| n.totals.disk = 29 * GIB),
         ("more than can be counted", |n| n.totals.disk = u64::MAX),
     ];
     for (what, wrong) in wrong {
@@ -616,6 +616,16 @@ fn a_suggestion_that_does_not_belong_to_the_request_is_withheld() {
     // Larger totals are for the owner to decide.
     let larger = change(|n| n.totals = totals(9, 9, 9, 90));
     assert_eq!(larger.unwrap().offered().totals, totals(9, 9, 9, 90));
+
+    // There is room for this container, and there was more before.
+    let mut before = normal(1);
+    before.totals.disk = 50 * GIB;
+    let mut suggested = normal(2);
+    let mut with = |disk| {
+        suggested.totals.disk = disk * GIB;
+        suggests(suggested.clone(), because(vec![Why::Above(before.clone())]))
+    };
+    assert!(with(49).is_none() && with(50).is_some());
 
     // A first normal has only what the request has.
     let first = |images| {
