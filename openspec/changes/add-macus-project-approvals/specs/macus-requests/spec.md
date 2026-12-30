@@ -31,8 +31,8 @@ While the app is connected it SHALL learn of a waiting request without asking ag
 
 #### Scenario: Nothing is run
 
-- **WHEN** the app starts, or a request arrives or ends
-- **THEN** the app does not run the bundled `macus`
+- **WHEN** a request arrives or ends, or the app starts while one waits
+- **THEN** the app does not run the bundled `macus` for a request or a project
 
 #### Scenario: Two requests
 
@@ -54,6 +54,11 @@ The card SHALL lie over the page of the window and be solid. If it does not fit,
 
 - **WHEN** the owner opens the request of Claude Code for the project of `acme/billing`
 - **THEN** the card says that Claude Code says it works there and that Macus can't check this, what the project gives it, and offers **Deny** and **Open it**
+
+#### Scenario: Folder without a repository
+
+- **WHEN** Claude Code asks for the project of its folder `notes`
+- **THEN** the card says that Claude Code says it works in this folder, and shows neither a repository nor a path
 
 #### Scenario: Join another agent's project
 
@@ -186,6 +191,11 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 
 - **WHEN** Macus confirms the approval of a container
 - **THEN** the card closes, and Now says that it is starting until Macus reports how it ended
+
+#### Scenario: Project denied
+
+- **WHEN** the owner denies the project of a repository
+- **THEN** the app says that the agent can't ask for it again for a day, and that the owner can open it by hand
 
 #### Scenario: Opening stops at a step
 

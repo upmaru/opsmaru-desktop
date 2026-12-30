@@ -2,7 +2,7 @@
 
 ## Context
 
-This plan was written on 30 December 2026 against `ebb0ccf` here, and against two open plans: [Macus `6d4e760`](https://github.com/upmaru/macus/tree/6d4e76013092e73659cd0206f763ad147ece49f4/openspec/changes/add-agent-repo-projects) and [exOS `08aeaa0`](https://github.com/upmaru/exos/tree/08aeaa062df7ba4f013ec56e3c6bdf80b0dbbf49/openspec/changes/add-approved-normals). Neither is merged or built. **Nothing here was run against them.**
+This plan was written on 30 December 2026 against `ebb0ccf` here, and compared with two plans that were merged on that day: [`add-agent-repo-projects` of Macus at `f9081cb`](https://github.com/upmaru/macus/tree/f9081cb/openspec/changes/add-agent-repo-projects) and [`add-approved-normals` of exOS at `e4b7302`](https://github.com/upmaru/exos/tree/e4b7302/openspec/changes/add-approved-normals). Neither is built. **Nothing here was run against them.**
 
 What they say that matters here:
 
@@ -10,6 +10,9 @@ What they say that matters here:
 | --- | --- |
 | A request for a project waits a day, one for a container five minutes | The card says until when. A container request can end while it is read |
 | The repository is a claim of the agent | Every place that shows it says so |
+| An agent can name a folder instead of a repository, by its own name and never its path | The card and the page say folder. A folder belongs to one agent, so nobody asks to join it |
+| The owner can also name restricted projects that they made themselves | They have agents and limits, but no repository, and the app cannot close them |
+| After a no, the agent cannot ask for the same address for a day | The app says so after **Deny**. The owner can open the project by hand |
 | A request to join a project shows its containers to another agent | It gets a card with other words, another picture and a warning first |
 | The preview of a container is sealed. Macus opens it for one answer | The app asks for it when the owner opens the card, and never beforehand |
 | Values that may be passwords are named and not shown | The card names the setting and says that its value is hidden |
@@ -38,7 +41,7 @@ The app does not decide what is normal, does not compare amounts and does not re
 
 The app already runs this helper for the access of agents, with the same checks of the executable, the same limits and a control socket that only the owner can use. So answering needs no new way into Macus.
 
-**The helper runs only after a press of the owner,** as the rule in Macus demands today. Opening the app, a new request and a change in the topic never start it. If the topic reports a change of a project whose page is open, the page says that its limits may be old and offers **Read again**. The answer to a decision has the present request in it, so a changed normal needs no second reading.
+**The helper runs only after a press of the owner,** as the rule in Macus demands today. A new request and a change in the topic never start it. The one reading of the agents' access after each start stays as it is, and reads no request and no project. If the topic reports a change of a project whose page is open, the page says that its limits may be old and offers **Read again**. The answer to a decision has the present request in it, so a changed normal needs no second reading.
 
 **A card can be older than the normal.** The normal can change while a card is open, and the app learns that only from the answer. That is safe: **Approve once** approves exactly the container on the card, whatever the normal is, and a new normal names the version that the owner saw, so exOS refuses an old one.
 
@@ -141,7 +144,7 @@ If Macus says that the normal changed meanwhile, nothing was approved. The card 
 
 | What Macus reports | The app shows |
 | --- | --- |
-| Denied | The card closes. Now has a line |
+| Denied | The card closes. Now has a line. For a project it says that the agent can't ask for this address again for a day |
 | A container is approved | The card closes. Now follows it: starting, running, failed or not known. An approval never counts as created |
 | A project is being opened | The steps with their times. Closing the card does not stop it. **Cancel** does, and the app asks for nothing more |
 | A step fails | Which one, that the yes is kept, **Try again** and **Cancel** |
@@ -181,6 +184,8 @@ Selecting an instance shows its details in the same place, as now. Escape return
 - **Bars** compare what the containers may use with the total of the normal. With several agents, the largest total counts, because each total covers the whole project. Without a normal there is only the number. A container without a limit makes it "not known".
 - **An empty project** is in the sidebar too, because now Macus reports it. Today only projects with instances are.
 - **All other projects,** such as `default`, those of Docker and those made with the native client, keep their page. They get neither agents nor buttons here.
+- **Restricted projects that the owner made** and named for agents show their agents and limits. They have no repository, and the page says that Macus did not make them. **Change repository…** and **Close project…** are missing, because Macus closes these only with a command of their own.
+- **A project that is gone from Incus,** for example after a restored data disk, says so, and that opening it again makes it again, empty.
 - **Tasks** in the approved picture wait for their own data and are left out. So is the web address.
 
 | Card | What it says | Yes |
@@ -191,7 +196,7 @@ Selecting an instance shows its details in the same place, as now. Escape return
 | Change the repository | One field. The name, the containers and the agents stay | **Change it** |
 | Close a project | Its containers stay and may go on using memory and disk, agents see nothing, requests end, the name stays with the repository | **Close project** |
 
-A repository is an address such as `acme/shop`, or with a host in front. The field refuses a link, because one can have a password in it, and says so without repeating it. Macus checks the address again and gives the name.
+A repository is an address such as `acme/shop`, or with a host in front. The field refuses a link, because one can have a password in it, and says so without repeating it. Macus checks the address again and gives the name. The + opens projects for repositories only.
 
 **The + beside "Projects"** is 24 px, has the label "Open a project" and is a stop for the arrow keys of the sidebar after the heading. It is there only if Macus can open projects. Find and the menus get no entry for it in this change.
 
@@ -226,7 +231,7 @@ The answer of `mcp client list` has new fields and other scopes with exOS. The a
 
 ## What Macus and exOS must provide
 
-"Planned" means that it is in one of the two open plans. The names are those of the tasks there.
+"Planned" means that it is in one of the two plans, and not built. The names are those of the tasks there.
 
 | Needed here | From | State |
 | --- | --- | --- |
@@ -238,7 +243,7 @@ The answer of `mcp client list` has new fields and other scopes with exOS. The a
 | Name and date of the image | Macus, the same | Planned |
 | How a request ended | Macus, 2.11 of `route-workloads-through-exos` | Planned for the command |
 | Wanted and left amounts of a refused request | exOS, beside 1.4 of `add-approved-normals` | **Missing** |
-| Whether agents work directly or through exOS | Macus, `workload_route` for each agent in `mcp client list --json` | Built. **Missing** while no agent has access, and Ready needs it for the first one. The live topic can say it |
+| Whether agents work directly or through exOS | Macus, `workload_route` for each agent in `mcp client list --json`, and `mcp client route --json` | Built. **Missing** in the list while no agent has access, and Ready needs it for the first one. One field beside `clients` is enough |
 | Where an agent can look and ask, whether it needs a new agreement, whether an earlier access has ended | Macus, `project_access`, `agreement_needed`, `withdrawal_outstanding` and `exos_answers` there | Built with fixtures |
 
 Task 0.3 asks for the missing ones before the parts that need them begin.
@@ -288,7 +293,7 @@ The owner approved pictures of these screens in Light and Dark. They are not in 
 | Ready, first request | The tab of Claude Code with a sentence to say |
 | Ready, look only | A tab with a line that leads to a project |
 
-These were drawn after the approval. They use the approved parts, but **the owner has not seen them yet**:
+These were drawn after the approval. They use the approved parts, but **the owner has not commented on them yet**:
 
 | Name | What it shows |
 | --- | --- |
@@ -297,6 +302,8 @@ These were drawn after the approval. They use the approved parts, but **the owne
 | Add, remove, repository | The three other cards of a project |
 | Card, reasons | Always asks, a hidden value, no limit, little memory |
 | Card, ended | The normal changed, the time ran out, no access, an answer that was not confirmed |
+
+The card for a folder is not drawn. It is *Card, open a project* with "Claude Code says it works in the folder notes" and without a repository.
 
 **One part is new:** the list of agents with a check inside a card. The approved design has such a list only in the menu for choosing a machine.
 

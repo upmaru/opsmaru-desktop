@@ -35,6 +35,16 @@ For a project that Macus opened for agents, the page SHALL show each agent that 
 - **WHEN** a container in the project has no limit
 - **THEN** the memory of the project is shown as not known, and never as a number that leaves it out
 
+#### Scenario: Project that the owner made
+
+- **WHEN** the owner made a restricted project and gave it to an agent
+- **THEN** its page shows the agent and its limits, says that Macus did not make it, and offers neither to change a repository nor to close it
+
+#### Scenario: Gone from Incus
+
+- **WHEN** Macus reports that a project of an agent is not in Incus any more
+- **THEN** the page says so and does not show it as empty
+
 #### Scenario: Empty project
 
 - **WHEN** a project was opened and has no container yet

@@ -2,7 +2,7 @@
 
 ## Why
 
-Macus plans [one project for each repository](https://github.com/upmaru/macus/pull/186), and exOS plans [limits that the owner calls normal](https://github.com/upmaru/exos/pull/139). An agent then asks before it gets a project and before it creates a container. The owner has five minutes for a container and a day for a project. Until now both plans only have commands in a terminal for this.
+Macus plans [one project for each repository](https://github.com/upmaru/macus/tree/f9081cb/openspec/changes/add-agent-repo-projects), and exOS plans [limits that the owner calls normal](https://github.com/upmaru/exos/tree/e4b7302/openspec/changes/add-approved-normals). An agent then asks before it gets a project and before it creates a container. The owner has five minutes for a container and a day for a project. Until now both plans only have commands in a terminal for this.
 
 On 30 December 2026 the owner approved the look of these screens. This change plans to build them.
 
@@ -45,7 +45,7 @@ Each can change without changing the rest of the plan. The plans of Macus and ex
 
 ## Impact
 
-**Macus and exOS first.** The [design](design.md#what-macus-and-exos-must-provide) lists what each part needs. Both plans are open pull requests with choices of their own, so names and fields can still change. Three things are in no plan: the right of the app to answer, a signal that something waits, and the amounts of a refused request. A fourth is planned the other way: Macus does not want to give its app the preview.
+**Macus and exOS first.** The [design](design.md#what-macus-and-exos-must-provide) lists what each part needs. Both plans are merged and not built, so names and fields can still change. Three things are in no plan: the right of the app to answer, a signal that something waits, and the amounts of a refused request. A fourth is planned the other way: Macus does not want to give its app the preview.
 
 The change touches `crates/workspace-ui`, `crates/design-review`, `crates/observation`, `crates/macus`, `crates/macus-helper` and `crates/desktop`. Omacus gets none of it. It uses one more framework of macOS, LocalAuthentication, if the owner wants choice 3. It adds no server, no stored setting and no access for an agent.
 

@@ -6,9 +6,9 @@ Each numbered task is one pull request to `develop`, unless it says otherwise. I
 
 | Short name | Plan |
 | --- | --- |
-| Projects | [`add-agent-repo-projects`](https://github.com/upmaru/macus/pull/186) in Macus, open |
-| Route | [`route-workloads-through-exos`](https://github.com/upmaru/macus/tree/develop/openspec/changes/route-workloads-through-exos) in Macus |
-| Normals | [`add-approved-normals`](https://github.com/upmaru/exos/pull/139) in exOS, open |
+| Projects | [`add-agent-repo-projects`](https://github.com/upmaru/macus/tree/f9081cb/openspec/changes/add-agent-repo-projects) in Macus |
+| Route | [`route-workloads-through-exos`](https://github.com/upmaru/macus/tree/f9081cb/openspec/changes/route-workloads-through-exos) in Macus |
+| Normals | [`add-approved-normals`](https://github.com/upmaru/exos/tree/e4b7302/openspec/changes/add-approved-normals) in exOS |
 
 A task with a visible result shows its scenes in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. It is done when they were compared with the screens that it names from the [design](design.md#matching-the-approved-design). The pull request lists every difference with its reason. Pictures with invented data are fixture evidence only.
 
@@ -17,7 +17,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 ## 0. Decide and agree
 
 - [ ] 0.1 Record the owner's answers to the six choices in the [proposal](proposal.md#owners-choices), and to the screens that were drawn after the approval. Change this plan where an answer differs. Sections 8 and 9 do not start before, except 8.6 and 9.1. Verify that no text here contradicts an answer.
-- [ ] 0.2 Compare this plan with both plans of Macus and exOS after they are merged: names, fields, limits, states and texts. Verify that every row of the [table of what they must provide](design.md#what-macus-and-exos-must-provide) names a merged task or is still marked as missing.
+- [x] 0.2 Compare this plan with both plans of Macus and exOS after they are merged: names, fields, limits, states and texts. Verify that every row of the [table of what they must provide](design.md#what-macus-and-exos-must-provide) names a merged task or is still marked as missing. Done for Macus `f9081cb` and exOS `e4b7302`. The merge itself changed nothing here. The comparison added requests for a folder, projects that the owner made, the day after a no and a project that is gone from Incus.
 - [ ] 0.3 Agree with Macus and exOS on what is missing: the rule for the app, the live topic, the preview for the app, the amounts of a refused request, and how agents work while none has access. Verify with a link to a change in the repository that owns each. Needs 0.1.
 
 ## 1. Shared
@@ -26,7 +26,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 2. Card, with sample data
 
-- [ ] 2.1 Build the card with its model for every kind of request and every reason. Screens: *Card, open a project*, *Card, join*, *Card, above the normal*, *Card, first container*, *Card, inside the normal*, and *opened again*, *no place* and *a small window* from *Card, further states*. Test the words of each kind, several reasons at once, an unknown reason, when the third choice is missing, a request without a reason or a limit, control and direction characters, names of 63 characters, a request that is higher than the window, and that the choices stay in view.
+- [ ] 2.1 Build the card with its model for every kind of request and every reason. Screens: *Card, open a project*, *Card, join*, *Card, above the normal*, *Card, first container*, *Card, inside the normal*, and *opened again*, *no place* and *a small window* from *Card, further states*. Test the words of each kind, several reasons at once, an unknown reason, when the third choice is missing, a request for a folder, a request without a reason or a limit, control and direction characters, names of 63 characters, a request that is higher than the window, and that the choices stay in view.
 - [ ] 2.2 Build the second step with its four fields. Screen: *Second step*. Test the first and a later normal, each field empty, too small, too large and with letters, **Back** and forward with changed numbers, the end during the second step, and that only the last button sends.
 - [ ] 2.3 Build what happens after an answer and at the end of a request. Screens: *opening* and *a failed step* from *Card, further states*, and *Card, ended*. Test each outcome, a double press, Return and Escape on a new card, a Return that is held while the card opens, a change less than a second before a yes, an answer from elsewhere, **Check again** without a second answer, and closing and opening the card while a project opens.
 - [ ] 2.4 Give the card its form for the menu bar, 420 px wide. Screen: *Panel*. Test that the third choice leads to the window and that no text is cut without an ellipsis.
@@ -34,7 +34,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 3. Project page, with sample data
 
-- [ ] 3.1 Add the agents below the instances and the facts of the project beside them. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, last known values, a project without agents, and selecting an instance and going back.
+- [ ] 3.1 Add the agents below the instances and the facts of the project beside them. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, one that the owner made, one that is gone from Incus, last known values, a project without agents, and selecting an instance and going back.
 - [ ] 3.2 Add the cards to open a project, add or remove an agent, change the repository and close the project. Screens: *Open by hand*, *Add, remove, repository* and *Close a project*. Needs 2.1. Test a link with a token, an address with a host, one that is refused, a repository that has a project, no agent with access, a waiting request that would end, an answer that is not confirmed, and the first focus on **Cancel**.
 - [ ] 3.3 Extend the guide for projects and list every difference.
 
@@ -68,7 +68,7 @@ These tasks need 0.1 to 0.3, except 8.6, which needs only its own answer from 0.
 - [ ] 8.3 Send an answer. **Needs from Macus:** the same right, Projects 1.4 and 2.1, and Route 2.11. **From exOS:** Normals 1.5. Test that it names what was shown, a changed plan, a changed normal, a normal that is not possible, an answer from elsewhere, a lost answer, no second submission in any case, and the check of macOS if the owner chose it.
 - [ ] 8.4 Read the projects with their agents, limits and use, and open, change and close them. **Needs from Macus:** the right to do it, Projects 1.1 to 1.5, 2.2 and 3.1. **From exOS:** Normals 2.2. Test that only a press of the owner reads, a change that the topic reports meanwhile, a failed step, a closed project, a refused address, an agent that lost its access, 64 projects, and an answer that is not confirmed.
 - [ ] 8.5 Read how requests ended. **Needs from Macus:** the ends in Route 2.11 and Projects 1.4. **From exOS:** Normals 1.4, and the amounts, which are missing. Test an answer with and without amounts, more entries than the limit, and that the app never works out an amount.
-- [ ] 8.6 Read how agents work and what is confirmed in each project. With 9.1 this is Route 2.13. **Needs from Macus:** Route 2.10, which is built, Projects 1.1 and 1.5 for the projects of each agent, and how agents work while none has access, which is missing. Test the present answer without change, the new one, both directions of the switch, an agent that needs a new agreement, an earlier access that has not ended, exOS without an answer, and an answer that contradicts itself.
+- [ ] 8.6 Read how agents work and what is confirmed in each project. With 9.1 this is Route 2.13. **Needs from Macus:** Route 2.10, which is built, Projects 1.1 and 1.5 for the projects of each agent, and how agents work while none has access, which is missing in the list. Test the present answer without change, the new one, both directions of the switch, an agent that needs a new agreement, an earlier access that has not ended, exOS without an answer, and an answer that contradicts itself.
 
 ## 9. Show it in the product
 
