@@ -127,13 +127,13 @@ exOS gives a list of reasons, so several can be true. The card has one box with 
 
 In the model of the card, a container without a `Why` is the green box. The Data track makes that only from `automatic_off` alone.
 
-The third choice is offered only for `above_normal` and `no_normal`, only if Macus sends a suggested normal, and never beside `hidden_value`, `restricted` or an unknown reason, because exOS refuses a normal there. With one of the other reasons alone the request is inside the normal already.
+The third choice is offered only for `above_normal` and `no_normal`, only if Macus sends a suggested normal, and never beside `hidden_value`, `restricted` or an unknown reason, because exOS refuses a normal there. The suggestion also has to belong to this request: it has all images of the normal before and the one of the request, and for each limit the larger amount, and only its totals may be larger. If it is anything else, or has something that the second step cannot show in full, there is no third choice. The app never corrects a suggestion, and the answer is made from the values that were shown. With one of the other reasons alone the request is inside the normal already.
 
 ### 5. The second step
 
 "Make this the new normal?" takes the place of the card, with the same request and end. It shows everything that would then be normal:
 
-- **Each container:** CPUs, memory, disk, image with its date, network. What grew says what it was.
+- **Each container:** CPUs, memory, disk, every image with its date, network. What grew says what it was, and a new image says that it is new. Two images of the same release and day also show the start of their fingerprints.
 - **All containers in the project together:** four fields for containers, CPUs, memory and disk. They start with room for three of this size and never less than before, which is the suggestion of Macus. The limits of each container are those that exOS suggests.
 - **A gray box:** Macus still asks each time, and turning that off is not available yet.
 - **Back** and **Approve and make this the new normal.** For a first normal, "the normal" in both places.

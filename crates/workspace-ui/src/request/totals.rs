@@ -1,11 +1,14 @@
 //! What is normal for an agent in one project: how large one container may be,
-//! and how much all containers of the project may use together. Only numbers.
-//! The product decides what a request needs, and the card shows it.
+//! from which images, and how much all containers of the project may use
+//! together. The product decides what a request needs, and the card shows it.
+use super::words;
 use std::time::SystemTime;
 
 pub const GIB: u64 = 1 << 30;
 /// The largest number that a field takes.
 const MOST: u64 = 9999;
+/// The largest number of images in a normal.
+const MOST_IMAGES: usize = 64;
 
 /// The largest container that is normal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,15 +70,31 @@ pub struct Image {
     pub release: String,
     /// The day it was made.
     pub made: SystemTime,
-    /// Tells two images of the same release apart.
+    /// Its fingerprint, which tells two images of the same release apart.
     pub digest: String,
 }
 
-/// What the owner approved for one agent in one project.
+impl Image {
+    pub(super) fn fingerprint(&self) -> &str {
+        self.digest.strip_prefix("sha256:").unwrap_or(&self.digest)
+    }
+
+    /// Nothing of it would be missing on the card.
+    fn shows(&self) -> bool {
+        words::shows_all(&self.release)
+            && words::shows_all(self.fingerprint())
+            && jiff::Timestamp::try_from(self.made).is_ok()
+    }
+}
+
+/// What the owner approved for one agent in one project, or would approve. The
+/// card shows all of it, so whoever reads it from the product has to leave out
+/// a suggestion that has more than this.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Normal {
     pub each: Limits,
-    pub image: Image,
+    /// Every image that is normal. Another one asks again.
+    pub images: Vec<Image>,
     pub totals: Totals,
 }
 
@@ -116,44 +135,63 @@ pub(super) enum Problem {
     Above(u64),
 }
 
-/// The normal that the second step offers, and the totals as typed.
+/// The normal that the second step shows. The answer is made from the same
+/// values, with the totals as typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Proposal {
-    each: Limits,
-    image: Image,
-    offered: Totals,
+    offered: Normal,
     /// What the project has with the container that waits.
     needed: Totals,
 }
 
 impl Proposal {
-    /// What the product suggests, in whole numbers. The totals always have room
-    /// for the container that waits.
-    pub(super) fn new(suggested: &Normal, now: Totals, wants: Limits) -> Self {
+    /// What the product suggests, with totals in whole numbers. None if it is
+    /// not the smallest normal that covers the one before and this container, or
+    /// if the card could not show all of it. Only its totals may be larger. The
+    /// card never corrects a suggestion, because nobody suggested that.
+    pub(super) fn new(
+        suggested: &Normal,
+        before: Option<&Normal>,
+        image: &Image,
+        wants: Limits,
+        now: Totals,
+    ) -> Option<Self> {
+        let most = |of: fn(&Limits) -> u64| before.map_or(0, |b| of(&b.each)).max(of(&wants));
+        let each = Limits {
+            cpus: most(|limits| limits.cpus),
+            memory: most(|limits| limits.memory),
+            disk: most(|limits| limits.disk),
+        };
+        let images = &suggested.images;
+        let old = before.map_or(&[][..], |before| &before.images);
+        let covers = images.contains(image) && old.iter().all(|old| images.contains(old));
+        let fits = images.len() <= MOST_IMAGES && images.iter().all(Image::shows);
+        if suggested.each != each || !covers || !fits {
+            return None;
+        }
+        for (i, new) in images.iter().enumerate() {
+            let twice = |other: &Image| other.fingerprint() == new.fingerprint();
+            if (new != image && !old.contains(new)) || images[..i].iter().any(twice) {
+                return None;
+            }
+        }
         let needed = now.with(wants);
-        let mut offered = suggested.totals;
+        let mut offered = suggested.clone();
         for field in Field::ALL {
-            let most = offered.get(field).max(needed.get(field));
-            offered.set(field, field.shown(most).saturating_mul(field.unit()));
+            let total = suggested.totals.get(field);
+            let least = before.map_or(0, |before| before.totals.get(field));
+            if total < least.max(needed.get(field)) {
+                return None;
+            }
+            let whole = field.shown(total).checked_mul(field.unit())?;
+            offered.totals.set(field, whole);
         }
-        Self {
-            each: suggested.each,
-            image: suggested.image.clone(),
-            offered,
-            needed,
-        }
+        Some(Self { offered, needed })
     }
 
-    pub(super) fn each(&self) -> Limits {
-        self.each
-    }
-
-    pub(super) fn image(&self) -> &Image {
-        &self.image
-    }
-
-    pub(super) fn offered(&self) -> Totals {
-        self.offered
+    /// Everything that the second step shows before anybody types.
+    pub(super) fn offered(&self) -> &Normal {
+        &self.offered
     }
 
     /// The number in a field, or why it has none.
@@ -169,7 +207,7 @@ impl Proposal {
         let value = text.parse().unwrap_or(u64::MAX);
         let least = field.shown(self.needed.get(field));
         // What the product suggests always fits.
-        let most = MOST.max(field.shown(self.offered.get(field)));
+        let most = MOST.max(field.shown(self.offered.totals.get(field)));
         match value {
             _ if value < least => Err(Problem::Below(least)),
             _ if value > most => Err(Problem::Above(most)),
@@ -189,19 +227,20 @@ impl Proposal {
 
     /// How many containers of the largest size fit in a project that is empty.
     pub(super) fn room(&self, totals: Totals) -> u64 {
+        let each = self.offered.each;
         let fits = |total: u64, each: u64| total.checked_div(each).unwrap_or(u64::MAX);
         totals
             .containers
-            .min(fits(totals.cpus, self.each.cpus))
-            .min(fits(totals.memory, self.each.memory))
-            .min(fits(totals.disk, self.each.disk))
+            .min(fits(totals.cpus, each.cpus))
+            .min(fits(totals.memory, each.memory))
+            .min(fits(totals.disk, each.disk))
     }
 
+    /// The answer: what was shown, with these totals.
     pub(super) fn normal(&self, totals: Totals) -> Normal {
         Normal {
-            each: self.each,
-            image: self.image.clone(),
             totals,
+            ..self.offered.clone()
         }
     }
 }
