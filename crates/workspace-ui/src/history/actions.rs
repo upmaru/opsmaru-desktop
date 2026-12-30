@@ -11,8 +11,10 @@ use std::time::SystemTime;
 mod tests;
 mod view;
 
+const LIMIT: usize = 50_000;
 const FILTER: &str = "Search history";
 const GAP: &str = "Earlier actions are missing before this entry";
+const HIDDEN_GAP: &str = "Some earlier actions are missing. Clear the search to see where.";
 const ABOUT: &str =
     "This shows what agents asked Macus to do. Other activity on your Mac isn’t listed.";
 
@@ -146,7 +148,7 @@ impl Record {
     fn line(&self) -> String {
         let line = self.outcome.line(agent_name(self.asked.agent));
         if self.gap {
-            format!("{GAP}. {line}")
+            format!("{line} · {GAP}")
         } else {
             line
         }
@@ -235,22 +237,80 @@ impl Workspace {
 /// Cache search text once. Rows outside the viewport have no elements.
 struct Entry {
     record: Record,
-    search: String,
+    search: std::sync::OnceLock<String>,
 }
 
 impl From<Record> for Entry {
     fn from(record: Record) -> Self {
         Self {
-            search: record.summary().to_lowercase(),
+            search: Default::default(),
             record,
         }
     }
 }
 
+type Entries = Arc<[Arc<Entry>]>;
+
+/// A complete, immutable answer. The positions address the same snapshot
+/// throughout a search, even if Read again replaces it while the worker runs.
+struct Matches {
+    shown: Entries,
+    days: Vec<Day>,
+    hidden_gap: bool,
+    selected: Option<usize>,
+}
+
+fn matching(
+    rows: &Entries,
+    query: &str,
+    zone: &TimeZone,
+    selected_id: Option<&str>,
+    cancelled: &AtomicBool,
+) -> Option<Matches> {
+    let needle = query.to_lowercase();
+    let mut days: Vec<Day> = Vec::new();
+    let mut shown = Vec::new();
+    let mut hidden_gap = false;
+    let mut selected = None;
+    for row in rows.iter() {
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        if !needle.is_empty()
+            && !row
+                .search
+                .get_or_init(|| row.record.summary().to_lowercase())
+                .contains(&needle)
+        {
+            hidden_gap |= row.record.gap;
+            continue;
+        }
+        let date = Some(zone.to_datetime(row.record.ended).date());
+        if days.last().is_none_or(|day| day.date != date) {
+            days.push(Day {
+                date,
+                first: shown.len(),
+            });
+        }
+        if selected_id == Some(row.record.asked.id.as_str()) {
+            selected = Some(shown.len());
+        }
+        shown.push(row.clone());
+    }
+    Some(Matches {
+        shown: shown.into(),
+        days,
+        hidden_gap,
+        selected,
+    })
+}
+
 pub(super) struct Actions {
     pub(super) active: bool,
     pub(super) switch: [FocusHandle; 2],
-    rows: Rc<[Rc<Entry>]>,
+    rows: Entries,
+    pending: Option<Arc<AtomicBool>>,
+    hidden_gap: bool,
     more: Option<Record>,
     read: FocusHandle,
     input: Entity<InputState>,
@@ -259,11 +319,17 @@ pub(super) struct Actions {
     scroll: ScrollHandle,
     places: Places,
     zone: TimeZone,
-    shown: Rc<[usize]>,
+    shown: Entries,
     selected: Option<usize>,
     beside: ScrollHandle,
     copy: FocusHandle,
     on_copy: bool,
+}
+
+impl Drop for Actions {
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }
 
 impl Actions {
@@ -290,65 +356,108 @@ impl Actions {
             }
         });
         let focus = || cx.focus_handle().tab_stop(true);
-        let mut actions = Self {
+        let rows: Entries = records
+            .into_iter()
+            .take(LIMIT)
+            .map(Entry::from)
+            .map(Arc::new)
+            .collect();
+        let initial = matching(&rows, "", &zone, selected, &AtomicBool::new(false))
+            .expect("the first snapshot cannot be cancelled");
+        Self {
             active: true,
             switch: [focus(), focus()],
-            rows: records.into_iter().map(Entry::from).map(Rc::new).collect(),
+            rows,
+            pending: None,
+            hidden_gap: false,
             more,
             read: focus(),
             input,
             _changes: changes,
             list: focus(),
             scroll: ScrollHandle::new(),
-            places: Places::default(),
+            places: Places::new(initial.days, initial.shown.len()),
             zone,
-            shown: Rc::default(),
-            selected: None,
+            shown: initial.shown,
+            selected: initial.selected,
             beside: ScrollHandle::new(),
             copy: focus(),
             on_copy: false,
-        };
-        actions.filter(cx);
-        actions.selected = selected.and_then(|id| actions.position(id));
-        actions
+        }
     }
 
     fn position(&self, id: &str) -> Option<usize> {
-        self.shown
-            .iter()
-            .position(|&i| self.rows[i].record.asked.id == id)
+        self.shown.iter().position(|row| row.record.asked.id == id)
     }
 
     fn selected(&self) -> Option<&Record> {
-        Some(&self.rows[*self.shown.get(self.selected?)?].record)
+        Some(&self.shown.get(self.selected?)?.record)
     }
 
-    fn filter(&mut self, cx: &App) {
+    fn cancel(&mut self) {
+        if let Some(ticket) = self.pending.take() {
+            ticket.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn filter(&mut self, cx: &mut Context<History>) {
+        self.cancel();
+        let ticket = Arc::new(AtomicBool::new(false));
+        self.pending = Some(ticket.clone());
+        let cancel = ticket.clone();
+        let query = self.input.read(cx).value();
+        let rows = self.rows.clone();
+        let zone = self.zone.clone();
         let selected = self.selected().map(|r| r.asked.id.clone());
-        let query = self.input.read(cx).value().to_lowercase();
-        self.shown = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| row.search.contains(&query).then_some(i))
-            .collect();
-        self.days();
-        self.selected = selected.and_then(|id| self.position(&id));
+        let job = cx.background_spawn(async move {
+            let found = matching(&rows, &query, &zone, selected.as_deref(), &cancel)?;
+            Some((selected, found))
+        });
+        cx.spawn(async move |view, cx| {
+            if let Some((searched_id, found)) = job.await {
+                let _ = view.update(cx, |view, cx| {
+                    if let Some(actions) = &mut view.actions
+                        && actions.publish(&ticket, searched_id, found)
+                    {
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Even a search that finished before cancellation must not publish into
+    /// a new query or a new reader. Follow the selection at publication time.
+    fn publish(
+        &mut self,
+        ticket: &Arc<AtomicBool>,
+        searched_id: Option<String>,
+        found: Matches,
+    ) -> bool {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(ticket, active))
+        {
+            return false;
+        }
+        self.pending = None;
+        let selected = self.selected().map(|r| r.asked.id.clone());
+        self.shown = found.shown;
+        self.places = Places::new(found.days, self.shown.len());
+        self.hidden_gap = found.hidden_gap;
+        self.selected = if searched_id == selected {
+            found.selected
+        } else {
+            // Only a change of selection during a search needs a second lookup.
+            selected.and_then(|id| self.position(&id))
+        };
         self.scroll.set_offset(Default::default());
         if let Some(row) = self.selected {
             self.places.reveal(row, &self.scroll);
         }
-    }
-
-    fn days(&mut self) {
-        let mut days: Vec<Day> = Vec::new();
-        for (first, &index) in self.shown.iter().enumerate() {
-            let date = Some(self.zone.to_datetime(self.rows[index].record.ended).date());
-            if days.last().is_none_or(|day| day.date != date) {
-                days.push(Day { date, first });
-            }
-        }
-        self.places = Places::new(days, self.shown.len());
+        true
     }
 
     fn select(&mut self, at: usize) {
@@ -359,18 +468,26 @@ impl Actions {
         self.places.reveal(at, &self.scroll);
     }
 
-    fn read_again(&mut self, w: &mut Window, cx: &mut App) {
+    fn read_again(&mut self, w: &mut Window, cx: &mut Context<History>) {
         if let Some(record) = self.more.take() {
-            let selected = self.selected().map(|r| r.asked.id.clone());
-            let mut rows = Vec::with_capacity(self.rows.len() + 1);
-            rows.push(Rc::new(Entry::from(record)));
-            rows.extend(self.rows.iter().cloned());
-            self.rows = rows.into();
-            self.selected = None;
-            self.filter(cx);
-            if let Some(row) = selected.and_then(|id| self.position(&id)) {
-                self.select(row);
+            // The oldest record must also leave the displayed snapshot.
+            if self.rows.len() == LIMIT
+                && self
+                    .shown
+                    .last()
+                    .is_some_and(|row| Arc::ptr_eq(row, &self.rows[LIMIT - 1]))
+            {
+                let kept = self.shown.len() - 1;
+                self.shown = self.shown[..kept].into();
+                let mut days = self.places.days().to_vec();
+                days.retain(|day| day.first < kept);
+                self.places = Places::new(days, kept);
+                self.selected = self.selected.filter(|&i| i < kept);
             }
+            self.rows = std::iter::once(Arc::new(Entry::from(record)))
+                .chain(self.rows.iter().take(LIMIT - 1).cloned())
+                .collect();
+            self.filter(cx);
             w.focus(&self.input.focus_handle(cx), cx);
         }
     }

@@ -54,6 +54,7 @@ impl Actions {
                 } else {
                     self.input
                         .update(cx, |input, cx| input.set_value("", w, cx));
+                    self.filter(cx);
                     w.focus(&self.focus(cx), cx);
                 }
             }
@@ -103,15 +104,30 @@ impl Actions {
     ) -> Drawn {
         if self.zone != zone {
             self.zone = zone;
-            self.days();
+            self.filter(cx);
         }
         let today = today(now, &self.zone);
         let mut page = div().flex().flex_col().flex_1().min_w_0().min_h_0();
         if self.more.is_some() {
             page = page.child(self.read_more(cx));
         }
+        if self.hidden_gap {
+            page = page.child(
+                div()
+                    .id("actions-gap")
+                    .role(Role::Label)
+                    .aria_label(HIDDEN_GAP)
+                    .flex_shrink_0()
+                    .px(px(theme::PAGE))
+                    .text_size(px(theme::RECORD))
+                    .text_color(rgb(palette(cx).stale.text))
+                    .child(HIDDEN_GAP),
+            );
+        }
         if self.shown.is_empty() {
-            let label = if self.rows.is_empty() {
+            let label = if self.pending.is_some() {
+                "Filtering…"
+            } else if self.rows.is_empty() {
                 "No actions recorded"
             } else {
                 "No matching actions"
@@ -162,7 +178,6 @@ impl Actions {
         cx: &Context<History>,
     ) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
-        let rows = self.rows.clone();
         let shown = self.shown.clone();
         let places = self.places.clone();
         let selected = self.selected;
@@ -178,7 +193,7 @@ impl Actions {
                     heading(i, days::name(places.days()[i].date, today), cx).into_any_element()
                 }
                 Line::Row(i) => {
-                    let record = &rows[shown[i]].record;
+                    let record = &shown[i].record;
                     let id = record.asked.id.clone();
                     let view = view.clone();
                     record
@@ -351,8 +366,9 @@ impl Record {
             .when(selected && theme::material(cx) == Material::Contrast, |s| {
                 s.border_1().border_color(rgb(p.text))
             })
-            .when(!narrow, |s| {
-                s.child(clock()).child(
+            .when(!narrow, |s| s.child(clock()))
+            .when(!narrow || self.gap, |s| {
+                s.child(
                     Icon::new(if self.gap {
                         icons::WARNING
                     } else {

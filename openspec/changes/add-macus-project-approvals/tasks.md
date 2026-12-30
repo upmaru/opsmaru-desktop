@@ -50,7 +50,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 4. History, with sample data
 
-- [ ] 4.1 Add the switch and the list of actions with its details. Screen: *History, refused*. Test denied, refused with and without amounts, expired, approved and failed, opening again, an entry without a project, a gap, 50,000 entries, a day change, a filter and selection for each list, and that nothing refused counts as waiting.
+- [x] 4.1 Add the switch and the list of actions with its details. Screen: *History, refused*. Test denied, refused with and without amounts, expired, approved and failed, opening again, an entry without a project, a gap, 50,000 entries, a day change, a filter and selection for each list, and that nothing refused counts as waiting.
 - [ ] 4.2 Extend the guide and list every difference.
 
 ## 5. Ready, with sample data

@@ -130,8 +130,9 @@ fn switch_keeps_each_filter_and_selection(cx: &mut TestAppContext) {
     });
     app.tree();
     assert_eq!(app.focused(), "Search history");
-    app.w.simulate_keystrokes("s h o p down");
+    app.w.simulate_keystrokes("s h o p");
     app.tree();
+    app.keys("down");
     app.click("show-gateway");
     app.keys("tab");
     assert_eq!(app.focused(), "Filter requests");
@@ -170,9 +171,9 @@ fn read_again_keeps_the_same_record(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn large_history_only_draws_visible_rows_and_groups_by_the_day_they_ended(cx: &mut TestAppContext) {
-    let rows = (0..50_000)
+    let rows = (0..LIMIT)
         .map(|i| {
-            let end = now() - Duration::from_secs(i * 2);
+            let end = now() - Duration::from_secs(i as u64 * 2);
             Workspace::agent_request(
                 &format!("id-{i}"),
                 Agent::Codex,
@@ -182,7 +183,8 @@ fn large_history_only_draws_visible_rows_and_groups_by_the_day_they_ended(cx: &m
             .expired(end)
         })
         .collect();
-    let (view, w) = open(cx, rows, None);
+    let newest = asked("next", "Join docs").denied(now());
+    let (view, w) = open(cx, rows, Some(newest));
     let page = tree(w);
     assert!(page.contains("Open project-0") && !page.contains("Open project-49999"));
     assert!(labels(&page, "ListBoxOption").len() < 100);
@@ -194,8 +196,18 @@ fn large_history_only_draws_visible_rows_and_groups_by_the_day_they_ended(cx: &m
     });
     w.simulate_keystrokes("end");
     assert!(tree(w).contains("Open project-49999"));
-    w.simulate_keystrokes("escape home");
-    assert!(tree(w).contains("Open project-0"));
+    click(w, "read-actions");
+    assert!(!tree(w).contains("Open project-49999"));
+    w.update(|_, cx| {
+        let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+        assert_eq!(actions.rows.len(), LIMIT);
+        assert_eq!(actions.shown.len(), LIMIT);
+        assert!(actions.selected().is_none());
+        assert_eq!(actions.position("next"), Some(0));
+        assert_eq!(actions.position("id-49999"), None);
+    });
+    w.simulate_keystrokes("p r o j e c t - 4 9 9 9 8");
+    assert!(tree(w).contains("Open project-49998"));
 }
 
 #[gpui_kit::test]
@@ -217,6 +229,11 @@ fn leaving_or_losing_access_forgets_actions_and_their_details(cx: &mut TestAppCo
         assert!(tree(w).contains("Create load-test in shop"));
         w.update(|w, cx| {
             view.update(cx, |view, cx| {
+                let pending = view.history.update(cx, |history, cx| {
+                    let actions = history.actions.as_mut().unwrap();
+                    actions.filter(cx);
+                    actions.pending.clone().unwrap()
+                });
                 match event {
                     "closed" => view.select(Page::Now, w, cx),
                     "hidden" => view.history.update(cx, |page, cx| page.hidden(w, cx)),
@@ -229,6 +246,7 @@ fn leaving_or_losing_access_forgets_actions_and_their_details(cx: &mut TestAppCo
                     }),
                     _ => view.replace(observe(Event::Denied), cx),
                 }
+                assert!(pending.load(Ordering::Relaxed), "{event}");
                 assert!(view.history.read(cx).actions.is_none(), "{event}");
             })
         });
@@ -264,4 +282,53 @@ fn gateway_history_on_its_own_has_no_switch(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("show-gateway").is_none());
     assert!(w.debug_bounds("show-actions").is_none());
     assert!(!page.contains("Search history"));
+}
+
+#[gpui_kit::test]
+fn filtering_keeps_the_gap_visible_even_without_a_match(cx: &mut TestAppContext) {
+    let (_, w) = open(cx, sample(), None);
+    w.simulate_keystrokes("n o t e s");
+    let page = tree(w);
+    assert!(page.contains(HIDDEN_GAP) && !page.contains("Create test in shop"));
+    w.simulate_keystrokes("x");
+    let page = tree(w);
+    assert!(page.contains(HIDDEN_GAP) && page.contains("No matching actions"));
+    w.simulate_keystrokes("escape");
+    let page = tree(w);
+    assert!(!page.contains(HIDDEN_GAP) && page.contains(GAP));
+}
+
+#[gpui_kit::test]
+fn a_late_filter_never_replaces_a_newer_one_or_loses_the_selection(cx: &mut TestAppContext) {
+    let (view, w) = open(cx, sample(), None);
+    w.update(|w, cx| {
+        view.read(cx).history.clone().update(cx, |history, cx| {
+            let actions = history.actions.as_mut().unwrap();
+            actions.select(2);
+            let search =
+                |actions: &mut Actions, query: &str, w: &mut Window, cx: &mut Context<History>| {
+                    actions
+                        .input
+                        .update(cx, |input, cx| input.set_value(query.to_owned(), w, cx));
+                    actions.filter(cx);
+                    actions.pending.clone().unwrap()
+                };
+            let older = search(actions, "notes", w, cx);
+            let old_result =
+                matching(&actions.rows, "notes", &actions.zone, Some("three"), &older).unwrap();
+            let newer = search(actions, "SHOP", w, cx);
+            assert!(older.load(Ordering::Relaxed));
+            assert!(matching(&actions.rows, "notes", &actions.zone, None, &older).is_none());
+            assert!(!actions.publish(&older, Some("three".into()), old_result));
+            assert!(!newer.load(Ordering::Relaxed));
+        });
+    });
+    let page = tree(w);
+    assert!(page.contains("Open shop again") && !page.contains("Open a project for notes"));
+    w.update(|_, cx| {
+        let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+        assert_eq!(actions.selected().unwrap().asked.id, "three");
+        assert_eq!(actions.selected, Some(1));
+        assert!(actions.pending.is_none());
+    });
 }
