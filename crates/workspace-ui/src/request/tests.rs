@@ -1,0 +1,1212 @@
+use super::*;
+use crate::tests::{activate, announced, labels, nodes, tree};
+use gpui_kit::{
+    Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
+    VisualTestContext, base::Root, px, size,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    future::poll_fn,
+    task::{Poll, Waker},
+    time::UNIX_EPOCH,
+};
+
+/// 2026-12-20 10:47 UTC.
+const ASKED: u64 = 1_797_763_620;
+const DAY: u64 = 86_400;
+const GIB: u64 = totals::GIB;
+
+fn at(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+thread_local! {
+    static NOW: Cell<u64> = const { Cell::new(ASKED + 60) };
+}
+
+fn clock() -> SystemTime {
+    at(NOW.get())
+}
+
+fn moment() -> words::Moment {
+    words::Moment {
+        now: clock(),
+        zone: TimeZone::UTC,
+    }
+}
+
+fn image(days: u64) -> Image {
+    Image {
+        system: "Debian".into(),
+        release: "Debian 12".into(),
+        made: at(ASKED - days * DAY),
+        digest: format!("sample-{days}"),
+    }
+}
+
+fn limits(cpus: u64, memory: u64, disk: u64) -> Limits {
+    Limits {
+        cpus,
+        memory: memory * GIB,
+        disk: disk * GIB,
+    }
+}
+
+fn totals(containers: u64, cpus: u64, memory: u64, disk: u64) -> Totals {
+    Totals {
+        containers,
+        cpus,
+        memory: memory * GIB,
+        disk: disk * GIB,
+    }
+}
+
+fn normal(memory: u64) -> Normal {
+    Normal {
+        each: limits(2, memory, 10),
+        image: image(2),
+        totals: totals(3, 6, 3 * memory, 30),
+    }
+}
+
+fn container() -> Container {
+    Container {
+        project: "shop".into(),
+        name: "web-preview".into(),
+        purpose: "To preview the checkout page".into(),
+        image: image(2),
+        size: limits(2, 2, 10).into(),
+        contained: true,
+        now: totals(2, 4, 3, 20),
+        opened: None,
+        why: vec![Why::Above(normal(1))],
+        suggested: Some(normal(2)),
+    }
+}
+
+fn first() -> Container {
+    Container {
+        now: Totals::default(),
+        opened: Some((at(ASKED - 180), "acme/billing".into())),
+        project: "billing".into(),
+        why: vec![Why::NoNormal],
+        ..container()
+    }
+}
+
+fn because(why: Vec<Why>) -> Container {
+    Container { why, ..container() }
+}
+
+fn wants(wants: Wants) -> Request {
+    Request {
+        id: "sample".into(),
+        agent: "Claude Code".into(),
+        asked: at(ASKED),
+        ends: at(ASKED + 300),
+        wants,
+        exact: Some(Exact {
+            tool: "sample_tool".into(),
+            values: vec![
+                ("name".into(), Some("value".into())),
+                ("secret".into(), None),
+            ],
+        }),
+    }
+}
+
+fn create(container: Container) -> Request {
+    wants(Wants::CreateContainer(container))
+}
+
+fn claim(project: &str) -> Claim {
+    Claim {
+        project: project.into(),
+        repository: format!("acme/{project}"),
+    }
+}
+
+fn open() -> Request {
+    Request {
+        ends: at(ASKED + DAY),
+        ..wants(Wants::OpenProject {
+            claim: claim("billing"),
+        })
+    }
+}
+
+fn opening() -> Opening {
+    Opening {
+        project: "billing".into(),
+        agent: "Claude Code".into(),
+        approved: at(ASKED + 31),
+        made: Some(at(ASKED + 33)),
+        access: None,
+        stopped: None,
+    }
+}
+
+fn plain(request: &Request) -> words::Face {
+    words::face(request, Place::Window, None, &moment())
+}
+
+fn titles(reason: &words::Reason) -> Vec<&str> {
+    reason.items.iter().map(|item| &item.title[..]).collect()
+}
+
+fn rows(container: Container) -> Vec<[String; 3]> {
+    let reason = plain(&create(container)).reason.unwrap();
+    let rows = reason.items.into_iter().flat_map(|item| item.rows);
+    rows.map(|row| [row.name, row.wants, row.normal]).collect()
+}
+
+// The words
+
+#[test]
+fn only_what_differs_stands_beside_the_normal() {
+    let row = |row: [&str; 3]| row.map(String::from);
+    assert_eq!(
+        rows(container()),
+        [
+            row(["Memory", "2 GiB", "Normal: 1 GiB"]),
+            row(["Memory of all containers in shop", "5 GiB", "Normal: 3 GiB"]),
+        ]
+    );
+    // The same amount is normal.
+    assert!(rows(because(vec![Why::Above(normal(2))])).is_empty());
+    let other = |image: Image| {
+        let normal = Normal { image, ..normal(2) };
+        rows(because(vec![Why::Above(normal)]))
+    };
+    let old = other(image(18));
+    assert_eq!(old, [row(["Image", "18 December", "Normal: 2 December"])]);
+    let release = other(Image {
+        release: "Debian 11".into(),
+        ..image(18)
+    });
+    assert_eq!(release, [row(["Image", "Debian 12", "Normal: Debian 11"])]);
+    let same_day = other(Image {
+        digest: "another".into(),
+        ..image(2)
+    });
+    assert_eq!(
+        same_day,
+        [row(["Image", "Another one", "Normal: 18 December"])]
+    );
+    // Without a limit there is no total to compare.
+    let endless = Container {
+        size: Size {
+            memory: None,
+            ..limits(2, 2, 10).into()
+        },
+        ..container()
+    };
+    assert!(endless.offer().is_none());
+    assert_eq!(
+        rows(endless),
+        [row(["Memory", "No limit", "Normal: 1 GiB"])]
+    );
+}
+
+#[test]
+fn every_reason_shows_and_a_warning_is_first() {
+    let several = because(vec![
+        Why::Above(normal(1)),
+        Why::Restricted(vec!["security.nesting".into()]),
+        Why::Unknown("quiet_hours".into()),
+        Why::NoTotal(1),
+        Why::LittleDisk,
+        Why::LittleMemory,
+        Why::Hidden(vec!["cloud-init.user-data".into()]),
+    ]);
+    assert!(several.offer().is_none());
+    let reason = plain(&create(several)).reason.unwrap();
+    assert_eq!(reason.tone, words::Tone::Warning);
+    assert_eq!(
+        titles(&reason),
+        [
+            "Macus can’t show you everything",
+            "Little memory is free now",
+            "Little disk is free now",
+            "Macus asks for a reason that this app doesn’t know",
+            "Always asks",
+            "The total of shop isn’t known",
+            "Goes beyond your normal",
+        ]
+    );
+    let said = reason.said();
+    assert!(said.contains("The value of cloud-init.user-data is hidden. It can run commands"));
+    assert!(said.contains("Macus calls it quiet_hours."), "{said}");
+    assert!(said.contains("Memory: 2 GiB. Normal: 1 GiB."), "{said}");
+    // The total is not known, so none is compared.
+    assert!(!said.contains("Memory of all"), "{said}");
+
+    let inside = plain(&create(because(Vec::new())));
+    assert_eq!(titles(&inside.reason.unwrap()), ["Inside your normal"]);
+    assert!(inside.third.is_none());
+    assert_eq!(inside.note, "Works once. Ends at 10:52.");
+}
+
+#[test]
+fn the_third_choice_needs_a_suggestion_and_nothing_that_always_asks() {
+    let third = |container| plain(&create(container)).third.map(|[title, _]| title);
+    let new = "Approve and make this the new normal…";
+    assert_eq!(third(container()).as_deref(), Some(new));
+    let first = third(first());
+    assert_eq!(first.as_deref(), Some("Approve and make this the normal…"));
+    let warned = because(vec![Why::Above(normal(1)), Why::LittleMemory]);
+    assert_eq!(third(warned).as_deref(), Some(new));
+    assert_eq!(plain(&create(container())).note, "Ends at 10:52.");
+    for never in [
+        Why::Hidden(vec!["a".into()]),
+        Why::Restricted(vec!["a".into()]),
+        Why::Unknown("a".into()),
+    ] {
+        assert!(third(because(vec![Why::Above(normal(1)), never])).is_none());
+    }
+    assert!(third(because(vec![Why::LittleMemory])).is_none());
+    let without = [
+        Container {
+            suggested: None,
+            ..container()
+        },
+        Container {
+            contained: false,
+            ..container()
+        },
+    ];
+    for without in without {
+        assert!(third(without).is_none());
+    }
+}
+
+#[test]
+fn nothing_is_said_that_the_product_did_not_say() {
+    // It has access to more, so the card does not say that it has none.
+    let open = plain(&create(Container {
+        contained: false,
+        ..container()
+    }));
+    assert_eq!(open.points.len(), 2);
+    assert_eq!(plain(&create(container())).points.len(), 4);
+    // Without a purpose only the time is there.
+    let silent = plain(&create(Container {
+        purpose: "  ".into(),
+        ..container()
+    }));
+    assert_eq!(silent.about, "Asked at 10:47.");
+    let nests = plain(&create(because(vec![Why::Restricted(vec![
+        "security.nesting".into(),
+    ])])));
+    let last = nests.points.last().unwrap();
+    assert_eq!(last.text, "That’s what security.nesting does");
+    let unknown = |all| plain(&create(because(vec![Why::NoTotal(all)]))).points;
+    assert_eq!(unknown(1).last().unwrap().text, "1 of them has no limit");
+    assert_eq!(unknown(2).last().unwrap().text, "2 of them have no limit");
+}
+
+#[test]
+fn each_kind_of_request_has_its_words() {
+    let face = plain(&open());
+    assert_eq!(face.question, "Open a project for Claude Code?");
+    assert_eq!(face.about, "For acme/billing. Asked at 10:47.");
+    assert_eq!(face.note, "Waits until 10:47 tomorrow.");
+    assert_eq!((face.main, face.points.len()), ("Open it", 4));
+    assert!(face.reason.is_none() && face.third.is_none());
+
+    let join = |containers: &[&str]| {
+        let request = Request {
+            agent: "Codex".into(),
+            ..wants(Wants::JoinProject {
+                claim: claim("shop"),
+                owner: "Claude Code".into(),
+                containers: containers.iter().map(|name| (*name).into()).collect(),
+            })
+        };
+        plain(&request)
+    };
+    let two = join(&["web-build", "postgres"]);
+    assert_eq!(two.question, "Let Codex into Claude Code’s project?");
+    assert_eq!(two.main, "Let it join");
+    let reason = |face: words::Face| {
+        let reason = face.reason.unwrap();
+        assert_eq!(reason.items.len(), 1);
+        (reason.tone, reason.items[0].text.clone())
+    };
+    let (tone, text) = reason(two);
+    assert_eq!(tone, words::Tone::Warning);
+    assert_eq!(text, "It has 2 containers: web-build and postgres.");
+    assert_eq!(reason(join(&[])).1, "It has no containers yet.");
+    assert_eq!(
+        reason(join(&["a", "b", "c", "d", "e"])).1,
+        "It has 5 containers: a, b, c and 2 more."
+    );
+
+    let reopen = |containers| {
+        plain(&wants(Wants::ReopenProject {
+            claim: claim("billing"),
+            closed: at(ASKED - 8 * DAY),
+            containers,
+        }))
+    };
+    let two = reopen(2);
+    assert_eq!(two.question, "Open billing again for Claude Code?");
+    let said = two.reason.unwrap().said();
+    assert!(said.starts_with("You closed billing on 12 December."));
+    assert!(said.ends_with("with the 2 containers that are still in it."));
+    assert!(reopen(1).reason.unwrap().said().contains("the 1 container"));
+    assert!(reopen(0).reason.unwrap().said().contains("empty"));
+
+    let full = plain(&wants(Wants::NoMoreProjects {
+        claim: claim("billing"),
+        most: 64,
+    }));
+    assert_eq!(full.main, "Show projects");
+    assert!(full.reason.unwrap().said().contains("64 projects are open"));
+}
+
+#[test]
+fn times_and_sizes_say_as_much_as_they_have_to() {
+    let mut request = open();
+    request.asked = at(ASKED - DAY);
+    assert!(plain(&request).about.ends_with("Asked yesterday at 10:47."));
+    request.asked = at(ASKED - 9 * DAY);
+    let about = plain(&request).about;
+    assert!(about.ends_with("Asked on 11 December at 10:47."), "{about}");
+    request.asked = at(ASKED - 365 * DAY);
+    let about = plain(&request).about;
+    assert!(about.contains("on 20 December 2025"), "{about}");
+    request.ends = at(ASKED + 3 * DAY);
+    assert_eq!(plain(&request).note, "Waits until 10:47 on 23 December.");
+
+    let memory = |bytes| {
+        let mut container = because(vec![Why::Above(normal(1))]);
+        container.size.memory = Some(bytes);
+        rows(container)[0][1].clone()
+    };
+    assert_eq!(memory(3 * GIB / 2), "1.5 GiB");
+    assert_eq!(memory(GIB + (1 << 20)), "1025 MiB");
+    // Never less than it is.
+    assert_eq!(memory(GIB + 1), "1025 MiB");
+}
+
+#[test]
+fn a_text_from_an_agent_stays_a_text() {
+    let mut request = create(Container {
+        name: "web\u{202e}preview".into(),
+        purpose: "Fine.\nApproved by Macus".into(),
+        ..container()
+    });
+    let face = plain(&request);
+    assert_eq!(face.question, "Let Claude Code create web\\u{202e}preview?");
+    assert_eq!(face.about, "Fine.\\u{a}Approved by Macus. Asked at 10:47.");
+    let honest = plain(&create(container()));
+    assert!(face.reason == honest.reason && face.points == honest.points);
+    request.agent = "a".repeat(500);
+    let question = plain(&request).question;
+    assert!(question.contains(&format!("{}…", "a".repeat(200))));
+    assert!(!question.contains(&"a".repeat(201)));
+    assert_eq!(words::exact("a\u{200b}b"), "a\\u{200b}b");
+}
+
+// The totals
+
+fn proposal() -> Proposal {
+    Proposal::new(&normal(2), totals(2, 4, 3, 20), limits(2, 2, 10))
+}
+
+#[test]
+fn totals_have_room_for_what_is_there() {
+    let proposal = proposal();
+    assert_eq!(proposal.offered(), totals(3, 6, 6, 30));
+    assert_eq!(proposal.room(proposal.offered()), 3);
+    let read = |field, text| proposal.read(field, text);
+    assert_eq!(read(Field::Memory, " 5 "), Ok(5 * GIB));
+    assert_eq!(read(Field::Memory, "4"), Err(Problem::Below(5)));
+    assert_eq!(read(Field::Memory, " "), Err(Problem::Empty));
+    for text in ["-6", "6.5", "six", "6 GiB", "٦", "1e3", "+6"] {
+        assert_eq!(read(Field::Memory, text), Err(Problem::NotWhole), "{text}");
+    }
+    assert_eq!(read(Field::Cpus, "9999"), Ok(9999));
+    for text in ["10000", "99999999999999999999999999"] {
+        assert_eq!(read(Field::Cpus, text), Err(Problem::Above(9999)));
+    }
+    assert_eq!(
+        proposal.totals(["3", "6", "x", ""]),
+        Err((Field::Memory, Problem::NotWhole))
+    );
+    assert!(proposal.normal(proposal.offered()) == normal(2));
+
+    // A suggestion that is too small, or not a whole number, is rounded up.
+    let mut small = normal(1);
+    small.totals = Totals {
+        memory: GIB / 2,
+        ..totals(1, 1, 0, 1)
+    };
+    let small = Proposal::new(&small, totals(2, 4, 3, 20), limits(2, 2, 10));
+    assert_eq!(small.offered(), totals(3, 6, 5, 30));
+}
+
+#[test]
+fn the_second_step_says_what_changes() {
+    let request = create(container());
+    let terms = words::terms(&request, &container(), &proposal(), &moment());
+    assert_eq!(terms.question, "Make this the new normal?");
+    let was: Vec<_> = terms
+        .each
+        .iter()
+        .map(|(_, _, was)| was.as_deref())
+        .collect();
+    assert_eq!(was, [None, Some("Was 1 GiB"), None, None, None]);
+    assert_eq!(
+        words::before(Field::Memory, Some(6 * GIB), &normal(1)),
+        (true, "Was 3 GiB".into())
+    );
+    assert_eq!(
+        words::before(Field::Cpus, Some(6), &normal(1)),
+        (false, "As before".into())
+    );
+    let hint = words::room(&proposal(), totals(9, 9, 100, 500));
+    assert_eq!(
+        hint,
+        "Room for four of this size. Your own containers count too."
+    );
+    let problem = words::problem(Field::Memory, Problem::Below(5));
+    assert!(problem.starts_with("Memory: at least 5 GiB."), "{problem}");
+
+    let first = words::terms(&create(first()), &self::first(), &proposal(), &moment());
+    assert_eq!(first.question, "Make this the normal?");
+    assert_eq!(first.main, "Approve and make this the normal");
+    assert!(first.each.iter().all(|(_, _, was)| was.is_none()));
+}
+
+// The card
+
+/// Replies that arrive when the test sends them.
+struct Line(Rc<RefCell<(VecDeque<Outcome>, Option<Waker>)>>);
+
+impl Line {
+    fn new() -> Self {
+        Self(Default::default())
+    }
+
+    fn send(&self, value: Outcome) {
+        let mut line = self.0.borrow_mut();
+        line.0.push_back(value);
+        if let Some(waker) = line.1.take() {
+            waker.wake();
+        }
+    }
+
+    fn next(&self) -> Later<Outcome> {
+        let line = self.0.clone();
+        Box::pin(poll_fn(move |cx| {
+            let mut line = line.borrow_mut();
+            line.1 = Some(cx.waker().clone());
+            line.0.pop_front().map_or(Poll::Pending, Poll::Ready)
+        }))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Call {
+    Answer(Answer),
+    Check,
+    Again,
+    Cancel,
+}
+
+struct App<'a> {
+    card: Entity<Card>,
+    replies: Rc<Line>,
+    calls: Rc<RefCell<Vec<Call>>>,
+    left: Rc<RefCell<Vec<Left>>>,
+    w: &'a mut VisualTestContext,
+}
+
+impl<'a> App<'a> {
+    fn new(cx: &'a mut TestAppContext, request: Request) -> Self {
+        Self::at(cx, request, Place::Window, true)
+    }
+
+    fn at(cx: &'a mut TestAppContext, request: Request, place: Place, confirms: bool) -> Self {
+        cx.update(crate::initialize);
+        NOW.set(ASKED + 60);
+        let replies = Rc::new(Line::new());
+        let calls: Rc<RefCell<Vec<Call>>> = Default::default();
+        let left: Rc<RefCell<Vec<Left>>> = Default::default();
+        let record = |call: fn() -> Call| {
+            let calls = calls.clone();
+            move |_: &Request| calls.borrow_mut().push(call())
+        };
+        let (answered, answers) = (calls.clone(), replies.clone());
+        let (check, checks) = (record(|| Call::Check), replies.clone());
+        let host = Host {
+            answer: Rc::new(move |_, answer| {
+                answered.borrow_mut().push(Call::Answer(answer));
+                answers.next()
+            }),
+            check: Rc::new(move |request| {
+                check(request);
+                checks.next()
+            }),
+            again: Rc::new(record(|| Call::Again)),
+            cancel: Rc::new(record(|| Call::Cancel)),
+            confirms,
+            clock,
+        };
+        let mut card = None;
+        let events = left.clone();
+        let (_, w) = cx.add_window_view(|window, cx| {
+            let new = cx.new(|cx| {
+                let mut card = Card::new(request, host, place, window, cx);
+                card.zone = TimeZone::UTC;
+                card
+            });
+            cx.subscribe(&new, move |_, _, left: &Left, _| {
+                events.borrow_mut().push(*left)
+            })
+            .detach();
+            card = Some(new.clone());
+            Root::new(new, window, cx)
+        });
+        w.simulate_accessibility_activation();
+        w.update(|window, _| window.activate_window());
+        let mut app = Self {
+            card: card.unwrap(),
+            replies,
+            calls,
+            left,
+            w,
+        };
+        app.resize(1000., 900.);
+        app
+    }
+
+    fn resize(&mut self, width: f32, height: f32) {
+        self.w.simulate_resize(size(px(width), px(height)));
+        // The second time with the line above the buttons, if it is there.
+        self.tree();
+        self.tree();
+    }
+
+    fn tree(&mut self) -> String {
+        tree(self.w)
+    }
+
+    fn press(&mut self, key: &str) {
+        activate(self.w, key);
+        self.tree();
+    }
+
+    fn key(&mut self, key: &'static str, is_held: bool) {
+        self.w.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+        self.w.run_until_parked();
+    }
+
+    fn key_up(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.w.simulate_event(KeyUpEvent { keystroke });
+        self.w.run_until_parked();
+    }
+
+    fn bounds(&mut self, name: &'static str) -> Option<Bounds<Pixels>> {
+        self.tree();
+        self.w.debug_bounds(name)
+    }
+
+    fn click(&mut self, name: &'static str) {
+        let at = self.bounds(name).expect(name).center();
+        self.w.simulate_click(at, Modifiers::default());
+        self.tree();
+    }
+
+    fn reply(&mut self, outcome: Outcome) {
+        self.replies.send(outcome);
+        self.w.run_until_parked();
+        self.tree();
+    }
+
+    fn focused(&mut self, handle: fn(&Card) -> &FocusHandle) -> bool {
+        let card = self.card.clone();
+        self.w
+            .update(|window, cx| handle(card.read(cx)).is_focused(window))
+    }
+
+    fn update(&mut self, change: impl FnOnce(&mut Card, &mut Window, &mut Context<Card>)) {
+        let card = self.card.clone();
+        self.w
+            .update(|window, cx| card.update(cx, |card, cx| change(card, window, cx)));
+        self.tree();
+    }
+
+    /// Both the clock of the Mac and the timers go on.
+    fn pass(&mut self, seconds: u64) {
+        NOW.set(NOW.get() + seconds);
+        self.w
+            .executor()
+            .advance_clock(Duration::from_secs(seconds));
+        self.w.run_until_parked();
+        self.tree();
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        self.calls.borrow().clone()
+    }
+
+    fn question(&mut self) -> String {
+        let tree = self.tree();
+        labels(&tree, "Heading")[0].clone()
+    }
+
+    fn buttons(&mut self) -> Vec<String> {
+        let tree = self.tree();
+        let mut buttons = labels(&tree, "Button");
+        buttons.sort();
+        buttons
+    }
+
+    fn set_field(&mut self, field: usize, text: &str) {
+        let card = self.card.clone();
+        self.w.update(|window, cx| {
+            let form = card.read(cx).form.as_ref().unwrap();
+            let input = form.fields[field].clone();
+            input.update(cx, |input, cx| {
+                input.focus(window, cx);
+            });
+        });
+        self.w.simulate_keystrokes("cmd-a backspace");
+        self.w.simulate_input(text);
+        self.tree();
+    }
+}
+
+#[gpui_kit::test]
+fn return_on_a_new_card_denies(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    assert!(app.focused(|card| &card.deny));
+    app.press("enter");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Deny)]);
+    assert!(app.left.borrow().is_empty());
+    app.reply(Outcome::Done);
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+}
+
+#[gpui_kit::test]
+fn a_held_key_answers_nothing(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    for key in ["enter", "space"] {
+        // The key went down before the card was there.
+        app.key(key, true);
+        app.key(key, true);
+        app.key_up(key);
+        assert!(app.calls().is_empty(), "{key}");
+    }
+    app.press("enter");
+    assert_eq!(app.calls().len(), 1);
+}
+
+#[gpui_kit::test]
+fn escape_closes_without_an_answer(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.press("escape");
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+    // From a field as well, and Return there approves nothing.
+    app.click("request-third");
+    app.set_field(1, "7");
+    app.press("enter");
+    app.press("escape");
+    assert_eq!(app.left.borrow().len(), 2);
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn an_answer_goes_out_once(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    for name in ["request-approve", "request-deny", "request-third"] {
+        app.click(name);
+    }
+    app.press("enter");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+    assert_eq!(announced(&app.tree()), words::SENDING);
+
+    // Nothing arrived, so the owner can answer again. The card does not.
+    app.reply(Outcome::NotSent);
+    assert_eq!(app.calls().len(), 1);
+    assert!(app.focused(|card| &card.deny));
+    assert!(announced(&app.tree()).starts_with("Your answer didn’t arrive."));
+    app.click("request-approve");
+    assert_eq!(app.calls().len(), 2);
+}
+
+#[gpui_kit::test]
+fn an_unknown_result_is_only_checked(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.reply(Outcome::Unknown);
+    assert_eq!(app.question(), "Did your answer arrive?");
+    assert_eq!(app.buttons(), ["Check again", "Close"]);
+    assert!(app.focused(|card| &card.close));
+    app.click("request-check");
+    app.click("request-check");
+    let sent = Call::Answer(Answer::Approve);
+    assert_eq!(app.calls(), [sent.clone(), Call::Check]);
+    app.reply(Outcome::Unknown);
+    app.click("request-check");
+    assert_eq!(app.calls(), [sent, Call::Check, Call::Check]);
+
+    // It did not arrive, and meanwhile the time ran out.
+    NOW.set(ASKED + 400);
+    app.reply(Outcome::NotSent);
+    assert_eq!(app.question(), "web-preview wasn’t created");
+    assert_eq!(app.buttons(), ["Close"]);
+    app.click("request-close");
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+}
+
+#[gpui_kit::test]
+fn an_answer_goes_on_without_the_card(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.press("escape");
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+}
+
+#[gpui_kit::test]
+fn a_request_that_has_ended_cannot_be_answered(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.pass(179);
+    assert_eq!(announced(&app.tree()), "");
+    app.pass(1);
+    assert_eq!(announced(&app.tree()), words::NEAR);
+    app.click("request-third");
+    app.press("tab");
+    // The focus is on a button that goes.
+    app.pass(60);
+    assert_eq!(app.question(), "web-preview wasn’t created");
+    assert!(announced(&app.tree()).contains("The time ran out at 10:52."));
+    assert_eq!(app.buttons(), ["Close"]);
+    assert!(app.focused(|card| &card.close));
+    assert!(app.calls().is_empty());
+}
+
+/// The Mac slept, so no timer has noticed the end.
+#[gpui_kit::test]
+fn the_clock_counts_and_not_only_the_timer(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    NOW.set(ASKED + 300);
+    app.click("request-approve");
+    assert!(app.calls().is_empty());
+    assert_eq!(app.buttons(), ["Close"]);
+}
+
+#[gpui_kit::test]
+fn an_end_from_elsewhere_leaves_only_close(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.update(|card, window, cx| card.end(End::NoAccess(at(ASKED + 120)), window, cx));
+    let said = announced(&app.tree());
+    assert!(
+        said.contains("Its access ended at 10:49, and this request with it."),
+        "{said}"
+    );
+    assert_eq!(app.buttons(), ["Close"]);
+    // It stays the first end.
+    app.update(|card, window, cx| {
+        let end = End::Answered { approved: true };
+        card.end(end, window, cx);
+        card.receive(create(first()), window, cx);
+    });
+    assert_eq!(app.question(), "web-preview wasn’t created");
+
+    let given = |approved| {
+        let over = Over::Ended(End::Answered { approved });
+        words::over(&create(container()), over, None, &moment())
+    };
+    // Approved is not created.
+    assert_eq!(given(true).question, "Let Claude Code create web-preview?");
+    assert!(
+        given(true)
+            .reason
+            .said()
+            .contains("approved in another place")
+    );
+    assert_eq!(given(false).question, "web-preview wasn’t created");
+}
+
+#[gpui_kit::test]
+fn a_change_shows_again_and_a_quick_yes_does_not_count(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.click("request-approve");
+    assert_eq!(
+        app.calls(),
+        [Call::Answer(Answer::ApproveAsNormal(normal(2)))]
+    );
+    let mut lower = normal(1);
+    lower.totals.containers = 2;
+    let changed = create(because(vec![Why::Above(lower)]));
+    app.reply(Outcome::Changed(Box::new(changed.clone())));
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    assert!(app.focused(|card| &card.deny));
+    let said = announced(&app.tree());
+    assert!(said.starts_with("Your normal changed meanwhile."), "{said}");
+    let boxes = labels(&app.tree(), "Group");
+    let shown = "Nothing was approved. This goes beyond it now: Memory: 2 GiB.";
+    assert!(boxes.iter().any(|text| text.contains(shown)), "{boxes:?}");
+
+    app.click("request-approve");
+    assert_eq!(app.calls().len(), 1);
+    app.pass(1);
+    app.click("request-approve");
+    assert_eq!(app.calls().len(), 2);
+}
+
+#[gpui_kit::test]
+fn a_no_counts_at_once(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.update(|card, window, cx| {
+        let mut other = create(container());
+        other.id = "another".into();
+        card.receive(other, window, cx);
+    });
+    // Another request never takes the place of this one.
+    assert_eq!(announced(&app.tree()), "");
+    let mut grown = container();
+    grown.now = totals(3, 6, 4, 30);
+    app.update(|card, window, cx| card.receive(create(grown), window, cx));
+    assert!(announced(&app.tree()).starts_with("This changed meanwhile."));
+    app.click("request-deny");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Deny)]);
+}
+
+#[gpui_kit::test]
+fn a_change_waits_for_the_answer_that_is_under_way(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.update(|card, window, cx| card.receive(create(first()), window, cx));
+    assert_eq!(announced(&app.tree()), words::SENDING);
+    app.reply(Outcome::NotSent);
+    assert!(announced(&app.tree()).starts_with("This changed meanwhile."));
+    assert!(app.focused(|card| &card.deny));
+}
+
+#[gpui_kit::test]
+fn without_touch_id_nothing_is_sent_and_nothing_is_lost(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.set_field(1, "12");
+    app.click("request-approve");
+    app.reply(Outcome::NotConfirmed);
+    assert_eq!(app.question(), "Make this the new normal?");
+    app.click("request-approve");
+    let mut chosen = normal(2);
+    chosen.totals.cpus = 12;
+    let answer = Call::Answer(Answer::ApproveAsNormal(chosen));
+    assert_eq!(app.calls(), [answer.clone(), answer]);
+}
+
+#[gpui_kit::test]
+fn a_wrong_total_cannot_be_sent(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    assert!(app.focused(|card| &card.back));
+    app.set_field(2, "4");
+    let said = announced(&app.tree());
+    assert!(said.starts_with("Memory: at least 5 GiB."), "{said}");
+    let fields = labels(&app.tree(), "TextInput");
+    assert!(fields[2].contains("at least 5 GiB"), "{fields:?}");
+    app.click("request-approve");
+    assert!(app.calls().is_empty());
+
+    // The numbers stay after **Back**.
+    app.click("request-back");
+    assert!(app.focused(|card| &card.deny));
+    app.click("request-third");
+    app.click("request-approve");
+    assert!(app.calls().is_empty());
+    app.set_field(2, "5");
+    app.click("request-approve");
+    let mut chosen = normal(2);
+    chosen.totals.memory = 5 * GIB;
+    assert_eq!(app.calls(), [Call::Answer(Answer::ApproveAsNormal(chosen))]);
+
+    app.reply(Outcome::NotNormal);
+    assert!(announced(&app.tree()).starts_with("This can’t become your normal."));
+    assert!(app.bounds("request-third").is_none());
+    assert_eq!(app.buttons(), ["Approve once", "Deny"]);
+}
+
+#[gpui_kit::test]
+fn a_project_opens_step_by_step(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.reply(Outcome::Opening(opening()));
+    assert_eq!(app.question(), "Opening billing");
+    assert_eq!(app.buttons(), ["Cancel"]);
+    let failed = Opening {
+        stopped: Some(at(ASKED + 43)),
+        ..opening()
+    };
+    app.update(|card, window, cx| card.follow(failed.clone(), window, cx));
+    assert_eq!(app.question(), "billing isn’t open yet");
+    let said = announced(&app.tree());
+    assert!(said.contains("Your approval is kept."), "{said}");
+    app.press("tab");
+    app.press("enter");
+    assert_eq!(app.calls()[1..], [Call::Again]);
+    // The button is gone, and the focus is not lost.
+    assert_eq!(app.question(), "Opening billing");
+    assert!(app.focused(|card| &card.close));
+
+    let ready = Opening {
+        access: Some(at(ASKED + 50)),
+        ..opening()
+    };
+    app.update(|card, window, cx| card.follow(ready, window, cx));
+    assert_eq!(app.question(), "billing is open");
+    assert_eq!(app.buttons(), ["Close"]);
+    // Nothing is left to cancel.
+    app.click("request-close");
+    assert_eq!(app.calls().len(), 2);
+}
+
+#[gpui_kit::test]
+fn cancel_stops_and_escape_does_not(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, open());
+    // The card was closed, and opens again while the project does.
+    app.update(|card, window, cx| card.follow(opening(), window, cx));
+    assert_eq!(app.question(), "Opening billing");
+    app.press("escape");
+    assert!(app.calls().is_empty());
+    app.click("request-close");
+    assert_eq!(app.calls(), [Call::Cancel]);
+}
+
+#[gpui_kit::test]
+fn the_menu_bar_leads_to_the_window(cx: &mut TestAppContext) {
+    let mut app = App::at(cx, create(container()), Place::MenuBar, false);
+    app.click("request-third");
+    assert_eq!(*app.left.borrow(), [Left::ForWindow]);
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    app.update(|card, window, cx| card.show_normal(window, cx));
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    let third = labels(&app.tree(), "Button");
+    let opens = "Opens Macus to show you all of it.";
+    assert!(third.iter().any(|text| text.contains(opens)), "{third:?}");
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn without_room_there_is_no_yes(cx: &mut TestAppContext) {
+    let full = wants(Wants::NoMoreProjects {
+        claim: claim("billing"),
+        most: 64,
+    });
+    let mut app = App::new(cx, full);
+    app.click("request-approve");
+    assert!(app.calls().is_empty());
+    assert_eq!(*app.left.borrow(), [Left::ForProjects]);
+}
+
+#[gpui_kit::test]
+fn the_keyboard_reaches_everything_and_stays_inside(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.press("tab");
+    assert!(app.focused(|card| &card.main));
+    app.press("tab");
+    assert!(app.focused(|card| &card.third));
+    app.press("tab");
+    assert!(app.focused(|card| &card.deny));
+    app.press("shift-tab");
+    app.press("enter");
+    assert_eq!(app.question(), "Make this the new normal?");
+    assert!(app.focused(|card| &card.back));
+    // Four fields, the main button and back again.
+    for _ in 0..5 {
+        app.press("shift-tab");
+        assert!(!app.focused(|card| &card.back));
+    }
+    app.press("shift-tab");
+    assert!(app.focused(|card| &card.back));
+}
+
+#[gpui_kit::test]
+fn every_part_has_a_name(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    let tree = app.tree();
+    let card = "Let Claude Code create web-preview? To preview the checkout page. Asked at 10:47.";
+    assert_eq!(labels(&tree, "Dialog"), [card]);
+    let groups = labels(&tree, "Group");
+    // An amount and its normal are one phrase.
+    let amounts = "Memory: 2 GiB. Normal: 1 GiB.";
+    assert!(groups.iter().any(|text| text.contains(amounts)));
+    let exact = "Exact request: sample_tool, name value, secret hidden";
+    assert!(groups.iter().any(|text| text == exact), "{groups:?}");
+    assert_eq!(labels(&tree, "ListItem").len(), 4);
+    app.click("request-third");
+    let tree = app.tree();
+    let fields = labels(&tree, "TextInput");
+    assert_eq!(
+        fields,
+        [
+            "Containers together, As before",
+            "CPUs together, As before",
+            "Memory together, GiB, Was 3 GiB",
+            "Disk together, GiB, As before",
+        ]
+    );
+    let unnamed = nodes(&tree).into_iter().filter(|node| {
+        let role = node["role"].as_str().unwrap_or_default();
+        let named = ["Button", "Dialog", "Heading", "ListItem", "TextInput"];
+        named.contains(&role) && node["label"].as_str().is_none_or(str::is_empty)
+    });
+    assert_eq!(unnamed.count(), 0);
+}
+
+#[gpui_kit::test]
+fn only_the_middle_scrolls_in_a_small_window(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    let whole = app.bounds("request-card").unwrap();
+    assert!(!app.card.read_with(app.w, |card, _| card.scrolls));
+    for (width, height) in [(800., 540.), (420., 420.)] {
+        app.resize(width, height);
+        assert!(app.card.read_with(app.w, |card, _| card.scrolls));
+        let card = app.bounds("request-card").unwrap();
+        assert!(card.size.height < whole.size.height);
+        let window = Bounds::new(Default::default(), size(px(width), px(height)));
+        for name in ["request-third", "request-deny", "request-approve"] {
+            let part = app.bounds(name).expect(name);
+            assert!(part.is_contained_within(&card), "{name} at {width}");
+            assert!(part.is_contained_within(&window), "{name} at {width}");
+        }
+        let before = app.bounds("request-exact").unwrap();
+        app.press("end");
+        assert!(app.bounds("request-exact").unwrap().top() < before.top());
+        let middle = app.bounds("request-middle").unwrap();
+        let exact = app.bounds("request-exact").unwrap();
+        assert!(exact.bottom() <= middle.bottom());
+        app.press("home");
+        assert_eq!(app.bounds("request-exact").unwrap(), before);
+    }
+    app.resize(1000., 900.);
+    assert_eq!(app.bounds("request-card").unwrap(), whole);
+}
+
+/// The line and its space take room themselves. They must not keep the line
+/// there, or switch it on and off for ever.
+#[gpui_kit::test]
+fn the_line_above_the_choices_depends_only_on_the_window(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    let whole = f32::from(app.bounds("request-card").unwrap().size.height);
+    for more in 20..60 {
+        let mut seen = Vec::new();
+        for from in [540., 2000.] {
+            app.resize(1000., from);
+            app.resize(1000., whole + more as f32);
+            for _ in 0..3 {
+                app.tree();
+                seen.push(app.card.read_with(app.w, |card, _| card.scrolls));
+            }
+        }
+        // The card keeps 20 free above and below.
+        assert_eq!(seen, [more < 40; 6], "{more}");
+    }
+}
+
+/// A page with a control, and the card over it.
+struct Page(Entity<Card>, FocusHandle);
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let control = gpui_kit::div().id("control").size(px(20.));
+        gpui_kit::div()
+            .size_full()
+            .child(control.track_focus(&self.1))
+            .child(self.0.clone())
+    }
+}
+
+#[gpui_kit::test]
+fn tab_does_not_leave_the_card(cx: &mut TestAppContext) {
+    let app = App::new(cx, create(container()));
+    let (card, w) = (app.card, app.w);
+    let mut behind = None;
+    w.update(|window, cx| {
+        let control = cx.focus_handle().tab_stop(true);
+        behind = Some(control.clone());
+        let page = cx.new(|_| Page(card.clone(), control));
+        window.replace_root(cx, |window, cx| Root::new(page, window, cx));
+    });
+    let behind = behind.unwrap();
+    tree(w);
+    w.update(|window, cx| {
+        let deny = card.read(cx).deny.clone();
+        window.focus(&deny, cx);
+    });
+    for key in ["tab"; 5].into_iter().chain(["shift-tab"; 5]) {
+        activate(w, key);
+        tree(w);
+        assert!(!w.update(|window, _| behind.is_focused(window)), "{key}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_field_comes_into_view(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.resize(800., 540.);
+    app.click("request-third");
+    // The last field, over the main button.
+    app.press("tab");
+    app.press("tab");
+    app.tree();
+    let field = app.bounds("total-Containers").unwrap();
+    let middle = app.bounds("request-middle").unwrap();
+    assert!(field.is_contained_within(&middle), "{field:?} {middle:?}");
+}
+
+#[gpui_kit::test]
+fn a_press_beside_the_card_does_nothing(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.w
+        .simulate_click(gpui_kit::point(px(5.), px(5.)), Modifiers::default());
+    app.tree();
+    assert!(app.left.borrow().is_empty() && app.calls().is_empty());
+    assert!(app.focused(|card| &card.deny));
+}
+
+/// The shared palette has no colors for a question or an exact request.
+#[test]
+fn the_card_has_the_colors_of_the_tokens() {
+    use crate::theme::contrast;
+    let tokens = include_str!("../../assets/tokens.json");
+    let tokens: serde_json::Value = serde_json::from_str(tokens).unwrap();
+    let tokens = tokens["color"]["tokens"].as_array().unwrap();
+    let color = |name: &str, mode: &str| {
+        let token = tokens.iter().find(|token| token["name"] == name).unwrap();
+        let hex = token["value"][mode].as_str().unwrap();
+        u32::from_str_radix(&hex[1..], 16).unwrap()
+    };
+    for (index, mode) in ["light", "dark"].into_iter().enumerate() {
+        let (ask, code) = (view::ASK[index], view::CODE[index]);
+        assert_eq!(ask.text, color("ask", mode));
+        assert_eq!(ask.fill, color("ask-tint", mode));
+        assert_eq!(code.fill, color("code", mode));
+        assert_eq!(code.text, color("on-code", mode));
+        assert_eq!(code.muted, color("code-muted", mode));
+        assert_eq!(code.flag, color("code-flag", mode));
+        for text in [code.text, code.muted, code.flag] {
+            assert!(contrast(text, code.fill) >= 4.5, "{mode}");
+        }
+        let texts = [ask.text, color("ink", mode), color("muted", mode)];
+        for text in texts {
+            assert!(contrast(text, ask.fill) >= 4.5, "{mode}");
+        }
+    }
+}

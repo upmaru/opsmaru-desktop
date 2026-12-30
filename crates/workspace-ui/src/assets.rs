@@ -46,6 +46,13 @@ extra!(
     Terminal,
     // Neither working nor failed
     CircleDashed,
+    // Requests of agents
+    Boxes,
+    FingerprintPattern,
+    FolderGit2,
+    Hand,
+    Lock,
+    UsersRound,
 );
 
 /// The Upmaru mark, by its path in `assets`. Drawn by `mark.rs`.

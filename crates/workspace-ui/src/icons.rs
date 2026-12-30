@@ -24,10 +24,25 @@ icons! {
     /// A container or a virtual machine.
     INSTANCE = IconName::Box, "Instance";
     SETTINGS = IconName::Settings, "Settings";
+    REPOSITORY = IconName::FolderGit2, "Repository";
+    NETWORK = IconName::Globe, "Network and internet";
+    /// Several agents in one project.
+    AGENTS = IconName::UsersRound, "Agents of a project";
+
+    // Requests
+    ASK = IconName::Hand, "Waits for the owner";
+    SEES = IconName::Eye, "Can see";
+    HIDDEN = IconName::EyeOff, "Can't be shown";
+    PRIVATE = IconName::Lock, "No access";
+    MEMORY = IconName::MemoryStick, "Memory";
+    DISK = IconName::HardDrive, "Disk";
+    NESTING = IconName::Boxes, "Containers in a container";
+    APPROVE = IconName::FingerprintPattern, "Approve";
 
     // Controls
     FIND = IconName::Search, "Find";
     BACK = IconName::ChevronLeft, "Back";
+    NEXT = IconName::ChevronRight, "Leads to a next step";
     CLOSE = IconName::Close, "Close";
     ADD = IconName::Plus, "Add or connect";
     TILES = IconName::LayoutGrid, "Show as tiles";

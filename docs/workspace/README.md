@@ -11,7 +11,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | Find. It lies over a page | `find::Find` | [Find](map.md#find) |
 | Connect, in the first run | `connect::Connect` | [Setup](setup.md#connect-and-ready) |
 
-[Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus has no other page today. A project or History there would use the same views.
+[Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus has no other page today. A project or History there would use the same views. [The card with a request of an agent](requests.md) is only in the review app.
 
 ## What a page gets
 

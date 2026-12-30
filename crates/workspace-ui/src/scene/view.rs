@@ -707,15 +707,26 @@ pub struct Tile {
     kind: Kind,
     state: State,
     past: bool,
+    scale: f32,
 }
 
 impl Tile {
+    /// Where the instance stands, from the upper left corner.
+    pub(crate) const FOOT: [f32; 2] = [TILE[0] / 2., 99.];
+
     pub fn new(kind: Kind, state: State) -> Self {
         Self {
             kind,
             state,
             past: false,
+            scale: 1.,
         }
+    }
+
+    /// Next to the size of [`TILE`].
+    pub(crate) fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
     }
 
     /// In gray, for what was last known.
@@ -729,17 +740,19 @@ impl RenderOnce for Tile {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let plan = Plan::tile(self.kind, self.state, self.past);
         let images = images::load(&plan.sheets(), window, cx);
+        let scale = self.scale;
         let picture = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
                 let Some(images) = images else { return };
-                let origin = bounds.origin + point(px(TILE[0] / 2.), px(99.));
-                paint(&images, plan.0, Fit { origin, scale: 1. }, window);
+                let [x, y] = Self::FOOT.map(|v| px(v * scale));
+                let origin = bounds.origin + point(x, y);
+                paint(&images, plan.0, Fit { origin, scale }, window);
             },
         );
         div()
-            .w(px(TILE[0]))
-            .h(px(TILE[1]))
+            .w(px(TILE[0] * scale))
+            .h(px(TILE[1] * scale))
             .flex_shrink_0()
             .overflow_hidden()
             .child(picture.size_full())

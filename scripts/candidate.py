@@ -23,11 +23,12 @@ PROTOCOLS = {MAC: {"macus-live": {"min": 1, "max": 1}},
 # Loaded at runtime by wayland-sys and ash, absent from the ELF NEEDED table.
 LINUX_LOADERS = {"libwayland-client.so.0", "libvulkan.so.1"}
 # The icons the production views name. test_candidate.py keeps the two the same.
-ICONS = ("activity", "bot", "box", "check", "chevron-left", "chevrons-up-down",
-         "circle", "circle-check", "circle-dashed", "circle-x", "clock-alert", "close", "copy", "folder",
-         "info", "laptop", "layout-grid", "list", "loader", "minus", "monitor",
+ICONS = ("activity", "bot", "box", "boxes", "check", "chevron-left", "chevron-right",
+         "chevrons-up-down", "circle", "circle-check", "circle-dashed", "circle-x", "clock-alert",
+         "close", "copy", "eye", "eye-off", "fingerprint-pattern", "folder", "folder-git-2", "globe", "hand",
+         "hard-drive", "info", "laptop", "layout-grid", "list", "loader", "lock", "memory-stick", "minus", "monitor",
          "network", "plus", "refresh-cw", "rotate-ccw-clock", "search", "settings", "terminal",
-         "triangle-alert")
+         "triangle-alert", "users-round")
 FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",
          "JetBrainsMono-Regular")
 # Drawn by artwork.py, each in both themes but for the orb.

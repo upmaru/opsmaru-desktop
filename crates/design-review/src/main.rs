@@ -23,6 +23,7 @@ mod creation;
 mod map;
 mod omacus;
 mod parts;
+mod requests;
 mod sample;
 mod settings;
 mod setup;
@@ -69,6 +70,7 @@ enum Page {
     Terminal,
     Artwork,
     Settings,
+    Requests,
 }
 
 struct Review {
@@ -84,6 +86,9 @@ struct Review {
     first_scene: usize,
     settings: settings::Scene,
     settings_scene: usize,
+    /// Only while its page shows, because a card takes the focus.
+    requests: Option<Entity<requests::Requests>>,
+    request: usize,
     map: Entity<map::Review>,
     history: Option<observation::Access>,
     page: Page,
@@ -258,6 +263,8 @@ impl Review {
             first_scene: 0,
             settings,
             settings_scene: 0,
+            requests: None,
+            request: 0,
             map: cx.new(|cx| map::Review::new(px(0.), window, cx)),
             history: None,
             page: Page::Status,
@@ -328,6 +335,10 @@ impl Review {
             let next = self.settings_scene + 1;
             self.settings_scene = settings::scene(next).map_or(0, |_| next);
             self.settings = settings::Scene::new(self.settings_scene, window, cx);
+        } else if self.page == Page::Requests {
+            let next = self.request + 1;
+            self.request = requests::scene(next).map_or(0, |_| next);
+            self.show_request(window, cx);
         } else {
             // An action under way ends first.
             if self.actions.borrow_mut().advance() || self.creation.borrow_mut().advance() {
@@ -339,6 +350,11 @@ impl Review {
             self.publish(cx);
         }
         cx.notify();
+    }
+
+    fn show_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.request;
+        self.requests = Some(cx.new(|cx| requests::Requests::new(index, window, cx)));
     }
 
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -593,13 +609,18 @@ impl Render for Review {
             ("Terminal", Page::Terminal),
             ("Artwork", Page::Artwork),
             ("Settings", Page::Settings),
+            ("Requests", Page::Requests),
         ] {
             bar = bar.child(button(
                 title,
                 Some(self.page == page),
                 p,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, _, window, cx| {
                     this.page = page;
+                    this.requests = None;
+                    if page == Page::Requests {
+                        this.show_request(window, cx);
+                    }
                     cx.notify();
                 }),
             ));
@@ -614,6 +635,7 @@ impl Render for Review {
             Page::Terminal => Some(self.shell.read(cx).scene()),
             Page::Artwork => Some(self.artwork.read(cx).scene()),
             Page::Settings => settings::scene(self.settings_scene).map(|(name, _)| name),
+            Page::Requests => requests::scene(self.request).map(|(name, _)| name),
             _ => None,
         };
         if let Some(name) = name {
@@ -636,6 +658,10 @@ impl Render for Review {
             Page::Terminal => self.shell.clone().into_any_element(),
             Page::Artwork => self.artwork.clone().into_any_element(),
             Page::Settings => self.settings.view.clone().into_any_element(),
+            Page::Requests => div()
+                .size_full()
+                .children(self.requests.clone())
+                .into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
             Page::Gallery => self.gallery(cx).into_any_element(),
@@ -647,7 +673,7 @@ impl Render for Review {
             .when(
                 !matches!(
                     self.page,
-                    Page::Status | Page::Omacus | Page::Setup | Page::Terminal
+                    Page::Status | Page::Omacus | Page::Setup | Page::Terminal | Page::Requests
                 ),
                 |s| s.bg(rgb(p.canvas)),
             )
@@ -795,11 +821,11 @@ mod interactions {
     }
 
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and ten page tabs.
+    /// focus, so traverse the three appearance choices and eleven page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 10 + 1) {
+            for _ in 0..(3 + 11 + 1) {
                 w.focus_next(cx);
             }
         });
@@ -1553,6 +1579,30 @@ mod interactions {
             tree = click(window, "Next scenario");
         }
         assert!(tree.contains(SCENES[0].0), "after the last comes the first");
+    }
+
+    #[gpui_kit::test]
+    fn every_scene_of_a_request_can_be_reached(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        window.simulate_resize(gpui_kit::size(gpui_kit::px(1300.), gpui_kit::px(1000.)));
+        // It shows nothing before its page opens.
+        assert!(window.debug_bounds("request-card").is_none());
+        click(window, "Requests");
+        for (name, _) in (0..).map_while(super::requests::scene) {
+            assert!(labels(window).contains(&format!("\"{name}\"")), "{name}");
+            assert!(window.debug_bounds("request-card").is_some(), "{name}");
+            if name == "RequestAbovePanel" {
+                // The second step is in the window.
+                let tree = click(window, "request-third");
+                assert!(tree.contains("Make this the new normal?"));
+                click(window, "request-approve");
+                assert!(labels(window).contains("The card is closed."));
+            }
+            click(window, "Next scenario");
+        }
+        assert!(labels(window).contains("\"RequestOpen\""));
+        click(window, "Status");
+        assert!(window.debug_bounds("request-card").is_none());
     }
 
     #[gpui_kit::test]
