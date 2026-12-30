@@ -4,7 +4,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
-| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Workspace checks passed. | Linux, VoiceOver, a window on a screen |
+| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | VoiceOver, a window on a screen |
 
 ## 6.1 Waiting requests on Now
 
@@ -30,10 +30,12 @@ We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 
 
 ### Verification scope
 
+For `8214b8e`, [Desktop](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816439995) passed on Apple Silicon macOS and Ubuntu 24.04 on arm64 and x86_64. Each job built from a clean checkout, ran the tests without product services, verified its native candidate and retained it for review. [OpenSpec](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816500868) passed on the same revision.
+
 The offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
 
 The 13 waiting-request tests passed with both UTC and Asia/Bangkok as the local zone. The sample test checked all nine request lifetimes and verified that no requester uses the existing grant.
 
 The workspace test command passed, including the separate native checks for focus, fonts, layout and drawing. The Rust test harness reported 1,186 passes, including 72 Now and ring tests and 34 design review tests. Four tests are marked ignored. Two run through parent tests. The disk image check and ten-minute load test did not run.
 
-This record covers the macOS client only. Linux checks, VoiceOver, live product integration, hardware qualification and release are separate.
+The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.
