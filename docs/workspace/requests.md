@@ -16,6 +16,8 @@ An agent can ask for a project of its own, for the project of another agent, or 
 
 For a container, the box has every reason that Macus gives, warnings first. If a container goes beyond your normal, it shows only the amounts that differ. **Approve and make this the new normal…** is there only if Macus suggests a normal. It leads to a second step with the limits of each container and four totals that you can change. Nothing is sent before the last button there. A total that is too small for what the project has with this container cannot be sent.
 
+An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
+
 The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes.
 
 ## An answer
