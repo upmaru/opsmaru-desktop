@@ -368,7 +368,7 @@ impl Projects {
 
     /// The details of the open project show at the right, or those of an
     /// instance in their place.
-    pub(super) fn has_details(&self) -> bool {
+    pub(crate) fn has_details(&self) -> bool {
         self.instances.beside.is_some() || self.for_agents().is_some()
     }
 

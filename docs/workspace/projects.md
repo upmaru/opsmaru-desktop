@@ -11,7 +11,7 @@ Two controls in the bar choose tiles or the list. The choice holds until the app
 | Look | What it shows |
 | --- | --- |
 | Tiles | A picture of a container or a virtual machine, running or not, with name and state |
-| List | Name, type, state and image. Beside the details, the image and then the type give way if there is no room. |
+| List | Name, Type, Status and Image. Beside project or instance details, Image and then Type give way so Name and Status stay in view. |
 
 - **Selection.** A selected tile stands on a filled platform with an outline. The keyboard focus has an outline of its own, also without a selection. Name and state can be pressed too.
 - **States.** A state that the app does not know keeps its own word, with a neutral icon.
@@ -92,7 +92,7 @@ After that the page shows the instances again, with one line for the progress an
 
 | Window | Layout |
 | --- | --- |
-| Any | The details are 288 px wide. At least one column of tiles, or name and state in the list, stays beside them. |
+| Any | Project and instance details are 288 px wide. Beside either panel the list shows Name and Status at 800 px, adds Type at 960 px and shows all four columns at 1,280 px. At least one column of tiles fits. |
 | Page of at least 620 px without the sidebar | An open instance has its state in the bar. More than two addresses get a line of their own below both columns. |
 | Less than 340 px for the instances, as at 800 × 540 | **Remove…** stands below the words of its agent. |
 | Page of less than 620 px, as at 800 × 540 | The state stands below the name, as in "Running · default", and any address below both columns. A table that is too wide scrolls sideways. |

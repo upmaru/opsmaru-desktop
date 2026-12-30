@@ -609,6 +609,70 @@ fn without_a_source_there_is_nothing_and_without_a_way_no_button(cx: &mut TestAp
     assert_eq!(changes(&shown), [""; 0]);
 }
 
+/// The list gives the same room to either panel. The status of the first
+/// row is visible beside its name without scrolling the table sideways.
+fn check_list(page: &mut Page, expected: &[&str]) {
+    let tree = page.tree();
+    let headers = labels(&tree, "ColumnHeader");
+    assert_eq!(headers.len(), expected.len(), "{headers:?}");
+    for name in expected {
+        assert!(headers.iter().any(|label| label == name), "{headers:?}");
+    }
+    let status = expected.iter().position(|name| *name == "Status").unwrap();
+    let list = page.area("instances").unwrap();
+    let name = page.area("instance-cell-0-0").unwrap();
+    let value = page.area(&format!("instance-cell-0-{status}")).unwrap();
+    assert!(name.left() >= list.left() && name.right() <= value.left());
+    assert!(value.size.width > px(0.) && value.right() <= list.right());
+    assert!(labels(&tree, "Cell").contains(&"Running".into()));
+}
+
+const ALL_COLUMNS: &[&str] = &["Name", "Type", "Status", "Image"];
+const COMPACT: &[&str] = &["Name", "Status"];
+
+#[gpui_kit::test]
+fn the_list_fits_beside_project_and_instance_details(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["postgres", "web"]);
+    page.resize(800., 540.);
+    let shown = page.click("show-list");
+    assert!(fact(&shown, "Repository").is_some());
+    check_list(&mut page, COMPACT);
+    page.tab_to("Instances");
+    let selected = page.keys("down");
+    assert_eq!(fact(&selected, "Type").as_deref(), Some("Container"));
+    check_list(&mut page, COMPACT);
+    page.resize(960., 640.);
+    check_list(&mut page, &["Name", "Type", "Status"]);
+    let back = page.keys("escape");
+    assert!(fact(&back, "Repository").is_some());
+    check_list(&mut page, &["Name", "Type", "Status"]);
+    page.resize(1280., 820.);
+    check_list(&mut page, ALL_COLUMNS);
+    page.resize(800., 540.);
+    check_list(&mut page, COMPACT);
+}
+
+#[gpui_kit::test]
+fn only_visible_details_take_room_from_the_list(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "shop", &["web"]);
+    page.resize(800., 540.);
+    page.click("show-list");
+    check_list(&mut page, ALL_COLUMNS);
+    page.know(shop());
+    check_list(&mut page, COMPACT);
+    page.change(|view, _, cx| view.receive_agent_projects(Vec::new(), cx));
+    assert!(page.area("details-panel").is_none());
+    check_list(&mut page, ALL_COLUMNS);
+
+    // Even a catalog naming default cannot give it project details.
+    page.list(&[(CREATION_PROJECT, &["db"])]);
+    page.open(CREATION_PROJECT);
+    page.know(project(CREATION_PROJECT));
+    page.click("show-list");
+    assert!(page.area("details-panel").is_none());
+    check_list(&mut page, ALL_COLUMNS);
+}
+
 #[gpui_kit::test]
 fn an_instance_takes_the_place_of_the_facts_and_gives_it_back(cx: &mut TestAppContext) {
     let mut page = Page::offered(cx, shop(), &["postgres", "web"]);
