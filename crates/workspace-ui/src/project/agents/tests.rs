@@ -1,0 +1,647 @@
+//! All projects, agents and limits here are invented. Nothing is sent: the
+//! page only hands over what the owner wants.
+use super::{
+    super::{place::Place, tiles::Look},
+    *,
+};
+use crate::{
+    WindowLayout,
+    parts::DetailsPanel,
+    request::{Image, Limits, Totals},
+    tests::{activate, announced, buttons, labels, observe, tree},
+};
+use Agent::{ClaudeCode, Codex};
+use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext};
+use observation::{Event, Instance, Observation, PROTOCOL, Product, Roster, Snapshot, Update};
+use std::{cell::RefCell, time::UNIX_EPOCH};
+
+const GIB: u64 = 1 << 30;
+const ASKS: Option<Access> = Some(Access::Changes);
+const LOOKS: Option<Access> = Some(Access::LookOnly);
+
+fn normal(memory: u64) -> Normal {
+    Normal {
+        each: Limits {
+            cpus: 2,
+            memory: memory * GIB,
+            disk: 10 * GIB,
+        },
+        image: Image {
+            system: "Debian".into(),
+            release: "Debian 12".into(),
+            made: UNIX_EPOCH,
+            digest: "sample".into(),
+        },
+        totals: Totals {
+            containers: 3,
+            cpus: 6,
+            memory: 3 * memory * GIB,
+            disk: 30 * GIB,
+        },
+    }
+}
+
+fn project(name: &str) -> AgentProject {
+    let source = Source::Repository(format!("acme/{name}"));
+    Workspace::agent_project(name).source(source, Some(ClaudeCode))
+}
+
+/// Two containers and one agent.
+fn shop() -> AgentProject {
+    project("shop")
+        .uses(2, Some(2 * GIB), Some(20 * GIB))
+        .agent(ClaudeCode, ASKS, Some(normal(1)))
+}
+
+fn live() -> Event {
+    Event::Authenticated(Snapshot {
+        principal: "owner".into(),
+        target: "Host A".into(),
+        protocol: PROTOCOL,
+        health: Health::Ready,
+        access_history: true,
+    })
+}
+
+struct Page<'a> {
+    view: Entity<Workspace>,
+    pressed: Rc<RefCell<Vec<(String, Change)>>>,
+    w: &'a mut VisualTestContext,
+}
+
+impl<'a> Page<'a> {
+    /// The page of `name`, with these instances in it.
+    fn new(cx: &'a mut TestAppContext, name: &str, instances: &[&str]) -> Self {
+        cx.update(crate::initialize);
+        let slot = Rc::new(RefCell::new(None));
+        let made = slot.clone();
+        let (_, w) = cx.add_window_view(move |w, cx| {
+            let view = cx.new(|cx| {
+                let mut view = Workspace::new(observe(live()), w, cx);
+                view.bind(w, cx, |_, _| {});
+                view.offer_instances(|| {}, |_| {}, cx);
+                view
+            });
+            *made.borrow_mut() = Some(view.clone());
+            crate::window_root(view, WindowLayout::Sidebar, w, cx)
+        });
+        w.simulate_accessibility_activation();
+        w.update(|w, _| w.activate_window());
+        let view = slot.borrow_mut().take().unwrap();
+        let pressed = Rc::default();
+        let mut page = Self { view, pressed, w };
+        page.resize(1280., 820.);
+        page.list(&[(name, instances)]);
+        page.open(name);
+        page
+    }
+
+    /// The same, where the window can hand over what the owner wants.
+    fn offered(cx: &'a mut TestAppContext, known: AgentProject, instances: &[&str]) -> Self {
+        let name = known.name.clone();
+        let mut page = Self::new(cx, &name, instances);
+        let pressed = page.pressed.clone();
+        page.change(move |view, _, cx| {
+            let press = move |name: &str, change| pressed.borrow_mut().push((name.into(), change));
+            view.offer_agent_projects(press, cx);
+        });
+        page.know(known);
+        page
+    }
+
+    fn change(&mut self, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
+        let view = self.view.clone();
+        self.w
+            .update(|w, cx| view.update(cx, |view, cx| f(view, w, cx)));
+        tree(self.w);
+    }
+
+    fn list(&mut self, projects: &[(&str, &[&str])]) -> String {
+        self.listed(observe(live()), projects)
+    }
+
+    /// The connection ended after it was there.
+    fn lose(&mut self, projects: &[(&str, &[&str])]) -> String {
+        let mut lost = Observation::new(Product::Macus, "Test installation");
+        let generation = lost.begin();
+        assert!(lost.apply(&generation, live()));
+        assert!(lost.apply(&generation, Event::Offline));
+        self.listed(lost, projects)
+    }
+
+    fn listed(&mut self, observation: Observation, projects: &[(&str, &[&str])]) -> String {
+        let mut roster = Roster::default();
+        let rows = projects.iter().flat_map(|(project, names)| {
+            names.iter().map(|name| Instance {
+                project: (*project).into(),
+                name: (*name).into(),
+                kind: "container".into(),
+                status: "Running".into(),
+                image: None,
+            })
+        });
+        roster.complete(rows.collect());
+        let update = Update {
+            observation,
+            detail: String::new(),
+            restricted: false,
+            access: None,
+            instances: Some(roster.snapshot()),
+            opened: None,
+        };
+        self.change(|view, _, cx| view.receive(update, cx));
+        tree(self.w)
+    }
+
+    fn know(&mut self, project: AgentProject) -> String {
+        self.change(|view, _, cx| view.receive_agent_projects(vec![project], cx));
+        tree(self.w)
+    }
+
+    fn open(&mut self, name: &str) -> String {
+        self.change(|view, w, cx| view.rehearse_project(name, w, cx));
+        tree(self.w)
+    }
+
+    fn resize(&mut self, width: f32, height: f32) {
+        self.w
+            .simulate_resize(gpui_kit::size(px(width), px(height)));
+        tree(self.w);
+    }
+
+    fn tree(&mut self) -> String {
+        tree(self.w)
+    }
+
+    fn keys(&mut self, keys: &str) -> String {
+        for key in keys.split(' ') {
+            activate(self.w, key);
+            tree(self.w);
+        }
+        tree(self.w)
+    }
+
+    fn area(&mut self, id: &str) -> Option<Bounds<Pixels>> {
+        self.w
+            .debug_bounds(Box::leak(id.to_owned().into_boxed_str()))
+    }
+
+    fn click(&mut self, id: &str) -> String {
+        let area = self.area(id).unwrap_or_else(|| panic!("{id}"));
+        self.w.simulate_click(area.center(), Default::default());
+        tree(self.w)
+    }
+
+    fn pressed(&self) -> Vec<(String, Change)> {
+        std::mem::take(&mut self.pressed.borrow_mut())
+    }
+
+    fn focused(&mut self) -> String {
+        let dump: serde_json::Value = serde_json::from_str(&tree(self.w)).unwrap();
+        let id = dump["gpui_focus"].as_str().unwrap_or_default();
+        let label = &dump["nodes"][id]["aria"]["label"];
+        label.as_str().unwrap_or_default().to_owned()
+    }
+
+    fn tab(&mut self) -> String {
+        self.w.update(|w, cx| w.focus_next(cx));
+        self.focused()
+    }
+
+    fn tab_to(&mut self, label: &str) {
+        let found = (0..20).any(|_| self.tab() == label);
+        assert!(found, "{label}");
+    }
+}
+
+/// The value of a fact, if the details have it.
+fn fact(tree: &str, name: &str) -> Option<String> {
+    let start = format!("{name}: ");
+    let labels = labels(tree, "Group");
+    let mut found = labels.iter().filter_map(|l| l.strip_prefix(&start));
+    let value = found.next().map(str::to_owned);
+    assert_eq!(found.next(), None, "{name}");
+    value
+}
+
+fn facts(tree: &str) -> [String; 3] {
+    ["Containers", "Memory", "Disk"].map(|name| fact(tree, name).expect(name))
+}
+
+/// What the page says about each agent.
+fn agents(tree: &str) -> Vec<String> {
+    let mut found = labels(tree, "Group");
+    let names = Agent::ALL.map(|agent| format!("{}. ", agent_name(agent)));
+    found.retain(|label| names.iter().any(|name| label.starts_with(name)));
+    found.sort();
+    found
+}
+
+const REMOVE: &str = "Remove Claude Code from shop";
+const REPOSITORY: &str = "Change the repository of shop";
+const CLOSE: &str = "Close the project shop";
+const CAN_ASK: &str =
+    "Claude Code. Can ask for containers. Normal: 2 CPUs, 1 GiB of memory, 10 GiB of disk.";
+
+fn is_add(label: &str) -> bool {
+    label.starts_with(words::ADD)
+}
+
+/// The buttons of the project and its agents, in the order of the tree.
+fn changes(tree: &str) -> Vec<String> {
+    let mut found = buttons(tree);
+    let starts = ["Remove ", "Change the ", "Close the ", "Read "];
+    found.retain(|label| is_add(label) || starts.iter().any(|s| label.starts_with(s)));
+    found.sort();
+    found
+}
+
+#[gpui_kit::test]
+fn one_agent_stands_below_the_instances_and_the_facts_beside_them(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop().waiting(1), &["postgres", "web-build"]);
+    let shown = page.tree();
+    assert_eq!(agents(&shown), [CAN_ASK]);
+    assert_eq!(
+        facts(&shown),
+        ["2, and 1 waiting", "2 of 3 GiB", "20 of 30 GiB"]
+    );
+    assert_eq!(
+        fact(&shown, "Repository").unwrap(),
+        "acme/shop. Claude Code says so"
+    );
+    assert_eq!(fact(&shown, "Approval").unwrap(), words::APPROVAL);
+    // They are limits and not a reading.
+    assert!(shown.contains(words::MAY_USE));
+    let below = page.area("agents").unwrap();
+    assert!(below.top() > page.area("tile-shop/web-build").unwrap().bottom());
+    let panel = page.area("details-panel").unwrap();
+    assert!(panel.left() >= below.right());
+    assert_eq!(panel.size.width, px(DetailsPanel::WIDTH));
+    // The arrival of it is no news.
+    assert_eq!(announced(&shown), "Live list.");
+}
+
+#[gpui_kit::test]
+fn with_two_agents_the_largest_total_counts(cx: &mut TestAppContext) {
+    let two = shop().agent(Codex, ASKS, Some(normal(2)));
+    let mut page = Page::offered(cx, two, &["web"]);
+    let shown = page.tree();
+    let codex = "Codex. Can ask for containers. Normal: 2 CPUs, 2 GiB of memory, 10 GiB of disk.";
+    assert_eq!(agents(&shown), [CAN_ASK, codex]);
+    // Both cover the whole project, so they do not add up.
+    assert_eq!(facts(&shown), ["2", "2 of 6 GiB", "20 of 30 GiB"]);
+    page.click("remove-codex");
+    page.click("remove-claude-code");
+    let expected = [Codex, ClaudeCode].map(|a| ("shop".to_owned(), Change::RemoveAgent(a)));
+    assert_eq!(page.pressed(), expected);
+}
+
+#[gpui_kit::test]
+fn without_an_agent_the_page_says_so(cx: &mut TestAppContext) {
+    let nobody = project("shop").uses(2, Some(2 * GIB), Some(20 * GIB));
+    let mut page = Page::offered(cx, nobody, &["web"]);
+    let shown = page.tree();
+    assert!(agents(&shown).is_empty());
+    assert!(shown.contains(words::NOBODY));
+    // There is no normal, so there is no total either.
+    assert_eq!(facts(&shown), ["2", "2 GiB", "20 GiB"]);
+    page.click("add-agent");
+    assert_eq!(page.pressed(), [("shop".into(), Change::AddAgent)]);
+}
+
+#[gpui_kit::test]
+fn looking_and_not_confirmed_are_not_the_same(cx: &mut TestAppContext) {
+    let both = |access| shop().agent(Codex, access, None);
+    let mut page = Page::offered(cx, both(LOOKS), &["web"]);
+    assert_eq!(agents(&page.tree()), [CAN_ASK, "Codex. Can only look."]);
+    let waits = page.know(both(None));
+    assert_eq!(
+        agents(&waits),
+        [CAN_ASK, "Codex. Its access is not confirmed yet."]
+    );
+    // It can be taken away meanwhile.
+    page.click("remove-codex");
+    let removed = Change::RemoveAgent(Codex);
+    assert_eq!(page.pressed(), [("shop".into(), removed)]);
+}
+
+#[gpui_kit::test]
+fn an_agent_without_a_normal_says_so(cx: &mut TestAppContext) {
+    let first = project("shop")
+        .uses(1, Some(GIB / 2), Some(10 * GIB))
+        .agent(ClaudeCode, ASKS, None);
+    let mut page = Page::offered(cx, first, &["web"]);
+    let shown = page.tree();
+    let words = "Claude Code. Can ask for containers. No normal yet.";
+    assert_eq!(agents(&shown), [words]);
+    assert_eq!(facts(&shown), ["1", "512 MiB", "10 GiB"]);
+}
+
+#[gpui_kit::test]
+fn no_number_is_invented(cx: &mut TestAppContext) {
+    let over = shop().uses(2, Some(5 * GIB), Some(20 * GIB));
+    let mut page = Page::offered(cx, over, &["web"]);
+    let shown = page.tree();
+    assert_eq!(
+        facts(&shown),
+        ["2", "5 of 3 GiB, more than normal", "20 of 30 GiB"]
+    );
+    // A container without a limit.
+    let shown = page.know(shop().uses(2, None, Some(20 * GIB)));
+    assert_eq!(
+        fact(&shown, "Memory").unwrap(),
+        "Not known, because a container has no limit"
+    );
+    assert_eq!(fact(&shown, "Disk").unwrap(), "20 of 30 GiB");
+    // Not read yet.
+    let agents_only = Workspace::agent_project("shop").agent(ClaudeCode, ASKS, None);
+    let shown = page.know(agents_only);
+    assert_eq!(facts(&shown), [instance::MISSING; 3]);
+    assert_eq!(fact(&shown, "Repository").unwrap(), instance::MISSING);
+}
+
+#[test]
+fn an_amount_is_exact_or_in_smaller_units() {
+    let uses = |memory| {
+        Some(Use {
+            containers: 1,
+            memory: Some(memory),
+            disk: None,
+        })
+    };
+    let words = |used, total| words::amount(uses(used), |u| u.memory, total).0;
+    for (used, total, expected) in [
+        (0, Some(3 * GIB), "0 of 3 GiB"),
+        (0, None, "None"),
+        (GIB * 3 / 2, Some(3 * GIB), "1.5 of 3 GiB"),
+        (GIB / 2, Some(3 * GIB), "512 MiB of 3 GiB"),
+        // Never less than it is.
+        (GIB + 1, Some(3 * GIB), "1025 MiB of 3 GiB"),
+        (3 * GIB, Some(3 * GIB), "3 of 3 GiB"),
+        (
+            3 * GIB + 1,
+            Some(3 * GIB),
+            "3073 MiB of 3 GiB, more than normal",
+        ),
+    ] {
+        assert_eq!(words(used, total), expected);
+    }
+    let share = |used, total| words::amount(uses(used), |u| u.memory, Some(total)).1;
+    assert_eq!(share(GIB, 4 * GIB), Some(0.25));
+    assert_eq!(share(0, 0), Some(0.));
+    assert_eq!(share(1, 0), Some(1.));
+}
+
+#[gpui_kit::test]
+fn an_empty_project_keeps_its_agents(cx: &mut TestAppContext) {
+    let source = Source::Repository("acme/shop".into());
+    let empty = Workspace::agent_project("shop")
+        .source(source, None)
+        .uses(0, Some(0), Some(0))
+        .agent(ClaudeCode, ASKS, None);
+    let mut page = Page::offered(cx, empty, &[]);
+    let shown = page.tree();
+    assert!(shown.contains("There are no instances in this project."));
+    assert_eq!(agents(&shown).len(), 1);
+    assert_eq!(facts(&shown), ["None"; 3]);
+    // The owner opened it.
+    assert_eq!(
+        fact(&shown, "Repository").unwrap(),
+        "acme/shop. You said so"
+    );
+    assert_eq!(changes(&shown).len(), 4);
+    page.click("close-project");
+    page.click("change-repository");
+    let expected = [Change::Close, Change::Repository].map(|c| ("shop".to_owned(), c));
+    assert_eq!(page.pressed(), expected);
+}
+
+#[gpui_kit::test]
+fn a_folder_is_called_a_folder(cx: &mut TestAppContext) {
+    let folder = Source::Folder("no\u{202e}tes".into());
+    let notes = Workspace::agent_project("shop").source(folder, Some(Codex));
+    let mut page = Page::offered(cx, notes, &["web"]);
+    let shown = page.tree();
+    // Without the character that would turn the text around.
+    assert_eq!(fact(&shown, "Folder").unwrap(), "notes. Codex says so");
+    assert_eq!(fact(&shown, "Repository"), None);
+}
+
+#[gpui_kit::test]
+fn a_project_of_the_owner_has_no_repository_and_is_not_closed_here(cx: &mut TestAppContext) {
+    let own = Workspace::agent_project("shop")
+        .made_by_owner()
+        .uses(2, Some(2 * GIB), Some(20 * GIB))
+        .agent(ClaudeCode, ASKS, Some(normal(1)));
+    let mut page = Page::offered(cx, own, &["web"]);
+    let shown = page.tree();
+    assert_eq!(fact(&shown, "Repository"), None);
+    assert_eq!(facts(&shown), ["2", "2 of 3 GiB", "20 of 30 GiB"]);
+    assert!(words::OWN.iter().all(|words| shown.contains(words)));
+    let offered = changes(&shown);
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    assert!(is_add(&offered[0]));
+    assert_eq!(offered[1], REMOVE);
+}
+
+#[gpui_kit::test]
+fn a_project_that_is_gone_is_not_an_empty_one(cx: &mut TestAppContext) {
+    let command = "macus mcp project open acme/shop --agent claude";
+    let gone = |command: Option<&str>| shop().gone(command.map(Into::into));
+    let mut page = Page::offered(cx, gone(Some(command)), &[]);
+    let shown = page.tree();
+    assert!(shown.contains(words::GONE) && !shown.contains("There are no instances"));
+    assert!(!shown.contains("0 instances"));
+    assert_eq!(
+        fact(&shown, "Command").as_deref(),
+        Some(command),
+        "the command"
+    );
+    // It is read out too.
+    assert!(announced(&shown).contains(command));
+    assert_eq!(
+        agents(&shown),
+        ["Claude Code. Can’t work here until the project is there again."]
+    );
+    // Nothing here makes it again, and it has no amounts.
+    assert_eq!(changes(&shown), [""; 0]);
+    assert_eq!(fact(&shown, "Memory"), None);
+    assert!(fact(&shown, "Repository").is_some());
+
+    let shown = page.know(gone(None));
+    assert_eq!(fact(&shown, "Command"), None);
+    assert!(shown.contains(words::GONE));
+
+    // The list has something of it, so it is there.
+    let shown = page.list(&[("shop", &["web"])]);
+    assert!(!shown.contains(words::GONE));
+    assert_eq!(changes(&shown).len(), 4);
+}
+
+#[gpui_kit::test]
+fn limits_that_may_be_old_are_read_again_only_when_asked(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["web"]);
+    assert!(!page.tree().contains(words::OLD[0]));
+    let old = page.know(shop().agent(Codex, LOOKS, None).may_be_old());
+    assert!(announced(&old).contains("shop. These limits may be old."));
+    // The agents are current, and all can still be changed.
+    assert_eq!(agents(&old).len(), 2);
+    assert_eq!(changes(&old).len(), 6);
+    assert!(page.pressed().is_empty());
+    page.click("read-project");
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    let read = page.know(shop());
+    assert!(!read.contains(words::OLD[0]));
+    assert!(!changes(&read).contains(&"Read shop again".into()));
+}
+
+#[gpui_kit::test]
+fn last_known_values_cannot_be_changed(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop().last_known(), &["web"]);
+    let check = |page: &mut Page| {
+        let shown = page.tree();
+        assert!(shown.contains(words::LAST[0]));
+        assert_eq!(facts(&shown), ["2", "2 of 3 GiB", "20 of 30 GiB"]);
+        for id in [
+            "remove-claude-code",
+            "add-agent",
+            "change-repository",
+            "close-project",
+        ] {
+            page.click(id);
+        }
+        assert!(page.pressed().is_empty());
+    };
+    check(&mut page);
+    // The same if only the connection of the app is lost.
+    page.know(shop());
+    page.click("add-agent");
+    assert_eq!(page.pressed().len(), 1);
+    page.lose(&[("shop", &["web"])]);
+    check(&mut page);
+}
+
+#[gpui_kit::test]
+fn other_projects_stay_as_they_were(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["web"]);
+    let names = ["ci", CREATION_PROJECT, "macus-docker", "shop"];
+    page.list(&names.map(|name| (name, &["web"][..])));
+    // Even if Macus names them, `default` and the projects of Docker are none.
+    let docker = names[2];
+    assert!(is_dockers(docker));
+    let all = [CREATION_PROJECT, docker, "shop"].map(|name| {
+        let project = project(name).uses(1, Some(GIB), Some(GIB));
+        project.agent(ClaudeCode, ASKS, None)
+    });
+    page.change(|view, _, cx| view.receive_agent_projects(all.into(), cx));
+    for (name, has) in names.into_iter().zip([false, false, false, true]) {
+        let shown = page.open(name);
+        assert_eq!(!agents(&shown).is_empty(), has, "{name}");
+        assert_eq!(!changes(&shown).is_empty(), has, "{name}");
+        assert_eq!(page.area("details-panel").is_some(), has, "{name}");
+        assert_eq!(page.area("agents").is_some(), has, "{name}");
+    }
+}
+
+#[gpui_kit::test]
+fn without_a_source_there_is_nothing_and_without_a_way_no_button(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "shop", &["web"]);
+    assert!(page.area("agents").is_none() && page.area("details-panel").is_none());
+    let shown = page.know(shop());
+    assert_eq!(agents(&shown), [CAN_ASK]);
+    assert_eq!(changes(&shown), [""; 0]);
+}
+
+#[gpui_kit::test]
+fn an_instance_takes_the_place_of_the_facts_and_gives_it_back(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["postgres", "web"]);
+    for look in ["show-tiles", "show-list"] {
+        page.click(look);
+        let agents_at = page.area("agents").unwrap();
+        page.tab_to(match look {
+            "show-tiles" => "postgres, Container, Running",
+            _ => "Instances",
+        });
+        let selected = page.keys("down");
+        assert_eq!(fact(&selected, "Containers"), None, "{look}");
+        assert_eq!(fact(&selected, "Type").unwrap(), "Container");
+        // The agents stay where they are, with their buttons.
+        assert_eq!(page.area("agents"), Some(agents_at));
+        assert_eq!(changes(&selected).len(), 2);
+        let back = page.keys("escape");
+        assert_eq!(fact(&back, "Containers").unwrap(), "2", "{look}");
+        assert_eq!(changes(&back).len(), 4);
+        assert!(page.view.read_with(page.w, |view, cx| {
+            matches!(view.place(cx), Place::Project(name) if name == "shop")
+        }));
+    }
+}
+
+#[gpui_kit::test]
+fn tab_goes_from_the_instances_to_the_agents_and_then_to_the_details(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["web"]);
+    for look in [Look::Tiles, Look::List] {
+        let button = if look == Look::Tiles {
+            "show-tiles"
+        } else {
+            "show-list"
+        };
+        page.click(button);
+        page.tab_to(if look == Look::Tiles {
+            "web, Container, Running"
+        } else {
+            "Instances"
+        });
+        assert_eq!(page.tab(), REMOVE);
+        assert!(is_add(&page.tab()));
+        assert_eq!(page.tab(), REPOSITORY);
+        assert_eq!(page.tab(), CLOSE);
+        page.keys("enter");
+        assert_eq!(page.pressed(), [("shop".into(), Change::Close)]);
+    }
+    page.tab_to(REMOVE);
+    page.keys("space");
+    let removed = Change::RemoveAgent(ClaudeCode);
+    assert_eq!(page.pressed(), [("shop".into(), removed)]);
+}
+
+#[gpui_kit::test]
+fn the_focus_stays_on_the_page_when_its_button_goes(cx: &mut TestAppContext) {
+    let two = shop().agent(Codex, LOOKS, None);
+    let mut page = Page::offered(cx, two, &["web"]);
+    page.tab_to("Remove Codex from shop");
+    page.know(shop());
+    let focused = page.focused();
+    assert!(!focused.is_empty());
+    assert_ne!(focused, "Remove Codex from shop");
+    // The next key still belongs to the page.
+    page.tab_to(REMOVE);
+}
+
+#[gpui_kit::test]
+fn every_agent_can_be_reached_in_a_small_window(cx: &mut TestAppContext) {
+    let two = shop().agent(Codex, ASKS, Some(normal(2)));
+    let mut page = Page::offered(cx, two, &["postgres", "web"]);
+    page.resize(800., 540.);
+    for look in ["show-tiles", "show-list"] {
+        page.click(look);
+        for (id, label) in [
+            ("remove-claude-code", REMOVE),
+            ("remove-codex", "Remove Codex from shop"),
+            ("close-project", CLOSE),
+        ] {
+            page.tab_to(label);
+            let area = page.area(id).unwrap();
+            assert!(
+                area.top() >= px(52.) && area.bottom() <= px(540.),
+                "{look} {id}: {area:?}"
+            );
+            assert!(area.right() <= px(800.), "{look} {id}: {area:?}");
+        }
+        // The button is below the words, which keep their width.
+        let row = page.area("agent-codex").unwrap();
+        let button = page.area("remove-codex").unwrap();
+        assert!(button.top() - row.top() > px(40.), "{look}");
+        assert!(row.right() <= px(800. - DetailsPanel::WIDTH), "{look}");
+    }
+}

@@ -1,5 +1,6 @@
-//! The pages of projects, in one view: the instances of one, an open instance
-//! with its shell, the form for a new one, and the actions. The frame passes on
+//! The pages of projects, in one view: the instances of one, the agents that
+//! have it, an open instance with its shell, the form for a new one, and the
+//! actions. The frame passes on
 //! what the product says and shows what this draws. This never reaches into the
 //! frame. It asks with [`page::Ask`], as every page, and with [`Ask`].
 use super::*;
@@ -12,6 +13,7 @@ use observation::{
 use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
+mod agents;
 pub(super) mod beside;
 mod platform;
 pub(super) mod tiles;
@@ -35,6 +37,8 @@ pub(super) fn is_back(key: &Keystroke) -> bool {
 
 pub(super) struct Projects {
     facts: Rc<Facts>,
+    /// What Macus says about the projects of agents.
+    agents: agents::Board,
     /// To the selected installation, as the frame observes it.
     pub(super) connection: Connection,
     /// The entries of the projects in the sidebar.
@@ -61,6 +65,7 @@ impl Projects {
             entry: facts.entry.clone(),
             scroll: facts.scroll.clone(),
             facts,
+            agents: agents::Board::new(cx),
             instances: instances::List::new(cx),
             board: actions::Board::new(cx),
             creation: creation::Board::new(cx),
@@ -206,6 +211,9 @@ impl Projects {
             return handles;
         }
         let mut handles = self.instances.focus_handles(cx);
+        if !self.has_open() {
+            handles.extend(self.agent_handles());
+        }
         handles.extend(self.panel_handles());
         handles.extend(self.action_handles(false));
         if !self.has_open() && self.instances.project() == CREATION_PROJECT {
@@ -242,6 +250,8 @@ impl PageView for Projects {
         let mac = sidebar::this_mac();
         let count = self.count();
         let bar = match count {
+            // No number, because the project is not there at all.
+            _ if self.is_gone() => TitleBar::new(project).subtitle("Gone from Incus"),
             None => TitleBar::new(project),
             Some(1) => TitleBar::new(project).subtitle(format!("1 instance on {mac}")),
             Some(n) => TitleBar::new(project).subtitle(format!("{n} instances on {mac}")),
@@ -262,6 +272,7 @@ impl PageView for Projects {
         self.narrow = instance::is_narrow(window);
         let facts = self.facts.clone();
         let (page, shown) = self.instances_panel(&facts, window, cx);
+        self.note_agent_focus(window);
         let (said, news) = self.announce(&shown, palette(cx));
         // Settings says when the connection is lost, but not that a shell
         // ended, and nothing about an open instance.

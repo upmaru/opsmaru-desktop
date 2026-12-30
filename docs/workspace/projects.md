@@ -36,6 +36,33 @@ Selecting an instance opens its details at the right. Type and image come from t
 
 What cannot be used says why. Selecting another instance closes the question, and nothing is sent. If the instance is deleted, the details say so and offer nothing. No other instance is selected in its place.
 
+## Agents of a project
+
+**Only the review app shows this, with invented data.** The product does not read these facts from Macus yet, so its pages stay without them. `default`, the projects of Docker and those that Macus does not name never have this part.
+
+The agents stand below the instances, in both looks. Each has what it can do there and what is normal for it: the CPUs, memory and disk of one container that the owner approved as normal. An agent whose access is not confirmed says that, and not that it can only look.
+
+While no instance is selected, the facts of the project stand at the right. Selecting an instance puts its details there. Escape brings the facts back.
+
+| Fact | What it says |
+| --- | --- |
+| Repository or Folder | Where the work is, and who says so. The app does not check it. |
+| Containers | How many there are, and how many wait for the owner |
+| Memory, Disk | What the containers may use, not what they use now. The bar compares it with the total of the normal. With several agents that is the largest total. |
+| Approval | Macus asks for every container |
+
+- **No normal.** The number stands alone, without a bar.
+- **More than normal** says so, and the bar is full.
+- **A container without a limit.** Then the sum is not known, and there is no number.
+- **Not read yet.** A dash, never zero.
+- **A project that the owner made** has no repository and cannot be closed in the app.
+- **Empty.** The page says that there are no instances, and still which agents have the project.
+- **Gone from Incus.** The page says so and shows the command that makes the project again. The app offers nothing else.
+- **These limits may be old.** The project changed after they were read. Only **Read again** reads them.
+- **Last known values.** Macus is not answering. The values stay, and no button works.
+
+**Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
+
 ## An open instance
 
 The bar has the way back, the name and project, the state, the tabs **Details** and **Terminal**, and the actions that fit now. Here the question before an action is a dialog over the page.
@@ -58,13 +85,14 @@ After that the page shows the instances again, with one line for the progress an
 | --- | --- |
 | Any | The details are 288 px wide. At least one column of tiles, or name and state in the list, stays beside them. |
 | Page of at least 620 px without the sidebar | An open instance has its state in the bar. More than two addresses get a line of their own below both columns. |
-| Less, as at 800 × 540 | The state stands below the name, as in "Running · default", and any address below both columns. A table that is too wide scrolls sideways. |
+| Less than 340 px for the instances, as at 800 × 540 | **Remove…** stands below the words of its agent. |
+| Page of less than 620 px, as at 800 × 540 | The state stands below the name, as in "Running · default", and any address below both columns. A table that is too wide scrolls sideways. |
 
 ## Keys
 
 | Where | Key | What it does |
 | --- | --- | --- |
-| Page of a project | Tab | From the bar to the instances, which are one stop, and to the buttons of the details |
+| Page of a project | Tab | From the bar to the instances, which are one stop, to the agents and to the buttons of the details |
 | Tiles | Arrows, Home, End | Select an instance. Up and Down follow the columns. |
 | List | Up, Down | Select an instance |
 | Tiles or list | Enter, or a double click | Open the instance |
@@ -87,6 +115,7 @@ After going back, the same instance is selected. A screen reader gets each insta
 | `instances.rs` | The list, its columns, and what stands in its place |
 | `project/tiles.rs`, `platform.rs` | The tiles, the one selection of both looks, and the platform below a picture |
 | `project/beside.rs` | The details beside the instances |
+| `project/agents.rs`, `agents/view.rs`, `agents/words.rs` | The agents of a project, its facts and its buttons |
 | `instance.rs`, `instance/agents.rs` | An open instance: facts, processes and agents |
 | `shell.rs` | The tabs, and the panel around the terminal |
 | `actions.rs` | Buttons, question and result of start, stop and restart |
@@ -94,6 +123,7 @@ After going back, the same instance is selected. A screen reader gets each insta
 
 - **One selection.** `Cursor` holds the instance, not its position, so it stays the same one when others come and go. Kit's table has a selection of its own, which follows it.
 - **One reading.** The product reads one instance at a time. The page of an instance takes over the reading of the details, so do not end it in between.
+- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
 - **Nothing is sent from here.** Actions, the form and the shell ask the product through callbacks that the app sets. A test can count the calls.
 
 To write pictures with invented data in Light and Dark, without opening a window:

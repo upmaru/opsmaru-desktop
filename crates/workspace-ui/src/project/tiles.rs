@@ -294,11 +294,11 @@ impl Projects {
     }
 
     fn move_in_tiles(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) -> bool {
+        let columns = columns(room(window, self.has_details()));
         let list = &mut self.instances;
         let Some(rows) = list.rows() else {
             return false;
         };
-        let columns = columns(room(window, list.beside.is_some()));
         let Some(to) = step(key, list.cursor.at(), rows.len(), columns) else {
             return false;
         };
@@ -308,7 +308,8 @@ impl Projects {
         true
     }
 
-    /// All tiles of the project, in the part of the page that scrolls.
+    /// All tiles of the project, in the part of the page that scrolls, and the
+    /// agents that have it below them.
     pub(crate) fn tiles(
         &mut self,
         data: &Instances,
@@ -316,8 +317,8 @@ impl Projects {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let columns = columns(room(window, self.has_details()));
         let list = &mut self.instances;
-        let columns = columns(room(window, list.beside.is_some()));
         // A tile that is selected or has the focus stays in view when the rows
         // change with the width.
         let held = list.cursor.selected().is_some() || list.tiles.is_focused(window);
@@ -351,7 +352,7 @@ impl Projects {
             move |area: gpui_kit::Bounds<gpui_kit::Pixels>, _: &mut Window, _: &mut App| {
                 hidden.set((scroll.bounds().top() - area.top()).as_f32());
             };
-        div()
+        let tiles = div()
             .id("instances")
             .debug_selector(|| "instances".into())
             .role(Role::ListBox)
@@ -366,7 +367,16 @@ impl Projects {
                 }
             }))
             .child(canvas(measure, |_, _, _, _| {}).absolute().size_full())
-            .child(drawn)
+            .child(drawn);
+        let agents = self.agents_part(&self.scroll, window, cx);
+        div()
+            .id("project-parts")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(28.))
+            .child(tiles)
+            .children(agents)
     }
 }
 

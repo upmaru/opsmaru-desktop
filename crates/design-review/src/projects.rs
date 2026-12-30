@@ -1,15 +1,207 @@
-//! A project's page with its agents, limits and buttons, and the cards that change
-//! them, with invented facts.
-//! Nothing is drawn yet. The first scene is the app as it is today.
-use gpui_kit::{AnyView, App, Window};
+//! A project's page with its agents, limits and buttons, with invented facts.
+//! No agent has any of these projects, and a button here changes nothing.
+use crate::{
+    agents,
+    sample::{Scenario, clock, sample},
+};
+use gpui_kit::{AnyView, App, Context, Window, prelude::*};
+use observation::{
+    Instance, InstanceState, Instances, Outdated, Update,
+    pairing::{Access, Agent},
+};
+use std::{
+    sync::Arc,
+    time::{Duration, UNIX_EPOCH},
+};
+use workspace_ui::{
+    Workspace,
+    request::{Image, Limits, Normal, Source, Totals},
+};
 
-/// Each scene and the keys that reach it.
-const SCENES: [(&str, &str); 1] = [("ProjectNow", "")];
+const GIB: u64 = 1 << 30;
+
+/// Each scene and the keys that reach it. The focus starts in the sidebar. Tab
+/// goes through the bar to the instances.
+const SCENES: [(&str, &str); 21] = [
+    ("ProjectOneAgent", ""),
+    ("ProjectTwoAgents", ""),
+    ("ProjectLookOnly", ""),
+    ("ProjectNotConfirmed", ""),
+    ("ProjectNoAgents", ""),
+    ("ProjectNoNormal", ""),
+    ("ProjectExceeded", ""),
+    ("ProjectNoLimit", ""),
+    ("ProjectEmpty", ""),
+    ("ProjectFolder", ""),
+    ("ProjectOwn", ""),
+    ("ProjectGone", ""),
+    ("ProjectMayBeOld", ""),
+    ("ProjectLastKnown", ""),
+    ("ProjectNotRead", ""),
+    ("ProjectLongNames", ""),
+    // The last agent comes into view, also in a small window.
+    ("ProjectAdd", "tab tab tab tab tab tab"),
+    ("ProjectList", "tab tab enter"),
+    ("ProjectInstance", "tab tab tab tab home"),
+    ("ProjectInstanceBack", "tab tab tab tab home escape"),
+    // Agents have nothing to do with it, so its page stays as it was.
+    ("ProjectOther", ""),
+];
 
 pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
     SCENES.get(index).copied()
 }
 
-pub fn show(_: usize, window: &mut Window, cx: &mut App) -> AnyView {
-    crate::sample::app(window, cx).into()
+/// With this many GiB of memory for each container.
+fn normal(memory: u64) -> Normal {
+    Normal {
+        each: Limits {
+            cpus: 2,
+            memory: memory * GIB,
+            disk: 10 * GIB,
+        },
+        image: Image {
+            system: "Debian".into(),
+            release: "Debian 12".into(),
+            made: UNIX_EPOCH + Duration::from_secs(1_795_000_000),
+            digest: "sample".into(),
+        },
+        totals: Totals {
+            containers: 3,
+            cpus: 6,
+            memory: 3 * memory * GIB,
+            disk: 30 * GIB,
+        },
+    }
+}
+
+fn long(name: &str) -> String {
+    format!("{name}-").repeat(12)[..63].to_owned()
+}
+
+/// The name of the project that the scene opens.
+fn project(scene: &str) -> String {
+    match scene {
+        "ProjectEmpty" | "ProjectNoNormal" => "billing".into(),
+        "ProjectFolder" => "notes".into(),
+        "ProjectOwn" => "lab".into(),
+        "ProjectLongNames" => long("sample-project"),
+        "ProjectOther" => "default".into(),
+        _ => "shop".into(),
+    }
+}
+
+fn rows(scene: &str) -> Vec<Instance> {
+    let name = project(scene);
+    let mut rows = vec![
+        ("ci", "runner"),
+        ("default", "sample-web"),
+        ("docs", "site"),
+    ];
+    match scene {
+        "ProjectEmpty" | "ProjectGone" => {}
+        "ProjectNoNormal" => rows.push((&name, "api-tests")),
+        "ProjectFolder" => rows.push((&name, "link-check")),
+        _ => rows.extend([(name.as_str(), "postgres"), (name.as_str(), "web-build")]),
+    }
+    let long = long("sample-container");
+    let rows = rows.into_iter().map(|(project, instance)| Instance {
+        project: project.into(),
+        name: match scene {
+            "ProjectLongNames" if instance == "postgres" => long.clone(),
+            _ => instance.into(),
+        },
+        kind: "container".into(),
+        status: "Running".into(),
+        image: Some("Debian 12".into()),
+    });
+    let mut rows: Vec<_> = rows.collect();
+    rows.sort_by(|a, b| (&a.project, &a.name).cmp(&(&b.project, &b.name)));
+    rows
+}
+
+fn update(scene: &str) -> Update {
+    let lost = scene == "ProjectLastKnown";
+    Update {
+        instances: Some(Instances {
+            state: match lost {
+                true => InstanceState::NotCurrent(Outdated::Interrupted),
+                false => InstanceState::Current,
+            },
+            rows: rows(scene).into_iter().map(Arc::new).collect(),
+            more: false,
+            making: None,
+        }),
+        ..sample(match lost {
+            true => Scenario::Interrupted,
+            false => Scenario::Healthy,
+        })
+    }
+}
+
+/// What Macus would say about the project.
+fn known(scene: &str, view: &mut Workspace, cx: &mut Context<Workspace>) {
+    const CLAUDE: Agent = Agent::ClaudeCode;
+    const CODEX: Agent = Agent::Codex;
+    const ASKS: Option<Access> = Some(Access::Changes);
+    const LOOKS: Option<Access> = Some(Access::LookOnly);
+    let name = project(scene);
+    let some = |amount: u64| Some(amount * GIB);
+    let begin = Workspace::agent_project(name.clone());
+    let source = Source::Repository(format!("acme/{name}"));
+    let shop = begin.clone().source(source.clone(), Some(CLAUDE));
+    let used = shop.clone().uses(2, some(2), some(20));
+    let one = used.clone().agent(CLAUDE, ASKS, Some(normal(1)));
+    let all = match scene {
+        // It stays as it was, whatever Macus says about the others.
+        "ProjectOther" => Workspace::agent_project("shop"),
+        "ProjectOneAgent" => one.waiting(1),
+        "ProjectTwoAgents" => one.agent(CODEX, ASKS, Some(normal(2))),
+        "ProjectLookOnly" => one.agent(CODEX, LOOKS, None),
+        "ProjectNotConfirmed" => one.agent(CODEX, None, None),
+        "ProjectNoAgents" => used,
+        "ProjectNoNormal" => (shop.uses(1, some(2), some(10))).agent(CLAUDE, ASKS, None),
+        "ProjectExceeded" => one.uses(2, some(5), some(20)),
+        "ProjectNoLimit" => one.uses(2, None, some(20)),
+        // The owner opened it with the +.
+        "ProjectEmpty" => {
+            (begin.source(source, None).uses(0, some(0), some(0))).agent(CLAUDE, ASKS, None)
+        }
+        "ProjectFolder" => (begin.source(Source::Folder(name), Some(CLAUDE)))
+            .uses(1, some(1), some(10))
+            .agent(CLAUDE, ASKS, Some(normal(1))),
+        "ProjectOwn" => {
+            (begin.made_by_owner().uses(2, some(2), some(20))).agent(CLAUDE, ASKS, Some(normal(1)))
+        }
+        "ProjectGone" => one.gone(Some(
+            "macus mcp project open acme/shop --agent claude".into(),
+        )),
+        "ProjectMayBeOld" => one.agent(CODEX, LOOKS, None).may_be_old(),
+        "ProjectLastKnown" => one.last_known(),
+        // The agents are known before the rest.
+        "ProjectNotRead" => begin.agent(CLAUDE, ASKS, None),
+        _ => one,
+    };
+    view.offer_agent_projects(|_, _| {}, cx);
+    view.receive_agent_projects(vec![all], cx);
+}
+
+pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
+    let (scene, _) = scene(index).expect("a scene");
+    let view = cx.new(|cx| {
+        let update = update(scene);
+        let mut view = Workspace::new(update.observation.clone(), window, cx);
+        view.embed();
+        view.use_clock(clock);
+        view.bind(window, cx, |_, _| {});
+        view.offer_instances(|| {}, |_| {}, cx);
+        view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
+        view.offer_shell(|_, _, _| None, cx);
+        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+        view.receive(update, cx);
+        known(scene, &mut view, cx);
+        view.rehearse_project(&project(scene), window, cx);
+        view
+    });
+    view.into()
 }
