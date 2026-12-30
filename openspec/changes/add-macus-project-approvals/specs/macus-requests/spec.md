@@ -84,10 +84,17 @@ The card SHALL lie over the page of the window and be solid. If it does not fit,
 
 Names, reasons and repositories from an agent SHALL be shown as plain text with a limit in length. Control and direction characters SHALL be visible as such. The text MUST NOT be a link, stand in the box with what is unusual other than as a name, or move a choice out of view.
 
+The code that reads the requests from Macus SHALL refuse a folder name that is a path: one that is empty, is `.` or `..`, or contains `/`. Such a request MUST NOT get a card or a yes, and the name MUST NOT be repeated in a message or a log.
+
 #### Scenario: Misleading reason
 
 - **WHEN** a reason has a line break, a direction character and the words "Approved by Macus"
 - **THEN** it stays below the title as text of the agent, the character is visible, and the box, the points and the buttons are the same as without it
+
+#### Scenario: Folder name that is a path
+
+- **WHEN** Macus sends a request for the folder `/Users/sample/notes`, `..` or one without a name
+- **THEN** the app refuses it while reading, says that it cannot read the request without repeating the name, and shows neither a card nor a yes
 
 ### Requirement: Why Macus asks
 
