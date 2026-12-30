@@ -66,6 +66,8 @@ Open **Terminal** in the toolbar for an invented shell in the Terminal tab of an
 
 Open **Settings** in the toolbar for the tabs of [Settings](docs/workspace/settings.md), and **Next scenario** for 14 of their states with invented facts.
 
+Open **Requests** in the toolbar for the [card with a request of an agent](docs/workspace/requests.md), in every state. **Projects**, **Actions**, **Waiting** and **Menu bar** are for the pages that come with it. Each has one scene so far: the app as it is today.
+
 Open **Artwork** in the toolbar for the pictures of the ring, of setup and of instance tiles. Only setup uses its pictures so far. **Next scenario** goes through 16 of them with invented instances and agents. See [how a page uses them](docs/pictures.md).
 
 Select a node in **Graph** to inspect it. In **Logs**, filter 50,000 generated requests with **Errors only**. These are synthetic examples, including on a host with Macus installed. No account, endpoint, token or state directory is needed. Never package this executable with a product.

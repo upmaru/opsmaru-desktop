@@ -1,6 +1,7 @@
 """Check the application boundary on the two native, non-test debug builds."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -200,6 +201,16 @@ for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Compone
                b"sample-monitor", b"This session is invented.", b"acme/billing", b"macus_project_request"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
+# Every scene of these pages by its name. A new scene needs no entry here.
+for page in ("requests", "projects", "history", "waiting", "panel"):
+    text = (root / f"crates/design-review/src/{page}.rs").read_text()
+    table = text.split("const SCENES", 1)[1].split("];\n", 1)[0]
+    names = re.findall(r'\(\s*"([A-Z]\w+)"', table)
+    if not names:
+        raise SystemExit(f"No scenes found in {page}.rs")
+    for name in names:
+        if name.encode() not in review or name.encode() in production:
+            raise SystemExit(f"Scene of {page}.rs misplaced: {name}")
 # The invented hosts of the Omacus scenarios.
 if b"exos-sample-" not in review or b"exos-sample-" in production:
     raise SystemExit("Omacus sample misplaced")

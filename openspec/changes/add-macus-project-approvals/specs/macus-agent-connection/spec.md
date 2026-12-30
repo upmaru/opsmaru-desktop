@@ -9,7 +9,7 @@ Ready SHALL have a switch **Allow changes** for each agent, off by default. Its 
 - **Directly:** "This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."
 - **Through exOS:** "This agent can ask for projects and for containers in them. You approve each one. It can't change, stop or delete instances or run commands in them."
 
-If Macus does not say how agents work, the first SHALL hold. Ready SHALL show the access that Macus reported for the agent's current token, and never one that was only asked for. Changing it SHALL replace the token of this agent and leave every other agent alone. Before an agent has a token, the switch SHALL only choose the access of the first one. The app MUST NOT ask for any other scope.
+If the answer has no field for it, the first SHALL hold, because such a Macus has only the direct way. If the field says that it is not known, the access counts as one that cannot be read, and neither text SHALL be shown. Ready SHALL show the access that Macus reported for the agent's current token, and never one that was only asked for. Changing it SHALL replace the token of this agent and leave every other agent alone. Before an agent has a token, the switch SHALL only choose the access of the first one. The app MUST NOT ask for any other scope.
 
 #### Scenario: Allow changes
 
@@ -46,6 +46,11 @@ If Macus does not say how agents work, the first SHALL hold. Ready SHALL show th
 
 - **WHEN** Macus reports that agents work through exOS
 - **THEN** Ready, the panel of an agent on Now and its panel on the map say that the owner approves each container, and none of them says that the agent can change or stop instances
+
+#### Scenario: How agents work is not known
+
+- **WHEN** the running Macus is older than the app, so the field is null
+- **THEN** Ready says that this Macus is too old, as for any access that it can't read, and shows neither text and no command
 
 #### Scenario: Macus goes back to the direct way
 

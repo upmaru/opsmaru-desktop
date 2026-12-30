@@ -92,6 +92,12 @@
       "source": "assets/icons/rotate-ccw-clock.svg",
       "use": "Access history"
     },
+    "icons/shield-check.svg": {
+      "license": "ISC",
+      "sha256": "8d4fcdbde5bba4abb1a2f6fe53e37ceb6343a1d5449a9d88f6f97c1971d26c4e",
+      "source": "assets/icons/shield-check.svg",
+      "use": "Normal of an agent"
+    },
     "icons/terminal.svg": {
       "license": "ISC AND MIT",
       "sha256": "4f9b6488b237757d5cb615ccd07502fa99774826839e2a99017784bdb2596f1a",

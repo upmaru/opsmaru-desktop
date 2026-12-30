@@ -20,13 +20,15 @@ On 30 December 2026 the owner approved the look of these screens. This change pl
 
 ## Owner's choices
 
-Each can change without changing the rest of the plan. The plans of Macus and exOS leave the first three open or say the opposite, so these come first.
+**Accepted on 30 December 2026, all six as recommended.** The owner accepted them by merging [this plan](https://github.com/upmaru/opsmaru-desktop/pull/122), whose text said that merging does so. Each can still change without changing the rest of the plan. The plans of Macus and exOS left the first three open or said the opposite, so they have to change for them.
 
-| # | Choice | Recommendation | Why, and what it costs |
+Not part of this: the screens that were drawn after the approval of the design. The owner has received them and has not commented on them ([task 0.4](tasks.md#0-decide-and-agree)).
+
+| # | Choice | Accepted | Why, and what it costs |
 | --- | --- | --- | --- |
 | 1 | May the app answer a request? | **Yes, through the `macus` command inside the app,** as it already gives agents access | No new way into Macus. The rule in Macus that its app changes nothing else has to change. A program that runs as you can use the same command, as it can today |
 | 2 | What may the app read for this? | **The projects, what waits, the preview of the one container request that you open, and how requests ended** | Macus plans never to give sealed content to its app, and the preview is sealed. This choice makes one exception. The app keeps it in memory while the card is open. What an agent sent and got back stays closed |
-| 3 | Does a yes ask for Touch ID? | **Yes, or for the password of the Mac.** Deny asks for nothing | One more step each time. It stops somebody at your open Mac, but not a program that runs the command itself. If you say no, the buttons lose the fingerprint |
+| 3 | Does a yes ask for Touch ID? | **Yes, or for the password of the Mac.** Deny asks for nothing | One more step each time. It stops somebody at your open Mac, but not a program that runs the command itself. |
 | 4 | How do you notice a request while the window is closed? | **A dot on the item in the menu bar.** The panel opens when you press it, never by itself | You can miss the five minutes. The agent can ask again. Notifications of macOS can come later |
 | 5 | What do the bars for memory and disk of a project compare? | **What its containers may use, with the total of the normal** | exOS counts limits, not use. The approved picture shows the use, which only a new reading in Macus could give |
 | 6 | Which past actions does History show? | **Requests for projects and containers, and how they ended** | Other actions of agents follow when Macus can report them |
@@ -47,7 +49,7 @@ Each can change without changing the rest of the plan. The plans of Macus and ex
 
 **Macus and exOS first.** The [design](design.md#what-macus-and-exos-must-provide) lists what each part needs. Both plans are merged and not built, so names and fields can still change. Three things are in no plan: the right of the app to answer, a signal that something waits, and the amounts of a refused request. A fourth is planned the other way: Macus does not want to give its app the preview.
 
-The change touches `crates/workspace-ui`, `crates/design-review`, `crates/observation`, `crates/macus`, `crates/macus-helper` and `crates/desktop`. Omacus gets none of it. It uses one more framework of macOS, LocalAuthentication, if the owner wants choice 3. It adds no server, no stored setting and no access for an agent.
+The change touches `crates/workspace-ui`, `crates/design-review`, `crates/observation`, `crates/macus`, `crates/macus-helper` and `crates/desktop`. Omacus gets none of it. It uses one more framework of macOS, LocalAuthentication, for choice 3. It adds no server, no stored setting and no access for an agent.
 
 It builds on [`adopt-macus-app-layout`](../adopt-macus-app-layout/proposal.md), which left these places free, and carries out what `route-workloads-through-exos` in Macus asks of the app's texts.
 

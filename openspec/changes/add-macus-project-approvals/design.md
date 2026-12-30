@@ -106,7 +106,7 @@ If it does not fit, everything above the third choice scrolls, and the card open
 - If an answer brings back changed content, a yes does not count for one second, and the change is announced.
 - An answer is sent once. While it is under way, both buttons are off.
 
-**The yes** asks for Touch ID or the password of the Mac first, if the owner wants choice 3. If they cancel, nothing is sent and the card stays. The fingerprint is on the button only if this check happens. The app says nowhere that it protects against programs that run as the owner.
+**The yes** asks for Touch ID or the password of the Mac first (choice 3). If the owner cancels, nothing is sent and the card stays. The fingerprint is on the button because this check happens. The app says nowhere that it protects against programs that run as the owner.
 
 ### 4. Why Macus asks
 
@@ -216,7 +216,7 @@ The details of a refused one say what the agent wanted, what was left and what h
 
 ### 11. Ready
 
-Which texts are true depends on how this Macus lets agents work, so the app takes that from Macus and never from its version.
+Which texts are true depends on how this Macus lets agents work, so the app takes that from Macus and never from its version. If the running Macus is older than the app and cannot say it, the answer is `null`. That is no "directly": Ready then has its present state for a Macus that is too old.
 
 | Text | Agents work directly, as today | Agents work through exOS |
 | --- | --- | --- |
@@ -247,7 +247,7 @@ The answer of `mcp client list` has new fields and other scopes with exOS. The a
 | Name and date of the image | Macus, the same | Planned |
 | How a request ended | Macus, 2.11 of `route-workloads-through-exos` | Planned for the command |
 | Wanted and left amounts of a refused request | exOS, beside 1.4 of `add-approved-normals` | **Missing** |
-| Whether agents work directly or through exOS | Macus, `workload_route` for each agent in `mcp client list --json`, and `mcp client route --json` | Built. **Missing** in the list while no agent has access, and Ready needs it for the first one. One field beside `clients` is enough |
+| Whether agents work directly or through exOS | Macus, `workload_route` beside `clients` in `mcp client list --json`, also while no agent has access | Built, in [Macus `19169c8`](https://github.com/upmaru/macus/pull/189) |
 | Where an agent can look and ask, whether it needs a new agreement, whether an earlier access has ended | Macus, `project_access`, `agreement_needed`, `withdrawal_outstanding` and `exos_answers` there | Built with fixtures |
 
 Task 0.3 asks for the missing ones before the parts that need them begin.
@@ -297,7 +297,7 @@ The owner approved pictures of these screens in Light and Dark. They are not in 
 | Ready, first request | The tab of Claude Code with a sentence to say |
 | Ready, look only | A tab with a line that leads to a project |
 
-These were drawn after the approval. They use the approved parts, but **the owner has not commented on them yet**:
+These were drawn after the approval. They use the approved parts, but **the owner has received them and has not commented on them**:
 
 | Name | What it shows |
 | --- | --- |

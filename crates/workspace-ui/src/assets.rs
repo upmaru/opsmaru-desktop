@@ -52,6 +52,7 @@ extra!(
     FolderGit2,
     Hand,
     Lock,
+    ShieldCheck,
     UsersRound,
 );
 

@@ -1,3 +1,4 @@
+use gpui_kit::{App, Entity, Window, prelude::*};
 use observation::{
     AccessSource, Address, ConnectFailure, Details, Event, Health, Instance, InstanceKey,
     InstanceState, Instances, Observation, Opened, Outdated, PROTOCOL, Process, Product, Reading,
@@ -7,6 +8,7 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use workspace_ui::Workspace;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
@@ -326,6 +328,20 @@ pub const SCENES: [(&str, Scene); 16] = [
 
 /// 2026-11-23 10:15 UTC.
 const NOW: i64 = 1_795_428_900;
+
+/// The app as the product shows it in `Healthy`, to put a scene in or over.
+#[allow(dead_code)] // The example of the overview has an app of its own.
+pub fn app(window: &mut Window, cx: &mut App) -> Entity<Workspace> {
+    cx.new(|cx| {
+        let update = sample(Scenario::Healthy);
+        let mut view = Workspace::new(update.observation.clone(), window, cx);
+        view.embed();
+        view.use_clock(clock);
+        view.offer_instances(|| {}, |_| {}, cx);
+        view.receive(update, cx);
+        view
+    })
+}
 
 /// The time that the ages of agents count to.
 pub fn clock() -> SystemTime {

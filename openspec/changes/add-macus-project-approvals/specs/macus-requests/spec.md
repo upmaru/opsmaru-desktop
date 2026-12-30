@@ -148,7 +148,7 @@ If the app refuses the answer of Macus about a waiting request, it SHALL say in 
 
 **Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer brings back changed content, a yes SHALL NOT count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
 
-If the owner chose it, a yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password. A denial SHALL need no confirmation. The fingerprint SHALL be shown only if this happens, and no text SHALL promise that it stops other programs.
+A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password of the Mac. A denial SHALL need no confirmation. The fingerprint SHALL be shown only on a button that asks for this, and no text SHALL promise that it stops other programs.
 
 #### Scenario: Return on a new card
 

@@ -5,8 +5,8 @@ use gpui_kit::component::{
     live_region::LiveRegion, tag::Tag,
 };
 use gpui_kit::{
-    Context, Entity, FontWeight, IntoElement, Render, Role, Window, div, prelude::*, px, rgb,
-    uniform_list,
+    AnyView, App, Context, Entity, FontWeight, IntoElement, Render, Role, Window, div, prelude::*,
+    px, rgb, uniform_list,
 };
 use std::{cell::RefCell, rc::Rc};
 use workspace_ui::{
@@ -20,14 +20,18 @@ mod actions;
 mod agents;
 mod artwork;
 mod creation;
+mod history;
 mod map;
 mod omacus;
+mod panel;
 mod parts;
+mod projects;
 mod requests;
 mod sample;
 mod settings;
 mod setup;
 mod shell;
+mod waiting;
 use sample::{SCENARIOS, SCENES, Scenario, sample};
 const NODES: [(&str, &str); 3] = [
     (
@@ -44,6 +48,45 @@ const NODES: [(&str, &str); 3] = [
     ),
 ];
 const ROWS: usize = 50_000;
+
+/// A page of the toolbar whose scenes are all in one file, which nobody else
+/// changes. `scene` gives the name of each and the keys that reach it.
+struct Scenes {
+    title: &'static str,
+    scene: fn(usize) -> Option<(&'static str, &'static str)>,
+    show: fn(usize, &mut Window, &mut App) -> AnyView,
+}
+
+const PAGES: [Scenes; 5] = [
+    Scenes {
+        title: "Requests",
+        scene: requests::scene,
+        show: |scene, window, cx| {
+            cx.new(|cx| requests::Requests::new(scene, window, cx))
+                .into()
+        },
+    },
+    Scenes {
+        title: "Projects",
+        scene: projects::scene,
+        show: projects::show,
+    },
+    Scenes {
+        title: "Actions",
+        scene: history::scene,
+        show: history::show,
+    },
+    Scenes {
+        title: "Waiting",
+        scene: waiting::scene,
+        show: waiting::show,
+    },
+    Scenes {
+        title: "Menu bar",
+        scene: panel::scene,
+        show: panel::show,
+    },
+];
 
 /// The scenes of an open instance: its readings, then the statuses that offer
 /// no action.
@@ -70,7 +113,8 @@ enum Page {
     Terminal,
     Artwork,
     Settings,
-    Requests,
+    /// One of `PAGES`.
+    Scenes(usize),
 }
 
 struct Review {
@@ -86,9 +130,11 @@ struct Review {
     first_scene: usize,
     settings: settings::Scene,
     settings_scene: usize,
-    /// Only while its page shows, because a card takes the focus.
-    requests: Option<Entity<requests::Requests>>,
-    request: usize,
+    /// The open one of `PAGES`. Only while it shows, because a card takes the
+    /// focus.
+    shown: Option<AnyView>,
+    /// The scene of each of `PAGES`.
+    scenes: [usize; PAGES.len()],
     map: Entity<map::Review>,
     history: Option<observation::Access>,
     page: Page,
@@ -263,8 +309,8 @@ impl Review {
             first_scene: 0,
             settings,
             settings_scene: 0,
-            requests: None,
-            request: 0,
+            shown: None,
+            scenes: [0; PAGES.len()],
             map: cx.new(|cx| map::Review::new(px(0.), window, cx)),
             history: None,
             page: Page::Status,
@@ -335,10 +381,10 @@ impl Review {
             let next = self.settings_scene + 1;
             self.settings_scene = settings::scene(next).map_or(0, |_| next);
             self.settings = settings::Scene::new(self.settings_scene, window, cx);
-        } else if self.page == Page::Requests {
-            let next = self.request + 1;
-            self.request = requests::scene(next).map_or(0, |_| next);
-            self.show_request(window, cx);
+        } else if let Page::Scenes(page) = self.page {
+            let next = self.scenes[page] + 1;
+            self.scenes[page] = (PAGES[page].scene)(next).map_or(0, |_| next);
+            self.shown = Some((PAGES[page].show)(self.scenes[page], window, cx));
         } else {
             // An action under way ends first.
             if self.actions.borrow_mut().advance() || self.creation.borrow_mut().advance() {
@@ -350,11 +396,6 @@ impl Review {
             self.publish(cx);
         }
         cx.notify();
-    }
-
-    fn show_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let index = self.request;
-        self.requests = Some(cx.new(|cx| requests::Requests::new(index, window, cx)));
     }
 
     fn gallery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -598,7 +639,7 @@ impl Render for Review {
                     .text_color(rgb(p.text))
                     .child(LABEL),
             );
-        for (title, page) in [
+        let pages = [
             ("Status", Page::Status),
             ("Omacus", Page::Omacus),
             ("Setup", Page::Setup),
@@ -609,17 +650,18 @@ impl Render for Review {
             ("Terminal", Page::Terminal),
             ("Artwork", Page::Artwork),
             ("Settings", Page::Settings),
-            ("Requests", Page::Requests),
-        ] {
+        ];
+        let more = (PAGES.iter().enumerate()).map(|(i, page)| (page.title, Page::Scenes(i)));
+        for (title, page) in pages.into_iter().chain(more) {
             bar = bar.child(button(
                 title,
                 Some(self.page == page),
                 p,
                 cx.listener(move |this, _, window, cx| {
                     this.page = page;
-                    this.requests = None;
-                    if page == Page::Requests {
-                        this.show_request(window, cx);
+                    this.shown = None;
+                    if let Page::Scenes(page) = page {
+                        this.shown = Some((PAGES[page].show)(this.scenes[page], window, cx));
                     }
                     cx.notify();
                 }),
@@ -635,7 +677,7 @@ impl Render for Review {
             Page::Terminal => Some(self.shell.read(cx).scene()),
             Page::Artwork => Some(self.artwork.read(cx).scene()),
             Page::Settings => settings::scene(self.settings_scene).map(|(name, _)| name),
-            Page::Requests => requests::scene(self.request).map(|(name, _)| name),
+            Page::Scenes(page) => (PAGES[page].scene)(self.scenes[page]).map(|(name, _)| name),
             _ => None,
         };
         if let Some(name) = name {
@@ -658,9 +700,9 @@ impl Render for Review {
             Page::Terminal => self.shell.clone().into_any_element(),
             Page::Artwork => self.artwork.clone().into_any_element(),
             Page::Settings => self.settings.view.clone().into_any_element(),
-            Page::Requests => div()
+            Page::Scenes(_) => div()
                 .size_full()
-                .children(self.requests.clone())
+                .children(self.shown.clone())
                 .into_any_element(),
             Page::Graph => self.graph(cx).into_any_element(),
             Page::Logs => self.logs(cx).into_any_element(),
@@ -673,7 +715,7 @@ impl Render for Review {
             .when(
                 !matches!(
                     self.page,
-                    Page::Status | Page::Omacus | Page::Setup | Page::Terminal | Page::Requests
+                    Page::Status | Page::Omacus | Page::Setup | Page::Terminal | Page::Scenes(_)
                 ),
                 |s| s.bg(rgb(p.canvas)),
             )
@@ -820,12 +862,15 @@ mod interactions {
         assert!(click(window, "Pin sample").contains("Sample unpinned"));
     }
 
+    /// The pages in the toolbar.
+    const TABS: usize = 10 + super::PAGES.len();
+
     /// Focus the first control after the toolbar. Kit mouse clicks preserve
-    /// focus, so traverse the three appearance choices and eleven page tabs.
+    /// focus, so traverse the three appearance choices and the page tabs.
     fn focus_first_control(window: &mut VisualTestContext) {
         window.update(|w, cx| {
             w.blur(cx);
-            for _ in 0..(3 + 11 + 1) {
+            for _ in 0..(3 + TABS + 1) {
                 w.focus_next(cx);
             }
         });
@@ -1300,20 +1345,20 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Eleven pages in the toolbar, and what each page adds.
+            // The pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 11 + 1),
-                (Page::Omacus, false, 11 + 1),
-                (Page::Setup, false, 11 + 1),
-                (Page::Map, false, 11 + 1),
-                (Page::Graph, false, 11 + 3),
-                (Page::Logs, false, 11 + 1),
-                (Page::Gallery, false, 11 + 1),
-                (Page::Gallery, true, 11 + 1),
+                (Page::Status, false, TABS + 1),
+                (Page::Omacus, false, TABS + 1),
+                (Page::Setup, false, TABS + 1),
+                (Page::Map, false, TABS + 1),
+                (Page::Graph, false, TABS + 3),
+                (Page::Logs, false, TABS + 1),
+                (Page::Gallery, false, TABS + 1),
+                (Page::Gallery, true, TABS + 1),
                 // Next scenario and the user. The others have the ring of the
                 // app.
-                (Page::Terminal, false, 11 + 2),
-                (Page::Artwork, false, 11 + 1),
+                (Page::Terminal, false, TABS + 2),
+                (Page::Artwork, false, TABS + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));
@@ -1326,7 +1371,7 @@ mod interactions {
                 .unwrap();
                 let mut found = BTreeSet::new();
                 // More presses than any page has controls.
-                for _ in 0..24 {
+                for _ in 0..TABS + 13 {
                     app.run_until_parked();
                     app.update_window(window, |_, w, cx| {
                         w.draw(cx).clear(cx);
@@ -1603,6 +1648,23 @@ mod interactions {
         assert!(labels(window).contains("\"RequestOpen\""));
         click(window, "Status");
         assert!(window.debug_bounds("request-card").is_none());
+    }
+
+    /// Also that no two scenes share a name, whichever file they are in.
+    #[gpui_kit::test]
+    fn every_scene_of_the_other_pages_opens_by_name(cx: &mut TestAppContext) {
+        let window = open_review(cx);
+        let mut names = std::collections::BTreeSet::new();
+        for page in &super::PAGES {
+            let mut tree = click(window, page.title);
+            for (name, _) in (0..).map_while(page.scene) {
+                assert!(names.insert(name), "{name} is there twice");
+                assert!(tree.contains(&format!("\"{name}\"")), "{name}");
+                tree = click(window, "Next scenario");
+            }
+            let first = (page.scene)(0).expect(page.title).0;
+            assert!(tree.contains(&format!("\"{first}\"")), "after the last");
+        }
     }
 
     #[gpui_kit::test]
