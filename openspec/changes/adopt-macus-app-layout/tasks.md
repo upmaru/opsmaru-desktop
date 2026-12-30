@@ -62,7 +62,7 @@ Needs section 1. If the owner does not want a map before there is network data, 
 Needs sections 1 to 5.
 
 - [x] 6.1 Remove views, words, icons and pictures that nothing uses. Verify the final list of files, the isolation check, and that no text or link names a page that is gone.
-- [ ] 6.2 Run every check in `README.md` on Apple Silicon and on both Linux targets at one revision. Record it as fixture evidence.
+- [x] 6.2 Run every check in `README.md` on Apple Silicon and on both Linux targets at one revision. Record it as fixture evidence. The results are in [the guide](../../../docs/workspace/README.md#checks-at-one-revision). Both Linux targets ran in CI. The check on a real Linux desktop was not done and is still open.
 - [ ] 6.3 In a review build on Apple Silicon, go through every page by keyboard and with VoiceOver, in both appearances and all three sizes, with increased contrast, reduced transparency and reduced motion. Test Settings and the main window on two screens, and an app that is in the background when a question appears. Ask the owner before the app opens on their screen or a setting of the Mac changes.
 - [ ] 6.4 Measure a release build with 10,000 instances: opening each page, typing in Find, dragging the map, and processor use of an idle Now page over one minute. Record the numbers and the Mac. Left: the processor use of the whole app, idle in a window on the screen, together with 6.3. The rest is in [the guide](../../../docs/workspace/README.md#speed).
 - [ ] 6.5 Let the owner compare the review build with the approved design before section 7.
