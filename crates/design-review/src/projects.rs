@@ -183,52 +183,50 @@ fn members(scene: &str) -> Vec<(Agent, Option<Access>, Option<Normal>)> {
     }
 }
 
-/// What Macus would say about the project.
-fn know(scene: &str, view: &mut Workspace, cx: &mut Context<Workspace>) {
-    let name = project(scene);
-    let some = |amount: u64| Some(amount * GIB);
-    let begin = Workspace::agent_project(name.clone(), "sample-1");
-    let begin = (members(scene).into_iter()).fold(begin, |project, (agent, access, normal)| {
-        project.agent(agent, access, normal)
-    });
-    let source = Source::Repository(format!("acme/{name}"));
-    let shop = begin.clone().source(source.clone(), Some(CLAUDE));
-    let used = shop.clone().uses(2, some(2), some(20));
-    let all = match scene {
-        // It stays as it was, whatever Macus says about the others.
-        "ProjectOther" => Workspace::agent_project("shop", "sample-2"),
-        "ProjectOneAgent" => used.waiting(1),
-        "ProjectManyWaiting" | "ProjectManyWaitingList" => used.waiting(12),
-        "ProjectNoNormal" => shop.uses(1, some(2), some(10)),
-        "ProjectExceeded" => used.uses(2, some(5), some(20)),
-        "ProjectNoLimit" => used.uses(2, None, some(20)),
-        // The owner opened it with the +.
-        "ProjectEmpty" | "ProjectEmptyWaiting" => {
-            let empty = begin.source(source, None).uses(0, some(0), some(0));
-            match scene {
-                "ProjectEmpty" => empty,
-                _ => empty.waiting(1),
-            }
-        }
-        "ProjectFolder" => {
-            (begin.source(Source::Folder(name), Some(CLAUDE))).uses(1, some(1), some(10))
-        }
-        "ProjectOwn" => begin.made_by_owner().uses(2, some(2), some(20)),
-        "ProjectGone" | "ProjectGoneRows" => used.gone(Some(
-            "macus mcp project open acme/shop --agent claude".into(),
-        )),
-        "ProjectMayBeOld" => used.waiting(1).may_be_old(),
-        "ProjectLastKnown" => used.waiting(1).last_known(),
-        "ProjectReturned" => used.waiting(1),
-        // The agents and what waits are known before the rest.
-        "ProjectNotRead" => begin.waiting(1),
-        _ => used,
-    };
-    view.receive_agent_projects(vec![all], cx);
-}
-
 pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
     let (scene, _) = scene(index).expect("a scene");
+    // Build the sample when the answer arrives. The callback keeps no details.
+    let sample = move || {
+        let name = project(scene);
+        let some = |amount: u64| Some(amount * GIB);
+        let begin = Workspace::agent_project(name.clone(), "sample-1");
+        let begin = (members(scene).into_iter()).fold(begin, |project, (agent, access, normal)| {
+            project.agent(agent, access, normal)
+        });
+        let source = Source::Repository(format!("acme/{name}"));
+        let shop = begin.clone().source(source.clone(), Some(CLAUDE));
+        let used = shop.clone().uses(2, some(2), some(20));
+        match scene {
+            // It stays as it was, whatever Macus says about the others.
+            "ProjectOther" => Workspace::agent_project("shop", "sample-2"),
+            "ProjectOneAgent" => used.waiting(1),
+            "ProjectManyWaiting" | "ProjectManyWaitingList" => used.waiting(12),
+            "ProjectNoNormal" => shop.uses(1, some(2), some(10)),
+            "ProjectExceeded" => used.uses(2, some(5), some(20)),
+            "ProjectNoLimit" => used.uses(2, None, some(20)),
+            // The owner opened it with the +.
+            "ProjectEmpty" | "ProjectEmptyWaiting" => {
+                let empty = begin.source(source, None).uses(0, some(0), some(0));
+                match scene {
+                    "ProjectEmpty" => empty,
+                    _ => empty.waiting(1),
+                }
+            }
+            "ProjectFolder" => {
+                (begin.source(Source::Folder(name), Some(CLAUDE))).uses(1, some(1), some(10))
+            }
+            "ProjectOwn" => begin.made_by_owner().uses(2, some(2), some(20)),
+            "ProjectGone" | "ProjectGoneRows" => used.gone(Some(
+                "macus mcp project open acme/shop --agent claude".into(),
+            )),
+            "ProjectMayBeOld" => used.waiting(1).may_be_old(),
+            "ProjectLastKnown" => used.waiting(1).last_known(),
+            "ProjectReturned" => used.waiting(1),
+            // The agents and what waits are known before the rest.
+            "ProjectNotRead" => begin.waiting(1),
+            _ => used,
+        }
+    };
     let view = cx.new(|cx| {
         let first = update(scene, scene == "ProjectLastKnown");
         let mut view = Workspace::new(first.observation.clone(), window, cx);
@@ -243,23 +241,21 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         // The page asks for its details when it opens, and gets them after
         // that, as from Macus.
         let (page, app) = (cx.weak_entity(), cx.to_async());
-        let read = move |_: &str, _: &str, change| {
-            if Workspace::is_reading(change) {
-                let page = page.clone();
-                let answer = async move |cx: &mut AsyncApp| {
-                    let read = |view: &mut Workspace, cx: &mut Context<Workspace>| {
-                        know(scene, view, cx);
-                    };
-                    page.update(cx, read).ok();
+        let read = move |_: &str, _: &str, reading| {
+            let page = page.clone();
+            let answer = async move |cx: &mut AsyncApp| {
+                let receive = |view: &mut Workspace, cx: &mut Context<Workspace>| {
+                    view.receive_project_read(reading, Some(sample()), cx);
                 };
-                app.spawn(answer).detach();
-            }
+                page.update(cx, receive).ok();
+            };
+            app.spawn(answer).detach();
         };
-        view.offer_agent_projects(read, cx);
+        view.offer_agent_projects(|_, _, _| {}, read, cx);
         if !scene.starts_with("ProjectEmpty") {
             view.rehearse_project(&project(scene), window, cx);
         }
-        know(scene, &mut view, cx);
+        view.receive_agent_projects(vec![sample()], cx);
         if scene == "ProjectReturned" {
             view.receive(update(scene, true), cx);
             view.receive(update(scene, false), cx);

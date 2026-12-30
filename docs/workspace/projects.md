@@ -134,6 +134,7 @@ After going back, the same instance is selected. A screen reader gets each insta
 - **One selection.** `Cursor` holds the instance, not its position, so it stays the same one when others come and go. Kit's table has a selection of its own, which follows it.
 - **One reading.** The product reads one instance at a time. The page of an instance takes over the reading of the details, so do not end it in between.
 - **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. Offer them again after another installation or lost access, which drop both. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
+- **Answer only the read that was asked for.** Pass the reading back once to `receive_project_read` with that project, or with `None` on failure so the owner can try again. A new catalog or read, leaving the page, hiding the window or losing the connection cancels the old reading. After reconnecting, reading one project leaves the others stale.
 - **One ID for one project.** `Workspace::agent_project` takes a name and an ID. Another project never has the same ID, also not under the same name. A press that began on one project does nothing on the next.
 - **Nothing is sent from here.** Actions, the form and the shell ask the product through callbacks that the app sets. A test can count the calls.
 

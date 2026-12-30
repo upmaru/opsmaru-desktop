@@ -212,14 +212,23 @@ impl AgentProject {
     }
 }
 
-type Press = Rc<dyn Fn(&str, &str, Change)>;
+/// Pass this back with the answer to this one read. A later visit, catalog
+/// or request supersedes it, even if the name and ID are the same.
+pub struct Reading(Rc<()>);
+
+type Press = Box<dyn Fn(&str, &str, Change)>;
+type Read = Box<dyn Fn(&str, &str, Reading)>;
+
+struct Client {
+    press: Press,
+    read: Read,
+}
 
 /// The controls of the agents and of the project, and what they are about.
 pub(super) struct Board {
     projects: Vec<AgentProject>,
-    press: Option<Press>,
-    /// The connection ended after the product spoke of the projects.
-    interrupted: bool,
+    client: Option<Client>,
+    pending: Option<Rc<()>>,
     visit: Visit,
     /// Counts the projects that the controls were for. A press that began on
     /// one of them is none on the next.
@@ -259,8 +268,8 @@ impl Board {
     pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         Self {
             projects: Vec::new(),
-            press: None,
-            interrupted: false,
+            client: None,
+            pending: None,
             visit: Visit::Opened,
             turn: 0,
             controls: Controls::new(cx),
@@ -274,7 +283,8 @@ impl Board {
     /// product that it came from.
     pub(super) fn clear(&mut self) {
         self.projects.clear();
-        self.press = None;
+        self.client = None;
+        self.pending = None;
         self.visit = Visit::Over;
         self.turn += 1;
         self.focused = None;
@@ -288,11 +298,12 @@ impl Board {
     /// stay for the sidebar.
     pub(super) fn forget(&mut self) {
         self.projects.iter_mut().for_each(AgentProject::strip);
-        self.visit = Visit::Opened;
+        self.open();
     }
 
     /// The owner came to the page or chose it again.
     pub(super) fn open(&mut self) {
+        self.pending = None;
         self.visit = Visit::Opened;
     }
 
@@ -305,7 +316,12 @@ impl Board {
     /// The connection is there or not. What the board has can be old after it
     /// was gone for a moment.
     pub(super) fn follow(&mut self, connection: Connection) {
-        self.interrupted |= connection != Connection::Live;
+        if connection != Connection::Live {
+            for project in &mut self.projects {
+                project.age = Age::Returned;
+            }
+            self.pending = None;
+        }
     }
 
     fn handle(&self, change: Change) -> &FocusHandle {
@@ -364,7 +380,9 @@ impl Projects {
 
     fn age(&self, project: &AgentProject) -> Age {
         match self.connection {
-            Connection::Live if self.agents.interrupted => Age::Returned,
+            Connection::Live if matches!(project.age, Age::Returned | Age::LastKnown) => {
+                project.age
+            }
             Connection::Live if project.lacks() && self.agents.visit == Visit::Over => Age::Unread,
             Connection::Live => project.age,
             _ => Age::LastKnown,
@@ -374,7 +392,7 @@ impl Projects {
     /// What the page offers for the open project, in the order of its controls.
     /// The buttons of the project give way to the details of an instance.
     fn offers(&self) -> Vec<Change> {
-        let Some(project) = self.for_agents().filter(|_| self.agents.press.is_some()) else {
+        let Some(project) = self.for_agents().filter(|_| self.agents.client.is_some()) else {
             return Vec::new();
         };
         let aside = self.instances.beside().is_some();
@@ -416,12 +434,26 @@ impl Projects {
 
     /// The owner pressed a control of this project. The product decides about
     /// the rest.
-    fn wish(&self, id: &str, change: Change) {
+    fn wish(&mut self, id: &str, change: Change) {
         if let Some(project) = self.for_agents().filter(|p| p.id == id)
             && self.can(change)
-            && let Some(press) = self.agents.press.clone()
+            && let Some(client) = &self.agents.client
         {
-            press(&project.name, &project.id, change);
+            match change {
+                Change::Read => self.request_details(),
+                _ => (client.press)(&project.name, &project.id, change),
+            }
+        }
+    }
+
+    /// Opening the page and pressing Read again share the same guard.
+    fn request_details(&mut self) {
+        if let Some(project) = self.for_agents()
+            && let Some(client) = &self.agents.client
+        {
+            let key = Rc::new(());
+            (client.read)(&project.name, &project.id, Reading(key.clone()));
+            self.agents.pending = Some(key);
         }
     }
 
@@ -438,18 +470,14 @@ impl Projects {
         }
         // Nothing can be asked before the list and the project are here.
         let project = self.for_agents().filter(|_| self.list().is_some());
-        let Some((project, press)) = project.zip(self.agents.press.clone()) else {
+        let Some(project) = project.filter(|_| self.agents.client.is_some()) else {
             return;
         };
-        let asks = project
-            .lacks()
-            .then(|| (project.name.clone(), project.id.clone()));
-        self.agents.visit = match asks {
-            Some(_) => Visit::Asked,
-            None => Visit::Over,
-        };
-        if let Some((name, id)) = asks {
-            press(&name, &id, Change::Read);
+        if project.lacks() {
+            self.agents.visit = Visit::Asked;
+            self.request_details();
+        } else {
+            self.agents.visit = Visit::Over;
         }
     }
 
@@ -464,6 +492,7 @@ impl Projects {
 
     /// `shows` if the owner sees the page of the open project.
     fn receive_agents(&mut self, mut all: Vec<AgentProject>, shows: bool, cx: &mut Context<Self>) {
+        self.agents.pending = None;
         let open = self.instances.project();
         for project in &mut all {
             if !shows || project.name != open {
@@ -473,7 +502,7 @@ impl Projects {
         let id = |this: &Self| this.for_agents().map(|project| project.id.clone());
         let old = id(self);
         self.agents.projects = all;
-        self.agents.interrupted = self.connection != Connection::Live;
+        self.agents.follow(self.connection);
         if shows && self.agents.visit == Visit::Asked {
             self.agents.visit = Visit::Over;
         }
@@ -486,6 +515,10 @@ impl Projects {
                 self.deselect();
             }
         }
+        self.after_update(cx);
+    }
+
+    fn after_update(&mut self, cx: &mut Context<Self>) {
         if self.is_gone() && !self.is_inside() {
             self.put_rows_away();
         }
@@ -503,12 +536,46 @@ impl Workspace {
         AgentProject::new(name.into(), id.into())
     }
 
-    /// The owner wants no change, only a new reading of the project.
-    pub fn is_reading(change: Change) -> bool {
-        change == Change::Read
+    /// Answer one read of the open project. Never replace the catalog with
+    /// this answer, or accept it after the owner has left and returned.
+    /// Report a failure with None so the owner can choose to try again.
+    pub fn receive_project_read(
+        &mut self,
+        reading: Reading,
+        answer: Option<AgentProject>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Instances || !self.visible || self.cover.is_some() {
+            return;
+        }
+        self.projects.update(cx, |projects, cx| {
+            let current = projects.agents.pending.as_ref();
+            if !current.is_some_and(|key| Rc::ptr_eq(key, &reading.0)) {
+                return;
+            }
+            projects.agents.pending = None;
+            projects.agents.visit = Visit::Over;
+            if projects.connection != Connection::Live || projects.is_inside() {
+                return;
+            }
+            if let Some(answer) = answer
+                && projects
+                    .for_agents()
+                    .is_some_and(|p| p.name == answer.name && p.id == answer.id)
+                && let Some(entry) = projects
+                    .agents
+                    .projects
+                    .iter_mut()
+                    .find(|p| p.id == answer.id)
+            {
+                *entry = answer;
+            }
+            projects.after_update(cx);
+        });
+        cx.notify();
     }
 
-    /// Show these as the projects of agents, in place of those before. Without
+    /// Supply a fresh catalog, invalidating outstanding reads. Without
     /// this call the page of every project has neither agents nor limits.
     ///
     /// Only the names, the agents and what they can do are kept for a project
@@ -525,16 +592,21 @@ impl Workspace {
 
     /// Offer to change the projects of agents. Do that again after another
     /// installation or lost access, which drop it. `press` gets the name and the ID
-    /// of the project and what the owner chose. It gets [`Change::Read`] also
-    /// when the owner opens a page that lacks its details, and must not answer
-    /// before it returns. Without this call there are no buttons.
+    /// of the project and what the owner chose. Opening a page that lacks its
+    /// details or pressing Read again calls `read`. Answer it after it returns
+    /// with [`Self::receive_project_read`]. Without this call there are no buttons.
     pub fn offer_agent_projects(
         &mut self,
         press: impl Fn(&str, &str, Change) + 'static,
+        read: impl Fn(&str, &str, Reading) + 'static,
         cx: &mut Context<Self>,
     ) {
         self.projects.update(cx, |projects, cx| {
-            projects.agents.press = Some(Rc::new(press));
+            projects.agents.pending = None;
+            projects.agents.client = Some(Client {
+                press: Box::new(press),
+                read: Box::new(read),
+            });
             cx.notify();
         });
     }

@@ -68,6 +68,7 @@ fn live() -> Event {
 struct Page<'a> {
     view: Entity<Workspace>,
     pressed: Rc<RefCell<Vec<(String, Change)>>>,
+    reads: Rc<RefCell<Vec<Reading>>>,
     w: &'a mut VisualTestContext,
 }
 
@@ -91,7 +92,12 @@ impl<'a> Page<'a> {
         w.update(|w, _| w.activate_window());
         let view = slot.borrow_mut().take().unwrap();
         let pressed = Rc::default();
-        let mut page = Self { view, pressed, w };
+        let mut page = Self {
+            view,
+            pressed,
+            reads: Rc::default(),
+            w,
+        };
         page.resize(1280., 820.);
         page.list(&[(name, instances)]);
         page.open(name);
@@ -109,13 +115,29 @@ impl<'a> Page<'a> {
 
     fn offer(&mut self) {
         let pressed = self.pressed.clone();
+        let asks = pressed.clone();
+        let reads = self.reads.clone();
         self.change(move |view, _, cx| {
             let press = move |name: &str, id: &str, change| {
                 assert!(id.starts_with(name));
                 pressed.borrow_mut().push((id.into(), change))
             };
-            view.offer_agent_projects(press, cx);
+            let read = move |name: &str, id: &str, reading| {
+                assert!(id.starts_with(name));
+                asks.borrow_mut().push((id.into(), Change::Read));
+                reads.borrow_mut().push(reading);
+            };
+            view.offer_agent_projects(press, read, cx);
         });
+    }
+
+    fn reading(&self) -> Reading {
+        self.reads.borrow_mut().pop().expect("a pending read")
+    }
+
+    fn answer(&mut self, reading: Reading, answer: AgentProject) -> String {
+        self.change(|view, _, cx| view.receive_project_read(reading, Some(answer), cx));
+        tree(self.w)
     }
 
     fn change(&mut self, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
@@ -724,7 +746,7 @@ fn other_installation() -> Observation {
 
 fn has_press(page: &Page) -> bool {
     page.view.read_with(page.w, |view, cx| {
-        view.projects.read(cx).agents.press.is_some()
+        view.projects.read(cx).agents.client.is_some()
     })
 }
 
@@ -754,6 +776,10 @@ fn another_installation_and_lost_access_drop_everything(cx: &mut TestAppContext)
     ];
     let mut page = Page::offered(cx, full(), &["web"]);
     for (why, end) in ends {
+        page.know(full().may_be_old());
+        page.click("read-project");
+        let late = page.reading();
+        assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
         let shown = end(&mut page);
         assert!(page.kept().is_empty(), "{why}");
         assert!(!has_press(&page), "{why}");
@@ -766,12 +792,137 @@ fn another_installation_and_lost_access_drop_everything(cx: &mut TestAppContext)
         assert!(agents(&shown).is_empty(), "{why}");
         assert_eq!(changes(&shown), [""; 0], "{why}");
         assert!(page.pressed().is_empty(), "{why}");
+        // Even a live connection with the same name accepts no old answer.
+        page.answer(late, full());
+        assert!(page.kept().is_empty(), "{why}");
         // What the product says and offers from then on counts again.
         let shown = page.know(full());
         assert_eq!(changes(&shown), [""; 0], "{why}");
         page.offer();
         assert_eq!(changes(&page.tree()).len(), 4, "{why}");
     }
+}
+
+#[gpui_kit::test]
+fn returning_to_the_same_page_does_not_revive_a_read(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full().may_be_old(), &["web"]);
+    page.click("read-project");
+    let hidden = page.reading();
+    page.hide(true);
+    page.hide(false);
+    page.list(SHOP);
+    let shown = page.answer(hidden, full());
+    assert!(is_bare(&page.kept()[0]));
+    assert!(shown.contains(words::UNREAD[0]));
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+
+    page.click("go-now");
+    page.enter("shop");
+    let first = page.reading();
+    page.click("go-now");
+    page.enter("shop");
+    let second = page.reading();
+    page.answer(first, full());
+    assert!(is_bare(&page.kept()[0]));
+    assert!(page.answer(second, full()).contains("acme/shop"));
+}
+
+#[gpui_kit::test]
+fn only_the_newest_read_can_answer_once_for_its_own_project(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full().may_be_old(), &["web"]);
+    page.change(|view, _, cx| {
+        view.receive_agent_projects(vec![full().may_be_old(), project("ci")], cx)
+    });
+    page.click("read-project");
+    let old = page.reading();
+    page.click("read-project");
+    let latest = page.reading();
+    let duplicate = Reading(latest.0.clone());
+    page.answer(old, full().waiting(2));
+    assert_eq!(page.kept()[0].waiting, 1);
+    page.answer(latest, full().waiting(3));
+    page.answer(duplicate, full().waiting(4));
+    let kept = page.kept();
+    assert_eq!(kept[0].waiting, 3);
+    assert_eq!(kept[1].name, "ci");
+    assert!(is_bare(&kept[1]));
+}
+
+#[gpui_kit::test]
+fn a_read_cannot_overwrite_a_new_catalog_or_another_id(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full().may_be_old(), &["web"]);
+    let other = Workspace::agent_project("shop", "shop-2").waiting(2);
+    page.click("read-project");
+    let wrong = page.reading();
+    page.answer(wrong, other.clone());
+    assert_eq!(page.kept()[0].id, "shop");
+    page.click("read-project");
+    let late = page.reading();
+    page.know(full().waiting(3).may_be_old());
+    page.answer(late, full());
+    assert_eq!(page.kept()[0].waiting, 3);
+    page.click("read-project");
+    let late = page.reading();
+    page.know(other);
+    page.answer(late, full());
+    let kept = page.kept();
+    assert_eq!(kept[0].id, "shop-2");
+    assert!(is_bare(&kept[0]));
+}
+
+#[gpui_kit::test]
+fn a_failed_read_needs_an_owner_retry(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    page.click("go-now");
+    page.enter("shop");
+    let read = page.reading();
+    page.change(|view, _, cx| view.receive_project_read(read, None, cx));
+    let shown = page.list(SHOP);
+    assert!(shown.contains(words::UNREAD[0]));
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    page.click("read-project");
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    let retry = page.reading();
+    assert!(page.answer(retry, full()).contains("acme/shop"));
+}
+
+#[gpui_kit::test]
+fn reading_one_project_after_reconnecting_leaves_the_other_stale(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let both: &[(&str, &[&str])] = &[("ci", &["runner"]), ("shop", &["web"])];
+    page.list(both);
+    page.change(|view, _, cx| {
+        view.receive_agent_projects(vec![full().may_be_old(), project("ci")], cx)
+    });
+    page.click("read-project");
+    let interrupted = page.reading();
+    page.lose(both);
+    page.list(both);
+    assert!(
+        page.answer(interrupted, full())
+            .contains(words::RETURNED[1])
+    );
+    page.click("read-project");
+    let shop = page.reading();
+    assert!(!page.answer(shop, full()).contains(words::RETURNED[1]));
+    assert!(page.enter("ci").contains(words::RETURNED[1]));
+    let ci = page.reading();
+    page.pressed();
+    page.click("add-agent");
+    assert!(page.pressed().is_empty());
+    page.change(|view, _, cx| view.receive_project_read(ci, None, cx));
+    assert!(page.tree().contains(words::RETURNED[1]));
+    page.click("add-agent");
+    assert!(page.pressed().is_empty());
+    page.click("read-project");
+    let retry = page.reading();
+    let live = project("ci").uses(1, None, None);
+    assert!(!page.answer(retry, live).contains(words::RETURNED[1]));
+    page.click("add-agent");
+    assert_eq!(
+        page.pressed(),
+        [("ci".into(), Change::Read), ("ci".into(), Change::AddAgent)]
+    );
 }
 
 #[gpui_kit::test]
@@ -827,9 +978,10 @@ fn a_replacement_with_the_same_name_gets_nothing_of_the_old_one(cx: &mut TestApp
 fn an_older_wish_does_not_reach_the_replacement(cx: &mut TestAppContext) {
     let mut page = Page::offered(cx, full(), &["web"]);
     page.change(|view, _, cx| {
-        let projects = view.projects.read(cx);
-        projects.wish("shop-1", Change::Close);
-        projects.wish("shop", Change::Repository);
+        view.projects.update(cx, |projects, _| {
+            projects.wish("shop-1", Change::Close);
+            projects.wish("shop", Change::Repository);
+        });
     });
     assert_eq!(page.pressed(), [("shop".into(), Change::Repository)]);
 }
@@ -975,10 +1127,11 @@ fn older_rows_do_not_bring_a_gone_project_back(cx: &mut TestAppContext) {
         }
         assert_eq!(page.pressed(), [], "{look}");
         page.change(|view, _, cx| {
-            let projects = view.projects.read(cx);
-            for change in [Change::AddAgent, Change::Close, Change::Repository] {
-                projects.wish("shop", change);
-            }
+            view.projects.update(cx, |projects, _| {
+                for change in [Change::AddAgent, Change::Close, Change::Repository] {
+                    projects.wish("shop", change);
+                }
+            });
         });
         assert_eq!(page.pressed(), [], "{look}");
     }
