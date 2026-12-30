@@ -14,6 +14,8 @@ An agent can ask for a project of its own, for the project of another agent, or 
 | No more projects fit | That you have to close one first | **Show projects** |
 | Create a container | Why Macus asks | **Approve once** |
 
+An agent works in a repository or in a folder without one. The card says which, and gives a folder only its own name, so the code that reads the requests has to refuse a path. A folder belongs to one agent, so nobody can ask to join its project, and the model has no such request.
+
 For a container, the box has every reason that Macus gives, warnings first. If a container goes beyond your normal, it shows only the amounts that differ. **Approve and make this the new normal…** is there only if Macus suggests a normal. It leads to a second step with the limits of each container and four totals that you can change. Nothing is sent before the last button there. A total that is too small for what the project has with this container cannot be sent.
 
 An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
@@ -38,7 +40,7 @@ Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, a
 
 ## Synthetic pictures
 
-Run this from the repository root with a fresh output directory. It writes 328 PNGs: 41 scenes at 1360 × 900 and 800 × 540, in Light and Dark with and without increased contrast. A second argument chooses the scenes with that text in their name.
+Run this from the repository root with a fresh output directory. It writes 352 PNGs: 44 scenes at 1360 × 900 and 800 × 540, in Light and Dark with and without increased contrast. A second argument chooses the scenes with that text in their name.
 
 ```sh
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests

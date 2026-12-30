@@ -11,7 +11,7 @@ use workspace_ui::{
     Workspace,
     request::{
         Answer, Card, Claim, Container, End, Exact, Host, Image, Left, Limits, Normal,
-        Opening as Progress, Outcome, Place, Request, Totals, Wants, Why,
+        Opening as Progress, Outcome, Place, Request, Source, Totals, Wants, Why,
     },
     theme::{self, palette},
 };
@@ -33,6 +33,9 @@ fn clock() -> SystemTime {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scene {
     Open,
+    /// A folder without a repository.
+    Folder,
+    FolderFirst,
     Join,
     Above,
     First,
@@ -68,9 +71,12 @@ const PANEL: Place = Place::MenuBar;
 
 /// Each scene, where it is, and the keys that reach it. The focus starts on
 /// **Deny**, with the main button after it and the third choice before it.
-const SCENES: [(&str, Scene, Place, &str); 41] = [
+const SCENES: [(&str, Scene, Place, &str); 44] = [
     ("RequestOpen", Open, WINDOW, "tab shift-tab"),
     ("RequestOpenPanel", Open, PANEL, "tab shift-tab"),
+    ("RequestFolder", Folder, WINDOW, "tab shift-tab"),
+    ("RequestFolderPanel", Folder, PANEL, "tab shift-tab"),
+    ("RequestFolderFirst", FolderFirst, WINDOW, "tab shift-tab"),
     ("RequestJoin", Join, WINDOW, "tab shift-tab"),
     ("RequestJoinPanel", Join, PANEL, "tab shift-tab"),
     ("RequestAbove", Above, WINDOW, "tab shift-tab"),
@@ -137,13 +143,6 @@ pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
     SCENES.get(index).map(|(name, _, _, keys)| (*name, *keys))
 }
 
-fn claim(project: &str) -> Claim {
-    Claim {
-        project: project.into(),
-        repository: format!("acme/{project}"),
-    }
-}
-
 fn image(day: u64) -> Image {
     Image {
         system: "Debian".into(),
@@ -204,9 +203,19 @@ fn container(scene: Scene) -> Container {
             name: "api-tests".into(),
             purpose: "To run the billing tests".into(),
             now: Totals::default(),
-            opened: Some((at(ASKED - 3 * MINUTE), "acme/billing".into())),
+            opened: Some((
+                at(ASKED - 3 * MINUTE),
+                Source::Repository("acme/billing".into()),
+            )),
             why: vec![Why::NoNormal],
             ..shop
+        },
+        FolderFirst => Container {
+            project: "notes".into(),
+            name: "link-check".into(),
+            purpose: "To check the links in the notes".into(),
+            opened: Some((at(ASKED - 3 * MINUTE), Source::Folder("notes".into()))),
+            ..container(First)
         },
         Inside => Container {
             project: "docs".into(),
@@ -260,7 +269,7 @@ fn container(scene: Scene) -> Container {
 fn asks_for_container(scene: Scene) -> bool {
     !matches!(
         scene,
-        Open | Join | Reopen | Full | Opening | OpeningStopped | Opened
+        Open | Folder | Join | Reopen | Full | Opening | OpeningStopped | Opened
     )
 }
 
@@ -305,9 +314,21 @@ fn request(scene: Scene) -> Request {
             }),
         };
     }
-    let project = if scene == Join { "shop" } else { "billing" };
-    let claim = claim(project);
-    let repository = claim.repository.clone();
+    let claim = match scene {
+        Folder => Claim {
+            project: "notes".into(),
+            source: Source::Folder("notes".into()),
+        },
+        _ => Claim {
+            project: "billing".into(),
+            source: Source::Repository("acme/billing".into()),
+        },
+    };
+    let (name, value) = match &claim.source {
+        _ if scene == Join => ("repository", "acme/shop".to_owned()),
+        Source::Repository(address) => ("repository", address.clone()),
+        Source::Folder(name) => ("folder", name.clone()),
+    };
     Request {
         id: "sample-request".into(),
         agent: if scene == Join {
@@ -320,7 +341,8 @@ fn request(scene: Scene) -> Request {
         ends: at(ASKED + DAY),
         wants: match scene {
             Join => Wants::JoinProject {
-                claim,
+                project: "shop".into(),
+                repository: "acme/shop".into(),
                 owner: "Claude Code".into(),
                 containers: vec!["web-build".into(), "postgres".into()],
             },
@@ -336,16 +358,23 @@ fn request(scene: Scene) -> Request {
         // cannot be opened.
         exact: (!matches!(scene, Reopen | Full)).then(|| Exact {
             tool: "macus_project_request".into(),
-            values: vec![("repository".into(), Some(repository))],
+            values: vec![(name.into(), Some(value))],
         }),
     }
 }
 
 fn opening(scene: Scene) -> Progress {
     let after = |seconds| Some(at(ASKED + seconds));
+    // The project and the agent that the card asked about.
+    let asked = request(scene);
+    let project = match asked.wants {
+        Wants::OpenProject { claim } | Wants::ReopenProject { claim, .. } => claim.project,
+        Wants::JoinProject { project, .. } => project,
+        _ => "billing".into(),
+    };
     Progress {
-        project: "billing".into(),
-        agent: "Claude Code".into(),
+        project,
+        agent: asked.agent,
         approved: at(ASKED + 31),
         made: after(33),
         access: after(34).filter(|_| scene == Opened),
