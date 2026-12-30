@@ -1,0 +1,28 @@
+# Client tests
+
+With fixtures and sample data only. Nothing here was run against Macus or on hardware for this record.
+
+| Task | Date | Checked | Not checked |
+| --- | --- | --- | --- |
+| 4.1 | 31 December 2026 | On Apple Silicon macOS at `b09dcf6`, 42 History tests and two design review tests passed. All six offscreen renders matched the earlier local images byte for byte. Both Linux targets passed the test step in CI. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
+
+## 4.1 Actions in History
+
+The [action tests](../../../../crates/workspace-ui/src/history/actions/tests.rs) cover owner and settings denials, refusals with and without both readings, expiry, approval, failure, reopening and a request without a project. A refusal offers no answer and adds nothing to the waiting list.
+
+The tests cover a change of day and separate filters and selections. **Read again** keeps the latest 50,000 actions. When a search hides a gap, the page still warns that earlier actions are missing. A late search cannot replace a newer one. Closing or hiding History, changing installation or losing access cancels searches and drops the details. Gateway requests alone have no switch.
+
+With no selection, **Read again** keeps the first visible action and its position within the row or day heading. The tests cover a new entry on the same day, a new day, an entry hidden by the filter and the oldest entry leaving a full list. A new search starts at the top. A selection that survives the refresh remains in view.
+
+### Comparison with *History, refused*
+
+All five [sample scenes](../../../../crates/design-review/src/history.rs) opened by name. We compared the offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540 with the approved screen.
+
+- The list shows only project and container requests, as agreed in [choice 6](../proposal.md#owners-choices). The subtitle and the note below the list describe that scope. The note stays visible while scrolling.
+- The existing sidebar, Find button, agent icon and status labels keep the shared workspace appearance. In the smallest window, the time sits above the status to make room for the action. Long lines shorten with an ellipsis. The panel keeps the details.
+- The operator sees wanted and remaining memory together only when both were supplied. The sample has no overall allowance or memory settings destination, so it shows neither a calculated total nor a settings button.
+
+### Checks by revision
+
+- At `4d2efa7` the full local macOS workspace run included 41 History tests and 33 design review tests. The build, binary isolation, formatting, Clippy and OpenSpec checks passed. The [Desktop run for `4d2efa7`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52804157473) passed on macOS arm64 and Linux x86-64 and arm64.
+- At `b09dcf6` the focused local run covered the refresh fix, both lists and the review scenes. Formatting, Clippy for the two affected crates and strict OpenSpec validation passed. In the [Desktop run for `b09dcf6`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52813284817), the **Test without product services** step passed on Linux x86-64 and arm64.
