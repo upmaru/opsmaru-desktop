@@ -10,7 +10,16 @@ Each numbered task is one pull request to `develop`, unless it says otherwise. I
 | Route | [`route-workloads-through-exos`](https://github.com/upmaru/macus/tree/f9081cb/openspec/changes/route-workloads-through-exos) in Macus |
 | Normals | [`add-approved-normals`](https://github.com/upmaru/exos/tree/e4b7302/openspec/changes/add-approved-normals) in exOS |
 
-A task with a visible result shows its scenes in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. It is done when they were compared with the screens that it names from the [design](design.md#matching-the-approved-design). The pull request lists every difference with its reason. Pictures with invented data are fixture evidence only.
+A task with a visible result shows its scenes in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. It is done when they were compared with the screens that it names from the [design](design.md#matching-the-approved-design). The pull request lists every difference with its reason. Pictures with invented data are client evidence only.
+
+**Four kinds of evidence** are recorded apart, each in a file of its own under `evidence/` in this change. None counts for another.
+
+| Kind | Tasks | Record |
+| --- | --- | --- |
+| Client tests, with fixtures and sample data | 1 to 6, 7.2, 8, 9 and 10 | `client.md` |
+| Hardware, only with the owner's consent | 7.1 and 11 | `hardware.md` |
+| Product integration, with an isolated Macus | 12 | `integration.md` |
+| Release: signing, notarization, distribution | None here | Stays with Macus |
 
 After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its files](design.md#build-order-and-files). Task 3.2 also needs 2.1.
 
@@ -28,7 +37,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 - [ ] 2.1 Build the card with its model for every kind of request and every reason. Screens: *Card, open a project*, *Card, join*, *Card, above the normal*, *Card, first container*, *Card, inside the normal*, and *opened again*, *no place* and *a small window* from *Card, further states*. Test the words of each kind, several reasons at once, an unknown reason, when the third choice is missing, a request for a folder, a request without a reason or a limit, control and direction characters, names of 63 characters, a request that is higher than the window, and that the choices stay in view.
 - [ ] 2.2 Build the second step with its four fields. Screen: *Second step*. Test the first and a later normal, each field empty, too small, too large and with letters, **Back** and forward with changed numbers, the end during the second step, and that only the last button sends.
-- [ ] 2.3 Build what happens after an answer and at the end of a request. Screens: *opening* and *a failed step* from *Card, further states*, and *Card, ended*. Test each outcome, a double press, Return and Escape on a new card, a Return that is held while the card opens, a change less than a second before a yes, an answer from elsewhere, **Check again** without a second answer, and closing and opening the card while a project opens.
+- [ ] 2.3 Build what happens after an answer and at the end of a request. Screens: *opening* and *a failed step* from *Card, further states*, and *Card, ended*. Test each outcome, a double press, Return and Escape on a new card, a Return that is held while the card opens, a change less than a second before a yes, an answer from elsewhere, a request that can't be shown, **Check again** without a second answer, and closing and opening the card while a project opens.
 - [ ] 2.4 Give the card its form for the menu bar, 420 px wide. Screen: *Panel*. Test that the third choice leads to the window and that no text is cut without an ellipsis.
 - [ ] 2.5 Finish the card for the keyboard and assistive technology, and write its guide. Test the name and role of the card, the focus inside it and where it returns, each amount with its normal, one announcement when one minute is left, and contrast in both appearances.
 
@@ -56,12 +65,14 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 7. Panel in the menu bar
 
-- [ ] 7.1 Try the panel in the review app before anything depends on it. Show that it opens while another app is in front, takes keys, has a focus ring and names for VoiceOver, closes with Escape and a press beside it, is right on two screens and in full screen, and does not bring the app forward. Record the result on Apple Silicon in the design. If it fails, stop and ask the owner. Needs the owner's consent for a time at which the app may be on the screen.
-- [ ] 7.2 Build the dot, the panel and the way to the menu. Screen: *Panel*. Needs 2.4 and 7.1. Test one and several requests, a request that ends in the open panel, the same request in the window, the step to the new normal, the menu without a request, and no menu bar item at all.
+- [ ] 7.1 Try the panel in the review app before anything depends on it. Show that it opens while another app is in front, takes keys, has a focus ring and names for VoiceOver, closes with Escape and a press beside it, is right on two screens and in full screen, and does not bring the app forward. Record the result on Apple Silicon as hardware evidence, and only what follows from it in the design. If it fails, stop and ask the owner. Needs the owner's consent for a time at which the app may be on the screen.
+- [ ] 7.2 Build the dot, the panel and the way to the menu. Screen: *Panel*. Needs 2.4 and 7.1. Test one and several requests, a request that ends in the open panel, one that can't be shown, alone and beside others, with the dot until it ends, the same request in the window, the step to the new normal, the menu without a request, and no menu bar item at all.
 
 ## 8. Data from Macus
 
-These tasks need 0.1 to 0.3, except 8.6, which needs only its own answer from 0.3. They change no view. Each uses recorded and shortened answers of the merged Macus, and refuses an answer with unknown, missing or contradicting fields as a whole.
+These tasks need 0.1 to 0.3, except 8.6, which needs only its own answer from 0.3. They change no view. Each refuses an answer with unknown, missing or contradicting fields as a whole.
+
+**Fixtures** have the form of the answers of the merged Macus and invented content. An answer that was recorded is redacted before it is committed: no real repository, folder, project, agent's text, setting name, value, host name, ID or digest stays in it. Verify each pull request of this section for that.
 
 - [ ] 8.1 Read the live topic with the waiting requests, the projects and how agents work. **Needs from Macus:** the topic, which is missing, beside Route 2.2. Test the first list, a new and an ended request, a gap, a reconnect, removed access, a project that opens step by step, a Macus without the topic, that no text of an agent and no repository is accepted in it, that nothing in it starts the helper, and that a hidden window keeps the topic only for the dot.
 - [ ] 8.2 Read one request for the card with a fixed request of the bundled helper. **Needs from Macus:** the right to do it, which is missing, Projects 1.1, 1.4 and 2.1, and Route 2.11. **From exOS:** Normals 1.3 to 1.5. Test each kind, each reason, `automatic_off` alone and beside another, an empty and a missing list of reasons, which are refused, a folder name that is empty, `.`, `..` or contains `/`, which is refused too, a hidden value, a request that ended meanwhile, the limits in size and time, and that no log or error has any content.
@@ -74,23 +85,28 @@ These tasks need 0.1 to 0.3, except 8.6, which needs only its own answer from 0.
 
 Each task turns on one part when its data is there, and leaves the app as it was with a Macus that does not have it. They come one after another. All need section 8 as named.
 
-- [ ] 9.1 **Texts first.** Ready, Now and the map follow what Macus reports. Needs 5.1 and 8.6. Macus must not send agents through exOS before an app with this task is available, because the present texts would be wrong. Verify both ways with recorded answers, and that the texts name the terminal as long as the app cannot answer.
+- [ ] 9.1 **Texts first.** Ready, Now and the map follow what Macus reports. Needs 5.1 and 8.6. Macus must not send agents through exOS before an app with this task is available, because the present texts would be wrong. Verify both ways with these fixtures, and that the texts name the terminal as long as the app cannot answer.
 - [ ] 9.2 Requests on Now, their number and the card. Needs sections 2 and 6, and 8.1 to 8.3. Verify a request from arrival to its end without a second helper process, and that nothing is read before the card opens.
 - [ ] 9.3 The dot and the panel. Needs 7.2 and 9.2. Verify that the main window stays closed.
 - [ ] 9.4 The project page, its cards and the +. Needs section 3, 6.2 and 8.4. Verify that `default`, the projects of Docker and those made with the native client are unchanged, and that a project which the owner opened with the + has everything.
 - [ ] 9.5 Actions in History. Needs 4.1 and 8.5. Verify that the gateway requests are unchanged.
 - [ ] 9.6 Update `docs/macus.md`, `docs/macus-helper.md` and the isolation check with exactly the requests that the helper may send. Verify that a request which is not in the list cannot be built.
 
-## 10. Check the whole app
+## 10. Check the whole client
 
-- [ ] 10.1 Run every check in `README.md` on Apple Silicon and both Linux targets at one revision, and record it as fixture evidence. Verify that Omacus is unchanged.
-- [ ] 10.2 In a review build on Apple Silicon, go through every card and page by keyboard and with VoiceOver, in both appearances and all three sizes, with increased contrast, reduced transparency and reduced motion. Ask the owner first.
-- [ ] 10.3 Let the owner compare the review build with the approved design.
+- [ ] 10.1 Run every check in `README.md` on Apple Silicon and both Linux targets at one revision, and record it as client evidence. Verify that Omacus is unchanged.
 
-## 11. Macus integration
+## 11. Hardware
 
-This is product evidence and is recorded apart from section 10. Ask the owner first, use an isolated Macus and none of their data, and remove only what the test made.
+Only with the owner's consent, on Apple Silicon and with sample data.
 
-- [ ] 11.1 Take a candidate of the merged revision into Macus as the [candidate guide](../../../docs/candidates.md#update-macus) says. Verify that the packaged app and its helper agree on every request.
-- [ ] 11.2 With a real agent: open a project, join it with a second agent, approve a container once and as the new normal, deny one, let one expire, have one refused for lack of room, remove an agent and close the project. Do each answer once in the window and once in the panel. Verify in Macus and exOS that each was recorded once, and that nothing was made without a yes.
-- [ ] 11.3 Stop Macus, exOS and the app one after the other between an answer and its result. Verify that the app says what is not known and sends nothing again.
+- [ ] 11.1 In a review build on Apple Silicon, go through every card and page by keyboard and with VoiceOver, in both appearances and all three sizes, with increased contrast, reduced transparency and reduced motion. Record the Mac, the version of macOS and the revision.
+- [ ] 11.2 Let the owner compare the review build with the approved design.
+
+## 12. Macus integration
+
+This is product evidence. Ask the owner first, use an isolated Macus and none of their data, and remove only what the test made.
+
+- [ ] 12.1 Take a candidate of the merged revision into Macus as the [candidate guide](../../../docs/candidates.md#update-macus) says. Verify that the packaged app and its helper agree on every request.
+- [ ] 12.2 With a real agent: open a project, join it with a second agent, approve a container once and as the new normal, deny one, let one expire, have one refused for lack of room, remove an agent and close the project. Do each answer once in the window and once in the panel. Verify in Macus and exOS that each was recorded once, and that nothing was made without a yes.
+- [ ] 12.3 Stop Macus, exOS and the app one after the other between an answer and its result. Verify that the app says what is not known and sends nothing again.

@@ -154,6 +154,8 @@ If Macus says that the normal changed meanwhile, nothing was approved. The card 
 | Somebody answered elsewhere | The answer that counts, and **Close** |
 | No answer, or one that the app cannot read | "Did your answer arrive?" with **Check again**, which only asks. The app sends an answer again only when the owner gives it again |
 
+**A request that can't be shown** is one whose answer the app refused while reading. The app learns that only after a press, so the request stays on Now, in the number and in the dot until Macus says that it ended. In place of the card, the window or the panel shows the form of *Card, ended*: "This request can't be shown", the agent and the time, a yellow box "Macus sent something that this app can't read" with "Nothing was approved. It ends by itself at 10:52.", and only **Close**. There is no answer, because nobody can see what it would be for. The line to the other requests stays in the panel.
+
 While Macus or exOS does not answer, waiting requests stay as last known, in gray, without a way to answer.
 
 ### 7. Now and the sidebar

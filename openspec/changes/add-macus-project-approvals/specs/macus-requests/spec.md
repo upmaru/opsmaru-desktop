@@ -84,7 +84,7 @@ The card SHALL lie over the page of the window and be solid. If it does not fit,
 
 Names, reasons and repositories from an agent SHALL be shown as plain text with a limit in length. Control and direction characters SHALL be visible as such. The text MUST NOT be a link, stand in the box with what is unusual other than as a name, or move a choice out of view.
 
-The code that reads the requests from Macus SHALL refuse a folder name that is a path: one that is empty, is `.` or `..`, or contains `/`. Such a request MUST NOT get a card or a yes, and the name MUST NOT be repeated in a message or a log.
+The code that reads the requests from Macus SHALL refuse a folder name that is a path: one that is empty, is `.` or `..`, or contains `/`. Such a request can't be shown, and the name MUST NOT be repeated in a message or a log.
 
 #### Scenario: Misleading reason
 
@@ -94,11 +94,11 @@ The code that reads the requests from Macus SHALL refuse a folder name that is a
 #### Scenario: Folder name that is a path
 
 - **WHEN** Macus sends a request for the folder `/Users/sample/notes`, `..` or one without a name
-- **THEN** the app refuses it while reading, says that it cannot read the request without repeating the name, and shows neither a card nor a yes
+- **THEN** the app refuses it while reading, says that this request can't be shown without repeating the name, and offers no yes
 
 ### Requirement: Why Macus asks
 
-For a container the card SHALL name every reason that Macus reports. Only `automatic_off`, which says that Macus asks each time, SHALL have no line of its own beside another reason. A container without any reason in the answer of Macus MUST NOT get a card. For a request above the normal it SHALL show only the amounts that differ, each beside the normal. It SHALL name a setting whose value is hidden, and never suggest that the value is known. A reason that the app does not know SHALL be shown as unknown with a warning. As long as Macus asks for every container, no text MAY suggest that a normal ends the questions.
+For a container the card SHALL name every reason that Macus reports. Only `automatic_off`, which says that Macus asks each time, SHALL have no line of its own beside another reason. A container without any reason in the answer of Macus can't be shown. For a request above the normal it SHALL show only the amounts that differ, each beside the normal. It SHALL name a setting whose value is hidden, and never suggest that the value is known. A reason that the app does not know SHALL be shown as unknown with a warning. As long as Macus asks for every container, no text MAY suggest that a normal ends the questions.
 
 #### Scenario: Above the normal
 
@@ -118,7 +118,7 @@ For a container the card SHALL name every reason that Macus reports. Only `autom
 #### Scenario: No reason from Macus
 
 - **WHEN** Macus sends a waiting container without any reason why it asks
-- **THEN** the app does not call it inside the normal, says that it cannot read the request, and offers no yes
+- **THEN** the app does not call it inside the normal, says that this request can't be shown, and offers no yes
 
 #### Scenario: Hidden value
 
@@ -129,6 +129,20 @@ For a container the card SHALL name every reason that Macus reports. Only `autom
 
 - **WHEN** Macus reports that little memory is free and that the request is above the normal
 - **THEN** both are in the box, the warning first
+
+### Requirement: A request that can't be shown
+
+If the app refuses the answer of Macus about a waiting request, it SHALL say in place of the card that this request can't be shown, that Macus sent something the app can't read, which agent asked, when it asked and when it ends. It SHALL show nothing else of the answer and offer only **Close**. The request SHALL stay on Now, in the number and in the dot of the menu bar until Macus reports its end, because it does wait.
+
+#### Scenario: Only request in the panel
+
+- **WHEN** the only waiting request can't be shown, and the owner presses the item in the menu bar
+- **THEN** the panel says so with the reason and **Close**, without **Deny** or a yes, and the dot stays until the request ends
+
+#### Scenario: Another request waits too
+
+- **WHEN** the request that ends first can't be shown, and another one waits
+- **THEN** the panel says so and still leads to the other one, which can be answered
 
 ### Requirement: Answer once and on purpose
 
