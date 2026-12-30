@@ -4,7 +4,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
-| 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads and 26 scenes drawn offscreen in Light and Dark at three sizes. | Linux, VoiceOver and a window on a screen |
+| 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads, 26 scenes drawn offscreen in Light and Dark at three sizes, and a [List layout check](#list-beside-project-details). | Linux, VoiceOver and a window on a screen |
 
 ## 3.1 Agents and facts of a project
 
@@ -51,6 +51,14 @@ Before the read guard, each rule about dropping data, another project, a gone pr
 
 Two helper tests needed permission to inspect their own temporary child processes with `ps`. Both passed on the rerun. Linux and the candidate were not built locally.
 
+### List beside project details
+
+On Apple Silicon macOS at `820d6a1`, all 70 focused tests of projects, instance details and instance lists passed. The two new tests failed on the previous code. `the_list_fits_beside_project_and_instance_details` checks opening List, selecting an instance, dismissing its details and resizing. `only_visible_details_take_room_from_the_list` checks that removing project details restores the full table and that `default` keeps it.
+
+We compared 12 offscreen renders of `ProjectList` and `ProjectManyWaitingList` in Light and Dark against the earlier samples. At 800 × 540, Name and Status now fit without scrolling sideways. At 960 × 640, Type fits too. At 1,280 × 820 all four columns fit, and the four files matched the previous renders byte for byte.
+
+All 659 `workspace-ui` library tests passed, including the 70 above. Formatting, the locked workspace build, isolation and all-target Clippy with warnings denied passed. The full workspace test count above belongs to `4d5a80b`.
+
 ### Differences from the screen
 
 | Difference | Reason |
@@ -70,5 +78,4 @@ Two helper tests needed permission to inspect their own temporary child processe
 - The rings of the new controls are not in the test that measures the contrast of every ring. That test opens a page from its shared list, which has no such project. Only the ring of **Add an agent…** has a test here, for its place and size in both looks.
 - The outline of what waits cannot be pressed. The card that it would open is not on this page yet.
 - `lib.rs` does not name the types of a project and of a change yet, so only this crate can match on a change.
-- In the list look of a small window, the table is as wide as without the facts and scrolls sideways. Its columns are chosen in `instances.rs`, which this task does not change.
 - The buttons open nothing. Their cards are task 3.2.

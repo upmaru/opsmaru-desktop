@@ -270,6 +270,11 @@ The card, the pages and the texts are built now with sample data and are only in
 | Panel | None | `crates/desktop/src/menu.rs`, `crates/desktop/src/panel.rs`, `crates/design-review/src/panel.rs`, `docs/macus.md` |
 | Data | None | `crates/observation/src/requests.rs`, `crates/macus/src/waiting.rs`, `crates/macus-helper/src/requests.rs`, `crates/macus-helper/src/projects.rs`, `crates/desktop/src/requests.rs`, `agents.rs` in the crates that have it, `docs/macus-helper.md` |
 
+- **Task 3.1 brings three contributions to the project page in one pull request.** Only the review app supplies sample projects for agents. The product keeps its existing pages.
+  - **Project** owns the page, its details, agents and tests in `project.rs` and `project/`, the scenes in `crates/design-review/src/projects.rs` and the guide in `docs/workspace/projects.md`. For 3.1 only, Project also adjusts the table in `instances.rs` so **List** uses compact columns when project details take up space beside it, just as it does for instance details.
+  - **The frame** includes empty agent projects in `sidebar.rs`. In `workspace.rs` it passes connection changes to the project page, clears its data on loss of access or a change of installation and asks it to drop private details when covered.
+  - **Ready** shares the sample grants in `crates/design-review/src/agents.rs` with the project scenes and adds `BothChange` for two agents that can ask for changes.
+  - Before the next change to one of these shared files, check the overlapping edits against merged `develop` and rerun the affected checks. Independent work can continue in parallel.
 - **The view of a card belongs to the Card track.** It has a model of its own, made only from given data, and gives back what the owner chose. The cards of the Project track use its frame: picture, title, box, points, field and buttons. The Data track turns answers of Macus into that model.
 - **Shared by all:** `icons.rs`, `icons.json`, `scripts/candidate.py` and `crates/design-review/src/main.rs`. The Card track started first and adds what it needs there. Task 1.1 comes after its first pull request and adds the rest, with one empty scene file for each other track. After that no track changes these files.
 - `page.rs` and `workspace.rs` belong to the frame. No other track changes them.
