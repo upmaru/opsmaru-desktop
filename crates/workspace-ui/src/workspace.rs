@@ -887,7 +887,7 @@ impl Workspace {
             agent_route: self
                 .ready
                 .as_ref()
-                .map(|r| r.read(cx).route.clone())
+                .map(|r| r.read(cx).route().clone())
                 .unwrap_or_default(),
             agents_known: matches!(known, Some(ready::Known::Grants(_))),
             can: Can {

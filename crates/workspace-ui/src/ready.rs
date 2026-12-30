@@ -90,8 +90,8 @@ struct Asked {
     press: Press,
     agent: Agent,
     sent: Sent,
-    /// The installation it was sent to.
-    installation: u64,
+    /// The installation or its route changed after this request was sent.
+    superseded: bool,
     task: Task<()>,
 }
 
@@ -141,8 +141,7 @@ impl crate::Workspace {
     ) {
         if let Some(ready) = &self.ready {
             ready.update(cx, |ready, cx| {
-                ready.route = access::Route::Exos(Rc::new(projects));
-                ready.open_project = open;
+                ready.replace_route(access::Route::Exos(Rc::new(projects)), open);
                 cx.notify();
             });
         }
@@ -150,7 +149,7 @@ impl crate::Workspace {
 }
 
 pub(crate) struct Ready {
-    pub(crate) route: access::Route,
+    route: access::Route,
     open_project: Option<fn(Agent) -> Projects>,
     project: FocusHandle,
     host: Host,
@@ -305,12 +304,39 @@ impl Ready {
         &self.latest
     }
 
+    pub(crate) fn route(&self) -> &access::Route {
+        &self.route
+    }
+
     /// Another installation has agents of its own.
     pub(crate) fn forget_latest(&mut self) {
-        self.route = access::Route::Direct;
-        self.open_project = None;
+        self.replace_route(access::Route::Direct, None);
         self.latest = Known::default();
+        if self.open {
+            self.known = Known::Not(Trouble::Unclear);
+        }
         self.installation += 1;
+    }
+
+    fn replace_route(&mut self, route: access::Route, open: Option<fn(Agent) -> Projects>) {
+        self.route = route;
+        self.open_project = open;
+        // The owner chose under the previous terms, even if the replacement
+        // shows the same words. This includes a choice before the first Copy.
+        self.choice = Default::default();
+        self.news = None;
+        self.said.clear();
+        if let Some(asked) = &mut self.asked
+            && !asked.superseded
+        {
+            asked.superseded = true;
+            // A pending change may have taken effect. Don't keep showing
+            // the old access while the next visit waits for a fresh list.
+            if matches!(asked.sent, Sent::Add(_) | Sent::Remove) {
+                self.latest = Known::Not(Trouble::Unclear);
+                self.known = Known::Reading;
+            }
+        }
     }
 
     fn forget(&mut self) {
@@ -447,7 +473,7 @@ impl Ready {
             press,
             agent,
             sent,
-            installation: self.installation,
+            superseded: false,
             task,
         });
         cx.notify();
@@ -461,13 +487,16 @@ impl Ready {
         // This runs inside the task. Let it finish rather than cancel it.
         asked.task.detach();
         cx.notify();
-        if asked.installation == self.installation {
-            self.keep(agent, &answer);
+        if asked.superseded {
+            // Never continue a Copy or apply a change across routes. Read
+            // afresh only if the page is still open.
+            return self.press(Press::Read { again: false }, window, cx);
         }
+        self.keep(agent, press, sent, &answer);
         if visit != self.visit {
             // The owner has left since. If they are back, they see what holds.
             return match answer {
-                Answer::List(list) if asked.installation == self.installation => {
+                Answer::List(list) => {
                     if self.open {
                         self.take_list(list);
                     }
@@ -507,22 +536,6 @@ impl Ready {
             Answer::Add(Ok(grant)) => {
                 if let Known::Grants(grants) = &mut self.known {
                     grants.replace(agent, grant);
-                    // Only a successful issue for the owner's explicit choice
-                    // counts. A list refresh or a retry never supplies consent.
-                    if let access::Route::Exos(all) = &mut self.route
-                        && matches!(all[agent as usize], Projects::AgreementNeeded)
-                        && matches!(press, Press::Change(_) | Press::Copy)
-                        && sent == Sent::Add(Access::Changes)
-                        && matches!(
-                            grants.standing(agent, (self.clock)()),
-                            Standing::HasAccess {
-                                access: Access::Changes,
-                                ..
-                            }
-                        )
-                    {
-                        Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
-                    }
                 }
                 self.choice[agent as usize] = Access::default();
                 if press == Press::Copy {
@@ -532,9 +545,6 @@ impl Ready {
                 }
             }
             Answer::Remove(Ok(())) => {
-                if let access::Route::Exos(all) = &mut self.route {
-                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
-                }
                 if let Known::Grants(grants) = &mut self.known {
                     grants.remove(agent);
                 }
@@ -549,11 +559,34 @@ impl Ready {
     }
 
     /// Keep what an answer says, also if the owner has left the page.
-    fn keep(&mut self, agent: Agent, answer: &Answer) {
+    fn keep(&mut self, agent: Agent, press: Press, sent: Sent, answer: &Answer) {
         match (answer, &mut self.latest) {
             (Answer::List(list), latest) => *latest = known(list.clone()),
-            (Answer::Add(Ok(grant)), Known::Grants(grants)) => grants.replace(agent, *grant),
-            (Answer::Remove(Ok(())), Known::Grants(grants)) => grants.remove(agent),
+            (Answer::Add(Ok(grant)), Known::Grants(grants)) => {
+                grants.replace(agent, *grant);
+                // Only a successful issue for the owner's explicit choice
+                // counts. A list refresh or a retry never supplies consent.
+                if let access::Route::Exos(all) = &mut self.route
+                    && matches!(all[agent as usize], Projects::AgreementNeeded)
+                    && matches!(press, Press::Change(Access::Changes) | Press::Copy)
+                    && sent == Sent::Add(Access::Changes)
+                    && matches!(
+                        grants.standing(agent, (self.clock)()),
+                        Standing::HasAccess {
+                            access: Access::Changes,
+                            ..
+                        }
+                    )
+                {
+                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                }
+            }
+            (Answer::Remove(Ok(())), Known::Grants(grants)) => {
+                grants.remove(agent);
+                if let access::Route::Exos(all) = &mut self.route {
+                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                }
+            }
             // It may have happened all the same.
             (Answer::Add(Err(why)) | Answer::Remove(Err(why)), latest) => {
                 *latest = Known::Not(*why)

@@ -1262,8 +1262,7 @@ fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
 
 fn show_projects(app: &mut App, projects: [Projects; 3], open: Option<fn(Agent) -> Projects>) {
     app.ready.update(app.w, |ready, cx| {
-        ready.route = access::Route::Exos(Rc::new(projects));
-        ready.open_project = open;
+        ready.replace_route(access::Route::Exos(Rc::new(projects)), open);
         cx.notify();
     });
     app.w.run_until_parked();
@@ -1632,4 +1631,166 @@ fn retrying_an_earlier_token_does_not_renew_agreement(cx: &mut TestAppContext) {
     app.added(Ok(token(LookOnly)));
     assert!(!app.on());
     assert!(app.says("This agent can only look until you allow changes again."));
+}
+
+fn need_agreement(app: &mut App) {
+    show_projects(app, Agent::ALL.map(|_| Projects::AgreementNeeded), None);
+}
+
+#[gpui_kit::test]
+fn a_late_renewal_belongs_to_the_agent_even_after_done(cx: &mut TestAppContext) {
+    let old = [(ClaudeCode, token(Changes)), (Codex, token(Changes))];
+    let mut app = App::with(cx, &old);
+    need_agreement(&mut app);
+    app.choose(Codex);
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(Codex, Changes)]);
+    app.choose(ClaudeCode);
+    app.click("ready-done");
+    assert_eq!(app.done.get(), 1);
+    app.leave();
+    app.added(Ok(token(Changes)));
+    assert!(app.calls().is_empty());
+    app.ready.read_with(app.w, |ready, _| {
+        assert!(!ready.open && ready.news.is_none() && ready.said.is_empty());
+        assert_eq!(
+            ready.route.words(Codex).projects,
+            Some(&Projects::Known(vec![]))
+        );
+    });
+    app.open(false);
+    app.list(grants(&old));
+    assert!(!app.on());
+    app.choose(Codex);
+    assert!(app.on());
+    assert!(app.says("Ask Macus for a project for this repository"));
+    assert!(!app.shows("agent-news"));
+    assert_eq!(app.clipboard(), None);
+}
+
+#[gpui_kit::test]
+fn a_late_first_issue_renews_without_copying_on_the_next_visit(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    need_agreement(&mut app);
+    app.click("allow-changes");
+    app.click("copy-command");
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, Add(ClaudeCode, Changes)]);
+    app.leave();
+    app.open(false);
+    app.added(Ok(token(Changes)));
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert!(app.on());
+    assert_eq!(app.clipboard(), None);
+    assert_eq!(app.announced(), "");
+    assert!(!app.shows("agent-news"));
+}
+
+#[gpui_kit::test]
+fn only_a_working_changes_token_in_the_file_renews_after_done(cx: &mut TestAppContext) {
+    let old = [(ClaudeCode, token(Changes))];
+    for answer in [
+        Err(Trouble::Unclear),
+        Ok(token(LookOnly)),
+        Ok(loose(Changes)),
+        Ok(Grant {
+            active: false,
+            ..token(Changes)
+        }),
+        Ok(Grant {
+            expires: UNIX_EPOCH,
+            ..token(Changes)
+        }),
+    ] {
+        let mut app = App::with(cx, &old);
+        need_agreement(&mut app);
+        app.click("allow-changes");
+        assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+        app.leave();
+        app.added(answer);
+        assert!(app.calls().is_empty());
+        app.open(false);
+        app.list(grants(&old));
+        assert!(!app.on(), "{answer:?}");
+        assert!(app.says("only look until you allow changes again"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_replacement_route_or_installation_does_not_inherit_consent(cx: &mut TestAppContext) {
+    for new_installation in [false, true] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+        need_agreement(&mut app);
+        app.click("allow-changes");
+        assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+        app.leave();
+        if new_installation {
+            app.ready.update(app.w, |ready, _| ready.forget_latest());
+        }
+        need_agreement(&mut app);
+        app.added(Ok(token(Changes)));
+        assert!(app.calls().is_empty());
+        if new_installation {
+            assert_eq!(app.latest(), Known::Reading);
+        } else {
+            assert_eq!(app.latest(), Known::Not(Trouble::Unclear));
+        }
+        app.open(false);
+        app.list(grants(&[(ClaudeCode, token(Changes))]));
+        assert!(!app.on());
+    }
+}
+
+#[gpui_kit::test]
+fn a_replaced_route_cancels_the_choice_and_copy_in_progress(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.click("allow-changes");
+    app.click("copy-command");
+    need_agreement(&mut app);
+    app.list(grants(&[]));
+    assert_eq!(app.calls(), [List, List]);
+    app.list(grants(&[]));
+    assert!(!app.on());
+    assert_eq!(app.clipboard(), None);
+    assert_eq!(app.announced(), "");
+}
+
+#[gpui_kit::test]
+fn a_late_removal_cannot_erase_the_next_routes_projects(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    show_projects(&mut app, no_projects(), None);
+    app.click("remove-access");
+    assert_eq!(app.calls(), [Remove(ClaudeCode)]);
+    app.leave();
+    let next = Projects::Known(vec![ProjectAccess::Look("garden".into())]);
+    show_projects(&mut app, Agent::ALL.map(|_| next.clone()), None);
+    app.removed(Ok(()));
+    assert!(app.calls().is_empty());
+    app.ready.read_with(app.w, |ready, _| {
+        assert_eq!(ready.route.words(ClaudeCode).projects, Some(&next));
+    });
+}
+
+#[gpui_kit::test]
+fn a_late_removal_clears_only_the_removed_agents_projects(cx: &mut TestAppContext) {
+    let mut app = App::with(
+        cx,
+        &[(ClaudeCode, token(LookOnly)), (Codex, token(LookOnly))],
+    );
+    let project = Projects::Known(vec![ProjectAccess::Look("shop".into())]);
+    show_projects(&mut app, Agent::ALL.map(|_| project.clone()), None);
+    app.click("remove-access");
+    assert_eq!(app.calls(), [Remove(ClaudeCode)]);
+    app.leave();
+    app.removed(Ok(()));
+    assert!(app.calls().is_empty());
+    app.ready.read_with(app.w, |ready, _| {
+        assert_eq!(
+            ready.route.words(ClaudeCode).projects,
+            Some(&Projects::Known(vec![]))
+        );
+        assert_eq!(ready.route.words(Codex).projects, Some(&project));
+        assert!(!ready.open && ready.news.is_none() && ready.said.is_empty());
+    });
 }
