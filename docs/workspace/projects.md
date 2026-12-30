@@ -42,6 +42,10 @@ What cannot be used says why. Selecting another instance closes the question, an
 
 The agents stand below the instances, in both looks. Each has what it can do there and what is normal for it: the CPUs, memory and disk of one container that the owner approved as normal. An agent whose access is not confirmed says that, and not that it can only look.
 
+A container that an agent asked for and that waits for the owner stands after the instances as a dashed outline with **Waiting for you**. In the list it is a line below the table. It is no instance: it is not counted in the bar, and it cannot be selected or opened.
+
+A project of agents is in the sidebar also while it has no instance.
+
 While no instance is selected, the facts of the project stand at the right. Selecting an instance puts its details there. Escape brings the facts back.
 
 | Fact | What it says |
@@ -57,9 +61,12 @@ While no instance is selected, the facts of the project stand at the right. Sele
 - **Not read yet.** A dash, never zero.
 - **A project that the owner made** has no repository and cannot be closed in the app.
 - **Empty.** The page says that there are no instances, and still which agents have the project.
-- **Gone from Incus.** The page says so and shows the command that makes the project again. The app offers nothing else.
+- **Gone from Incus.** The page says so and shows the command that makes the project again. The app offers nothing else. Instances that are still in the list do not show, because the list is older. Only Macus can say that the project is there again.
 - **These limits may be old.** The project changed after they were read. Only **Read again** reads them.
-- **Last known values.** Macus is not answering. The values stay, and no button works.
+- **Last known values.** Macus is not answering. The values stay, and no button works. When Macus answers again, only **Read again** works until the project was read.
+- **Details not read.** The window was hidden, or the reading gave only the agents. **Read again** gets the rest.
+
+The repository, the limits, the command and the names of what waits are in memory only while the page shows them. Leaving the page, opening an instance and hiding the window drop them. Opening the page asks for them once. A window that shows again asks for nothing. Another installation and lost access also drop the projects themselves.
 
 **Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
 
@@ -116,6 +123,7 @@ After going back, the same instance is selected. A screen reader gets each insta
 | `project/tiles.rs`, `platform.rs` | The tiles, the one selection of both looks, and the platform below a picture |
 | `project/beside.rs` | The details beside the instances |
 | `project/agents.rs`, `agents/view.rs`, `agents/words.rs` | The agents of a project, its facts and its buttons |
+| `project/agents/waiting.rs` | The outline of a container that waits |
 | `instance.rs`, `instance/agents.rs` | An open instance: facts, processes and agents |
 | `shell.rs` | The tabs, and the panel around the terminal |
 | `actions.rs` | Buttons, question and result of start, stop and restart |
@@ -123,7 +131,8 @@ After going back, the same instance is selected. A screen reader gets each insta
 
 - **One selection.** `Cursor` holds the instance, not its position, so it stays the same one when others come and go. Kit's table has a selection of its own, which follows it.
 - **One reading.** The product reads one instance at a time. The page of an instance takes over the reading of the details, so do not end it in between.
-- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
+- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. Offer them again after another installation or lost access, which drop both. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
+- **One ID for one project.** `Workspace::agent_project` takes a name and an ID. Another project never has the same ID, also not under the same name. A press that began on one project does nothing on the next.
 - **Nothing is sent from here.** Actions, the form and the shell ask the product through callbacks that the app sets. A test can count the calls.
 
 To write pictures with invented data in Light and Dark, without opening a window:

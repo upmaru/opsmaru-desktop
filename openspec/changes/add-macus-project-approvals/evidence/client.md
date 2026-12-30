@@ -4,7 +4,7 @@ Tests and pictures with invented data. They say nothing about a real Macus, exOS
 
 ## 3.1 Agents and facts of a project
 
-30 December 2026, on Apple Silicon, without a network, from `93c33da` with this change.
+31 December 2026, on Apple Silicon, without a network, from `93c33da` with this change.
 
 | Case of the task | Test in `crates/workspace-ui/src/project/agents/tests.rs` | Scene in the review app |
 | --- | --- | --- |
@@ -14,22 +14,28 @@ Tests and pictures with invented data. They say nothing about a real Macus, exOS
 | Can only look, access not confirmed | `looking_and_not_confirmed_are_not_the_same` | `ProjectLookOnly`, `ProjectNotConfirmed` |
 | No normal | `an_agent_without_a_normal_says_so` | `ProjectNoNormal` |
 | A total that is exceeded, a container without a limit, nothing read yet | `no_number_is_invented`, `an_amount_is_exact_or_in_smaller_units` | `ProjectExceeded`, `ProjectNoLimit`, `ProjectNotRead` |
-| Empty | `an_empty_project_keeps_its_agents` | `ProjectEmpty` |
+| Empty, and opened from the sidebar with the mouse and the keyboard | `an_empty_project_keeps_its_agents`, `an_empty_project_opens_from_the_sidebar` | `ProjectEmpty`, `ProjectEmptyWaiting` |
+| A container that waits, which is no instance | `what_waits_is_never_an_instance` | `ProjectOneAgent`, `ProjectEmptyWaiting` |
 | A folder | `a_folder_is_called_a_folder` | `ProjectFolder` |
 | Made by the owner | `a_project_of_the_owner_has_no_repository_and_is_not_closed_here` | `ProjectOwn` |
-| Gone from Incus | `a_project_that_is_gone_is_not_an_empty_one` | `ProjectGone` |
+| Gone from Incus, also while the list still has its instances | `a_project_that_is_gone_is_not_an_empty_one`, `older_rows_do_not_bring_a_gone_project_back`, `a_gone_project_opens_from_the_sidebar_too` | `ProjectGone`, `ProjectGoneRows` |
 | Limits that may be old | `limits_that_may_be_old_are_read_again_only_when_asked` | `ProjectMayBeOld` |
-| Last known values | `last_known_values_cannot_be_changed` | `ProjectLastKnown` |
+| Last known values, and Macus answers again | `last_known_values_cannot_be_changed`, `values_stay_while_macus_is_away_and_need_a_reading_after` | `ProjectLastKnown`, `ProjectReturned` |
+| Another installation, denied, no access to workloads | `another_installation_and_lost_access_drop_everything` | |
+| Another project with the same name | `a_replacement_with_the_same_name_gets_nothing_of_the_old_one`, `an_older_wish_does_not_reach_the_replacement` | |
+| Leaving the page, an open instance, a hidden window | `details_are_in_memory_only_while_the_page_shows_them`, `a_window_that_shows_again_reads_nothing_by_itself` | `ProjectNotRead` |
 | A project without agents, `default`, Docker | `other_projects_stay_as_they_were`, `without_a_source_there_is_nothing_and_without_a_way_no_button` | `ProjectOther` |
 | Selecting an instance and going back | `an_instance_takes_the_place_of_the_facts_and_gives_it_back` | `ProjectInstance`, `ProjectInstanceBack` |
-| Keyboard and small windows | `tab_goes_from_the_instances_to_the_agents_and_then_to_the_details`, `the_focus_stays_on_the_page_when_its_button_goes`, `every_agent_can_be_reached_in_a_small_window` | `ProjectAdd`, `ProjectList`, `ProjectLongNames` |
+| Keyboard and small windows | `tab_goes_from_the_instances_to_the_agents_and_then_to_the_details`, `the_focus_stays_on_the_page_when_its_button_goes`, `every_agent_can_be_reached_in_a_small_window`, `add_an_agent_works_with_the_keyboard` | `ProjectAdd`, `ProjectList`, `ProjectLongNames` |
 
 Every scene was drawn without a window in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. `ProjectOneAgent` was compared with the screen *Project page*.
+
+Each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. At least one of these tests failed each time.
 
 | Check | Result |
 | --- | --- |
 | Format, locked build of the workspace, isolation, Clippy with warnings denied | Passed |
-| All tests of the workspace | 1,191 passed, 4 ignored |
+| All tests of the workspace | 1,202 passed, 4 ignored |
 | Tests of the scripts, strict validation of the plans | Passed |
 
 Linux and the candidate were not built.
@@ -40,13 +46,16 @@ Linux and the candidate were not built.
 | --- | --- |
 | The same icon for every agent | The app has no other icon for an agent. |
 | No tasks and no web address | The design leaves them out. |
-| No "is working" on a tile, and no tile for a waiting container | The list of instances does not know either. The number of waiting containers stands in the facts. |
+| No "is working" on a tile | The list of instances does not know it. |
+| The bar does not count the container that waits | It is not made yet, so it is no instance. |
 | Memory and disk are what the containers may use, with a line that says so | The design has decided that. The app has no reading of the whole project. |
 | The line below the instances stays | It says where start and stop are, as on every page of a project. |
 | **Remove…** stands below the words in a small window | Beside it the words had 90 px. |
 
 ### Not done
 
-- The rings of the new controls are not in the test that measures every ring. That test opens a page from its shared list, which has no such project. The rings were only looked at in the pictures.
+- The rings of the new controls are not in the test that measures the contrast of every ring. That test opens a page from its shared list, which has no such project. Only the ring of **Add an agent…** has a test here, for its place and size in both looks.
+- The outline of a container that waits cannot be pressed. The card that it would open is not on this page yet.
+- `lib.rs` does not name the types of a project and of a change yet, so only this crate can match on a change.
 - In the list look of a small window, the table is as wide as without the facts and scrolls sideways. Its columns are chosen in `instances.rs`, which this task does not change.
 - The buttons open nothing. Their cards are task 3.2.

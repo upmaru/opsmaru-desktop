@@ -555,7 +555,7 @@ impl Workspace {
         self.observation = observation;
         let connection = self.observation.connection();
         self.projects
-            .update(cx, |projects, _| projects.connection = connection);
+            .update(cx, |projects, _| projects.connected(connection));
         self.detail.clear();
         self.restricted = false;
         if changed {
@@ -570,8 +570,7 @@ impl Workspace {
             )
         {
             self.history.update(cx, |history, _| history.clear());
-            self.projects
-                .update(cx, |projects, _| projects.instances.clear());
+            self.projects.update(cx, |projects, _| projects.clear());
             self.removed = None;
         }
         if changed {
@@ -962,6 +961,7 @@ impl Render for Workspace {
             if self.first_run() {
                 return root.child(cover).into_any_element();
             }
+            self.projects.update(cx, |projects, _| projects.covered());
             let sidebar = self.sidebar(window, cx);
             let page = div().flex_1().min_w_0().h_full().bg(rgb(p.canvas));
             return root

@@ -101,6 +101,23 @@ impl Projects {
         }
     }
 
+    /// The connection to the selected installation is this one from now on.
+    pub(super) fn connected(&mut self, connection: Connection) {
+        self.connection = connection;
+        self.agents.follow(connection);
+    }
+
+    /// The owner may no longer see any of it, or it is of another installation.
+    pub(super) fn clear(&mut self) {
+        self.instances.clear();
+        self.agents.clear();
+    }
+
+    /// The page is below another one, so it does not show.
+    pub(super) fn covered(&mut self) {
+        self.agents.forget();
+    }
+
     pub(super) fn update(
         &mut self,
         listed: Option<Instances>,
@@ -108,6 +125,12 @@ impl Projects {
         cx: &mut Context<Self>,
     ) {
         let state = listed.as_ref().map(|data| data.state);
+        // The app has no access to workloads any more.
+        if let Some(InstanceState::NotConnected | InstanceState::Removed) = state
+            && (self.is_connected() || self.agents.has_any())
+        {
+            self.agents.clear();
+        }
         let listed = listed.and_then(|data| known(self.connection, data));
         self.instances.update(listed);
         self.instances.follow(state, opened, cx);
@@ -202,6 +225,7 @@ impl Projects {
     pub(super) fn leave(&mut self) {
         self.creation.drop_form();
         self.instances.leave();
+        self.agents.forget();
         self.withdraw_action();
     }
 
@@ -271,7 +295,20 @@ impl PageView for Projects {
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
         self.narrow = instance::is_narrow(window);
         let facts = self.facts.clone();
-        let (page, shown) = self.instances_panel(&facts, window, cx);
+        let (page, shown) = match self.is_inside() {
+            true => {
+                // The page of the project does not show.
+                self.agents.forget();
+                self.instances_panel(&facts, window, cx)
+            }
+            false => {
+                self.ask_for_details();
+                match self.is_gone() {
+                    true => self.gone_page(&facts, window, cx),
+                    false => self.instances_panel(&facts, window, cx),
+                }
+            }
+        };
         self.note_agent_focus(window);
         let (said, news) = self.announce(&shown, palette(cx));
         // Settings says when the connection is lost, but not that a shell
@@ -295,8 +332,13 @@ impl PageView for Projects {
             .or_else(|| self.instances.fallback(cx))
     }
 
+    fn opened(&mut self, _: &mut Context<Self>) {
+        self.agents.open();
+    }
+
     fn hidden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.instances.hide();
+        self.agents.hide();
         self.cancel_action(window, cx);
     }
 

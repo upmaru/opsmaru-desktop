@@ -13,17 +13,17 @@ use observation::InstanceRows;
 use std::{cell::Cell, sync::Arc};
 
 /// Room for the picture with its platform and the outline of the focus.
-const WIDTH: f32 = 188.;
-const HEIGHT: f32 = 216.;
+pub(super) const WIDTH: f32 = 188.;
+pub(super) const HEIGHT: f32 = 216.;
 /// Between two tiles side by side.
-const BESIDE: f32 = 2.;
+pub(super) const BESIDE: f32 = 2.;
 /// Above each row. Nothing of a tile reaches into it.
-const GAP: f32 = 8.;
+pub(super) const GAP: f32 = 8.;
 /// Where the picture has its origin in a tile, and where in its own area.
-const ORIGIN: [f32; 2] = [WIDTH / 2., 104.];
+pub(super) const ORIGIN: [f32; 2] = [WIDTH / 2., 104.];
 const IN_PICTURE: [f32; 2] = [TILE[0] / 2., 99.];
 /// From the top of a tile to its name.
-const NAME: f32 = 164.;
+pub(super) const NAME: f32 = 164.;
 /// The pointer is over a tile, also over its name or state.
 const HOVER: &str = "tile";
 
@@ -308,8 +308,8 @@ impl Projects {
         true
     }
 
-    /// All tiles of the project, in the part of the page that scrolls, and the
-    /// agents that have it below them.
+    /// All tiles of the project, in the part of the page that scrolls. After
+    /// them stands what waits for the owner, and below the agents that have it.
     pub(crate) fn tiles(
         &mut self,
         data: &Instances,
@@ -368,6 +368,7 @@ impl Projects {
             }))
             .child(canvas(measure, |_, _, _, _| {}).absolute().size_full())
             .child(drawn);
+        let (waiting, more) = self.waiting_after(count, columns, cx);
         let agents = self.agents_part(&self.scroll, window, cx);
         div()
             .id("project-parts")
@@ -375,7 +376,14 @@ impl Projects {
             .flex_col()
             .flex_shrink_0()
             .gap(px(28.))
-            .child(tiles)
+            .child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .pb(px(more))
+                    .child(tiles)
+                    .children(waiting),
+            )
             .children(agents)
     }
 }

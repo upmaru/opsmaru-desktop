@@ -8,7 +8,8 @@ use crate::{
 };
 use beside::note;
 use gpui_kit::{
-    Div, FontFeatures, SharedString, assets::IconName, base::A11yDisabledExt, component::Icon,
+    Div, FontFeatures, SharedString, Stateful, assets::IconName, base::A11yDisabledExt,
+    component::Icon,
 };
 
 /// Between two parts of the page.
@@ -39,15 +40,14 @@ impl Projects {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let project = self
-            .for_agents()
-            .filter(|_| self.offers().contains(&change))?;
-        let last = self.age(project) == Age::LastKnown;
+        let offered = self.offers().contains(&change);
+        let key = self.for_agents().filter(|_| offered)?.id.clone();
         let action = Action::new(id, label, self.agents.handle(change))
             .name(name)
-            .disabled(last)
-            .on_press(cx.listener(move |this, _, _, _| this.wish(change)));
+            .disabled(!self.can(change))
+            .on_press(cx.listener(move |this, _, _, _| this.wish(&key, change)));
         let button = div()
+            .id(("agent-control", self.agents.turn))
             .relative()
             .flex_shrink_0()
             .max_w_full()
@@ -56,6 +56,47 @@ impl Projects {
                 s.child(bring_into_view(scroll))
             });
         Some(button.into_any_element())
+    }
+
+    /// What waits for the owner, after so many tiles, and the room that it
+    /// needs below them.
+    pub(in crate::project) fn waiting_after(
+        &self,
+        count: usize,
+        columns: usize,
+        cx: &App,
+    ) -> (Vec<Stateful<Div>>, f32) {
+        let Some(project) = self.for_agents() else {
+            return (Vec::new(), 0.);
+        };
+        let past = !self.is_known(project);
+        waiting::after(count, columns, &project.waiting, past, cx)
+    }
+
+    /// The agents and what waits are as Macus has them now.
+    fn is_known(&self, project: &AgentProject) -> bool {
+        !matches!(self.age(project), Age::LastKnown | Age::Returned)
+    }
+
+    /// What waits, below the list, which has no pictures.
+    fn waiting_rows(&self, project: &AgentProject, cx: &App) -> Vec<AnyElement> {
+        let p = palette(cx);
+        let past = !self.is_known(project);
+        let ask = waiting::tone(past, cx);
+        let names = project.waiting.iter().enumerate();
+        let rows = names.map(|(index, name)| {
+            let name = visible(name);
+            let words = words::waiting(&name, past);
+            let icon = (icons::INSTANCE, ask.text);
+            let label = waiting::label(ask, past).into_any_element();
+            row(icon, name, words::NOT_MADE.into(), Some(label), p.text, p)
+                .id(("waiting", index))
+                .debug_selector(move || format!("waiting-{index}"))
+                .role(Role::Group)
+                .aria_label(words)
+                .into_any_element()
+        });
+        rows.collect()
     }
 
     /// The agents of the open project, in the part of the page that scrolls.
@@ -67,7 +108,7 @@ impl Projects {
     ) -> Option<AnyElement> {
         let project = self.for_agents()?;
         let p = palette(cx);
-        let (last, gone) = (self.age(project) == Age::LastKnown, self.is_gone());
+        let known = self.is_known(project);
         let shown = visible(&project.name);
         // The words keep the width that a small window has.
         let narrow = tiles::room(window, true) < NARROW;
@@ -78,12 +119,12 @@ impl Projects {
                 Agent::Codex => ("agent-codex", "remove-codex"),
                 Agent::Other => ("agent-other", "remove-other"),
             };
-            let waits = member.access.is_none() && !last && !gone;
+            let waits = member.access.is_none() && known && !project.gone;
             let icon = match waits {
                 true => (icons::PROGRESS, p.live.text),
                 false => (icons::AGENT, p.text),
             };
-            let words = words::member(member, gone);
+            let words = words::member(member, project);
             let button = self.agent_button(
                 (button, "Remove…"),
                 format!("Remove {name} from {shown}"),
@@ -123,7 +164,7 @@ impl Projects {
                     .gap(px(2.))
                     .children(rows)
                     .children(nobody)
-                    .children(self.add_row(project, last, scroll, window, cx)),
+                    .children(self.add_row(project, scroll, window, cx)),
             );
         Some(part.into_any_element())
     }
@@ -132,7 +173,6 @@ impl Projects {
     fn add_row(
         &self,
         project: &AgentProject,
-        last: bool,
         scroll: &ScrollHandle,
         window: &Window,
         cx: &mut Context<Self>,
@@ -144,8 +184,10 @@ impl Projects {
         let agents = self.facts.agents.iter();
         let others = agents.filter(|(agent, _)| !project.has(*agent)).count();
         let below = words::others(self.facts.agents_known.then_some(others));
-        let focus = &self.agents.add;
-        let title = if last { p.secondary } else { p.text };
+        let focus = &self.agents.controls.add;
+        let can = self.can(Change::AddAgent);
+        let title = if can { p.text } else { p.secondary };
+        let key = project.id.clone();
         let row = row(
             (icons::ADD, title),
             words::ADD,
@@ -154,7 +196,7 @@ impl Projects {
             title,
             p,
         )
-        .id("add-agent")
+        .id(("add-agent", self.agents.turn))
         .debug_selector(|| "add-agent".into())
         .relative()
         .rounded(px(theme::CONTROL_RADIUS))
@@ -166,11 +208,11 @@ impl Projects {
         .when(self.arrived(Change::AddAgent, window), |s| {
             s.child(bring_into_view(scroll))
         })
-        .when(!last, |s| {
+        .when(can, |s| {
             s.hover(|s| s.bg(rgb(p.hover)))
-                .on_click(cx.listener(|this, _, _, _| this.wish(Change::AddAgent)))
+                .on_click(cx.listener(move |this, _, _, _| this.wish(&key, Change::AddAgent)))
         })
-        .a11y_disabled(last);
+        .a11y_disabled(!can);
         Some(row.into_any_element())
     }
 
@@ -184,15 +226,16 @@ impl Projects {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, String) {
-        if self.for_agents().is_none() {
+        let Some(project) = self.for_agents() else {
             return (page, said);
-        }
+        };
         if !self.instances.shows_rows() {
             return self.without_rows(said, facts, window, cx);
         }
         if self.instances.look == tiles::Look::Tiles {
             return (page, said);
         }
+        let waiting = self.waiting_rows(project, cx);
         let agents = self.agents_part(&self.agents.below, window, cx);
         let most = window.viewport_size().height * 0.4;
         let below = div()
@@ -205,6 +248,7 @@ impl Projects {
             .track_scroll(&self.agents.below)
             .px(px(theme::PAGE))
             .pb(px(theme::GAP))
+            .children(waiting)
             .children(agents);
         let page = div()
             .flex()
@@ -215,6 +259,17 @@ impl Projects {
             .child(page)
             .child(below);
         (page.into_any_element(), said)
+    }
+
+    /// The page of a project that is gone, whatever the list still has of it.
+    pub(in crate::project) fn gone_page(
+        &mut self,
+        facts: &Facts,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, String) {
+        self.put_rows_away();
+        self.with_panel(div().into_any_element(), String::new(), facts, window, cx)
     }
 
     /// The page while there is no instance to show: the project is empty or
@@ -228,34 +283,25 @@ impl Projects {
     ) -> (AnyElement, String) {
         let p = palette(cx);
         let project = self.for_agents().expect("a project of agents");
-        let gone = project.gone.as_ref().map(|command| {
-            let command = command.as_deref().map(visible);
-            let why = words::gone(command.as_deref());
-            let title = parts::notice(p.denied.into(), icons::FAILED, words::GONE, why);
-            (title, command)
-        });
-        let (title, command) = match gone {
-            Some((title, command)) => (title, command),
-            None => {
-                let list = self.list();
-                let title = match list.filter(|list| list.state != InstanceState::Current) {
-                    Some(list) => access::describe(&list, p),
-                    None => parts::notice(
-                        panel::Tone::neutral(p),
-                        icons::INSTANCE,
-                        "No instances",
-                        "There are no instances in this project.",
-                    ),
-                };
-                (title, None)
+        let command = project.command.as_deref().filter(|_| project.gone);
+        let command = command.map(visible);
+        let list = self.list();
+        let title = match list.filter(|list| list.state != InstanceState::Current) {
+            _ if project.gone => {
+                let why = words::gone(command.as_deref());
+                parts::notice(p.denied.into(), icons::FAILED, words::GONE, why)
             }
+            Some(list) => access::describe(&list, p),
+            None => parts::notice(
+                panel::Tone::neutral(p),
+                icons::INSTANCE,
+                "No instances",
+                "There are no instances in this project.",
+            ),
         };
-        let said = match self.is_gone() {
-            true => [Some(title.words()), command.clone()]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" "),
+        // Without the command. What was announced is kept for longer.
+        let said = match project.gone {
+            true => title.words(),
             false => said,
         };
         let command = command.map(|command| {
@@ -280,6 +326,19 @@ impl Projects {
         let among = actions::Among::Project(&project.name);
         let news = self.action_line(among, None, cx);
         let detail = facts.restricted.then(|| parts::restriction(&facts.detail));
+        let past = !self.is_known(project);
+        let names = project.waiting.iter().filter(|_| !project.gone);
+        let waiting = names.enumerate();
+        let waiting = waiting.map(|(index, name)| waiting::tile(index, name, past, cx));
+        let waiting: Vec<_> = waiting.collect();
+        let waiting = (!waiting.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .flex_shrink_0()
+                .gap(px(tiles::BESIDE))
+                .children(waiting)
+        });
         let page = div()
             .id("workspace-panel")
             .flex()
@@ -307,6 +366,7 @@ impl Projects {
                     .child(text("instances-reason", &title.body, p))
                     .children(command),
             )
+            .children(waiting)
             .children(self.agents_part(&self.scroll, window, cx));
         (page.into_any_element(), said)
     }
@@ -320,11 +380,11 @@ impl Projects {
     ) -> Option<(AnyElement, Option<String>)> {
         let project = self.for_agents()?;
         let p = palette(cx);
-        let (gone, age) = (self.is_gone(), self.age(project));
+        let (gone, age) = (project.gone, self.age(project));
         let name = visible(&project.name);
         let state = match (gone, age) {
             (true, _) => StateLabel::new(Meaning::Failed, "Gone from Incus"),
-            (false, Age::LastKnown) => StateLabel::new(Meaning::Stale, "Open"),
+            (false, Age::LastKnown | Age::Returned) => StateLabel::new(Meaning::Stale, "Open"),
             (false, _) => StateLabel::new(Meaning::Healthy, "Open"),
         };
         let mut facts = Vec::new();
@@ -374,6 +434,8 @@ impl Projects {
             Age::Current => None,
             Age::MayBeOld => Some(("project-old", words::OLD)),
             Age::LastKnown => Some(("project-last-known", words::LAST)),
+            Age::Returned => Some(("project-returned", words::RETURNED)),
+            Age::Unread => Some(("project-unread", words::UNREAD)),
         };
         let step = old.map(|(_, [title, body])| format!("{name}. {title}. {body}"));
         let old = old.map(|(id, [title, body])| {
@@ -418,7 +480,7 @@ impl Projects {
 /// An agent, or the way to add one, as large as other lines of a page.
 fn row(
     (icon, color): (IconName, u32),
-    title: &'static str,
+    title: impl Into<SharedString>,
     body: String,
     below: Option<AnyElement>,
     ink: u32,
@@ -449,7 +511,7 @@ fn row(
                         .line_height(px(20.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(ink))
-                        .child(title),
+                        .child(title.into()),
                 )
                 .child(
                     div()

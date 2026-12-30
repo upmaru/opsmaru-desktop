@@ -15,6 +15,7 @@ use observation::{
 };
 
 mod view;
+mod waiting;
 mod words;
 
 /// What the owner wants to change in a project.
@@ -24,7 +25,7 @@ pub enum Change {
     RemoveAgent(Agent),
     Repository,
     Close,
-    /// Nothing. Read the project again.
+    /// Nothing. Read the project.
     Read,
 }
 
@@ -37,9 +38,23 @@ enum Age {
     MayBeOld,
     /// Macus stopped answering.
     LastKnown,
+    /// Macus answers again, and has not said anything about projects since.
+    Returned,
+    /// Its agents are current. The rest is not here, and nobody asked for it.
+    Unread,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How far the owner's visit to a page has got.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visit {
+    /// The owner opened the page, or does that next.
+    Opened,
+    /// The product was asked for the details.
+    Asked,
+    Over,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 struct Member {
     agent: Agent,
     /// None until it is confirmed that the agent can work there.
@@ -49,17 +64,20 @@ struct Member {
 
 /// What the containers of a project may use together. None if one of them has
 /// no limit, because no number is true then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Use {
     containers: u64,
     memory: Option<u64>,
     disk: Option<u64>,
 }
 
-/// A project that agents have. [`Workspace::agent_project`] begins one.
+/// A project that agents have. [`Workspace::agent_project`] begins one. It has
+/// no `Debug`, so that its repository and its requests reach no log.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AgentProject {
     name: String,
+    /// What tells it from another project that has the same name later.
+    id: String,
     /// The owner made it, and not Macus.
     own: bool,
     /// Where the work is, and the agent that says so. Without one it was the
@@ -67,23 +85,31 @@ pub struct AgentProject {
     source: Option<(Source, Option<Agent>)>,
     members: Vec<Member>,
     uses: Option<Use>,
-    waiting: u64,
-    /// It is not in Incus any more. With the command that makes it again.
-    gone: Option<Option<String>>,
+    /// The containers that wait for the owner. None of them is an instance.
+    waiting: Vec<String>,
+    /// It is not in Incus any more.
+    gone: bool,
+    /// Makes it again.
+    command: Option<String>,
     age: Age,
+    /// Only what the sidebar and the page need at first is left.
+    stripped: bool,
 }
 
 impl AgentProject {
-    fn new(name: String) -> Self {
+    fn new(name: String, id: String) -> Self {
         Self {
             name,
+            id,
             own: false,
             source: None,
             members: Vec::new(),
             uses: None,
-            waiting: 0,
-            gone: None,
+            waiting: Vec::new(),
+            gone: false,
+            command: None,
             age: Age::Current,
+            stripped: false,
         }
     }
 
@@ -116,9 +142,10 @@ impl AgentProject {
         self
     }
 
-    /// So many containers wait for the owner.
-    pub fn waiting(mut self, containers: u64) -> Self {
-        self.waiting = containers;
+    /// An agent asked for a container with this name, and the owner has not
+    /// answered. It is no instance and never shown as one.
+    pub fn waiting(mut self, name: impl Into<String>) -> Self {
+        self.waiting.push(name.into());
         self
     }
 
@@ -129,9 +156,10 @@ impl AgentProject {
         self
     }
 
-    /// It is not in Incus any more. `command` makes it again, empty.
+    /// It is not in Incus any more. `command` makes it again, empty. This
+    /// holds until the product says something else, whatever the list has.
     pub fn gone(mut self, command: Option<String>) -> Self {
-        self.gone = Some(command);
+        (self.gone, self.command) = (true, command);
         self
     }
 
@@ -147,6 +175,29 @@ impl AgentProject {
         self
     }
 
+    /// Drop what may be in memory only while the page shows it: the
+    /// repository, the command, the limits and what waits.
+    fn strip(&mut self) {
+        self.source = None;
+        self.command = None;
+        self.uses = None;
+        self.waiting.clear();
+        for member in &mut self.members {
+            member.normal = None;
+        }
+        self.stripped = true;
+    }
+
+    /// Its limits are here.
+    fn is_read(&self) -> bool {
+        self.uses.is_some()
+    }
+
+    /// The page needs more than it has.
+    fn lacks(&self) -> bool {
+        self.stripped || !self.gone && !self.is_read()
+    }
+
     /// The largest total of a normal. Each covers the whole project, so they
     /// do not add up.
     fn total(&self, of: impl Fn(&Normal) -> u64) -> Option<u64> {
@@ -159,18 +210,19 @@ impl AgentProject {
     }
 }
 
-type Press = Rc<dyn Fn(&str, Change)>;
+type Press = Rc<dyn Fn(&str, &str, Change)>;
 
 /// The controls of the agents and of the project, and what they are about.
 pub(super) struct Board {
     projects: Vec<AgentProject>,
     press: Option<Press>,
-    /// One for each of [`Agent::ALL`].
-    remove: [FocusHandle; 3],
-    add: FocusHandle,
-    repository: FocusHandle,
-    close: FocusHandle,
-    read: FocusHandle,
+    /// The connection ended after the product spoke of the projects.
+    interrupted: bool,
+    visit: Visit,
+    /// Counts the projects that the controls were for. A press that began on
+    /// one of them is none on the next.
+    turn: u64,
+    controls: Controls,
     /// Of the details of the project.
     scroll: ScrollHandle,
     /// Of the agents below a list, which scrolls itself.
@@ -179,48 +231,121 @@ pub(super) struct Board {
     focused: Option<FocusHandle>,
 }
 
-impl Board {
-    pub(super) fn new(cx: &mut Context<Projects>) -> Self {
+struct Controls {
+    /// One for each of [`Agent::ALL`].
+    remove: [FocusHandle; 3],
+    add: FocusHandle,
+    repository: FocusHandle,
+    close: FocusHandle,
+    read: FocusHandle,
+}
+
+impl Controls {
+    fn new(cx: &mut Context<Projects>) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
         Self {
-            projects: Vec::new(),
-            press: None,
             remove: [handle(), handle(), handle()],
             add: handle(),
             repository: handle(),
             close: handle(),
             read: handle(),
+        }
+    }
+}
+
+impl Board {
+    pub(super) fn new(cx: &mut Context<Projects>) -> Self {
+        Self {
+            projects: Vec::new(),
+            press: None,
+            interrupted: false,
+            visit: Visit::Opened,
+            turn: 0,
+            controls: Controls::new(cx),
             scroll: ScrollHandle::new(),
             below: ScrollHandle::new(),
             focused: None,
         }
     }
 
-    fn remove(&self, agent: Agent) -> &FocusHandle {
-        let at = Agent::ALL.iter().position(|other| *other == agent);
-        &self.remove[at.expect("every agent")]
+    /// The owner may no longer see any of it, and nothing here reaches the
+    /// product that it came from.
+    pub(super) fn clear(&mut self) {
+        self.projects.clear();
+        self.press = None;
+        self.visit = Visit::Over;
+        self.turn += 1;
+        self.focused = None;
+    }
+
+    pub(super) fn has_any(&self) -> bool {
+        !self.projects.is_empty()
+    }
+
+    /// The page does not show any more, until the owner opens it. The names
+    /// stay for the sidebar.
+    pub(super) fn forget(&mut self) {
+        self.projects.iter_mut().for_each(AgentProject::strip);
+        self.visit = Visit::Opened;
+    }
+
+    /// The owner came to the page or chose it again.
+    pub(super) fn open(&mut self) {
+        self.visit = Visit::Opened;
+    }
+
+    /// Nobody sees the window. It can show again without the owner.
+    pub(super) fn hide(&mut self) {
+        self.forget();
+        self.visit = Visit::Over;
+    }
+
+    /// The connection is there or not. What the board has can be old after it
+    /// was gone for a moment.
+    pub(super) fn follow(&mut self, connection: Connection) {
+        self.interrupted |= connection != Connection::Live;
     }
 
     fn handle(&self, change: Change) -> &FocusHandle {
+        let controls = &self.controls;
         match change {
-            Change::AddAgent => &self.add,
-            Change::RemoveAgent(agent) => self.remove(agent),
-            Change::Repository => &self.repository,
-            Change::Close => &self.close,
-            Change::Read => &self.read,
+            Change::AddAgent => &controls.add,
+            Change::RemoveAgent(agent) => {
+                let at = Agent::ALL.iter().position(|other| *other == agent);
+                &controls.remove[at.expect("every agent")]
+            }
+            Change::Repository => &controls.repository,
+            Change::Close => &controls.close,
+            Change::Read => &controls.read,
         }
     }
+}
+
+/// Whatever Macus says, these are never for agents.
+fn is_other(project: &str) -> bool {
+    project == CREATION_PROJECT || is_dockers(project)
 }
 
 impl Projects {
     /// The open project, if agents have it.
     fn for_agents(&self) -> Option<&AgentProject> {
         let name = self.instances.project();
-        // Whatever Macus says, these are never for agents.
-        if name == CREATION_PROJECT || is_dockers(name) {
-            return None;
-        }
-        self.agents.projects.iter().find(|p| p.name == name)
+        let projects = self.agents.projects.iter();
+        let named = projects.filter(|p| p.name == name && !is_other(name));
+        // One that is there comes before one that had the name.
+        named.min_by_key(|p| p.gone)
+    }
+
+    /// The projects of agents whose page can open now, also those without an
+    /// instance.
+    pub(crate) fn agent_names(&self) -> impl Iterator<Item = &str> {
+        use InstanceState::{Connecting, Failed, NotConnected, Removed};
+        // Nothing is known for a moment after a hidden window.
+        let state = self.instances.data.as_ref().map(|data| data.state);
+        let opens = matches!(self.connection, Connection::Live | Connection::Stale)
+            && !matches!(state, Some(NotConnected | Connecting | Failed(_) | Removed));
+        let names = self.agents.projects.iter().map(|p| p.name.as_str());
+        names.filter(move |name| opens && !is_other(name))
     }
 
     /// The details of the open project show at the right, or those of an
@@ -229,14 +354,16 @@ impl Projects {
         self.instances.beside.is_some() || self.for_agents().is_some()
     }
 
-    /// Macus says that the open project is gone, and the list has nothing of it.
+    /// Macus says that the open project is gone. Rows of it are older than
+    /// that, so they change nothing.
     pub(super) fn is_gone(&self) -> bool {
-        let gone = self.for_agents().is_some_and(|p| p.gone.is_some());
-        gone && !self.instances.shows_rows()
+        self.for_agents().is_some_and(|p| p.gone)
     }
 
     fn age(&self, project: &AgentProject) -> Age {
         match self.connection {
+            Connection::Live if self.agents.interrupted => Age::Returned,
+            Connection::Live if project.lacks() && self.agents.visit == Visit::Over => Age::Unread,
             Connection::Live => project.age,
             _ => Age::LastKnown,
         }
@@ -249,9 +376,12 @@ impl Projects {
             return Vec::new();
         };
         let aside = self.instances.beside().is_some();
-        let old = self.age(project) == Age::MayBeOld && !aside;
-        let read = old.then_some(Change::Read);
-        if self.is_gone() {
+        let old = matches!(
+            self.age(project),
+            Age::MayBeOld | Age::Returned | Age::Unread
+        );
+        let read = (old && !aside).then_some(Change::Read);
+        if project.gone {
             return Vec::from_iter(read);
         }
         let members = project.members.iter();
@@ -264,6 +394,16 @@ impl Projects {
         offers
     }
 
+    /// Nothing can be changed by what is only last known.
+    fn can(&self, change: Change) -> bool {
+        let age = self.for_agents().map(|project| self.age(project));
+        match age {
+            Some(Age::Current | Age::MayBeOld | Age::Unread) => self.offers().contains(&change),
+            Some(Age::Returned) => change == Change::Read && self.offers().contains(&change),
+            Some(Age::LastKnown) | None => false,
+        }
+    }
+
     /// The controls that can go away.
     pub(super) fn agent_handles(&self) -> Vec<FocusHandle> {
         let offers = self.offers().into_iter();
@@ -272,42 +412,123 @@ impl Projects {
             .collect()
     }
 
-    /// Last known values cannot be changed. The product decides about the rest.
-    fn wish(&self, change: Change) {
-        let project = self
-            .for_agents()
-            .filter(|_| self.offers().contains(&change));
-        if let Some(project) = project
-            && self.age(project) != Age::LastKnown
-            && let Some(press) = &self.agents.press
+    /// The owner pressed a control of this project. The product decides about
+    /// the rest.
+    fn wish(&self, id: &str, change: Change) {
+        if let Some(project) = self.for_agents().filter(|p| p.id == id)
+            && self.can(change)
+            && let Some(press) = self.agents.press.clone()
         {
-            press(&project.name, change);
+            press(&project.name, &project.id, change);
         }
+    }
+
+    /// Macus is read only after a press of the owner. Opening the page is one,
+    /// so this asks once for what the page lacks. It is none that the window
+    /// shows again or that Macus answers again.
+    pub(super) fn ask_for_details(&mut self) {
+        if self.agents.visit != Visit::Opened {
+            return;
+        }
+        if self.connection != Connection::Live {
+            self.agents.visit = Visit::Over;
+            return;
+        }
+        // Nothing can be asked before the list and the project are here.
+        let project = self.for_agents().filter(|_| self.list().is_some());
+        let Some((project, press)) = project.zip(self.agents.press.clone()) else {
+            return;
+        };
+        let asks = project
+            .lacks()
+            .then(|| (project.name.clone(), project.id.clone()));
+        self.agents.visit = match asks {
+            Some(_) => Visit::Asked,
+            None => Visit::Over,
+        };
+        if let Some((name, id)) = asks {
+            press(&name, &id, Change::Read);
+        }
+    }
+
+    /// Rows that are older than the end of the project do not show, and none
+    /// of them stays selected.
+    fn put_rows_away(&mut self) {
+        if self.instances.shows_rows() || self.instances.beside.is_some() {
+            self.deselect();
+            self.instances.leave();
+        }
+    }
+
+    /// `shows` if the owner sees the page of the open project.
+    fn receive_agents(&mut self, mut all: Vec<AgentProject>, shows: bool, cx: &mut Context<Self>) {
+        let open = self.instances.project();
+        for project in &mut all {
+            if !shows || project.name != open {
+                project.strip();
+            }
+        }
+        let id = |this: &Self| this.for_agents().map(|project| project.id.clone());
+        let old = id(self);
+        self.agents.projects = all;
+        self.agents.interrupted = self.connection != Connection::Live;
+        if shows && self.agents.visit == Visit::Asked {
+            self.agents.visit = Visit::Over;
+        }
+        if id(self) != old {
+            // Another project has the name now. Whatever the owner was about
+            // to do was not for this one.
+            self.agents.turn += 1;
+            self.agents.controls = Controls::new(cx);
+            if old.is_some() {
+                self.deselect();
+            }
+        }
+        if self.is_gone() && !self.is_inside() {
+            self.put_rows_away();
+        }
+        cx.notify();
     }
 }
 
 /// What the product says about the projects of agents.
 impl Workspace {
     /// Begin to describe a project of agents, for
-    /// [`Self::receive_agent_projects`].
-    pub fn agent_project(name: impl Into<String>) -> AgentProject {
-        AgentProject::new(name.into())
+    /// [`Self::receive_agent_projects`]. `id` stays the same as long as it is
+    /// the same project, and another one never has it, also not under the same
+    /// name.
+    pub fn agent_project(name: impl Into<String>, id: impl Into<String>) -> AgentProject {
+        AgentProject::new(name.into(), id.into())
+    }
+
+    /// The owner wants no change, only a new reading of the project.
+    pub fn is_reading(change: Change) -> bool {
+        change == Change::Read
     }
 
     /// Show these as the projects of agents, in place of those before. Without
     /// this call the page of every project has neither agents nor limits.
+    ///
+    /// Only the names, the agents and what they can do are kept for a project
+    /// whose page does not show. Another installation and lost access drop
+    /// everything, also what [`Self::offer_agent_projects`] gave.
     pub fn receive_agent_projects(&mut self, all: Vec<AgentProject>, cx: &mut Context<Self>) {
+        let shows = self.page == Page::Instances && self.visible && self.cover.is_none();
         self.projects.update(cx, |projects, cx| {
-            projects.agents.projects = all;
-            cx.notify();
+            let shows = shows && !projects.is_inside();
+            projects.receive_agents(all, shows, cx);
         });
+        cx.notify();
     }
 
-    /// Offer to change the projects of agents. `press` gets the name of the
-    /// project and what the owner chose. Without this call there are no buttons.
+    /// Offer to change the projects of agents. Do that again after another
+    /// installation or lost access, which drop it. `press` gets the name and the ID
+    /// of the project and what the owner chose. It gets [`Change::Read`] also
+    /// when the owner opens a page that lacks its details, and must not answer
+    /// before it returns. Without this call there are no buttons.
     pub fn offer_agent_projects(
         &mut self,
-        press: impl Fn(&str, Change) + 'static,
+        press: impl Fn(&str, &str, Change) + 'static,
         cx: &mut Context<Self>,
     ) {
         self.projects.update(cx, |projects, cx| {

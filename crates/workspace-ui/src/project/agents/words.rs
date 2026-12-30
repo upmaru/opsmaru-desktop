@@ -18,6 +18,18 @@ pub(super) const LAST: [&str; 2] = [
     "Last known values",
     "Macus isn’t answering, so nothing can be changed here now.",
 ];
+/// Macus answers again, but what is here was read before.
+pub(super) const RETURNED: [&str; 2] = [
+    "Last known values",
+    "Macus answers again. Read the project before you change it.",
+];
+/// The page dropped them while the window was hidden, or never had them.
+pub(super) const UNREAD: [&str; 2] = [
+    "Details not read",
+    "Read the project to see its repository and limits.",
+];
+pub(super) const WAITS: &str = "Waiting for you";
+pub(super) const NOT_MADE: &str = "An agent asks for this container. It is not made yet.";
 pub(super) const GONE: &str = "This project is gone from Incus";
 const AGAIN: &str = "Macus does not make it again by itself. This command makes it again, empty:";
 const NO_COMMAND: &str = "Macus does not make it again by itself.";
@@ -53,8 +65,8 @@ fn gib(bytes: u64) -> Option<String> {
 }
 
 /// What an agent can do in the project, and what is normal for it there.
-pub(super) fn member(member: &Member, gone: bool) -> String {
-    if gone {
+pub(super) fn member(member: &Member, project: &AgentProject) -> String {
+    if project.gone {
         return "Can’t work here until the project is there again.".into();
     }
     let can = match member.access {
@@ -72,7 +84,9 @@ pub(super) fn member(member: &Member, gone: bool) -> String {
             let (memory, disk) = (size(each.memory), size(each.disk));
             format!("{can} Normal: {cpus}, {memory} of memory, {disk} of disk.")
         }
-        None if member.access == Some(Access::Changes) => format!("{can} No normal yet."),
+        None if member.access == Some(Access::Changes) && project.is_read() => {
+            format!("{can} No normal yet.")
+        }
         None => can.to_owned(),
     }
 }
@@ -103,6 +117,13 @@ pub(super) fn source(project: &AgentProject) -> [String; 3] {
     [field.into(), visible(value), said]
 }
 
+/// A container that waits, for a screen reader. It must not sound like one
+/// that is there.
+pub(super) fn waiting(name: &str, past: bool) -> String {
+    let past = if past { ", last known" } else { "" };
+    format!("{name}. {WAITS}{past}. This container is not made yet.")
+}
+
 /// Such as 2, and 1 waiting.
 pub(super) fn containers(project: &AgentProject) -> String {
     let there = match project.uses.map(|uses| uses.containers) {
@@ -110,7 +131,7 @@ pub(super) fn containers(project: &AgentProject) -> String {
         Some(0) => "None".into(),
         Some(count) => count.to_string(),
     };
-    match project.waiting {
+    match project.waiting.len() {
         0 => there,
         waiting => format!("{there}, and {waiting} waiting"),
     }
