@@ -20,7 +20,7 @@ For a container, the box has every reason that Macus gives, warnings first. If a
 
 An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
 
-The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes.
+The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes. Everywhere else a text of the agent ends after 200 characters, and the line below the title always says when it asked.
 
 ## An answer
 
@@ -40,7 +40,7 @@ Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, a
 
 ## Synthetic pictures
 
-Run this from the repository root with a fresh output directory. It writes 352 PNGs: 44 scenes at 1360 × 900 and 800 × 540, in Light and Dark with and without increased contrast. A second argument chooses the scenes with that text in their name.
+Run this from the repository root with a fresh output directory. It writes 360 PNGs: 45 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
 
 ```sh
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests

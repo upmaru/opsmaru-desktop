@@ -11,7 +11,7 @@ use workspace_ui::{
     Workspace,
     request::{
         Answer, Card, Claim, Container, End, Exact, Host, Image, Left, Limits, Normal,
-        Opening as Progress, Outcome, Place, Request, Source, Totals, Wants, Why,
+        Opening as Progress, Outcome, Place, Request, Size, Source, Totals, Wants, Why,
     },
     theme::{self, palette},
 };
@@ -51,6 +51,8 @@ enum Scene {
     /// More than one reason, with one that the app does not know.
     Several,
     LongNames,
+    /// Without a reason of the agent and without a limit on memory.
+    NoLimit,
     // After an answer
     Sending,
     Opening,
@@ -71,7 +73,7 @@ const PANEL: Place = Place::MenuBar;
 
 /// Each scene, where it is, and the keys that reach it. The focus starts on
 /// **Deny**, with the main button after it and the third choice before it.
-const SCENES: [(&str, Scene, Place, &str); 44] = [
+const SCENES: [(&str, Scene, Place, &str); 45] = [
     ("RequestOpen", Open, WINDOW, "tab shift-tab"),
     ("RequestOpenPanel", Open, PANEL, "tab shift-tab"),
     ("RequestFolder", Folder, WINDOW, "tab shift-tab"),
@@ -98,6 +100,7 @@ const SCENES: [(&str, Scene, Place, &str); 44] = [
     ("RequestNoTotal", NoTotal, WINDOW, ""),
     ("RequestLittleMemory", LittleMemory, WINDOW, ""),
     ("RequestSeveral", Several, WINDOW, ""),
+    ("RequestNoLimit", NoLimit, WINDOW, ""),
     ("RequestLongNames", LongNames, WINDOW, ""),
     ("RequestLongNamesPanel", LongNames, PANEL, ""),
     ("NormalNew", Above, WINDOW, "shift-tab enter"),
@@ -251,6 +254,15 @@ fn container(scene: Scene) -> Container {
             ],
             ..shop
         },
+        NoLimit => Container {
+            purpose: String::new(),
+            size: Size {
+                memory: None,
+                ..limits(2, 2, 10).into()
+            },
+            suggested: None,
+            ..shop
+        },
         LongNames => {
             let long = |name: &str| format!("{name}-").repeat(12)[..63].to_owned();
             Container {
@@ -277,7 +289,14 @@ fn request(scene: Scene) -> Request {
     if asks_for_container(scene) {
         let container = container(scene);
         let size = container.size;
-        let gib = |bytes: Option<u64>| bytes.unwrap_or_default() / GIB;
+        // Without a limit, the agent sent none.
+        let limits = [
+            size.cpus.map(|cpus| format!("{cpus} CPUs")),
+            size.memory
+                .map(|bytes| format!("{} GiB memory", bytes / GIB)),
+            size.disk.map(|bytes| format!("{} GiB disk", bytes / GIB)),
+        ];
+        let limits = Vec::from_iter(limits.into_iter().flatten()).join(", ");
         let some = |(name, value): (&str, String)| (name.to_owned(), Some(value));
         let mut values = Vec::from(
             [
@@ -285,15 +304,7 @@ fn request(scene: Scene) -> Request {
                 ("name", container.name.clone()),
                 ("type", "container".into()),
                 ("image", "debian/12@sha256:3f1c9a07…e2b4".into()),
-                (
-                    "limits",
-                    format!(
-                        "{} CPUs, {} GiB memory, {} GiB disk",
-                        size.cpus.unwrap_or_default(),
-                        gib(size.memory),
-                        gib(size.disk)
-                    ),
-                ),
+                ("limits", limits),
             ]
             .map(some),
         );
