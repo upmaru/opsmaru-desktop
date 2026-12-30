@@ -39,8 +39,8 @@ class Consumer(unittest.TestCase):
         # Reviewed fixture pins. Never derive the accepted values from the download.
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
-            "sha256": "5c7ea03c2c3d2962f4294e6400b9879f8a0764b754233d0fdfbb1ee2c0355df7",
-            "manifest_sha256": "83b57ad1c788be1de904773b2ab02ec49487d730be9169ca2830dc258972e83d",
+            "sha256": "695d858fb74b5cd38f4b04f620ade7977f4139f0fbba78b9ec43175c4b102d30",
+            "manifest_sha256": "06cb2656193928dfaf62658f217183fb4f75d8dd41af47095da46b65043986c6",
             "protocol": "macus-live-v1",
         }
 

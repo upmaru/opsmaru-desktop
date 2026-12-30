@@ -27,7 +27,7 @@ ICONS = ("activity", "bot", "box", "boxes", "check", "chevron-left", "chevron-ri
          "chevrons-up-down", "circle", "circle-check", "circle-dashed", "circle-x", "clock-alert",
          "close", "copy", "eye", "eye-off", "fingerprint-pattern", "folder", "folder-git-2", "globe", "hand",
          "hard-drive", "info", "laptop", "layout-grid", "list", "loader", "lock", "memory-stick", "minus", "monitor",
-         "network", "plus", "refresh-cw", "rotate-ccw-clock", "search", "settings", "terminal",
+         "network", "plus", "refresh-cw", "rotate-ccw-clock", "search", "settings", "shield-check", "terminal",
          "triangle-alert", "users-round")
 FONTS = ("HostGrotesk-Regular", "HostGrotesk-Medium", "HostGrotesk-SemiBold",
          "JetBrainsMono-Regular")

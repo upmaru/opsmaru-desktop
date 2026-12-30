@@ -38,6 +38,8 @@ icons! {
     DISK = IconName::HardDrive, "Disk";
     NESTING = IconName::Boxes, "Containers in a container";
     APPROVE = IconName::FingerprintPattern, "Approve";
+    /// The limits that the owner approved for an agent in a project.
+    NORMAL = IconName::ShieldCheck, "Normal of an agent";
 
     // Controls
     FIND = IconName::Search, "Find";

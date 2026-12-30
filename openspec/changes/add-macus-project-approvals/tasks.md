@@ -25,13 +25,14 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 0. Decide and agree
 
-- [ ] 0.1 Record the owner's answers to the six choices in the [proposal](proposal.md#owners-choices), and to the screens that were drawn after the approval. Change this plan where an answer differs. Sections 8 and 9 do not start before, except 8.6 and 9.1. Verify that no text here contradicts an answer.
+- [x] 0.1 Record the owner's answers to the six choices in the [proposal](proposal.md#owners-choices). Change this plan where an answer differs. Sections 8 and 9 do not start before, except 8.6 and 9.1. Verify that no text here contradicts an answer. Done on 30 December 2026: all six as recommended, accepted by merging this plan. Nothing differed. The texts that left choice 3 open now say it.
 - [x] 0.2 Compare this plan with both plans of Macus and exOS after they are merged: names, fields, limits, states and texts. Verify that every row of the [table of what they must provide](design.md#what-macus-and-exos-must-provide) names a merged task or is still marked as missing. Done for Macus `f9081cb` and exOS `e4b7302`. The merge itself changed nothing here. The comparison added requests for a folder, projects that the owner made, the day after a no and a project that is gone from Incus.
-- [ ] 0.3 Agree with Macus and exOS on what is missing: the rule for the app, the live topic, the preview for the app, the amounts of a refused request, and how agents work while none has access. Verify with a link to a change in the repository that owns each. Needs 0.1.
+- [ ] 0.3 Agree with Macus and exOS on what is missing: the rule for the app, the live topic, the preview for the app and the amounts of a refused request. How agents work while none has access is [merged in Macus](https://github.com/upmaru/macus/pull/189). Verify with a link to a change in the repository that owns each. Needs 0.1.
+- [ ] 0.4 Record what the owner says to the [screens that were drawn after the approval](design.md#matching-the-approved-design). The owner has received them and has not commented on them. They can be built with sample data meanwhile, and change if a comment differs. The product does not show them before. Verify that no text here contradicts a comment.
 
 ## 1. Shared
 
-- [ ] 1.1 Add the icons that sections 3 to 7 need, their entries in `icons.json` and `scripts/candidate.py`, and one empty scene file for each of them in the review app. Needs the first pull request of section 2. Verify that the candidate check knows every icon, that each scene opens by name, and that a build of the product contains none of them.
+- [x] 1.1 Add the icons that sections 3 to 7 need, their entries in `icons.json` and `scripts/candidate.py`, and one empty scene file for each of them in the review app. Needs the first pull request of section 2. Verify that the candidate check knows every icon, that each scene opens by name, and that a build of the product contains none of them. Done: one icon was missing, for a normal. Section 5 keeps its scenes in `agents.rs`, which has some already. The isolation check reads the names from the scene files, so a new scene needs no entry there.
 
 ## 2. Card, with sample data
 
@@ -70,20 +71,20 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 8. Data from Macus
 
-These tasks need 0.1 to 0.3, except 8.6, which needs only its own answer from 0.3. They change no view. Each refuses an answer with unknown, missing or contradicting fields as a whole.
+These tasks need 0.2 and 0.3, except 8.6, which has what it needs from 0.3. They change no view. Each refuses an answer with unknown, missing or contradicting fields as a whole.
 
 **Fixtures** have the form of the answers of the merged Macus and invented content. An answer that was recorded is redacted before it is committed: no real repository, folder, project, agent's text, setting name, value, host name, ID or digest stays in it. Verify each pull request of this section for that.
 
 - [ ] 8.1 Read the live topic with the waiting requests, the projects and how agents work. **Needs from Macus:** the topic, which is missing, beside Route 2.2. Test the first list, a new and an ended request, a gap, a reconnect, removed access, a project that opens step by step, a Macus without the topic, that no text of an agent and no repository is accepted in it, that nothing in it starts the helper, and that a hidden window keeps the topic only for the dot.
 - [ ] 8.2 Read one request for the card with a fixed request of the bundled helper. **Needs from Macus:** the right to do it, which is missing, Projects 1.1, 1.4 and 2.1, and Route 2.11. **From exOS:** Normals 1.3 to 1.5. Test each kind, each reason, `automatic_off` alone and beside another, an empty and a missing list of reasons, which are refused, a folder name that is empty, `.`, `..` or contains `/`, which is refused too, a hidden value, a request that ended meanwhile, the limits in size and time, and that no log or error has any content.
-- [ ] 8.3 Send an answer. **Needs from Macus:** the same right, Projects 1.4 and 2.1, and Route 2.11. **From exOS:** Normals 1.5. Test that it names what was shown, a changed plan, a changed normal, a normal that is not possible, an answer from elsewhere, a lost answer, no second submission in any case, and the check of macOS if the owner chose it.
+- [ ] 8.3 Send an answer. **Needs from Macus:** the same right, Projects 1.4 and 2.1, and Route 2.11. **From exOS:** Normals 1.5. Test that it names what was shown, a changed plan, a changed normal, a normal that is not possible, an answer from elsewhere, a lost answer, no second submission in any case, and the check of macOS: confirmed, canceled, and not possible on this Mac.
 - [ ] 8.4 Read the projects with their agents, limits and use, and open, change and close them. **Needs from Macus:** the right to do it, Projects 1.1 to 1.5, 2.2 and 3.1. **From exOS:** Normals 2.2. Test that only a press of the owner reads, a change that the topic reports meanwhile, a failed step, a closed project, a refused address, an agent that lost its access, 64 projects, and an answer that is not confirmed.
 - [ ] 8.5 Read how requests ended. **Needs from Macus:** the ends in Route 2.11 and Projects 1.4. **From exOS:** Normals 1.4, and the amounts, which are missing. Test an answer with and without amounts, more entries than the limit, and that the app never works out an amount.
-- [ ] 8.6 Read how agents work and what is confirmed in each project. With 9.1 this is Route 2.13. **Needs from Macus:** Route 2.10, which is built, Projects 1.1 and 1.5 for the projects of each agent, and how agents work while none has access, which is missing in the list. Test the present answer without change, the new one, both directions of the switch, an agent that needs a new agreement, an earlier access that has not ended, exOS without an answer, and an answer that contradicts itself.
+- [ ] 8.6 Read how agents work and what is confirmed in each project. With 9.1 this is Route 2.13. **Needs from Macus:** Route 2.10 and how agents work while none has access, which are built, and Projects 1.1 and 1.5 for the projects of each agent. An answer without that field is read as working directly, and `null` as not known. Test the present answer without change, the new one, both directions of the switch, an agent that needs a new agreement, an earlier access that has not ended, exOS without an answer, and an answer that contradicts itself.
 
 ## 9. Show it in the product
 
-Each task turns on one part when its data is there, and leaves the app as it was with a Macus that does not have it. They come one after another. All need section 8 as named.
+Each task turns on one part when its data is there, and leaves the app as it was with a Macus that does not have it. They come one after another. All need section 8 as named, and those with one of the later screens need 0.4.
 
 - [ ] 9.1 **Texts first.** Ready, Now and the map follow what Macus reports. Needs 5.1 and 8.6. Macus must not send agents through exOS before an app with this task is available, because the present texts would be wrong. Verify both ways with these fixtures, and that the texts name the terminal as long as the app cannot answer.
 - [ ] 9.2 Requests on Now, their number and the card. Needs sections 2 and 6, and 8.1 to 8.3. Verify a request from arrival to its end without a second helper process, and that nothing is read before the card opens.

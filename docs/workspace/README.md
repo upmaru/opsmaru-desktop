@@ -112,6 +112,7 @@ The [design](../../openspec/changes/adopt-macus-app-layout/design.md#build-order
 
 - `page.rs`, `place.rs` and `workspace.rs`
 - `parts.rs`, `rows.rs`, `scroll.rs`, `panel.rs`, `titlebar.rs` and `theme.rs` for what looks and works the same everywhere
+- `main.rs` of design review. Each page of requests has its scenes in one file there: `requests.rs`, `projects.rs`, `history.rs`, `waiting.rs` and `panel.rs`
 - `access.rs` for words that several pages say, and `icons.rs` for icons
 - `tests.rs` for what tests of several files need, and `sidebar_tests.rs` with the app that they open
 
