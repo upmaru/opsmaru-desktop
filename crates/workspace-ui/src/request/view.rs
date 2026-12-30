@@ -127,7 +127,7 @@ impl Card {
     ) -> Stateful<Div> {
         let c = Colors::new(p, cx);
         let parts = self.parts(c, window, cx);
-        self.reveal = None;
+        self.reveal = false;
         let scrolls = self.scrolls;
         let fixed = |part: Div| {
             part.flex_shrink_0().px(px(24.)).when(scrolls, |s| {
@@ -499,14 +499,12 @@ impl Card {
             div()
                 .debug_selector(move || format!("total-{name}"))
                 .track_focus(&form.parts[i])
-                .relative()
                 .flex_1()
                 .min_w_0()
                 .text_size(px(theme::SMALL))
                 .line_height(px(16.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(p.secondary))
-                .children((self.reveal == Some(i)).then(|| bring_into_view(&self.scroll)))
                 .child(name)
                 .child(
                     div()
@@ -525,6 +523,8 @@ impl Card {
             Err((field, why)) => (words::problem(*field, *why), true),
         };
         let all = div()
+            .relative()
+            .children((self.reveal).then(|| bring_into_view(&self.scroll)))
             .child(title("request-all", terms.all))
             .child(div().flex().gap(px(10.)).children(fields))
             .child(

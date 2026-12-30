@@ -409,8 +409,9 @@ pub struct Card {
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
-    /// The field that the keyboard has just reached.
-    reveal: Option<usize>,
+    /// The keyboard has just reached a field, or a number has changed. All
+    /// fields come into view, with the line that says what is wrong.
+    reveal: bool,
     said: String,
     /// Waits for the end of the request.
     time: Option<Task<()>>,
@@ -448,7 +449,7 @@ impl Card {
             panel: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             scrolls: false,
-            reveal: None,
+            reveal: false,
             said: String::new(),
             time: None,
         };
@@ -509,7 +510,7 @@ impl Card {
 
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll.set_offset(Default::default());
-        self.reveal = None;
+        self.reveal = false;
         let first = self.first().clone();
         window.focus(&first, cx);
         cx.notify();
@@ -785,7 +786,7 @@ impl Card {
             events.push(
                 cx.on_focus_in(&parts[index], window, move |card, window, cx| {
                     if window.last_input_was_keyboard() {
-                        card.reveal = Some(index);
+                        card.reveal = true;
                         cx.notify();
                     }
                 }),
@@ -806,6 +807,7 @@ impl Card {
                 Ok(totals) => words::room(&form.proposal, totals),
                 Err((field, why)) => words::problem(field, why),
             };
+            self.reveal = true;
         }
         cx.notify();
     }

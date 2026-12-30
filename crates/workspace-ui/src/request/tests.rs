@@ -1404,17 +1404,32 @@ fn tab_does_not_leave_the_card(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_field_comes_into_view(cx: &mut TestAppContext) {
+fn a_field_comes_into_view_with_what_is_wrong(cx: &mut TestAppContext) {
     let mut app = App::new(cx, create(container()));
     app.resize(800., 540.);
     app.click("request-third");
+    let within = |app: &mut App, name: &'static str| {
+        let part = app.bounds(name).unwrap();
+        let middle = app.bounds("request-middle").unwrap();
+        assert!(part.is_contained_within(&middle), "{part:?} {middle:?}");
+    };
     // The last field, over the main button.
     app.press("tab");
     app.press("tab");
     app.tree();
-    let field = app.bounds("total-Containers").unwrap();
-    let middle = app.bounds("request-middle").unwrap();
-    assert!(field.is_contained_within(&middle), "{field:?} {middle:?}");
+    within(&mut app, "total-Containers");
+    within(&mut app, "request-hint");
+    // Also after the owner has scrolled away from it.
+    app.update(|card, _, cx| {
+        card.scroll.set_offset(Default::default());
+        cx.notify();
+    });
+    app.press("delete");
+    app.w.simulate_input("1");
+    let said = announced(&app.tree());
+    assert!(said.starts_with("Containers: at least 3."), "{said}");
+    within(&mut app, "total-Containers");
+    within(&mut app, "request-hint");
 }
 
 #[gpui_kit::test]
