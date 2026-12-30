@@ -1300,20 +1300,20 @@ mod interactions {
             band: 3.,
         };
         for choice in [workspace_ui::Choice::Light, workspace_ui::Choice::Dark] {
-            // Nine pages in the toolbar, and what each page adds.
+            // Eleven pages in the toolbar, and what each page adds.
             for (page, pinned, buttons) in [
-                (Page::Status, false, 10 + 1),
-                (Page::Omacus, false, 10 + 1),
-                (Page::Setup, false, 10 + 1),
-                (Page::Map, false, 10 + 1),
-                (Page::Graph, false, 10 + 3),
-                (Page::Logs, false, 10 + 1),
-                (Page::Gallery, false, 10 + 1),
-                (Page::Gallery, true, 10 + 1),
+                (Page::Status, false, 11 + 1),
+                (Page::Omacus, false, 11 + 1),
+                (Page::Setup, false, 11 + 1),
+                (Page::Map, false, 11 + 1),
+                (Page::Graph, false, 11 + 3),
+                (Page::Logs, false, 11 + 1),
+                (Page::Gallery, false, 11 + 1),
+                (Page::Gallery, true, 11 + 1),
                 // Next scenario and the user. The others have the ring of the
                 // app.
-                (Page::Terminal, false, 10 + 2),
-                (Page::Artwork, false, 10 + 1),
+                (Page::Terminal, false, 11 + 2),
+                (Page::Artwork, false, 11 + 1),
             ] {
                 app.update_window(window, |_, w, cx| {
                     desktop.update(cx, |d, cx| d.choose(choice, w, cx));

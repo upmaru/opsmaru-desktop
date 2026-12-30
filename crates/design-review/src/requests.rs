@@ -298,7 +298,7 @@ fn request(scene: Scene) -> Request {
             agent: "Claude Code".into(),
             asked: at(ASKED),
             ends: at(ASKED + 5 * MINUTE),
-            wants: Wants::CreateContainer(container),
+            wants: Wants::CreateContainer(Box::new(container)),
             exact: Some(Exact {
                 tool: "incus_instance_create".into(),
                 values,
@@ -363,13 +363,13 @@ fn host(scene: Scene) -> Host {
                 (Unknown, _) => Outcome::Unknown,
                 (_, Answer::Deny) => Outcome::Done,
                 (Changed, _) => Outcome::Changed(Box::new(Request {
-                    wants: Wants::CreateContainer(Container {
+                    wants: Wants::CreateContainer(Box::new(Container {
                         why: vec![Why::Above(Normal {
                             totals: totals(2, 6, 3, 30),
                             ..normal(1)
                         })],
                         ..container(Above)
-                    }),
+                    })),
                     ..request.clone()
                 })),
                 (NotNormal, Answer::ApproveAsNormal(_)) => Outcome::NotNormal,

@@ -117,7 +117,7 @@ fn wants(wants: Wants) -> Request {
 }
 
 fn create(container: Container) -> Request {
-    wants(Wants::CreateContainer(container))
+    wants(Wants::CreateContainer(Box::new(container)))
 }
 
 fn claim(project: &str) -> Claim {

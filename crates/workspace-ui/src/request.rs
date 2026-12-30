@@ -69,7 +69,7 @@ impl From<Limits> for Size {
 }
 
 /// Why Macus asks about a container.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Why {
     /// These settings have a value that may be secret, so nobody sees it here.
     Hidden(Vec<String>),
@@ -156,7 +156,7 @@ pub enum Wants {
         /// The names of those in it.
         containers: Vec<String>,
     },
-    CreateContainer(Container),
+    CreateContainer(Box<Container>),
 }
 
 /// The request as the agent sent it, without secrets.
@@ -233,7 +233,7 @@ pub enum End {
 }
 
 /// How far a project is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Opening {
     pub project: String,
     pub agent: String,
@@ -272,16 +272,19 @@ impl Opening {
     }
 }
 
+pub type Send = dyn Fn(&Request, Answer) -> Later<Outcome>;
+pub type Check = dyn Fn(&Request) -> Later<Outcome>;
+
 /// What the product supplies. `answer` and `check` may do nothing before their
 /// result is first polled.
 #[derive(Clone)]
 pub struct Host {
     /// Send this once. The request is the one that the owner saw, and the
     /// product approves no other.
-    pub answer: Rc<dyn Fn(&Request, Answer) -> Later<Outcome>>,
+    pub answer: Rc<Send>,
     /// Ask what became of a request whose answer was not confirmed. This sends
     /// no answer.
-    pub check: Rc<dyn Fn(&Request) -> Later<Outcome>>,
+    pub check: Rc<Check>,
     /// Go on with a project after a step has failed.
     pub again: Rc<dyn Fn(&Request)>,
     /// Stop opening a project.
