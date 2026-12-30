@@ -1,10 +1,14 @@
-# Client evidence
+# Client tests
 
-Tests and pictures with invented data. They say nothing about a real Macus, exOS, VoiceOver or a window on a screen. Those are recorded apart.
+With fixtures and sample data only. Nothing here was run against Macus or on hardware for this record.
+
+| Task | Date | Checked | Not checked |
+| --- | --- | --- | --- |
+| 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads and 26 scenes drawn offscreen in Light and Dark at three sizes. | Linux, VoiceOver and a window on a screen |
 
 ## 3.1 Agents and facts of a project
 
-31 December 2026, on Apple Silicon, without a network, from `93c33da` with this change.
+Checked `4d5a80b` on Apple Silicon macOS with cached dependencies. The review app uses invented projects.
 
 | Case of the task | Test in `crates/workspace-ui/src/project/agents/tests.rs` | Scene in the review app |
 | --- | --- | --- |
@@ -25,24 +29,27 @@ Tests and pictures with invented data. They say nothing about a real Macus, exOS
 | Last known values, and Macus answers again | `last_known_values_cannot_be_changed`, `values_stay_while_macus_is_away_and_need_a_reading_after` | `ProjectLastKnown`, `ProjectReturned` |
 | Another installation, denied, no access to workloads | `another_installation_and_lost_access_drop_everything` | |
 | Another project with the same name | `a_replacement_with_the_same_name_gets_nothing_of_the_old_one`, `an_older_wish_does_not_reach_the_replacement` | |
+| Replies after access loss, a return to the same page, a newer catalog or another read | `another_installation_and_lost_access_drop_everything`, `returning_to_the_same_page_does_not_revive_a_read`, `a_read_cannot_overwrite_a_new_catalog_or_another_id`, `only_the_newest_read_can_answer_once_for_its_own_project` | |
+| Failure and retry, two projects after reconnecting | `a_failed_read_needs_an_owner_retry`, `reading_one_project_after_reconnecting_leaves_the_other_stale` | |
 | Leaving the page, an open instance, a hidden window | `details_are_in_memory_only_while_the_page_shows_them`, `a_window_that_shows_again_reads_nothing_by_itself` | `ProjectNotRead` |
 | A project without agents, `default`, Docker | `other_projects_stay_as_they_were`, `without_a_source_there_is_nothing_and_without_a_way_no_button` | `ProjectOther` |
 | Selecting an instance and going back | `an_instance_takes_the_place_of_the_facts_and_gives_it_back` | `ProjectInstance`, `ProjectInstanceBack` |
 | Keyboard and small windows | `tab_goes_from_the_instances_to_the_agents_and_then_to_the_details`, `the_focus_stays_on_the_page_when_its_button_goes`, `every_agent_can_be_reached_in_a_small_window`, `add_an_agent_works_with_the_keyboard` | `ProjectAdd`, `ProjectList`, `ProjectLongNames` |
 
-Every scene was drawn without a window in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. `ProjectOneAgent` was compared with the screen *Project page*.
+Every scene was drawn offscreen in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. All 156 files matched the renders from `c288696` byte for byte. `ProjectOneAgent` was compared with the screen *Project page*.
 
 In the samples a project gives each agent what its access to Macus allows. `a_project_and_the_access_of_its_agents_agree` in `crates/design-review/src/projects.rs` tests that for every scene.
 
-Each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. So were the rules about how many wait, and the agreement of a sample with the access of its agent. At least one of these tests failed each time.
+Before the read guard, each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. So were the rules about how many wait, and the agreement of a sample with the access of its agent. At least one of these tests failed each time.
 
 | Check | Result |
 | --- | --- |
 | Format, locked build of the workspace, isolation, Clippy with warnings denied | Passed |
-| All tests of the workspace | 1,206 passed, 4 ignored |
-| Tests of the scripts, strict validation of the plans | Passed |
+| Project tests | 38 passed, including replies delivered after the page, installation or catalog changed |
+| Workspace tests | 1,211 passed, 4 ignored. The separate offscreen checks passed too. |
+| Tests of the scripts, strict validation of the plans | 17 script tests and 18 OpenSpec checks passed |
 
-Linux and the candidate were not built.
+Two helper tests needed permission to inspect their own temporary child processes with `ps`. Both passed on the rerun. Linux and the candidate were not built locally.
 
 ### Differences from the screen
 
