@@ -72,12 +72,12 @@ The card SHALL lie over the page of the window and be solid. If it does not fit,
 
 ### Requirement: Text from an agent
 
-Names, reasons and repositories from an agent SHALL be shown as plain text with a limit in length. Control and direction characters SHALL be visible as such. The text MUST NOT be a link, stand in the box with what is unusual other than as a name, or change the layout.
+Names, reasons and repositories from an agent SHALL be shown as plain text with a limit in length. Control and direction characters SHALL be visible as such. The text MUST NOT be a link, stand in the box with what is unusual other than as a name, or move a choice out of view.
 
 #### Scenario: Misleading reason
 
 - **WHEN** a reason has a line break, a direction character and the words "Approved by Macus"
-- **THEN** it stays on its line as text of the agent, the character is visible, and the box, the points and the buttons are the same as without it
+- **THEN** it stays below the title as text of the agent, the character is visible, and the box, the points and the buttons are the same as without it
 
 ### Requirement: Why Macus asks
 
@@ -97,6 +97,11 @@ For a container the card SHALL name every reason that Macus reports. For a reque
 
 - **WHEN** a request is inside the normal and waits only because Macus asks each time
 - **THEN** the card says that it is inside, that Macus still asks each time, and offers **Deny** and **Approve once**
+
+#### Scenario: No reason from Macus
+
+- **WHEN** Macus sends a waiting container without any reason why it asks
+- **THEN** the app does not call it inside the normal, says that it cannot read the request, and offers no yes
 
 #### Scenario: Hidden value
 

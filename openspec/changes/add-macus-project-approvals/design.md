@@ -74,18 +74,20 @@ If it does not fit, everything above the third choice scrolls, and the card open
 
 **What floats in a window is solid** in this app, because GPUI cannot blur its own window. The approved picture has a translucent card. This is a difference that stays.
 
-**What came from an agent is only text.** The name, the reason and the repository show control and direction characters visibly, have a limit in length and are never a link. The reason is the description that the agent gave the container. If it gave none, only the time stands there.
+**What came from an agent is only text.** The name, the reason and the repository show control and direction characters visibly, have a limit in length and are never a link. The reason may wrap and ends after 200 characters. The reason is the description that the agent gave the container. If it gave none, only the time stands there.
 
 **Its model** is plain data in `request.rs`, and the view asks nothing itself:
 
 | Type | Holds |
 | --- | --- |
 | `Request` | ID, agent, time, end, what it `Wants`, and the exact request |
-| `Wants` | One of the kinds in [decision 2](#2-what-a-request-can-be). For a container also its size, what the project has now, and how it stands to the normal |
+| `Wants` | One of the kinds in [decision 2](#2-what-a-request-can-be) |
+| `Container` | Size, image, what the project has now, every reason why Macus asks (`Why`), and the normal that Macus suggests |
 | `Answer` | Deny, approve, or approve with a normal |
-| `Outcome` | What the product says about an answer: done, opening, changed, ended, no access, not sent, or unknown |
+| `Outcome` | What the product says about an answer: done, opening, changed, not possible as the normal, ended, not confirmed by the owner, not sent, or unknown |
+| `End` | Why a request ended without an answer here: its time, lost access, or an answer elsewhere |
 | `Opening` | How far a project is, with the time of each step |
-| `Host` | What the product supplies: send an answer, go on after a failed step, cancel, and the clock |
+| `Host` | What the product supplies: send an answer, check what became of one, go on after a failed step, cancel, whether macOS confirms a yes, and the clock |
 
 `Card` draws it in the window or in the menu bar. When the owner is done, it says whether the card just closes, goes on in the window, or leads to the projects.
 
@@ -114,7 +116,7 @@ exOS gives a list of reasons, so several can be true. The card has one box with 
 | `automatic_off` alone | "Inside your normal" | Green |
 | One that the app does not know | "Macus asks for a reason that this app doesn't know", with its name | Yellow |
 
-`automatic_off` beside another reason says nothing more, so it has no line.
+`automatic_off` beside another reason says nothing more, so it has no line. The Data track leaves it out, and for the card a container without a reason is inside the normal. **Only `automatic_off` alone may become that.** An answer of Macus with an empty list or without one is refused, so that a missing reason never looks like the green box.
 
 The third choice is offered only for `above_normal` and `no_normal`, only if Macus sends a suggested normal, and never beside `hidden_value`, `restricted` or an unknown reason, because exOS refuses a normal there. With one of the other reasons alone the request is inside the normal already.
 
@@ -153,7 +155,7 @@ This changes when "Macus is ready" shows, and nothing else on the page. Without 
 
 ### 8. The panel in the menu bar
 
-A press on the item opens the menu today. **If a request waits, the item has a dot, and a press opens a panel** 380 px wide under it with the card that ends first. Below the card, one line leads to the others and to the menu. Without a request a press opens the menu as today.
+A press on the item opens the menu today. **If a request waits, the item has a dot, and a press opens a panel** 420 px wide under it with the card that ends first. Below the card, one line leads to the others and to the menu. Without a request a press opens the menu as today.
 
 - The panel is a window of its own, so it can be translucent as in the approved picture. It does not open the main window and closes with Escape or a press beside it.
 - The third choice says that it opens Macus, because the second step is too high for the panel. It opens the main window with that step and closes the panel.
@@ -275,7 +277,7 @@ The owner approved pictures of these screens in Light and Dark. They are not in 
 | Card, inside the normal | The same with a green box and no third choice |
 | Second step | Limits of each container, four fields, a gray box |
 | Card, further states | Opened again, no place, opening, a failed step, a small window |
-| Panel | The card under the menu bar, 380 px wide |
+| Panel | The card under the menu bar, 420 px wide |
 | Project page | Agents below the instances, facts and buttons at the right |
 | Close a project | Four points and a red button |
 | History, refused | A list of actions with one refused line and its details |
