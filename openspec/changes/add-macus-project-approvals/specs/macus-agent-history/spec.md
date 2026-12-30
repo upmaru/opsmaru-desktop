@@ -15,6 +15,11 @@ If Macus reports what agents asked for, History SHALL offer **Actions** beside *
 - **WHEN** the owner denied one container and another one found no room
 - **THEN** the first is **Denied**, the second is **Refused**, and only the first says that the owner answered
 
+#### Scenario: New entry while the list is open
+
+- **WHEN** a request ends while **Actions** is open
+- **THEN** the page says that there is more and offers **Read again**
+
 #### Scenario: Switch keeps the filter
 
 - **WHEN** the owner switches between the two lists with a filter

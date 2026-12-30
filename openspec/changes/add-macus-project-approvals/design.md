@@ -31,12 +31,16 @@ The app does not decide what is normal, does not compare amounts and does not re
 
 | Step | Way | Contains |
 | --- | --- | --- |
-| Something waits, or no longer does | A live topic of the gateway for the owner, on the connection that the app has | For each request its ID, kind, agent, project, time and end. No preview, no repository and no text from an agent |
+| What waits, which projects there are, and how agents work | One live topic of the gateway for the owner, on the connection that the app has | For each request its ID, kind, agent, project, time, end and result. For each project its name, state, steps of opening, and its agents with whether their access is confirmed. Whether agents work directly or through exOS. No preview, no repository and no text from an agent |
 | Open the card | One fixed request of the bundled `macus`, for this ID | Everything on the card |
 | Answer | One fixed request of the bundled `macus` | The ID, the decision and what identifies the card that was shown |
-| Projects, agents, limits, past requests | A fixed request of the bundled `macus`, when the owner opens the page and after the topic reports a change | What the page shows |
+| Repository, limits and normals of one project, and past requests | A fixed request of the bundled `macus`, when the owner opens the page, presses **Read again** there or has changed the project | What the page shows |
 
 The app already runs this helper for the access of agents, with the same checks of the executable, the same limits and a control socket that only the owner can use. So answering needs no new way into Macus.
+
+**The helper runs only after a press of the owner,** as the rule in Macus demands today. Opening the app, a new request and a change in the topic never start it. If the topic reports a change of a project whose page is open, the page says that its limits may be old and offers **Read again**. The answer to a decision has the present request in it, so a changed normal needs no second reading.
+
+**A card can be older than the normal.** The normal can change while a card is open, and the app learns that only from the answer. That is safe: **Approve once** approves exactly the container on the card, whatever the normal is, and a new normal names the version that the owner saw, so exOS refuses an old one.
 
 - **Alternative: a route of the gateway for the app's credential.** Rejected. Macus plans none, and it would turn a credential that can only read into one that approves.
 - **Alternative: no live topic, and ask every few seconds.** Rejected. The app does not poll, and a helper process each time is too much for it.
@@ -96,7 +100,7 @@ If it does not fit, everything above the third choice scrolls, and the card open
 - Return presses the button that has the focus, and that is **Deny** when the card opens. The press that opened the card does not count for it, also if the key is held. No shortcut gives a yes.
 - Escape closes the card. The request goes on waiting.
 - A card shows one request. Another one never takes its place, and an answer never opens the next.
-- If the content of the open card changes, a yes does not count for one second, and the change is announced.
+- If an answer brings back changed content, a yes does not count for one second, and the change is announced.
 - An answer is sent once. While it is under way, both buttons are off.
 
 **The yes** asks for Touch ID or the password of the Mac first, if the owner wants choice 3. If they cancel, nothing is sent and the card stays. The fingerprint is on the button only if this check happens. The app says nowhere that it protects against programs that run as the owner.
@@ -165,7 +169,7 @@ A press on the item opens the menu today. **If a request waits, the item has a d
 
 ### 9. The page of a project
 
-A project that Macus opened for an agent has more than one that the owner made:
+A project that Macus reports as one for agents has more than others, also if the owner opened it with the +:
 
 | Place | Content |
 | --- | --- |
@@ -176,7 +180,7 @@ Selecting an instance shows its details in the same place, as now. Escape return
 
 - **Bars** compare what the containers may use with the total of the normal. With several agents, the largest total counts, because each total covers the whole project. Without a normal there is only the number. A container without a limit makes it "not known".
 - **An empty project** is in the sidebar too, because now Macus reports it. Today only projects with instances are.
-- **Projects that the owner made,** `default` and those of Docker keep their page. They get neither agents nor buttons here.
+- **All other projects,** such as `default`, those of Docker and those made with the native client, keep their page. They get neither agents nor buttons here.
 - **Tasks** in the approved picture wait for their own data and are left out. So is the web address.
 
 | Card | What it says | Yes |
@@ -227,14 +231,14 @@ The answer of `mcp client list` has new fields and other scopes with exOS. The a
 | Needed here | From | State |
 | --- | --- | --- |
 | The app may answer requests and change projects | The rule about its app in Macus, in a change of its own like `allow-app-instance-creation` | **Missing** |
-| Waiting requests for the owner in a live topic, without sealed content | Macus, beside 2.2 of `route-workloads-through-exos` | **Missing** |
+| Waiting requests, projects and how agents work in a live topic for the owner, without sealed content | Macus, beside 2.2 of `route-workloads-through-exos` | **Missing** |
 | The preview of one waiting request for the app | Macus, 2.11 there. Its design says that the app never gets sealed content | **The opposite is planned** |
 | Requests for projects, answers, projects, agents, repository and closing | Macus, 1.1, 1.4, 1.5 and 3.1 of `add-agent-repo-projects` | Planned as commands. Each needs a fixed form with `--json` and without a question in the terminal |
 | Reasons, amounts that differ, use, suggested normal, decision with a normal | exOS, 1.3 to 1.5 of `add-approved-normals`. Macus, 2.1 of `add-agent-repo-projects` | Planned |
 | Name and date of the image | Macus, the same | Planned |
 | How a request ended | Macus, 2.11 of `route-workloads-through-exos` | Planned for the command |
 | Wanted and left amounts of a refused request | exOS, beside 1.4 of `add-approved-normals` | **Missing** |
-| Whether agents work directly or through exOS | Macus, `workload_route` for each agent in `mcp client list --json` | Built. **Missing** while no agent has access, and Ready needs it for the first one |
+| Whether agents work directly or through exOS | Macus, `workload_route` for each agent in `mcp client list --json` | Built. **Missing** while no agent has access, and Ready needs it for the first one. The live topic can say it |
 | Where an agent can look and ask, whether it needs a new agreement, whether an earlier access has ended | Macus, `project_access`, `agreement_needed`, `withdrawal_outstanding` and `exos_answers` there | Built with fixtures |
 
 Task 0.3 asks for the missing ones before the parts that need them begin.
@@ -296,7 +300,7 @@ These were drawn after the approval. They use the approved parts, but **the owne
 
 **One part is new:** the list of agents with a check inside a card. The approved design has such a list only in the menu for choosing a machine.
 
-Known differences from the pictures: a card in the window is solid, memory and disk compare what containers may use, the box for joining does not say who made the containers, and tasks and the web address of a project are missing. Every pull request lists what else differs.
+Known differences from the pictures: Now says that an agent wants a container in a project and leaves out its name, because the name is part of the sealed preview, a card in the window is solid, memory and disk compare what containers may use, the box for joining does not say who made the containers, and tasks and the web address of a project are missing. Every pull request lists what else differs.
 
 ## What stays the same
 

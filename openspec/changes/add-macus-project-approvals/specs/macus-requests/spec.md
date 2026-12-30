@@ -29,6 +29,11 @@ While the app is connected it SHALL learn of a waiting request without asking ag
 - **WHEN** a request arrives while the owner types in the terminal of an instance
 - **THEN** the number beside Now appears and is announced once, and the keys go on to the terminal
 
+#### Scenario: Nothing is run
+
+- **WHEN** the app starts, or a request arrives or ends
+- **THEN** the app does not run the bundled `macus`
+
 #### Scenario: Two requests
 
 - **WHEN** a request for a project and one for a container wait
@@ -115,7 +120,7 @@ For a container the card SHALL name every reason that Macus reports. For a reque
 
 ### Requirement: Answer once and on purpose
 
-**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If the content of the open card changes, a yes SHALL NOT count for one second. Another request MUST NOT take the place of an open card.
+**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer brings back changed content, a yes SHALL NOT count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
 
 If the owner chose it, a yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password. A denial SHALL need no confirmation. The fingerprint SHALL be shown only if this happens, and no text SHALL promise that it stops other programs.
 
@@ -139,9 +144,14 @@ If the owner chose it, a yes SHALL be sent only after macOS confirmed the owner 
 - **WHEN** the owner presses **Approve once** twice quickly
 - **THEN** one answer is sent
 
+#### Scenario: Normal changed after the card opened
+
+- **WHEN** the normal changed in a terminal after the card opened, and the owner presses **Approve once**
+- **THEN** only the container on the card is approved, and the changed normal stays as it is
+
 #### Scenario: Content changes under the pointer
 
-- **WHEN** the normal changes while the card is open, and the owner presses a yes half a second later
+- **WHEN** an answer comes back with a changed normal, and the owner presses a yes half a second later
 - **THEN** nothing is sent, and the changed content is shown and announced
 
 ### Requirement: Make a request the normal
@@ -237,7 +247,7 @@ The preview, the reason and the repository SHALL be only in memory, and only whi
 #### Scenario: Window hidden
 
 - **WHEN** the owner hides the window with a card open and shows it again
-- **THEN** the card is read again before it shows anything
+- **THEN** the card is closed, the request still waits on Now, and nothing was read
 
 #### Scenario: Another installation
 

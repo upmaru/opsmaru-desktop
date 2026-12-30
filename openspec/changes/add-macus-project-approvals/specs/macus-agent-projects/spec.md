@@ -8,12 +8,17 @@ Show the owner which agent works in which project, within which limits, and let 
 
 ### Requirement: Page of a project of an agent
 
-For a project that Macus opened for agents, the page SHALL show each agent that has it, what it can do there and its normal. While no instance is selected, the details beside the instances SHALL show the state of the project, its repository as what an agent or the owner said, its containers, the memory and disk that they may use, and how approval works. All of this SHALL come from Macus. The page MUST NOT show it for `default`, the projects of Docker or one that the owner made.
+For a project that Macus opened for agents, the page SHALL show each agent that has it, what it can do there and its normal. While no instance is selected, the details beside the instances SHALL show the state of the project, its repository as what an agent or the owner said, its containers, the memory and disk that they may use, and how approval works. All of this SHALL come from Macus. This SHALL hold for every project that Macus reports as one for agents, whoever opened it. The page MUST NOT show it for any other project, such as `default`, those of Docker and those made with the native client.
 
 #### Scenario: Nothing selected
 
 - **WHEN** the owner opens `shop` and selects nothing
 - **THEN** the details show its repository and that Claude Code says so, two containers, and what they may use beside the total of the normal
+
+#### Scenario: Changed while the page is open
+
+- **WHEN** Macus reports that the project changed while its page is open
+- **THEN** the agents are current, the limits are marked as possibly old with **Read again**, and the app runs nothing until the owner presses it
 
 #### Scenario: Select an instance
 
@@ -42,7 +47,7 @@ The heading **Projects** in the sidebar SHALL have a + with the name "Open a pro
 #### Scenario: Open for an agent that can only look
 
 - **WHEN** the owner opens a project for an agent that can only look
-- **THEN** the card says that it can only look there, and the project opens after the yes
+- **THEN** the card says that it can only look there, the project opens after the yes, and its page shows this agent and the details of the project before there is a container
 
 #### Scenario: Link pasted
 
@@ -71,7 +76,7 @@ The page SHALL offer to add each agent that has access to Macus and not to this 
 #### Scenario: Add an agent
 
 - **WHEN** the owner adds Codex to `shop`
-- **THEN** the card names the containers that Codex could then see, and the page lists Codex as waiting until Macus confirmed its access
+- **THEN** the card names the containers that Codex could then see, and the open page lists Codex as waiting until Macus reports its access as confirmed, without a further press
 
 #### Scenario: Remove an agent with a waiting request
 
