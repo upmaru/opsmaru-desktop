@@ -1275,14 +1275,25 @@ fn no_projects() -> [Projects; 3] {
 
 #[gpui_kit::test]
 fn every_tab_tells_what_copy_will_allow_and_what_to_ask(cx: &mut TestAppContext) {
-    let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(Changes))));
-    for agent in Agent::ALL {
-        app.choose(agent);
-        assert!(app.says(words::ask(agent)));
-        assert!(app.says("This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."));
-        assert!(app.says("While this is off, the agent can look at everything and change nothing. That includes the settings of your instances, with any password stored there."));
-        assert!(!app.shows("agent-open-project"));
+    for access in [LookOnly, Changes] {
+        let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(access))));
+        for (agent, request) in [
+            (
+                ClaudeCode,
+                "Then start Claude Code and ask: “List my Macus instances”",
+            ),
+            (Codex, "Then start Codex and ask: “List my Macus instances”"),
+            (Other, "Then ask it: “List my Macus instances”"),
+        ] {
+            app.choose(agent);
+            assert!(app.all("Paragraph").contains(&request.to_owned()));
+            assert!(app.says("This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."));
+            assert!(app.says("While this is off, the agent can look at everything and change nothing. That includes the settings of your instances, with any password stored there."));
+            assert!(!app.shows("agent-open-project"));
+        }
+        assert!(app.calls().is_empty());
     }
+    let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(Changes))));
     show_projects(&mut app, no_projects(), None);
     for (agent, name) in Agent::ALL
         .into_iter()
@@ -1291,12 +1302,18 @@ fn every_tab_tells_what_copy_will_allow_and_what_to_ask(cx: &mut TestAppContext)
         app.choose(agent);
         assert!(app.says(&format!("Then start {name} in your repository")));
         assert!(app.says("Ask Macus for a project for this repository"));
-        assert!(app.says("macus mcp project approve ID"));
-        assert!(app.says("macus mcp project deny ID"));
+        assert!(app.says("In Terminal, review with macus mcp project requests and answer with macus mcp project approve ID or macus mcp project deny ID."));
         assert!(app.says("This agent can ask for projects and for containers in them. You approve each one. It can't change, stop or delete instances or run commands in them."));
         assert!(!app.shows("look-only-text"));
         assert!(!app.says("Can make changes"));
         assert!(!app.says("can create, change"));
+        assert!(!app.shows("agent-open-project"));
+    }
+    show_projects(&mut app, no_projects(), Some(|_| unreachable!()));
+    for agent in Agent::ALL {
+        app.choose(agent);
+        assert!(app.says("Ask Macus for a project for this repository"));
+        assert!(!app.says("macus mcp project requests"));
         assert!(!app.shows("agent-open-project"));
     }
     assert!(app.calls().is_empty());
@@ -1404,22 +1421,33 @@ fn now_and_map_follow_the_same_grants_as_ready(cx: &mut TestAppContext) {
         ProjectAccess::WaitingToAsk("garden".into()),
         ProjectAccess::Waiting("park".into()),
     ]);
-    for state in [
-        projects[0].clone(),
-        Projects::Unavailable,
-        Projects::Withdrawing,
-        Projects::AgreementNeeded,
+    for (state, expected) in [
+        (
+            projects[0].clone(),
+            "Can look and ask for containers in shop.",
+        ),
+        (
+            Projects::Unavailable,
+            "exOS didn’t answer. Macus can’t find out what this agent can do right now.",
+        ),
+        (
+            Projects::Withdrawing,
+            "exOS hasn’t confirmed the end of an earlier access yet.",
+        ),
+        (
+            Projects::AgreementNeeded,
+            "This agent can only look until you allow changes again.",
+        ),
     ] {
-        let expected = state.message(Changes);
         projects[0] = state;
         app.act(|view, _, cx| view.rehearse_agent_projects(projects.clone(), None, cx));
         let map = app.tree();
-        assert!(map.contains(&expected), "{expected}");
+        assert!(map.contains(expected), "{expected}");
         assert!(!map.contains("change and stop every instance"));
         app.act(|view, w, cx| view.select(Page::Now, w, cx));
         app.tree();
         let now = app.click("row-agent-0");
-        assert!(now.contains(&expected), "{expected}");
+        assert!(now.contains(expected), "{expected}");
         assert!(!now.contains("Can make changes"));
         for shown in [map, now] {
             if matches!(projects[0], Projects::Known(_)) {
@@ -1434,4 +1462,116 @@ fn now_and_map_follow_the_same_grants_as_ready(cx: &mut TestAppContext) {
         app.tree();
         app.click("map-item Claude Code");
     }
+}
+
+/// Read the panels themselves. The same agent's name and status can also be
+/// in the sidebar, in a row and in the picture behind the panel.
+#[gpui_kit::test]
+fn all_three_agents_keep_their_own_words_in_both_panels(cx: &mut TestAppContext) {
+    use crate::{sidebar::tests::App as Mac, tests::labels};
+    use ProjectAccess::{Ask, Look};
+    use observation::Page;
+    let mut app = Mac::with(cx, &[("default", "web")], &Agent::ALL);
+    app.w.simulate_resize(size(px(1280.), px(1024.)));
+    let names = ["Claude Code", "Codex", "Other MCP client"];
+    let mut check = |access, projects: Option<[Projects; 3]>, lines: [(&str, &str); 3]| {
+        for agent in Agent::ALL {
+            let token = Grant {
+                access,
+                ..crate::sidebar::tests::grant(3600)
+            };
+            app.grants.borrow_mut().replace(agent, token);
+        }
+        let exos = projects.is_some();
+        // Opening Ready re-reads the three fixture grants. No project data
+        // is supplied to either panel except through the workspace.
+        app.act(|view, w, cx| {
+            view.select(Page::Now, w, cx);
+            if let Some(projects) = projects {
+                view.rehearse_agent_projects(projects, None, cx);
+            }
+            view.connect_agent(w, cx);
+        });
+        app.tree();
+        app.click("ready-done");
+        for (index, (title, detail)) in lines.into_iter().enumerate() {
+            let tree = app.click(&format!("row-agent-{index}"));
+            assert!(labels(&tree, "Dialog").contains(&names[index].to_owned()));
+            let groups = labels(&tree, "Group");
+            assert!(groups.contains(&format!("Access: {title}")), "{title}");
+            if exos {
+                assert!(groups.iter().any(|line| line == detail), "{detail}");
+            }
+            app.keys("escape");
+        }
+        app.act(|view, w, cx| view.select(Page::Map, w, cx));
+        app.tree();
+        for (name, (_, detail)) in names.into_iter().zip(lines) {
+            let tree = app.click(&format!("map-item {name}"));
+            assert!(labels(&tree, "Heading").contains(&name.to_owned()));
+            let facts = labels(&tree, "Paragraph");
+            assert!(
+                facts
+                    .iter()
+                    .any(|line| line.starts_with(&format!("{detail} Access ends "))),
+                "{name}: {detail}"
+            );
+            app.keys("escape");
+        }
+    };
+    check(
+        Changes,
+        None,
+        [(
+            "Can make changes",
+            "It can create, change and stop every instance and run commands in them.",
+        ); 3],
+    );
+    check(
+        LookOnly,
+        None,
+        [(
+            "Can only look",
+            "It can look at every instance and change nothing.",
+        ); 3],
+    );
+    check(
+        LookOnly,
+        Some([
+            Projects::Known(vec![]),
+            Projects::Known(vec![Look("garden".into())]),
+            Projects::Known(vec![
+                Look("shop".into()),
+                Look("web".into()),
+                Look("api".into()),
+            ]),
+        ]),
+        [
+            ("No projects yet", "No projects yet."),
+            ("Can only look", "Can look in garden."),
+            ("Can only look", "Can look in shop and 2 more."),
+        ],
+    );
+    check(
+        Changes,
+        Some([
+            Projects::Known(vec![Ask("garden".into())]),
+            Projects::Known(vec![Look("shop".into())]),
+            Projects::Known(vec![]),
+        ]),
+        [
+            (
+                "Can ask",
+                "Can look and ask for containers in garden. You approve each project and each container.",
+            ),
+            (
+                "Can ask",
+                "Can look in shop. You approve each project and each container.",
+            ),
+            (
+                "Can ask",
+                "No projects yet. You approve each project and each container.",
+            ),
+        ],
+    );
 }
