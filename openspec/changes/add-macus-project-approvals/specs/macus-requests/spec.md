@@ -91,7 +91,7 @@ Names, reasons and repositories from an agent SHALL be shown as plain text with 
 
 ### Requirement: Why Macus asks
 
-For a container the card SHALL name every reason that Macus reports. For a request above the normal it SHALL show only the amounts that differ, each beside the normal. It SHALL name a setting whose value is hidden, and never suggest that the value is known. A reason that the app does not know SHALL be shown as unknown with a warning. As long as Macus asks for every container, no text MAY suggest that a normal ends the questions.
+For a container the card SHALL name every reason that Macus reports. Only `automatic_off`, which says that Macus asks each time, SHALL have no line of its own beside another reason. A container without any reason in the answer of Macus MUST NOT get a card. For a request above the normal it SHALL show only the amounts that differ, each beside the normal. It SHALL name a setting whose value is hidden, and never suggest that the value is known. A reason that the app does not know SHALL be shown as unknown with a warning. As long as Macus asks for every container, no text MAY suggest that a normal ends the questions.
 
 #### Scenario: Above the normal
 

@@ -43,7 +43,8 @@ For a project that Macus opened for agents, the page SHALL show each agent that 
 #### Scenario: Gone from Incus
 
 - **WHEN** Macus reports that a project of an agent is not in Incus any more
-- **THEN** the page says so and does not show it as empty
+- **THEN** the page says so, does not show it as empty, and has the command that makes it again
+- **AND** opening its repository with the + leads to this page and does not say that the project is ready
 
 #### Scenario: Empty project
 
@@ -92,6 +93,11 @@ The page SHALL offer to add each agent that has access to Macus and not to this 
 
 - **WHEN** the owner removes Claude Code while its request waits
 - **THEN** the card says that the request ends, and after the confirmation the request is gone everywhere
+
+#### Scenario: Project of a folder
+
+- **WHEN** Claude Code has the project of its folder `notes`, and the owner adds Codex to it
+- **THEN** Codex gets this project, while a request of Codex for a folder `notes` of its own asks for another one
 
 #### Scenario: Every agent has it
 

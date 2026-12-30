@@ -10,7 +10,7 @@ What they say that matters here:
 | --- | --- |
 | A request for a project waits a day, one for a container five minutes | The card says until when. A container request can end while it is read |
 | The repository is a claim of the agent | Every place that shows it says so |
-| An agent can name a folder instead of a repository, by its own name and never its path | The card and the page say folder. A folder belongs to one agent, so nobody asks to join it |
+| An agent can name a folder instead of a repository, by its own name and never its path | The card and the page say folder. Two folders of the same name can be different ones, so the request of another agent never leads to this project. The owner can still add another agent by hand |
 | The owner can also name restricted projects that they made themselves | They have agents and limits, but no repository, and the app cannot close them |
 | After a no, the agent cannot ask for the same address for a day | The app says so after **Deny**. The owner can open the project by hand |
 | A request to join a project shows its containers to another agent | It gets a card with other words, another picture and a warning first |
@@ -123,7 +123,9 @@ exOS gives a list of reasons, so several can be true. The card has one box with 
 | `automatic_off` alone | "Inside your normal" | Green |
 | One that the app does not know | "Macus asks for a reason that this app doesn't know", with its name | Yellow |
 
-`automatic_off` beside another reason says nothing more, so it has no line. The Data track leaves it out, and for the card a container without a reason is inside the normal. **Only `automatic_off` alone may become that.** An answer of Macus with an empty list or without one is refused, so that a missing reason never looks like the green box.
+**A list of Macus that is empty or missing is refused,** before there is a card. So a missing reason never looks like the green box, and such a request has no yes. `automatic_off` alone is the green box. Beside another reason it has no line of its own, because it only says that Macus asks each time, and the second step says that too.
+
+In the model of the card, a container without a `Why` is the green box. The Data track makes that only from `automatic_off` alone.
 
 The third choice is offered only for `above_normal` and `no_normal`, only if Macus sends a suggested normal, and never beside `hidden_value`, `restricted` or an unknown reason, because exOS refuses a normal there. With one of the other reasons alone the request is inside the normal already.
 
@@ -185,7 +187,7 @@ Selecting an instance shows its details in the same place, as now. Escape return
 - **An empty project** is in the sidebar too, because now Macus reports it. Today only projects with instances are.
 - **All other projects,** such as `default`, those of Docker and those made with the native client, keep their page. They get neither agents nor buttons here.
 - **Restricted projects that the owner made** and named for agents show their agents and limits. They have no repository, and the page says that Macus did not make them. **Change repository…** and **Close project…** are missing, because Macus closes these only with a command of their own.
-- **A project that is gone from Incus,** for example after a restored data disk, says so, and that opening it again makes it again, empty.
+- **A project that is gone from Incus,** for example after a restored data disk, says so and shows the command with which the owner makes it again, empty. The app has no button for this rare case. If the owner opens the repository with the +, the card leads to this page.
 - **Tasks** in the approved picture wait for their own data and are left out. So is the web address.
 
 | Card | What it says | Yes |
