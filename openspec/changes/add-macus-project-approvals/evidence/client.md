@@ -1,6 +1,14 @@
-# Now client checks
+# Client tests
 
-On 31 December 2026, we checked task 6.1 with invented notices on Apple Silicon macOS. The six [review scenes](../../../../crates/design-review/src/waiting.rs) show a project, a container, two and nine requests, a last known list and a full ring.
+With fixtures and sample data only. Nothing here was run against Macus or on hardware for this record.
+
+| Task | Date | Checked | Not checked |
+| --- | --- | --- | --- |
+| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Workspace checks passed. | Linux, VoiceOver, a window on a screen |
+
+## 6.1 Waiting requests on Now
+
+The six [review scenes](../../../../crates/design-review/src/waiting.rs) show a project, a container, two and nine requests, a last known list and a full ring.
 
 The [Now tests](../../../../crates/workspace-ui/src/now/waiting_tests.rs) cover the following behavior.
 
@@ -10,7 +18,7 @@ The [Now tests](../../../../crates/workspace-ui/src/now/waiting_tests.rs) cover 
 - A full ring keeps all its places. An agent at the gate does not acquire access. Once the last request ends, the ordinary page returns.
 - Last known requests stay gray and have no action. Changing the host or losing access clears them. Omacus shows none.
 
-## Comparison with *Now, a project* and *Now, a container*
+### Comparison with *Now, a project* and *Now, a container*
 
 We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. The project comparison uses the visible page behind the approved card and the [written design](../design.md#matching-the-approved-design).
 
@@ -20,7 +28,7 @@ We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 
 - At narrower widths the heading sits above the ring. Scroll to see **In progress**. At 800 × 540 the ring omits its labels. The heading and the list still name the agent.
 - The button and rows report the selected ID. The card over the page, the number beside Now and the **+** beside Projects belong to task 6.2.
 
-## Verification scope
+### Verification scope
 
 The offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
 
