@@ -189,7 +189,7 @@ A repository is an address such as `acme/shop`, or with a host in front. The fie
 
 **The + beside "Projects"** is 24 px, has the label "Open a project" and is a stop for the arrow keys of the sidebar after the heading. It is there only if Macus can open projects. Find and the menus get no entry for it in this change.
 
-Opening and adding ask for Touch ID like any yes. Removing and closing do not, because they take access away.
+Opening, adding and changing the repository ask for Touch ID like any yes. Removing and closing do not, because they take access away.
 
 ### 10. History
 
