@@ -365,9 +365,16 @@ fn request(scene: Scene) -> Request {
 
 fn opening(scene: Scene) -> Progress {
     let after = |seconds| Some(at(ASKED + seconds));
+    // The project and the agent that the card asked about.
+    let asked = request(scene);
+    let project = match asked.wants {
+        Wants::OpenProject { claim } | Wants::ReopenProject { claim, .. } => claim.project,
+        Wants::JoinProject { project, .. } => project,
+        _ => "billing".into(),
+    };
     Progress {
-        project: "billing".into(),
-        agent: "Claude Code".into(),
+        project,
+        agent: asked.agent,
         approved: at(ASKED + 31),
         made: after(33),
         access: after(34).filter(|_| scene == Opened),
