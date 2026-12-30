@@ -347,10 +347,21 @@ impl Ready {
     }
 
     fn standing(&self, agent: Agent) -> Option<Standing> {
-        match &self.known {
-            Known::Grants(grants) => Some(grants.standing(agent, (self.clock)())),
-            _ => None,
+        let Known::Grants(grants) = &self.known else {
+            return None;
+        };
+        let mut held = grants.standing(agent, (self.clock)());
+        // A token issued before the route changed cannot supply the owner's
+        // new agreement. Both the switch and Try Again use this lower scope.
+        if let Standing::HasAccess { access, .. } = &mut held
+            && matches!(
+                self.route.words(agent).projects,
+                Some(Projects::AgreementNeeded)
+            )
+        {
+            *access = Access::LookOnly;
         }
+        Some(held)
     }
 
     /// What the switch shows: the access of the token in the agent's file, or
@@ -494,13 +505,24 @@ impl Ready {
             }
             Answer::List(Err(why)) => self.take_list(Err(why)),
             Answer::Add(Ok(grant)) => {
-                if let access::Route::Exos(all) = &mut self.route
-                    && matches!(all[agent as usize], Projects::AgreementNeeded)
-                {
-                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
-                }
                 if let Known::Grants(grants) = &mut self.known {
                     grants.replace(agent, grant);
+                    // Only a successful issue for the owner's explicit choice
+                    // counts. A list refresh or a retry never supplies consent.
+                    if let access::Route::Exos(all) = &mut self.route
+                        && matches!(all[agent as usize], Projects::AgreementNeeded)
+                        && matches!(press, Press::Change(_) | Press::Copy)
+                        && sent == Sent::Add(Access::Changes)
+                        && matches!(
+                            grants.standing(agent, (self.clock)()),
+                            Standing::HasAccess {
+                                access: Access::Changes,
+                                ..
+                            }
+                        )
+                    {
+                        Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                    }
                 }
                 self.choice[agent as usize] = Access::default();
                 if press == Press::Copy {

@@ -14,6 +14,6 @@ Compared **Ready, first request** (`ReadyFirstRequest`) and **Ready, look only**
 
 The Ready tests inspect the headless accessibility tree for Claude Code, Codex and Other MCP client. They check the original requests and switch wording, the project request and terminal fallback, and the selected agent after a simulated project opens. The Now and map tests compare direct and project access with no projects, one or several. Pending access, a pending withdrawal, a new agreement and no answer from exOS each have their own wording.
 
-On macOS arm64, all 40 Ready tests passed with `cargo test --offline --locked -j 1 -p workspace-ui --lib ready::tests -- --test-threads=1`. Before the extra assertions, the wider Ready, Now and map selection passed 140 tests and the review app passed its scene test. Formatting and strict OpenSpec validation passed.
+On macOS arm64, the offline single-job run passed all 42 Ready tests and six focused map tests. These include an old changes token with a failed and then successful renewal, retry without renewed agreement, uncertain access before and after disconnection, and a current token alongside an earlier one. Before the extra assertions, the wider Ready, Now and map selection passed 140 tests and the review app passed its scene test. Formatting and strict OpenSpec validation passed.
 
 Task 5.1 stays open for full workspace checks and both Linux targets. Live routing, hardware and release checks are separate.

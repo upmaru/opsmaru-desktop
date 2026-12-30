@@ -255,9 +255,12 @@ impl Facts {
                 ..
             }
         );
-        let word = match more {
-            true => "Earlier token works",
-            false => words.standing(standing),
+        // A wider earlier token says nothing about its project access.
+        // Keep the project status in the label and the warning in the detail.
+        let word = if more && words.projects.is_none() {
+            "Earlier token works"
+        } else {
+            words.standing(standing)
         };
         let mut detail = match standing {
             Standing::HasAccess {
@@ -277,6 +280,9 @@ impl Facts {
                     }
                 };
                 match access::day(expires, TimeZone::system()) {
+                    Some(day) if words.projects.is_some() => {
+                        format!("{may} The current token ends {day}.")
+                    }
                     Some(day) if more => format!("{may} That token ends {day}."),
                     Some(day) => format!("{may} Access ends {day}."),
                     None => may,
@@ -298,9 +304,10 @@ impl Facts {
             _ => (Tone::Warn, icons::STALE),
         };
         let spoken = match line {
-            Line::Allowed | Line::NotWorking if words.projects.is_some() => {
-                format!("{name} on {host}. {word}. {detail}")
+            Line::LastKnown if words.projects.is_some() => {
+                format!("Last known for {name} on {host}. {word}. {detail}")
             }
+            _ if words.projects.is_some() => format!("{name} on {host}. {word}. {detail}"),
             Line::Allowed => format!("{name} has access to the instances on {host}."),
             Line::NotWorking => format!("{name} cannot connect to {host}."),
             _ => format!("{name} was last known to have access to {host}."),
@@ -324,7 +331,11 @@ impl Facts {
             dashed: !works,
             old,
             name: name.into(),
-            line: if old { "Last known access" } else { word }.into(),
+            line: if old && words.projects.is_none() {
+                "Last known access".into()
+            } else {
+                aged(word, !old)
+            },
             badge: badge(tone, icon, word),
             detail,
             action: Some("Manage access"),
@@ -643,4 +654,111 @@ fn coding_agent(
         spoken: format!("{inside} contains {name}."),
     };
     (item, link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::{ProjectAccess, Projects, Words};
+    use crate::sidebar::tests::snapshot;
+    use observation::{Event, Product, pairing::Agent};
+    use std::time::UNIX_EPOCH;
+
+    fn panel(stale: bool, projects: Option<&Projects>, earlier: Option<Access>) -> (Item, Link) {
+        let mut observation = Observation::new(Product::Macus, "Sample");
+        let generation = observation.begin();
+        assert!(observation.apply(&generation, Event::Authenticated(snapshot("Host"))));
+        if stale {
+            assert!(observation.apply(&generation, Event::Offline));
+        }
+        let facts = Facts {
+            observation,
+            agents: vec![],
+            instances: None,
+            settings: false,
+            found: vec![],
+        };
+        let standing = Standing::HasAccess {
+            access: Access::LookOnly,
+            expires: UNIX_EPOCH,
+            earlier,
+        };
+        facts
+            .agent(Agent::Codex, standing, "Host", Words { projects })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_missing_confirmation_never_becomes_last_known_access() {
+        for (projects, title, reason) in [
+            (
+                Projects::Unavailable,
+                "Access unknown",
+                "exOS didn’t answer.",
+            ),
+            (
+                Projects::Withdrawing,
+                "Ending access",
+                "hasn’t confirmed the end",
+            ),
+            (
+                Projects::AgreementNeeded,
+                "Agreement needed",
+                "until you allow changes again",
+            ),
+            (
+                Projects::Known(vec![]),
+                "No projects yet",
+                "No projects yet.",
+            ),
+            (
+                Projects::Known(vec![ProjectAccess::Waiting("shop".into())]),
+                "Not confirmed",
+                "Access isn’t confirmed for shop.",
+            ),
+        ] {
+            for stale in [false, true] {
+                let (item, link) = panel(stale, Some(&projects), None);
+                assert_eq!(item.old, stale);
+                let expected = if stale {
+                    Line::LastKnown
+                } else {
+                    Line::NotWorking
+                };
+                assert_eq!(link.line, expected);
+                assert!(item.line.contains(title), "{}", item.line);
+                assert!(link.spoken.contains(reason), "{}", link.spoken);
+                assert_eq!(link.spoken.contains("Last known"), stale);
+                assert!(!link.spoken.contains("have access"));
+                assert!(!link.spoken.contains("Access ends"));
+
+                let (both, _) = panel(stale, Some(&projects), Some(Access::Changes));
+                assert_eq!(both.line, item.line);
+                assert!(both.detail.contains("An earlier token still works."));
+            }
+        }
+        let (_, direct) = panel(true, None, None);
+        assert_eq!(
+            direct.spoken,
+            "Codex was last known to have access to Host."
+        );
+    }
+
+    #[test]
+    fn only_the_current_token_has_a_known_expiry() {
+        let projects = Projects::Known(vec![ProjectAccess::Look("shop".into())]);
+        for stale in [false, true] {
+            for earlier in [Access::Changes, Access::LookOnly] {
+                let (item, link) = panel(stale, Some(&projects), Some(earlier));
+                assert!(link.spoken.contains("Can look in shop."));
+                assert!(item.detail.contains("An earlier token still works."));
+                assert!(
+                    item.detail.contains("The current token ends "),
+                    "{}",
+                    item.detail
+                );
+                assert_eq!(link.spoken.contains("Last known"), stale);
+            }
+        }
+    }
 }

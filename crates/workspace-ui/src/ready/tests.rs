@@ -1510,10 +1510,15 @@ fn all_three_agents_keep_their_own_words_in_both_panels(cx: &mut TestAppContext)
             let tree = app.click(&format!("map-item {name}"));
             assert!(labels(&tree, "Heading").contains(&name.to_owned()));
             let facts = labels(&tree, "Paragraph");
+            let expiry = if exos {
+                "The current token ends"
+            } else {
+                "Access ends"
+            };
             assert!(
                 facts
                     .iter()
-                    .any(|line| line.starts_with(&format!("{detail} Access ends "))),
+                    .any(|line| line.starts_with(&format!("{detail} {expiry} "))),
                 "{name}: {detail}"
             );
             app.keys("escape");
@@ -1574,4 +1579,57 @@ fn all_three_agents_keep_their_own_words_in_both_panels(cx: &mut TestAppContext)
             ),
         ],
     );
+}
+
+#[gpui_kit::test]
+fn an_old_changes_token_needs_fresh_agreement(cx: &mut TestAppContext) {
+    let old = [(ClaudeCode, token(Changes)), (Codex, token(Changes))];
+    let mut app = App::with(cx, &old);
+    let mut projects = no_projects();
+    projects[0] = Projects::AgreementNeeded;
+    show_projects(&mut app, projects, None);
+    let needs_agreement = |app: &mut App| {
+        assert!(!app.on());
+        assert!(app.says("This agent can only look until you allow changes again."));
+        assert!(!app.says("Ask Macus for a project"));
+    };
+    needs_agreement(&mut app);
+    app.choose(Codex);
+    assert!(app.on());
+    app.choose(ClaudeCode);
+
+    // Refreshing the token list and a failed renewal both leave the
+    // earlier scope in the file. Neither counts as a new agreement.
+    app.click("copy-command");
+    app.list(grants(&old));
+    assert_eq!(app.calls(), [List]);
+    needs_agreement(&mut app);
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    app.added(Err(Trouble::Unclear));
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&old));
+    needs_agreement(&mut app);
+
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    needs_agreement(&mut app);
+    app.added(Ok(token(Changes)));
+    assert!(app.on());
+    assert!(!app.says("Agreement needed"));
+    assert!(app.says("Ask Macus for a project for this repository"));
+}
+
+#[gpui_kit::test]
+fn retrying_an_earlier_token_does_not_renew_agreement(cx: &mut TestAppContext) {
+    let old = [(ClaudeCode, token(Changes)), (ClaudeCode, loose(Changes))];
+    let mut app = App::with(cx, &old);
+    let mut projects = no_projects();
+    projects[0] = Projects::AgreementNeeded;
+    show_projects(&mut app, projects, None);
+    app.click("repeat-access");
+    assert_eq!(app.calls(), [Add(ClaudeCode, LookOnly)]);
+    app.added(Ok(token(LookOnly)));
+    assert!(!app.on());
+    assert!(app.says("This agent can only look until you allow changes again."));
 }
