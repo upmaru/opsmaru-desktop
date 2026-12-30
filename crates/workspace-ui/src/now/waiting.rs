@@ -1,6 +1,7 @@
 //! A notice has no preview. A press only tells the caller which ID to review.
 use super::*;
 use gpui_kit::component::Theme;
+use jiff::{ToSpan, ZonedDateTime};
 use std::{collections::HashSet, time::SystemTime};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -37,24 +38,36 @@ impl WaitingRequest {
         }
     }
 
-    fn deadline(&self) -> String {
-        jiff::Timestamp::try_from(self.ends).map_or_else(
-            |_| "an unknown time".into(),
-            |at| {
-                at.to_zoned_datetime(TimeZone::system())
-                    .strftime("%H:%M")
-                    .to_string()
-            },
-        )
+    fn deadline(&self, now: Option<&ZonedDateTime>) -> String {
+        let (Some(now), Ok(at)) = (now, jiff::Timestamp::try_from(self.ends)) else {
+            return "an unknown time".into();
+        };
+        let local = at.to_zoned_datetime(now.time_zone().clone());
+        let time = local.strftime("%H:%M");
+        if local.date() == now.date() {
+            return time.to_string();
+        }
+        if now.date().checked_add(1.day()).ok() == Some(local.date()) {
+            return format!("{time} tomorrow");
+        }
+        let format = if local.year() == now.year() {
+            "%-d %B"
+        } else {
+            "%-d %B %Y"
+        };
+        format!("{time} on {}", local.strftime(format))
     }
 
-    fn sentence(&self) -> String {
+    fn sentence(&self, now: Option<&ZonedDateTime>) -> String {
         let wants = match &self.asking {
             Asking::OpenProject => "to open a project".into(),
             Asking::JoinProject(name) => format!("to join the {} project", visible(name)),
             Asking::Container(name) => format!("a container in the {} project", visible(name)),
         };
-        format!("It wants {wants}. The request ends at {}.", self.deadline())
+        format!(
+            "It wants {wants}. The request ends at {}.",
+            self.deadline(now)
+        )
     }
 }
 
@@ -170,7 +183,14 @@ impl Now {
         self.facts.is_ready() && self.waiting.review.is_some()
     }
 
-    pub(super) fn saying(&self, p: Palette) -> Saying {
+    /// Read the clock and local zone once per drawing, even across midnight.
+    pub(super) fn request_time(&self) -> Option<ZonedDateTime> {
+        self.waiting.rows.first()?;
+        let now = jiff::Timestamp::try_from((self.facts.clock)()).ok()?;
+        Some(now.to_zoned_datetime(TimeZone::system()))
+    }
+
+    pub(super) fn saying(&self, p: Palette, now: Option<&ZonedDateTime>) -> Saying {
         let mut saying = Saying::new(&self.facts, p);
         if self.can_review()
             && saying.access.is_none()
@@ -178,7 +198,7 @@ impl Now {
             && let Some(first) = self.waiting.rows.first()
         {
             saying.heading = first.heading();
-            saying.sentence = first.sentence();
+            saying.sentence = first.sentence(now);
             saying.main = Some(Main::Review);
         }
         saying
@@ -186,7 +206,12 @@ impl Now {
 
     // A single region serves the whole window. Give each new ID one line,
     // including when a batch arrives at once or two deadlines are identical.
-    pub(super) fn announcement(&mut self, saying: &Saying, notices: Vec<String>) -> String {
+    pub(super) fn announcement(
+        &mut self,
+        saying: &Saying,
+        notices: Vec<String>,
+        now: Option<&ZonedDateTime>,
+    ) -> String {
         if self.waiting.rows.is_empty() {
             return saying.said(notices);
         }
@@ -202,11 +227,11 @@ impl Now {
         for row in &waiting.rows {
             if !waiting.spoken.contains(&row.id) {
                 waiting.spoken.insert(row.id.clone());
-                arrivals.push(format!("{}. {}", row.heading(), row.sentence()));
+                arrivals.push(format!("{}. {}", row.heading(), row.sentence(now)));
             }
         }
         // Keep the live region stable across redraws. When some other
-        // notice changes, announce that alone, not the previous batch.
+        // notice changes, announce only that change.
         if !arrivals.is_empty() {
             if !status.is_empty() {
                 arrivals.insert(0, status.clone());
@@ -237,6 +262,7 @@ impl Now {
 
     pub(super) fn request_list(
         &self,
+        now: Option<&ZonedDateTime>,
         follow: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -255,7 +281,7 @@ impl Now {
         let rows = self.waiting.rows.iter().enumerate().map(|(index, row)| {
             let target = self.waiting.target(row);
             let title = row.title();
-            let small = format!("{} · Ends at {}", agent_name(row.agent), row.deadline());
+            let small = format!("{} · Ends at {}", agent_name(row.agent), row.deadline(now));
             let selector = format!("waiting-{index}");
             let label = if current { "Needs you" } else { "Last known" };
             let name = format!("{title}, {small}, {label}");

@@ -1,11 +1,14 @@
 //! Invented notices only. No previews, helpers or answers.
 use crate::{
     agents,
-    sample::{self, Scenario, clock},
+    sample::{self, Scenario},
 };
 use gpui_kit::{AnyView, App, Window, prelude::*};
 use observation::pairing::Agent;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 use workspace_ui::{Asking, WaitingRequest, Workspace};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,17 +35,30 @@ pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
     SCENES.get(index).map(|&(name, _)| (name, ""))
 }
 
+/// 10:46 UTC on the sample day.
+fn clock() -> SystemTime {
+    sample::clock() + Duration::from_secs(31 * 60)
+}
+
 fn notice(index: usize) -> WaitingRequest {
-    let (agent, asking) = match index % 3 {
-        0 => (Agent::ClaudeCode, Asking::Container("shop".into())),
-        1 => (Agent::ClaudeCode, Asking::OpenProject),
-        _ => (Agent::Codex, Asking::JoinProject("billing".into())),
+    let (agent, asking, remaining) = match index % 3 {
+        0 => (
+            Agent::ClaudeCode,
+            Asking::Container("shop".into()),
+            5 - index / 3,
+        ),
+        1 => (Agent::ClaudeCode, Asking::OpenProject, 24 * 60 - index / 3),
+        _ => (
+            Agent::Other,
+            Asking::JoinProject("billing".into()),
+            23 * 60 - index / 3,
+        ),
     };
     WaitingRequest {
         id: format!("sample-{index}"),
         agent,
         asking,
-        ends: clock() + Duration::from_secs(2160 + index as u64 * 60),
+        ends: clock() + Duration::from_secs(remaining as u64 * 60),
     }
 }
 
@@ -83,11 +99,28 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.embed();
         view.use_clock(clock);
         view.offer_instances(|| {}, |_| {}, cx);
-        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+        // Only Codex has an existing read-only grant. The requesters
+        // appear at the gate without any claim of access.
+        view.offer_agents(agents::host(agents::Scene::Codex), window, cx);
         view.receive(update, cx);
         // The next task gives the frame a card to open for the chosen ID.
         view.show_waiting(rows, scene != Scene::LastKnown, |_, _, _| {}, cx);
         view
     })
     .into()
+}
+
+#[cfg(test)]
+#[test]
+fn the_samples_only_ask_and_fit_the_lifetime_of_each_request() {
+    for index in 0..9 {
+        let row = notice(index);
+        assert_ne!(row.agent, Agent::Codex);
+        let remaining = row.ends.duration_since(clock()).unwrap();
+        let minutes = match row.asking {
+            Asking::Container(_) => 5,
+            _ => 24 * 60,
+        };
+        assert!(!remaining.is_zero() && remaining <= Duration::from_secs(minutes * 60));
+    }
 }

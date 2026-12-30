@@ -400,7 +400,8 @@ impl Now {
     /// The page and what the live region says.
     fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Div, String) {
         let p = palette(cx);
-        let saying = self.saying(p);
+        let now = self.request_time();
+        let saying = self.saying(p, now.as_ref());
         self.keep_look(window);
         // Tab goes on to a list that is below the picture and out of view.
         let has = self.all_focus().find(|handle| handle.is_focused(window));
@@ -416,7 +417,7 @@ impl Now {
             *place = at;
         }
         let (notices, news) = self.notices();
-        let said = self.announcement(&saying, news);
+        let said = self.announcement(&saying, news, now.as_ref());
         let main = saying.main.map(|main| {
             let button = self.main_button(main, cx);
             self.seen(button, self.main_focus(main), follow, window)
@@ -568,7 +569,7 @@ impl Now {
                 }
             }))
             .children(first)
-            .children(self.request_list(follow, window, cx))
+            .children(self.request_list(now.as_ref(), follow, window, cx))
             .children(self.lists(&saying, follow, window, cx));
         let look = self.small_panel(&saying, cx);
         let page = div()
@@ -847,7 +848,7 @@ impl PageView for Now {
     }
 
     fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
-        let saying = self.saying(palette(cx));
+        let saying = self.saying(palette(cx), self.request_time().as_ref());
         let main = saying.main.map(|main| self.main_focus(main).clone());
         let mut handles = Vec::from_iter(main);
         if self.facts.can.connect_agent {

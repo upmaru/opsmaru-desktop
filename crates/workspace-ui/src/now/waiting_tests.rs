@@ -289,3 +289,41 @@ fn a_queued_press_cannot_cross_hosts_even_if_the_id_is_reused(cx: &mut TestAppCo
     app.click("review-request");
     assert_eq!(second.take(), ["private-id-1"]);
 }
+
+#[gpui_kit::test]
+fn a_day_long_project_request_names_tomorrow_in_all_three_places(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let mut project = notice(1);
+    project.asking = Asking::OpenProject;
+    project.ends = at(1_799_000_000 + 86_400);
+    let tree = show(&mut app, vec![project], true, &Presses::default());
+    let sentence = labels(&tree, "Group")
+        .into_iter()
+        .find(|line| line.starts_with("It wants to open a project."))
+        .unwrap();
+    assert!(sentence.ends_with(" tomorrow."), "{sentence}");
+    assert!(announced(&tree).contains(&sentence));
+    assert!(
+        labels(&tree, "Button")
+            .iter()
+            .any(|row| row.contains(" tomorrow, Needs you"))
+    );
+}
+
+#[test]
+fn deadlines_use_the_local_calendar_across_midnight_and_new_year() {
+    // 31 December 2026, 16:59 UTC. Two minutes later is the next day in +07.
+    let now = at(1_798_736_340);
+    let local = |hours| {
+        jiff::Timestamp::try_from(now)
+            .unwrap()
+            .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(hours)))
+    };
+    let mut request = notice(1);
+    request.ends = now + std::time::Duration::from_secs(120);
+    assert_eq!(request.deadline(Some(&local(0))), "17:01");
+    assert_eq!(request.deadline(Some(&local(7))), "00:01 tomorrow");
+    request.ends += std::time::Duration::from_secs(86_400);
+    assert_eq!(request.deadline(Some(&local(7))), "00:01 on 2 January 2027");
+    assert_eq!(request.deadline(None), "an unknown time");
+}
