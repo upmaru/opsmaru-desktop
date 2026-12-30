@@ -569,6 +569,7 @@ impl Workspace {
                 Connection::Denied | Connection::Incompatible
             )
         {
+            self.first.update(cx, |now, _| now.forget_requests());
             self.history.update(cx, |history, _| history.clear());
             self.projects
                 .update(cx, |projects, _| projects.instances.clear());
@@ -580,6 +581,9 @@ impl Workspace {
             if let Some(ready) = &self.ready {
                 ready.update(cx, |ready, _| ready.forget_latest());
             }
+        }
+        if !self.is_ready() {
+            self.first.update(cx, |now, _| now.requests_last_known());
         }
         let pages = self.pages();
         self.removed = self.removed.filter(|page| !pages.contains(page));

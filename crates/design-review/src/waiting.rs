@@ -1,14 +1,63 @@
-//! Now and the frame while requests wait, with invented facts.
-//! Nothing is drawn yet. The first scene is the app as it is today.
-use gpui_kit::{AnyView, App, Window};
+//! Invented notices only. No previews, helpers or answers.
+use crate::{
+    agents,
+    sample::{self, Scenario, clock},
+};
+use gpui_kit::{AnyView, App, Window, prelude::*};
+use observation::pairing::Agent;
+use std::time::Duration;
+use workspace_ui::{Asking, WaitingRequest, Workspace};
 
-/// Each scene and the keys that reach it.
-const SCENES: [(&str, &str); 1] = [("WaitingNow", "")];
+const SCENES: [&str; 6] = [
+    "WaitingProject",
+    "WaitingContainer",
+    "WaitingTwo",
+    "WaitingNine",
+    "WaitingLastKnown",
+    "WaitingFull",
+];
 
 pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
-    SCENES.get(index).copied()
+    SCENES.get(index).map(|&name| (name, ""))
 }
 
-pub fn show(_: usize, window: &mut Window, cx: &mut App) -> AnyView {
-    crate::sample::app(window, cx).into()
+fn notice(index: usize) -> WaitingRequest {
+    let (agent, asking) = match index % 3 {
+        0 => (Agent::ClaudeCode, Asking::Container("shop".into())),
+        1 => (Agent::ClaudeCode, Asking::OpenProject),
+        _ => (Agent::Codex, Asking::JoinProject("billing".into())),
+    };
+    WaitingRequest {
+        id: format!("sample-{index}"),
+        agent,
+        asking,
+        ends: clock() + Duration::from_secs(2160 + index as u64 * 60),
+    }
+}
+
+pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
+    let scene = SCENES[index];
+    let rows = match scene {
+        "WaitingProject" => vec![notice(1)],
+        "WaitingTwo" | "WaitingLastKnown" => vec![notice(1), notice(0)],
+        "WaitingNine" => (0..9).rev().map(notice).collect(),
+        _ => vec![notice(0)],
+    };
+    cx.new(|cx| {
+        let mut update = sample::sample(Scenario::Healthy);
+        if scene != "WaitingFull" {
+            let list = update.instances.as_mut().unwrap();
+            list.rows = list.rows.iter().take(4).cloned().collect();
+        }
+        let mut view = Workspace::new(update.observation.clone(), window, cx);
+        view.embed();
+        view.use_clock(clock);
+        view.offer_instances(|| {}, |_| {}, cx);
+        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+        view.receive(update, cx);
+        // The next task gives the frame a card to open for the chosen ID.
+        view.show_waiting(rows, scene != "WaitingLastKnown", |_, _, _| {}, cx);
+        view
+    })
+    .into()
 }
