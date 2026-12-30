@@ -60,21 +60,37 @@ impl WaitingRequest {
 
 type Review = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// A click belongs to the page on which the owner pressed. Another host
+/// can use the same ID, and an event can arrive before the next drawing.
+pub(super) struct Target {
+    source: Rc<()>,
+    id: String,
+}
+
 #[derive(Default)]
 pub(super) struct Waiting {
     pub(super) rows: Vec<WaitingRequest>,
     pub(super) at: usize,
     review: Option<Review>,
-    // IDs never reach the live region. Keep a batch until Now draws it.
-    arrivals: Vec<String>,
+    source: Rc<()>,
+    /// Only active IDs already announced from a current reading.
     spoken: HashSet<String>,
+    /// The previous status without and with the most recent arrivals.
+    status: Option<String>,
     said: String,
 }
 
 impl Waiting {
+    pub(super) fn target(&self, row: &WaitingRequest) -> Target {
+        Target {
+            source: self.source.clone(),
+            id: row.id.clone(),
+        }
+    }
+
     pub(super) fn silence(&mut self) {
-        self.arrivals.clear();
-        self.spoken.clear();
+        self.source = Rc::new(());
+        self.status = None;
         self.said.clear();
     }
 }
@@ -138,20 +154,11 @@ impl Now {
         if waiting.rows.first().map(|row| &row.id) != rows.first().map(|row| &row.id) {
             self.review = cx.focus_handle().tab_stop(true);
         }
-        if review.is_some() {
-            let known: HashSet<_> = waiting.rows.iter().map(|row| &row.id).collect();
-            waiting.arrivals.retain(|id| ids.contains(id));
-            if !waiting.spoken.is_subset(&ids) && rows.iter().all(|row| known.contains(&row.id)) {
-                // Do not keep announcing an ended request on a page change.
-                waiting.spoken.clear();
-                waiting.said.clear();
-            }
-            waiting.arrivals.extend(
-                rows.iter()
-                    .filter(|row| !known.contains(&row.id))
-                    .map(|row| row.id.clone()),
-            );
-        } else {
+        if !waiting.spoken.is_subset(&ids) {
+            waiting.spoken.retain(|id| ids.contains(id));
+            waiting.status = None;
+        }
+        if review.is_none() {
             waiting.silence();
         }
         waiting.at = at.unwrap_or(0);
@@ -187,37 +194,44 @@ impl Now {
             return format!("{} Last known requests.", saying.said(notices));
         }
         let waiting = &mut self.waiting;
-        if !waiting.arrivals.is_empty() {
-            let fresh: HashSet<_> = waiting.arrivals.drain(..).collect();
-            let mut words = Vec::new();
-            for row in &waiting.rows {
-                if fresh.contains(&row.id) {
-                    words.push(format!("{}. {}", row.heading(), row.sentence()));
-                }
+        let status = match saying.main {
+            Some(Main::Review) => notices.join(" "),
+            _ => saying.said(notices),
+        };
+        let mut arrivals = Vec::new();
+        for row in &waiting.rows {
+            if !waiting.spoken.contains(&row.id) {
+                waiting.spoken.insert(row.id.clone());
+                arrivals.push(format!("{}. {}", row.heading(), row.sentence()));
             }
-            let mut words = words.join(" ");
-            if words == waiting.said {
-                words = format!("Another request. {words}");
+        }
+        // Keep the live region stable across redraws. When some other
+        // notice changes, announce that alone, not the previous batch.
+        if !arrivals.is_empty() {
+            if !status.is_empty() {
+                arrivals.insert(0, status.clone());
             }
-            waiting.spoken = fresh;
-            waiting.said = words;
+            let words = arrivals.join(" ");
+            waiting.said = if words == waiting.said {
+                format!("Another request. {words}")
+            } else {
+                words
+            };
+        } else if waiting.status.as_ref() != Some(&status) {
+            waiting.said.clone_from(&status);
         }
-        let mut news = notices;
-        if saying.main != Some(Main::Review) {
-            news = vec![saying.said(news)];
-        }
-        if !waiting.said.is_empty() {
-            news.push(waiting.said.clone());
-        }
-        news.join(" ")
+        waiting.status = Some(status);
+        waiting.said.clone()
     }
 
-    pub(super) fn review_press(&self, id: &str, window: &mut Window, cx: &mut App) {
-        if let Some(review) = &self.waiting.review
+    pub(super) fn review_press(&mut self, target: &Target, window: &mut Window, cx: &mut App) {
+        if Rc::ptr_eq(&self.waiting.source, &target.source)
+            && let Some(review) = &self.waiting.review
             && self.can_review()
-            && self.waiting.rows.iter().any(|row| row.id == id)
+            && let Some(at) = self.waiting.rows.iter().position(|row| row.id == target.id)
         {
-            review(id, window, cx);
+            self.waiting.at = at;
+            review(&target.id, window, cx);
         }
     }
 
@@ -239,7 +253,7 @@ impl Now {
             grey: !current,
         };
         let rows = self.waiting.rows.iter().enumerate().map(|(index, row)| {
-            let id = row.id.clone();
+            let target = self.waiting.target(row);
             let title = row.title();
             let small = format!("{} · Ends at {}", agent_name(row.agent), row.deadline());
             let selector = format!("waiting-{index}");
@@ -279,11 +293,8 @@ impl Now {
                 .child(label);
             line.child(tag)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(at) = this.waiting.rows.iter().position(|row| row.id == id) {
-                        this.waiting.at = at;
-                        this.review_press(&id, window, cx);
-                        cx.notify();
-                    }
+                    this.review_press(&target, window, cx);
+                    cx.notify();
                 }))
         });
         let name = if current {

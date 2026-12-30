@@ -327,7 +327,7 @@ impl Now {
     fn press_main(
         &mut self,
         main: Main,
-        review: Option<&str>,
+        review: Option<&waiting::Target>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -336,8 +336,8 @@ impl Now {
             Main::Create => Ask::Go(Place::NewInstance),
             Main::Again => Ask::TryAgain,
             Main::Review => {
-                if let Some(id) = review {
-                    self.review_press(id, window, cx);
+                if let Some(target) = review {
+                    self.review_press(target, window, cx);
                 }
                 return;
             }
@@ -599,12 +599,16 @@ impl Now {
             Main::Again => ("try-again", "Try Again", false),
             Main::Review => ("review-request", "Review request", false),
         };
-        let review = self.waiting.rows.first().map(|row| row.id.clone());
+        let review = self
+            .waiting
+            .rows
+            .first()
+            .map(|row| self.waiting.target(row));
         let button = Action::new(id, label, self.main_focus(main))
             .primary()
             .disabled(disabled)
             .on_press(cx.listener(move |this, _, window, cx| {
-                this.press_main(main, review.as_deref(), window, cx)
+                this.press_main(main, review.as_ref(), window, cx)
             }));
         match main {
             Main::Again => button.icon(icons::REFRESH),

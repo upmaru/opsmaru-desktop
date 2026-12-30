@@ -198,3 +198,94 @@ fn omacus_never_shows_requests(cx: &mut TestAppContext) {
     assert!(!shown.contains("shop-1"));
     assert!(!app.show().contains("shop-1"));
 }
+
+#[gpui_kit::test]
+fn a_changed_notice_does_not_repeat_a_request(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    let first = show(&mut app, vec![notice(1)], true, &presses);
+    assert!(announced(&first).contains("shop-1"));
+    app.act(|view, _, cx| {
+        view.restricted = true;
+        view.detail = "Sample restriction.".into();
+        cx.notify();
+    });
+    let next = announced(&app.tree());
+    assert!(next.contains("Sample restriction"));
+    assert!(!next.contains("shop-1"), "{next}");
+    assert!(!announced(&app.show()).contains("shop-1"));
+}
+
+#[gpui_kit::test]
+fn a_last_known_arrival_waits_for_its_first_fresh_reading(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    show(&mut app, vec![notice(1)], true, &presses);
+    let rows = vec![notice(1), notice(2)];
+    let old = show(&mut app, rows.clone(), false, &presses);
+    assert!(!announced(&old).contains("shop-"));
+    let fresh = announced(&show(&mut app, rows.clone(), true, &presses));
+    assert!(fresh.contains("shop-2"), "{fresh}");
+    assert!(!fresh.contains("shop-1"));
+    show(&mut app, rows.clone(), false, &presses);
+    assert!(!announced(&show(&mut app, rows, true, &presses)).contains("shop-"));
+}
+
+#[gpui_kit::test]
+fn releasing_a_key_after_changing_host_never_reviews_a_reused_id(cx: &mut TestAppContext) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
+    let mut app = Frame::new(cx, &SOME);
+    for tabs in ["tab tab tab", "tab tab tab tab"] {
+        app.show();
+        let first = Presses::default();
+        let second = Presses::default();
+        show(&mut app, vec![notice(1)], true, &first);
+        app.focus_sidebar();
+        app.keys(tabs);
+        assert!(app.focused() == "Review request" || app.focused().contains("shop-1"));
+        let key = Keystroke::parse("enter").unwrap();
+        app.w.simulate_event(KeyDownEvent {
+            keystroke: key.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        let view = app.view.clone();
+        app.w.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.replace(observe(Event::Authenticated(snapshot("Host B"))), cx);
+                let presses = second.clone();
+                view.show_waiting(
+                    vec![notice(1)],
+                    true,
+                    move |id, _, _| presses.borrow_mut().push(id.into()),
+                    cx,
+                );
+            });
+            // The previous drawing may still be on screen.
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: key }), cx);
+        });
+        app.tree();
+        assert!(second.borrow().is_empty(), "The new host never got a press");
+    }
+}
+
+#[gpui_kit::test]
+fn a_queued_press_cannot_cross_hosts_even_if_the_id_is_reused(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let first = Presses::default();
+    let second = Presses::default();
+    show(&mut app, vec![notice(1)], true, &first);
+    let target = app.view.read_with(app.w, |view, cx| {
+        let waiting = &view.first.read(cx).waiting;
+        waiting.target(&waiting.rows[0])
+    });
+    app.act(|view, _, cx| view.replace(observe(Event::Authenticated(snapshot("Host B"))), cx));
+    show(&mut app, vec![notice(1)], true, &second);
+    app.act(|view, window, cx| {
+        view.first
+            .update(cx, |now, cx| now.review_press(&target, window, cx));
+    });
+    assert!(first.borrow().is_empty() && second.borrow().is_empty());
+    app.click("review-request");
+    assert_eq!(second.take(), ["private-id-1"]);
+}

@@ -8,17 +8,28 @@ use observation::pairing::Agent;
 use std::{sync::Arc, time::Duration};
 use workspace_ui::{Asking, WaitingRequest, Workspace};
 
-const SCENES: [&str; 6] = [
-    "WaitingProject",
-    "WaitingContainer",
-    "WaitingTwo",
-    "WaitingNine",
-    "WaitingLastKnown",
-    "WaitingFull",
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scene {
+    Project,
+    Container,
+    Two,
+    Nine,
+    LastKnown,
+    Full,
+}
+
+// Keep the scene name first so the binary isolation check sees every one.
+const SCENES: [(&str, Scene); 6] = [
+    ("WaitingProject", Scene::Project),
+    ("WaitingContainer", Scene::Container),
+    ("WaitingTwo", Scene::Two),
+    ("WaitingNine", Scene::Nine),
+    ("WaitingLastKnown", Scene::LastKnown),
+    ("WaitingFull", Scene::Full),
 ];
 
 pub fn scene(index: usize) -> Option<(&'static str, &'static str)> {
-    SCENES.get(index).map(|&name| (name, ""))
+    SCENES.get(index).map(|&(name, _)| (name, ""))
 }
 
 fn notice(index: usize) -> WaitingRequest {
@@ -36,12 +47,12 @@ fn notice(index: usize) -> WaitingRequest {
 }
 
 pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
-    let scene = SCENES[index];
+    let (_, scene) = SCENES[index];
     let rows = match scene {
-        "WaitingProject" => vec![notice(1)],
-        "WaitingTwo" | "WaitingLastKnown" => vec![notice(1), notice(0)],
-        "WaitingNine" => (0..9).rev().map(notice).collect(),
-        _ => vec![notice(0)],
+        Scene::Project => vec![notice(1)],
+        Scene::Two | Scene::LastKnown => vec![notice(1), notice(0)],
+        Scene::Nine => (0..9).rev().map(notice).collect(),
+        Scene::Container | Scene::Full => vec![notice(0)],
     };
     cx.new(|cx| {
         let mut update = sample::sample(Scenario::Healthy);
@@ -54,7 +65,7 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
             ("shop", "worker"),
             ("shop", "workstation"),
         ];
-        let count = if scene == "WaitingFull" { 6 } else { 4 };
+        let count = if scene == Scene::Full { 6 } else { 4 };
         list.rows = list
             .rows
             .iter()
@@ -75,7 +86,7 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.offer_agents(agents::host(agents::Scene::Both), window, cx);
         view.receive(update, cx);
         // The next task gives the frame a card to open for the chosen ID.
-        view.show_waiting(rows, scene != "WaitingLastKnown", |_, _, _| {}, cx);
+        view.show_waiting(rows, scene != Scene::LastKnown, |_, _, _| {}, cx);
         view
     })
     .into()
