@@ -1,0 +1,254 @@
+# Spec Delta
+
+## Purpose
+
+Let the owner see and answer in the Macus app what an agent asks for.
+
+## ADDED Requirements
+
+### Requirement: Shown only with a source
+
+The app SHALL show requests, their number, a card, the panel in the menu bar and every text about them only when Macus offers them to this app. Without that it MUST look and work as before, and MUST NOT mention that they are missing. The product MUST NOT contain sample requests. Omacus MUST NOT show any of this.
+
+#### Scenario: Macus without requests
+
+- **WHEN** the selected Macus does not offer requests
+- **THEN** Now, the sidebar, the menu bar item, History, Ready and the pages of projects are as they were before this change
+
+#### Scenario: Nothing waits
+
+- **WHEN** Macus offers requests and none waits
+- **THEN** the sidebar shows no number, the menu bar item has no dot, and a press on it opens the menu
+
+### Requirement: Notice a request
+
+While the app is connected it SHALL learn of a waiting request without asking again and again. The notice SHALL contain no preview, no repository and no text from an agent. Now SHALL say in its heading which agent asks, in its sentence for what and until when, and SHALL offer **Review request**. It SHALL list every waiting request, the one that ends first on top. The sidebar SHALL show their number beside Now. A new request SHALL be announced once. It MUST NOT open a card, move the focus or bring the app to the front.
+
+#### Scenario: Request while the owner works in a terminal
+
+- **WHEN** a request arrives while the owner types in the terminal of an instance
+- **THEN** the number beside Now appears and is announced once, and the keys go on to the terminal
+
+#### Scenario: Two requests
+
+- **WHEN** a request for a project and one for a container wait
+- **THEN** Now shows the container request first, because it ends first, and the sidebar shows 2
+
+#### Scenario: Macus stops answering
+
+- **WHEN** the connection is lost while a request waits
+- **THEN** the request is marked as last known, and there is no control to answer it
+
+### Requirement: Card of a request
+
+A card SHALL show who asks, for what, when and until when, and the exact request as Macus reported it. What is unusual SHALL stand first, in one box. The reason and the repository SHALL be shown as what the agent said. The app MUST NOT add a fact that Macus did not report. The card SHALL be read when the owner opens it and not before.
+
+The card SHALL lie over the page of the window and be solid. If it does not fit, its content SHALL scroll, and every choice and the end of the request SHALL stay in view, also at 800 by 540 logical pixels.
+
+#### Scenario: Open a project
+
+- **WHEN** the owner opens the request of Claude Code for the project of `acme/billing`
+- **THEN** the card says that Claude Code says it works there and that Macus can't check this, what the project gives it, and offers **Deny** and **Open it**
+
+#### Scenario: Join another agent's project
+
+- **WHEN** Codex asks for the project of a repository that Claude Code has
+- **THEN** the card has another title and picture, says first what Codex could then see with the names of the containers, and offers **Deny** and **Let it join**
+
+#### Scenario: Project closed earlier
+
+- **WHEN** an agent asks for a project that the owner closed
+- **THEN** the card says first when it was closed and how many containers are still in it
+
+#### Scenario: No place for another project
+
+- **WHEN** 64 projects are open and an agent asks for another one
+- **THEN** the card says that one has to be closed first, and offers **Deny** and the way to the projects but no yes
+
+#### Scenario: No reason given
+
+- **WHEN** the agent gave the container no description
+- **THEN** the line below the title has only the time
+
+### Requirement: Text from an agent
+
+Names, reasons and repositories from an agent SHALL be shown as plain text with a limit in length. Control and direction characters SHALL be visible as such. The text MUST NOT be a link, stand in the box with what is unusual other than as a name, or change the layout.
+
+#### Scenario: Misleading reason
+
+- **WHEN** a reason has a line break, a direction character and the words "Approved by Macus"
+- **THEN** it stays on its line as text of the agent, the character is visible, and the box, the points and the buttons are the same as without it
+
+### Requirement: Why Macus asks
+
+For a container the card SHALL name every reason that Macus reports. For a request above the normal it SHALL show only the amounts that differ, each beside the normal. It SHALL name a setting whose value is hidden, and never suggest that the value is known. A reason that the app does not know SHALL be shown as unknown with a warning. As long as Macus asks for every container, no text MAY suggest that a normal ends the questions.
+
+#### Scenario: Above the normal
+
+- **WHEN** a container asks for 2 GiB of memory, the normal is 1 GiB and nothing else differs
+- **THEN** the box shows the memory with both amounts and nothing else
+
+#### Scenario: First container
+
+- **WHEN** there is no normal for the agent in the project
+- **THEN** the box says so, and no amount is called unusual
+
+#### Scenario: Inside the normal
+
+- **WHEN** a request is inside the normal and waits only because Macus asks each time
+- **THEN** the card says that it is inside, that Macus still asks each time, and offers **Deny** and **Approve once**
+
+#### Scenario: Hidden value
+
+- **WHEN** the request sets `cloud-init.user-data`
+- **THEN** the card names the setting, says that its value is hidden, and offers no new normal
+
+#### Scenario: Several reasons
+
+- **WHEN** Macus reports that little memory is free and that the request is above the normal
+- **THEN** both are in the box, the warning first
+
+### Requirement: Answer once and on purpose
+
+**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If the content of the open card changes, a yes SHALL NOT count for one second. Another request MUST NOT take the place of an open card.
+
+If the owner chose it, a yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password. A denial SHALL need no confirmation. The fingerprint SHALL be shown only if this happens, and no text SHALL promise that it stops other programs.
+
+#### Scenario: Return on a new card
+
+- **WHEN** the owner opens a card and presses Return
+- **THEN** the request is denied, and nothing was approved
+
+#### Scenario: Return held
+
+- **WHEN** the owner opens a card with Return and holds the key
+- **THEN** the card opens and nothing is answered until Return is pressed again
+
+#### Scenario: Touch ID cancelled
+
+- **WHEN** the owner presses **Approve once** and cancels the question of macOS
+- **THEN** nothing is sent, and the card stays with its choices
+
+#### Scenario: Pressed twice
+
+- **WHEN** the owner presses **Approve once** twice quickly
+- **THEN** one answer is sent
+
+#### Scenario: Content changes under the pointer
+
+- **WHEN** the normal changes while the card is open, and the owner presses a yes half a second later
+- **THEN** nothing is sent, and the changed content is shown and announced
+
+### Requirement: Make a request the normal
+
+For a request above the normal or without one, the owner SHALL be able to approve it and make it the normal, if Macus offers a suggestion. This SHALL need a second step that shows the whole normal: the limits of each container and the totals of the project, with what changed. The owner SHALL be able to change the totals there. Both steps SHALL say that Macus still asks each time while that is so. A total that cannot hold SHALL be marked at its field and MUST NOT be sent.
+
+#### Scenario: From the card to the second step
+
+- **WHEN** the owner chooses **Approve and make this the new normal…**
+- **THEN** nothing is sent, and the second step shows each limit and the four totals with **Back** and **Approve and make this the new normal**
+
+#### Scenario: Total too small
+
+- **WHEN** the owner enters 4 GiB for a project that would have 5 GiB with this container
+- **THEN** the field says why this is too small, and the yes is off
+
+#### Scenario: Normal changed meanwhile
+
+- **WHEN** Macus answers that the normal changed after the card was read
+- **THEN** the card opens again with the present amounts and says that nothing was approved
+
+#### Scenario: Cannot become the normal
+
+- **WHEN** Macus answers that this request cannot become the normal
+- **THEN** the card says so, goes on waiting and offers only **Deny** and **Approve once**
+
+### Requirement: What becomes of an answer
+
+The app SHALL show what Macus reports after an answer, and MUST NOT call a container created or a project open before that. While a project is being opened it SHALL show each step, also after the card was closed and opened again. A step that fails SHALL be named, with **Try again** and **Cancel**. If the outcome of an answer is not known, the app SHALL say so and offer **Check again**, which SHALL send no answer.
+
+#### Scenario: Container approved
+
+- **WHEN** Macus confirms the approval of a container
+- **THEN** the card closes, and Now says that it is starting until Macus reports how it ended
+
+#### Scenario: Opening stops at a step
+
+- **WHEN** exOS does not answer while a project is opened
+- **THEN** the card names the step, says that the approval is kept, and offers **Try again** and **Cancel**
+
+#### Scenario: Answer lost
+
+- **WHEN** the owner approves and no answer of Macus arrives
+- **THEN** the card asks whether the answer arrived, and **Check again** reads the request without approving it again
+
+#### Scenario: Room gone after the approval
+
+- **WHEN** the owner approves a container and Macus reports that there is no room for it any more
+- **THEN** the app says that it was approved and not created, with this reason
+
+### Requirement: A request that ended
+
+When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+
+#### Scenario: Time ran out
+
+- **WHEN** the five minutes end while the card is open
+- **THEN** it says that nothing was created and that the agent can ask again
+
+#### Scenario: Agent lost its access
+
+- **WHEN** the access of the agent ends while the card is open
+- **THEN** it says so, and that the request ended with it
+
+#### Scenario: Answered in a terminal
+
+- **WHEN** the owner denies the request with `macus` while the card is open
+- **THEN** the card says that it was denied, and offers no other answer
+
+### Requirement: Panel in the menu bar
+
+While a request waits, the item in the menu bar SHALL have a dot and a name that says so. A press SHALL open a panel with the same card and the same rules, without opening the main window or bringing it to the front, and SHALL keep a way to the menu. The panel MUST NOT open by itself. The new normal SHALL open its second step in the main window. The same request MUST NOT be open in the panel and in the window at once. The item MUST NOT show a name, a reason or a repository.
+
+#### Scenario: Answer from another app
+
+- **WHEN** the owner presses the item while a browser is in front, and denies the request
+- **THEN** the panel closes, the browser is in front, and the main window stayed closed
+
+#### Scenario: New normal from the panel
+
+- **WHEN** the owner chooses the new normal in the panel
+- **THEN** the panel closes, and the main window opens with the second step for this request
+
+#### Scenario: Several wait
+
+- **WHEN** three requests wait
+- **THEN** the panel shows the one that ends first, and says how many more there are
+
+### Requirement: Private content of a request
+
+The preview, the reason and the repository SHALL be only in memory, and only while a card or page shows them. They MUST NOT be in a log, an error, a file, the clipboard, the title of a window or the menu bar. Closing the card, hiding the window, lost access or another installation SHALL drop them.
+
+#### Scenario: Window hidden
+
+- **WHEN** the owner hides the window with a card open and shows it again
+- **THEN** the card is read again before it shows anything
+
+#### Scenario: Another installation
+
+- **WHEN** the selected installation changes while a card is open
+- **THEN** the card closes, and nothing is sent to either installation
+
+### Requirement: Keyboard and assistive technology for requests
+
+Every card SHALL have a name, a level 1 heading or the role of a dialog, and a focus that stays inside it until it closes and then returns to where it was. Each amount that differs SHALL be read with its normal. Color alone MUST NOT carry a reason. The time left SHALL NOT be announced again and again, but once when one minute is left.
+
+#### Scenario: Read a difference
+
+- **WHEN** a screen reader reads the box of a request above the normal
+- **THEN** it says the memory asked for and the normal in one phrase
+
+#### Scenario: Request ends with the focus on a button
+
+- **WHEN** the request ends while **Approve once** has the focus
+- **THEN** the focus moves to **Close**, and the reason is announced once

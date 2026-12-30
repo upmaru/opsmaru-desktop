@@ -1,0 +1,61 @@
+# Answer requests from agents, and see their projects
+
+## Why
+
+Macus plans [one project for each repository](https://github.com/upmaru/macus/pull/186), and exOS plans [limits that the owner calls normal](https://github.com/upmaru/exos/pull/139). An agent then asks before it gets a project and before it creates a container. The owner has five minutes for a container and a day for a project. Until now both plans only have commands in a terminal for this.
+
+On 30 December 2026 the owner approved the look of these screens. This change plans to build them.
+
+## What Changes
+
+- **A request card.** It says which agent asks for what, starts with what is unusual, and has **Deny** and a yes. It opens from Now, and from a panel in the menu bar.
+- **The normal.** A container can be approved once, or approved and made the new normal of this agent in this project. The second step shows all of it and lets the owner change the totals of the project. Macus still asks each time, and both steps say so.
+- **Projects.** The page of a project shows its agents, its limits and its repository. The owner can open a project, add or remove an agent, change the repository and close the project.
+- **History.** Beside the gateway requests there is a list of what agents asked for. It includes what was refused for lack of room without a question.
+- **Ready.** The first request to try asks for a project, because an agent without one sees nothing. An agent that can only look needs a project from the owner. The texts beside **Allow changes** say what holds with exOS.
+
+**First usable result:** with sample data in the review app, every card and page. In the product, the first is a request that waits on Now and can be answered there.
+
+**Nothing of this shows in the product until Macus has the routes for it.** With a Macus that has none, the app looks and works as it does today.
+
+## Owner's choices
+
+Each can change without changing the rest of the plan. The plans of Macus and exOS leave the first three open or say the opposite, so these come first.
+
+| # | Choice | Recommendation | Why, and what it costs |
+| --- | --- | --- | --- |
+| 1 | May the app answer a request? | **Yes, through the `macus` command inside the app,** as it already gives agents access | No new way into Macus. The rule in Macus that its app changes nothing else has to change. A program that runs as you can use the same command, as it can today |
+| 2 | What may the app read for this? | **The projects, what waits, the preview of the one container request that you open, and how requests ended** | Macus plans never to give sealed content to its app, and the preview is sealed. This choice makes one exception. The app keeps it in memory while the card is open. What an agent sent and got back stays closed |
+| 3 | Does a yes ask for Touch ID? | **Yes, or for the password of the Mac.** Deny asks for nothing | One more step each time. It stops somebody at your open Mac, but not a program that runs the command itself. If you say no, the buttons lose the fingerprint |
+| 4 | How do you notice a request while the window is closed? | **A dot on the item in the menu bar.** The panel opens when you press it, never by itself | You can miss the five minutes. The agent can ask again. Notifications of macOS can come later |
+| 5 | What do the bars for memory and disk of a project compare? | **What its containers may use, with the total of the normal** | exOS counts limits, not use. The approved picture shows the use, which only a new reading in Macus could give |
+| 6 | Which past actions does History show? | **Requests for projects and containers, and how they ended** | Other actions of agents follow when Macus can report them |
+
+## Capabilities
+
+### New Capabilities
+
+- `macus-requests` covers waiting requests, the card, the answers, the normal, the panel and what happens when an answer is not confirmed.
+- `macus-agent-projects` covers what a project page shows about agents and limits, and how the owner changes it.
+- `macus-agent-history` covers the list of what agents asked for.
+
+### Modified Capabilities
+
+- `macus-agent-connection`: the texts of Ready depend on how Macus lets agents work, and the first request changes with it.
+
+## Impact
+
+**Macus and exOS first.** The [design](design.md#what-macus-and-exos-must-provide) lists what each part needs. Both plans are open pull requests with choices of their own, so names and fields can still change. Three things are in no plan: the right of the app to answer, a signal that something waits, and the amounts of a refused request. A fourth is planned the other way: Macus does not want to give its app the preview.
+
+The change touches `crates/workspace-ui`, `crates/design-review`, `crates/observation`, `crates/macus`, `crates/macus-helper` and `crates/desktop`. Omacus gets none of it. It uses one more framework of macOS, LocalAuthentication, if the owner wants choice 3. It adds no server, no stored setting and no access for an agent.
+
+It builds on [`adopt-macus-app-layout`](../adopt-macus-app-layout/proposal.md), which left these places free, and carries out what `route-workloads-through-exos` in Macus asks of the app's texts.
+
+## Not included
+
+- Letting containers run without a question. Macus turns that on only after a test with a real agent.
+- A page for one normal, to change or withdraw it without a request
+- Which containers a normal approved, and by which version
+- Tasks, reviews of files, permissions and models
+- Notifications of macOS
+- Approving anything on Omacus

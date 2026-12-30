@@ -1,0 +1,116 @@
+# Spec Delta
+
+## Purpose
+
+Show the owner which agent works in which project, within which limits, and let the owner change that.
+
+## ADDED Requirements
+
+### Requirement: Page of a project of an agent
+
+For a project that Macus opened for agents, the page SHALL show each agent that has it, what it can do there and its normal. While no instance is selected, the details beside the instances SHALL show the state of the project, its repository as what an agent or the owner said, its containers, the memory and disk that they may use, and how approval works. All of this SHALL come from Macus. The page MUST NOT show it for `default`, the projects of Docker or one that the owner made.
+
+#### Scenario: Nothing selected
+
+- **WHEN** the owner opens `shop` and selects nothing
+- **THEN** the details show its repository and that Claude Code says so, two containers, and what they may use beside the total of the normal
+
+#### Scenario: Select an instance
+
+- **WHEN** the owner selects an instance and then presses Escape
+- **THEN** its details take the place of the project's, and then the project's return
+
+#### Scenario: No normal
+
+- **WHEN** no agent has a normal in the project
+- **THEN** memory and disk show what the containers may use, without a bar or a total
+
+#### Scenario: Container without a limit
+
+- **WHEN** a container in the project has no limit
+- **THEN** the memory of the project is shown as not known, and never as a number that leaves it out
+
+#### Scenario: Empty project
+
+- **WHEN** a project was opened and has no container yet
+- **THEN** it is in the sidebar, and its page says that it is empty and which agents have it
+
+### Requirement: Open a project by hand
+
+The heading **Projects** in the sidebar SHALL have a + with the name "Open a project" if Macus can open one. It SHALL open a card with one field for the repository and the agents that have access. The app SHALL refuse a link and anything that could contain a password, without repeating it. Macus SHALL decide about the address and the name.
+
+#### Scenario: Open for an agent that can only look
+
+- **WHEN** the owner opens a project for an agent that can only look
+- **THEN** the card says that it can only look there, and the project opens after the yes
+
+#### Scenario: Link pasted
+
+- **WHEN** the owner pastes a link with a token in it
+- **THEN** the field says that only an address such as `acme/shop` works, nothing is sent, and the message does not have the link
+
+#### Scenario: Repository that has a project
+
+- **WHEN** Macus answers that the repository already has a project
+- **THEN** the card names that project and leads to it, and nothing changed
+
+#### Scenario: No agent has access
+
+- **WHEN** no agent has access
+- **THEN** the card says so and leads to **Connect an agent**
+
+#### Scenario: Keyboard
+
+- **WHEN** the owner moves through the sidebar with the arrow keys
+- **THEN** the + is reached after the last page and before the first project
+
+### Requirement: Add and remove an agent
+
+The page SHALL offer to add each agent that has access to Macus and not to this project, and SHALL say first what it could then see. It SHALL offer to remove an agent, and say that its requests there end, its normal goes and the containers stay. Each SHALL need one confirmation for exactly this agent and project. The page SHALL show the new state only when Macus reports it.
+
+#### Scenario: Add an agent
+
+- **WHEN** the owner adds Codex to `shop`
+- **THEN** the card names the containers that Codex could then see, and the page lists Codex as waiting until Macus confirmed its access
+
+#### Scenario: Remove an agent with a waiting request
+
+- **WHEN** the owner removes Claude Code while its request waits
+- **THEN** the card says that the request ends, and after the confirmation the request is gone everywhere
+
+#### Scenario: Every agent has it
+
+- **WHEN** every agent with access has the project
+- **THEN** the page does not offer to add one
+
+### Requirement: Change the repository
+
+The owner SHALL be able to give a project another repository. The card SHALL say that the name, the containers and the agents stay.
+
+#### Scenario: Renamed repository
+
+- **WHEN** the owner changes `acme/shop` to `acme/webshop`
+- **THEN** the project is still called `shop`, and the page shows the new repository after Macus confirmed it
+
+### Requirement: Close a project
+
+Closing SHALL need a confirmation that names the project and says that its containers stay and may go on using memory and disk, that agents can neither see nor delete them, that waiting requests end, and that the name stays with the repository. **Cancel** SHALL have the focus. The app MUST NOT delete anything.
+
+#### Scenario: Close with containers
+
+- **WHEN** the owner closes `shop`, which has two containers
+- **THEN** both containers stay in the list of instances, and no agent has the project any more
+
+#### Scenario: Closing is not confirmed
+
+- **WHEN** Macus does not confirm the closing
+- **THEN** the page says that it is not known, reads the project again and never shows it as closed before Macus does
+
+### Requirement: Projects without a source
+
+If Macus does not report projects of agents, the page of every project SHALL be as before, without the +, agents, limits or buttons for them. If it stops answering, the last values SHALL stay, marked as last known, and nothing can be changed.
+
+#### Scenario: Macus stops answering
+
+- **WHEN** the connection is lost while the page of `shop` is open
+- **THEN** its agents and limits are marked as last known, and every button that changes them is off
