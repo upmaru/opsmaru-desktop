@@ -170,6 +170,71 @@ fn read_again_keeps_the_same_record(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn read_again_keeps_the_visible_record_and_its_position(cx: &mut TestAppContext) {
+    let day = Duration::from_secs(86_400);
+    let rows = || {
+        let mut rows = sample();
+        rows.extend((0..80).map(|i| {
+            let at = if i < 20 { now() } else { now() - day };
+            Workspace::agent_request(&format!("id-{i}"), Agent::Codex, at, "Open shop").denied(at)
+        }));
+        rows
+    };
+    // A partly visible row, a day heading and a search that excludes the
+    // new entry. No selection is available to restore the scroll position.
+    for (at, within, filter) in [
+        (now(), 13., false),
+        (now() + day, -7., false),
+        (now(), 4., true),
+    ] {
+        let newer = Workspace::agent_request("new", Agent::Codex, at, "Open docs").denied(at);
+        let (view, w) = open(cx, rows(), Some(newer));
+        w.simulate_keystrokes("escape");
+        tree(w);
+        if filter {
+            w.simulate_keystrokes("s h o p");
+            tree(w);
+        }
+        w.update(|_, cx| {
+            let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+            assert_eq!(actions.query, if filter { "shop" } else { "" });
+            let row = actions.position("id-20").unwrap();
+            let top = actions.places.top(row) + within;
+            actions.scroll.set_offset(point(px(0.), px(-top)));
+        });
+        let position = |w: &mut VisualTestContext| {
+            w.update(|_, cx| {
+                let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+                assert!(actions.selected.is_none());
+                let offset = -actions.scroll.offset().y.as_f32();
+                let first = actions.places.at(offset);
+                (
+                    actions.shown[first].record.asked.id.clone(),
+                    offset - actions.places.top(first),
+                )
+            })
+        };
+        tree(w);
+        let before = position(w);
+        assert_eq!(before, ("id-20".into(), within));
+        click(w, "read-actions");
+        tree(w);
+        assert_eq!(position(w), before);
+        w.update(|_, cx| {
+            let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+            assert_eq!(actions.position("new"), (!filter).then_some(0));
+        });
+        // A new query, unlike a refresh, starts at its first match.
+        w.simulate_keystrokes(if filter { "x" } else { "s h o p" });
+        tree(w);
+        w.update(|_, cx| {
+            let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
+            assert_eq!(actions.scroll.offset().y, px(0.));
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn large_history_only_draws_visible_rows_and_groups_by_the_day_they_ended(cx: &mut TestAppContext) {
     let rows = (0..LIMIT)
         .map(|i| {
@@ -197,7 +262,12 @@ fn large_history_only_draws_visible_rows_and_groups_by_the_day_they_ended(cx: &m
     w.simulate_keystrokes("end");
     assert!(tree(w).contains("Open project-49999"));
     click(w, "read-actions");
-    assert!(!tree(w).contains("Open project-49999"));
+    let page = tree(w);
+    assert!(!page.contains("Open project-49999"));
+    assert!(
+        page.contains("Open project-49998"),
+        "stay near the evicted record"
+    );
     w.update(|_, cx| {
         let actions = view.read(cx).history.read(cx).actions.as_ref().unwrap();
         assert_eq!(actions.rows.len(), LIMIT);

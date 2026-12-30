@@ -254,6 +254,7 @@ type Entries = Arc<[Arc<Entry>]>;
 /// A complete, immutable answer. The positions address the same snapshot
 /// throughout a search, even if Read again replaces it while the worker runs.
 struct Matches {
+    query: String,
     shown: Entries,
     days: Vec<Day>,
     hidden_gap: bool,
@@ -298,6 +299,7 @@ fn matching(
         shown.push(row.clone());
     }
     Some(Matches {
+        query: query.into(),
         shown: shown.into(),
         days,
         hidden_gap,
@@ -319,6 +321,8 @@ pub(super) struct Actions {
     scroll: ScrollHandle,
     places: Places,
     zone: TimeZone,
+    /// The search that produced the list still on screen.
+    query: String,
     shown: Entries,
     selected: Option<usize>,
     beside: ScrollHandle,
@@ -378,6 +382,7 @@ impl Actions {
             scroll: ScrollHandle::new(),
             places: Places::new(initial.days, initial.shown.len()),
             zone,
+            query: initial.query,
             shown: initial.shown,
             selected: initial.selected,
             beside: ScrollHandle::new(),
@@ -444,8 +449,15 @@ impl Actions {
         }
         self.pending = None;
         let selected = self.selected().map(|r| r.asked.id.clone());
+        let places = Places::new(found.days, found.shown.len());
+        if self.query != found.query || selected.is_some() {
+            self.scroll.set_offset(Default::default());
+        } else {
+            self.keep_place(&found.shown, &places);
+        }
+        self.query = found.query;
         self.shown = found.shown;
-        self.places = Places::new(found.days, self.shown.len());
+        self.places = places;
         self.hidden_gap = found.hidden_gap;
         self.selected = if searched_id == selected {
             found.selected
@@ -453,11 +465,37 @@ impl Actions {
             // Only a change of selection during a search needs a second lookup.
             selected.and_then(|id| self.position(&id))
         };
-        self.scroll.set_offset(Default::default());
         if let Some(row) = self.selected {
             self.places.reveal(row, &self.scroll);
         }
         true
+    }
+
+    /// Read the viewport at publication. The owner can keep scrolling while
+    /// the search runs. At the top, let the new entry appear first.
+    fn keep_place(&self, shown: &Entries, places: &Places) {
+        let offset = -self.scroll.offset().y.as_f32();
+        if offset <= 0. {
+            return;
+        }
+        let first = self.places.at(offset);
+        let Some(row) = self.shown.get(first) else {
+            return;
+        };
+        // Read again prepends one entry, which may not match. Only two
+        // positions are possible. If the row left, let the list clamp.
+        for at in [first, first + 1] {
+            if shown
+                .get(at)
+                .is_some_and(|r| r.record.asked.id == row.record.asked.id)
+            {
+                // Negative when the heading above the row is still visible.
+                let within = offset - self.places.top(first);
+                let y = places.top(at) + within;
+                self.scroll.set_offset(point(px(0.), px(-y.max(0.))));
+                return;
+            }
+        }
     }
 
     fn select(&mut self, at: usize) {
