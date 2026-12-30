@@ -1,0 +1,203 @@
+//! What is normal for an agent in one project: how large one container may be,
+//! and how much all containers of the project may use together. Only numbers.
+//! The product decides what a request needs, and the card shows it.
+use std::time::SystemTime;
+
+pub const GIB: u64 = 1 << 30;
+/// The largest number that a field takes.
+const MOST: u64 = 9999;
+
+/// The largest container that is normal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub cpus: u64,
+    /// In bytes.
+    pub memory: u64,
+    /// In bytes.
+    pub disk: u64,
+}
+
+/// All containers of a project together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub containers: u64,
+    pub cpus: u64,
+    /// In bytes.
+    pub memory: u64,
+    /// In bytes.
+    pub disk: u64,
+}
+
+impl Totals {
+    /// With one more container of this size.
+    pub fn with(self, size: Limits) -> Self {
+        Self {
+            containers: self.containers.saturating_add(1),
+            cpus: self.cpus.saturating_add(size.cpus),
+            memory: self.memory.saturating_add(size.memory),
+            disk: self.disk.saturating_add(size.disk),
+        }
+    }
+
+    pub(super) fn get(&self, field: Field) -> u64 {
+        match field {
+            Field::Containers => self.containers,
+            Field::Cpus => self.cpus,
+            Field::Memory => self.memory,
+            Field::Disk => self.disk,
+        }
+    }
+
+    fn set(&mut self, field: Field, value: u64) {
+        *match field {
+            Field::Containers => &mut self.containers,
+            Field::Cpus => &mut self.cpus,
+            Field::Memory => &mut self.memory,
+            Field::Disk => &mut self.disk,
+        } = value;
+    }
+}
+
+/// The image that an agent asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    /// Such as Debian.
+    pub system: String,
+    /// Such as Debian 12.
+    pub release: String,
+    /// The day it was made.
+    pub made: SystemTime,
+    /// Tells two images of the same release apart.
+    pub digest: String,
+}
+
+/// What the owner approved for one agent in one project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Normal {
+    pub each: Limits,
+    pub image: Image,
+    pub totals: Totals,
+}
+
+/// The four totals, in the order of their fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Field {
+    Containers,
+    Cpus,
+    Memory,
+    Disk,
+}
+
+impl Field {
+    pub(super) const ALL: [Self; 4] = [Self::Containers, Self::Cpus, Self::Memory, Self::Disk];
+
+    /// What the field counts in.
+    fn unit(self) -> u64 {
+        match self {
+            Self::Containers | Self::Cpus => 1,
+            Self::Memory | Self::Disk => GIB,
+        }
+    }
+
+    /// The number that stands in the field. Rounded up, so that what is in the
+    /// project still fits.
+    pub(super) fn shown(self, value: u64) -> u64 {
+        value.div_ceil(self.unit())
+    }
+}
+
+/// Why a field cannot be used as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Problem {
+    Empty,
+    NotWhole,
+    /// Less than the project has with the container that waits.
+    Below(u64),
+    Above(u64),
+}
+
+/// The normal that the second step offers, and the totals as typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Proposal {
+    each: Limits,
+    image: Image,
+    offered: Totals,
+    /// What the project has with the container that waits.
+    needed: Totals,
+}
+
+impl Proposal {
+    /// What the product suggests, in whole numbers. The totals always have room
+    /// for the container that waits.
+    pub(super) fn new(suggested: &Normal, now: Totals, wants: Limits) -> Self {
+        let needed = now.with(wants);
+        let mut offered = suggested.totals;
+        for field in Field::ALL {
+            let most = offered.get(field).max(needed.get(field));
+            offered.set(field, field.shown(most).saturating_mul(field.unit()));
+        }
+        Self {
+            each: suggested.each,
+            image: suggested.image.clone(),
+            offered,
+            needed,
+        }
+    }
+
+    pub(super) fn each(&self) -> Limits {
+        self.each
+    }
+
+    pub(super) fn offered(&self) -> Totals {
+        self.offered
+    }
+
+    /// The number in a field, or why it has none.
+    pub(super) fn read(&self, field: Field, text: &str) -> Result<u64, Problem> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Problem::Empty);
+        }
+        if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(Problem::NotWhole);
+        }
+        // Too long for a number is too much as well.
+        let value = text.parse().unwrap_or(u64::MAX);
+        let least = field.shown(self.needed.get(field));
+        // What is there already always fits.
+        let most = MOST.max(least);
+        match value {
+            _ if value < least => Err(Problem::Below(least)),
+            _ if value > most => Err(Problem::Above(most)),
+            _ => Ok(value * field.unit()),
+        }
+    }
+
+    /// The totals from all four fields, or the first that cannot be used.
+    pub(super) fn totals(&self, texts: [&str; 4]) -> Result<Totals, (Field, Problem)> {
+        let mut totals = Totals::default();
+        for (field, text) in Field::ALL.into_iter().zip(texts) {
+            let value = self.read(field, text).map_err(|why| (field, why))?;
+            totals.set(field, value);
+        }
+        Ok(totals)
+    }
+
+    /// How many containers of the largest size fit in a project that is empty.
+    pub(super) fn room(&self, totals: Totals) -> u64 {
+        let fits = |total: u64, each: u64| total.checked_div(each).unwrap_or(u64::MAX);
+        totals
+            .containers
+            .min(fits(totals.cpus, self.each.cpus))
+            .min(fits(totals.memory, self.each.memory))
+            .min(fits(totals.disk, self.each.disk))
+    }
+
+    pub(super) fn normal(&self, totals: Totals) -> Normal {
+        Normal {
+            each: self.each,
+            image: self.image.clone(),
+            totals,
+        }
+    }
+}

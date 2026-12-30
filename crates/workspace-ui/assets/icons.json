@@ -14,6 +14,12 @@
       "source": "assets/icons/box.svg",
       "use": "Instance on the map"
     },
+    "icons/boxes.svg": {
+      "license": "ISC",
+      "sha256": "7e301f6c38337389f5a96675d14cb9d8ef8a613329e99c3dfcf7c635bdd1faae",
+      "source": "assets/icons/boxes.svg",
+      "use": "Containers in a container"
+    },
     "icons/circle-dashed.svg": {
       "license": "ISC",
       "sha256": "9b964be491a821be8ffd714baf3b94ca2d70af789bddcfc1bda6bde250d89187",
@@ -31,6 +37,24 @@
       "sha256": "da86b2e333c5954e6457fb5797988e6573e32c2b297ec3018ab8c8f0467901eb",
       "source": "assets/icons/clock-alert.svg",
       "use": "Stale connection"
+    },
+    "icons/fingerprint-pattern.svg": {
+      "license": "ISC",
+      "sha256": "26a4e5756ca8fb809c7cf488a1b6b44f6921d4a34a37ca9be8facf53d362ad9b",
+      "source": "assets/icons/fingerprint-pattern.svg",
+      "use": "Approve a request"
+    },
+    "icons/folder-git-2.svg": {
+      "license": "ISC",
+      "sha256": "d9ead9da18dde91b687fc92732fe32afbefc53be0fe0932a47dcd2dd2bc28ed3",
+      "source": "assets/icons/folder-git-2.svg",
+      "use": "Repository of a request"
+    },
+    "icons/hand.svg": {
+      "license": "ISC",
+      "sha256": "fe3771fa2f0a9a3c7736164c9a855beefacc02548084ac1d6fc8da8a8a9180b0",
+      "source": "assets/icons/hand.svg",
+      "use": "Waits for the owner"
     },
     "icons/laptop.svg": {
       "license": "ISC",
@@ -50,6 +74,12 @@
       "source": "assets/icons/list.svg",
       "use": "Instances as a list"
     },
+    "icons/lock.svg": {
+      "license": "ISC AND MIT",
+      "sha256": "d2cfe60cac8deaef36442b5c8218c1e61abe18222784b2a370ea090d13fca840",
+      "source": "assets/icons/lock.svg",
+      "use": "No access"
+    },
     "icons/monitor.svg": {
       "license": "ISC AND MIT",
       "sha256": "d1a443233345724859de8e4fb48968ba91e885e12ddbd710701548bd91b39428",
@@ -67,6 +97,12 @@
       "sha256": "4f9b6488b237757d5cb615ccd07502fa99774826839e2a99017784bdb2596f1a",
       "source": "assets/icons/terminal.svg",
       "use": "Open terminal"
+    },
+    "icons/users-round.svg": {
+      "license": "ISC",
+      "sha256": "8b41ee3ada1609e25a410d64056aa333952cf27d770f0c379a100065270de7f7",
+      "source": "assets/icons/users-round.svg",
+      "use": "Agents of a project"
     }
   },
   "license": {

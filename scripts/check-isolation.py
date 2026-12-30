@@ -197,7 +197,7 @@ for name, executable in (("desktop", production), ("review", review)):
         raise SystemExit(f"Missing product mark in {name}")
 for marker in (b"/sample-instances/", b"Cedar Lab 07", b"SAMPLE DATA", b"Component gallery", b"com.upmaru.opsmaru.design-review",
                b"sample-worker", b"sample-backup", b"/srv/sample-shop", b"/srv/token=example-six",
-               b"sample-monitor", b"This session is invented."):
+               b"sample-monitor", b"This session is invented.", b"acme/billing", b"macus_project_request"):
     if marker not in review or marker in production:
         raise SystemExit(f"Review marker misplaced: {marker!r}")
 # The invented hosts of the Omacus scenarios.

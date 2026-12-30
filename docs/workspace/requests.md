@@ -1,0 +1,47 @@
+# Requests of agents
+
+An agent can ask for a project of its own, for the project of another agent, or for a container. The card shows what it asks and takes the answer. Macus does not offer such requests to the app yet, so the product shows none, and the card is only in the review app, with invented facts.
+
+[`request::Card`](../../crates/workspace-ui/src/request.rs) is one view with a model of its own. It asks nothing itself. The host gives it a `Request`, sends its `Answer` and reports the `Outcome`.
+
+## The card
+
+| Request | First on the card | Main button |
+| --- | --- | --- |
+| Open a project | The points | **Open it** |
+| Open it again | When you closed it, and how many containers are still in it | **Open it again** |
+| Join the project of another agent | What the agent could then see | **Let it join** |
+| No more projects fit | That you have to close one first | **Show projects** |
+| Create a container | Why Macus asks | **Approve once** |
+
+For a container, the box has every reason that Macus gives, warnings first. If a container goes beyond your normal, it shows only the amounts that differ. **Approve and make this the new normal…** is there only if Macus suggests a normal. It leads to a second step with the limits of each container and four totals that you can change. Nothing is sent before the last button there. A total that is too small for what the project has with this container cannot be sent.
+
+An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
+
+The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes.
+
+## An answer
+
+- The focus starts on **Deny**. Return presses only what has the focus, and a key that is still held from before does nothing. Escape closes the card without an answer.
+- An answer goes out once. The card never sends it again. If nobody knows what came of it, the card says so, and **Check again** asks only for the result.
+- If the request changes, the card shows it again from its first step. A yes counts only one second later.
+- A request that has ended cannot be answered. The clock decides at each press, so this also holds after the Mac has slept.
+- For a project, the card follows each step until it is open. **Cancel** stops that. Closing the card does not.
+
+## In the menu bar
+
+The same card is 420 wide there, or as wide as its place. It has no second step. The third choice closes it with `Left::ForWindow`, and `show_normal` opens that step on a card in the window. The panel for it does not exist yet.
+
+## Keyboard and screen readers
+
+Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, and the choices always stay in view. An amount and its normal are one phrase. The card announces a change, a wrong total, the end of a request, and once that one minute is left. This was tested with the accessibility tree of the app. VoiceOver was not tried.
+
+## Synthetic pictures
+
+Run this from the repository root with a fresh output directory. It writes 328 PNGs: 41 scenes at 1360 × 900 and 800 × 540, in Light and Dark with and without increased contrast. A second argument chooses the scenes with that text in their name.
+
+```sh
+TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests
+```
+
+In the interactive review, open **Requests** in the toolbar and choose **Next scenario**.
