@@ -135,13 +135,33 @@ impl Ready {
             (_, Some(standing)) => {
                 // Without a command there is nothing to start.
                 let then = self.shown().copy.then(|| {
+                    let (ask, terminal) = words::first_request(
+                        self.agent,
+                        self.access(self.agent),
+                        self.route.words(self.agent),
+                        self.open_project.is_some(),
+                    );
                     div()
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap(px(2.))
                         .child(step::small("agent-version", words::version(self.agent)))
-                        .child(step::sentence("agent-ask", words::ask(self.agent)))
+                        .child(match ask.split_once('\n') {
+                            Some((lead, request)) => div()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .child(step::sentence("agent-ask", lead.to_owned()))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(step::sentence("agent-request", request.to_owned())),
+                                )
+                                .into_any_element(),
+                            None => step::sentence("agent-ask", ask).into_any_element(),
+                        })
+                        .children(terminal.map(|text| step::small("agent-terminal", text)))
                 });
                 page.child(self.command(p, window, cx))
                     .children(then)
@@ -173,7 +193,7 @@ impl Ready {
             ),
             (_, Some((agent, news @ News::Failed(_)))) => {
                 let mark = (icons::FAILED, p.denied.text);
-                let text = words::news(agent, news);
+                let text = words::news(agent, news, self.route.words(agent));
                 wide()
                     .child(alert("agent-news", &text, mark, p))
                     .into_any_element()
@@ -182,7 +202,7 @@ impl Ready {
                 icons::DONE,
                 p.current.text,
                 "agent-news",
-                words::news(agent, news),
+                words::news(agent, news, self.route.words(agent)),
             ),
             // There is nothing to run.
             _ if (self.host.command)(self.agent).is_none() => return None,
@@ -204,6 +224,11 @@ impl Ready {
                 false => again,
             }
         });
+        let project = self.offer_project().then(|| {
+            Action::new("agent-open-project", "Open a project…", &self.project)
+                .disabled(self.asked.is_some())
+                .on_press(cx.listener(|this, _, _, cx| this.choose_project(cx)))
+        });
         let label = if self.first { "Open Macus" } else { "Done" };
         let done = Action::new("ready-done", label, &self.done)
             .on_press(cx.listener(|_, _, _, cx| cx.emit(Done)));
@@ -223,7 +248,8 @@ impl Ready {
                     .justify_center()
                     .gap(px(8.))
                     .children(again)
-                    .child(done),
+                    .child(done)
+                    .children(project),
             )
             .when(self.first, |s| {
                 s.child(step::small("ready-more", words::MORE))
@@ -386,23 +412,43 @@ impl Ready {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let words = self.route.words(self.agent);
         let state = match standing {
             Standing::NoAccess => (icons::NEUTRAL, p.secondary),
+            Standing::HasAccess { .. }
+                if words
+                    .projects
+                    .is_some_and(|projects| projects.confirmed().next().is_none()) =>
+            {
+                match words.projects {
+                    Some(super::Projects::Known(rows)) if rows.is_empty() => {
+                        (icons::NEUTRAL, p.secondary)
+                    }
+                    _ => (icons::STALE, p.stale.text),
+                }
+            }
             Standing::HasAccess { .. } => (icons::DONE, p.current.text),
             Standing::Elsewhere(_) => (icons::FAILED, p.denied.text),
             Standing::Ended => (icons::STALE, p.stale.text),
         };
         let next = self.access(self.agent);
-        let detail = words::detail(self.agent, standing, next);
+        let mut detail = words::detail(self.agent, standing, next, words);
+        if let Some(projects @ super::Projects::Known(rows)) = words.projects
+            && matches!(standing, Standing::HasAccess { .. })
+            && !rows.is_empty()
+            && (next == Access::Changes || projects.confirmed().next().is_some())
+        {
+            detail = format!("{} {detail}", projects.message(next));
+        }
         let detail = note("agent-detail", detail, p);
         let state = step::state(
             "agent-standing",
             state,
-            access::standing(standing),
+            words.standing(standing),
             Some(detail.into_any_element()),
             self.access_buttons(window, cx),
         );
-        let warning = words::warning(standing)
+        let warning = words::warning(standing, words)
             .map(|text| row("earlier-token", &text, (icons::WARNING, p.stale.text)).pb(px(6.)));
         card(p)
             .debug_selector(|| "agent-access".into())
@@ -416,7 +462,15 @@ impl Ready {
         let access = self.access(self.agent);
         let changing = self.is_asking(|press| matches!(press, Press::Change(_)));
         let ring = self.switch.contains_focused(window, cx) && window.last_input_was_keyboard();
-        let name = format!("{}. {}", words::SWITCH, words::CHANGES);
+        let words = self.route.words(self.agent);
+        let direct = words.projects.is_none();
+        let changes = access == Access::Changes;
+        let description = if direct || changes {
+            words.changes()
+        } else {
+            words.look_only()
+        };
+        let name = format!("{}. {}", words::SWITCH, description);
         // One switch for each agent, so that it does not slide when another tab
         // opens.
         let switch = Switch::new(("allow-changes", self.agent as usize))
@@ -471,10 +525,13 @@ impl Ready {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(note("allow-changes-text", words::CHANGES, p))
-                    // Also while it is on, so that the switch stays where it
-                    // was pressed.
-                    .child(note("look-only-text", words::LOOK_ONLY, p)),
+                    // Keep both original paragraphs on the direct route.
+                    .when(direct || changes, |s| {
+                        s.child(note("allow-changes-text", words.changes(), p))
+                    })
+                    .when(direct || !changes, |s| {
+                        s.child(note("look-only-text", words.look_only(), p))
+                    }),
             )
     }
 

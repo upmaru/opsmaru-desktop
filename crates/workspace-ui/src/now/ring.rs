@@ -95,7 +95,11 @@ impl Ring {
         let agents = facts.agents.iter().filter(|_| show);
         let agents = agents.map(|(agent, standing)| scene::Agent {
             name: agent_name(*agent).into(),
-            note: access(*standing).into(),
+            note: match facts.agent_route.words(*agent) {
+                access::Words { projects: None } => access(*standing),
+                words => words.standing(*standing),
+            }
+            .into(),
         });
         let agents = Vec::from_iter(agents);
         let agents_known = !agents.is_empty() || facts.agents_known && facts.is_ready();

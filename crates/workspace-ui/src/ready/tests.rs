@@ -1259,3 +1259,179 @@ fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
     app.w.run_until_parked();
     assert!(app.focused(|ready| &ready.again));
 }
+
+fn show_projects(app: &mut App, projects: [Projects; 3], open: Option<fn(Agent) -> Projects>) {
+    app.ready.update(app.w, |ready, cx| {
+        ready.route = access::Route::Exos(Rc::new(projects));
+        ready.open_project = open;
+        cx.notify();
+    });
+    app.w.run_until_parked();
+}
+
+fn no_projects() -> [Projects; 3] {
+    Agent::ALL.map(|_| Projects::Known(vec![]))
+}
+
+#[gpui_kit::test]
+fn every_tab_tells_what_copy_will_allow_and_what_to_ask(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(Changes))));
+    for agent in Agent::ALL {
+        app.choose(agent);
+        assert!(app.says(words::ask(agent)));
+        assert!(app.says("This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."));
+        assert!(app.says("While this is off, the agent can look at everything and change nothing. That includes the settings of your instances, with any password stored there."));
+        assert!(!app.shows("agent-open-project"));
+    }
+    show_projects(&mut app, no_projects(), None);
+    for (agent, name) in Agent::ALL
+        .into_iter()
+        .zip(["Claude Code", "Codex", "your MCP client"])
+    {
+        app.choose(agent);
+        assert!(app.says(&format!("Then start {name} in your repository")));
+        assert!(app.says("Ask Macus for a project for this repository"));
+        assert!(app.says("macus mcp project approve ID"));
+        assert!(app.says("macus mcp project deny ID"));
+        assert!(app.says("This agent can ask for projects and for containers in them. You approve each one. It can't change, stop or delete instances or run commands in them."));
+        assert!(!app.shows("look-only-text"));
+        assert!(!app.says("Can make changes"));
+        assert!(!app.says("can create, change"));
+        assert!(!app.shows("agent-open-project"));
+    }
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn open_a_project_for_one_agent_or_show_its_command(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(LookOnly))));
+    show_projects(&mut app, no_projects(), None);
+    for (agent, name) in Agent::ALL.into_iter().zip(["claude", "codex", "other"]) {
+        app.choose(agent);
+        assert!(app.says("While this is off, the agent can only look, and only in the projects that you give it. It sees the names of settings, but no password stored there."));
+        assert!(!app.shows("allow-changes-text"));
+        assert!(app.says("It can only look, so it sees nothing until you give it a project."));
+        assert!(app.says(&format!("macus mcp project open ADDRESS --agent {name}")));
+        assert!(!app.shows("agent-open-project"));
+    }
+    show_projects(
+        &mut app,
+        no_projects(),
+        Some(|agent| {
+            assert_eq!(agent, Codex);
+            Projects::Known(vec![ProjectAccess::Look("shop".into())])
+        }),
+    );
+    app.choose(Codex);
+    for size in SIZES {
+        resize(&mut app, size);
+        assert!(app.says("Open a project…"));
+        assert!(!app.says("macus mcp project open"));
+        let button = app.w.debug_bounds("agent-open-project").unwrap();
+        assert!(button.bottom() <= px(size.1));
+    }
+    app.click("agent-open-project");
+    assert!(app.says("List my Macus instances in shop"));
+    assert!(!app.shows("agent-open-project"));
+    app.choose(ClaudeCode);
+    assert!(!app.says("shop"));
+    assert!(app.shows("agent-open-project"));
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
+fn project_access_needs_confirmation_and_removal_stays_available(cx: &mut TestAppContext) {
+    use ProjectAccess::*;
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    for (state, line) in [
+        (
+            Projects::AgreementNeeded,
+            "only look until you allow changes again",
+        ),
+        (
+            Projects::Withdrawing,
+            "confirmed the end of an earlier access",
+        ),
+        (
+            Projects::Unavailable,
+            "can’t find out what this agent can do",
+        ),
+        (
+            Projects::Known(vec![Waiting("shop".into())]),
+            "isn’t confirmed for shop",
+        ),
+    ] {
+        let mut projects = no_projects();
+        projects[0] = state;
+        show_projects(&mut app, projects, Some(|_| unreachable!()));
+        assert!(app.says(line), "{line}");
+        assert!(!app.on());
+        assert!(app.shows("remove-access"));
+        assert!(!app.shows("agent-open-project"));
+        assert!(!app.says("List my Macus instances"));
+        assert!(!app.says("Can look in"));
+    }
+    let mut projects = no_projects();
+    projects[0] = Projects::Known(vec![
+        Waiting("shop".into()),
+        Look("garden".into()),
+        Look("park".into()),
+    ]);
+    show_projects(&mut app, projects, None);
+    assert!(app.says("Can look in garden and park."));
+    assert!(app.says("isn’t confirmed for shop"));
+    assert!(app.says("List my Macus instances in garden"));
+    assert!(!app.says("List my Macus instances in shop"));
+}
+
+#[gpui_kit::test]
+fn now_and_map_follow_the_same_grants_as_ready(cx: &mut TestAppContext) {
+    use crate::sidebar::tests::App as Mac;
+    use observation::Page;
+    let mut app = Mac::new(cx, &[("default", "web")]);
+    let direct = app.click("row-agent-0");
+    assert!(direct.contains("Can make changes"));
+    app.keys("escape");
+    app.act(|view, w, cx| view.select(Page::Map, w, cx));
+    app.tree();
+    assert!(
+        app.click("map-item Claude Code")
+            .contains("It can create, change and stop every instance and run commands in them.")
+    );
+    let mut projects = no_projects();
+    projects[0] = Projects::Known(vec![
+        ProjectAccess::Ask("shop".into()),
+        ProjectAccess::WaitingToAsk("garden".into()),
+        ProjectAccess::Waiting("park".into()),
+    ]);
+    for state in [
+        projects[0].clone(),
+        Projects::Unavailable,
+        Projects::Withdrawing,
+        Projects::AgreementNeeded,
+    ] {
+        let expected = state.message(Changes);
+        projects[0] = state;
+        app.act(|view, _, cx| view.rehearse_agent_projects(projects.clone(), None, cx));
+        let map = app.tree();
+        assert!(map.contains(&expected), "{expected}");
+        assert!(!map.contains("change and stop every instance"));
+        app.act(|view, w, cx| view.select(Page::Now, w, cx));
+        app.tree();
+        let now = app.click("row-agent-0");
+        assert!(now.contains(&expected), "{expected}");
+        assert!(!now.contains("Can make changes"));
+        for shown in [map, now] {
+            if matches!(projects[0], Projects::Known(_)) {
+                assert!(shown.contains("You approve each project and each container."));
+                assert!(shown.contains("Can look and ask for containers in shop."));
+                assert!(shown.contains("Container requests aren’t confirmed for garden."));
+                assert!(shown.contains("Access isn’t confirmed for park."));
+            }
+        }
+        app.keys("escape");
+        app.act(|view, w, cx| view.select(Page::Map, w, cx));
+        app.tree();
+        app.click("map-item Claude Code");
+    }
+}

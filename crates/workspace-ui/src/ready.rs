@@ -11,6 +11,7 @@ use gpui_kit::{
 use observation::pairing::{Access, Agent, Grant, Grants, Standing};
 use std::{rc::Rc, time::SystemTime};
 
+pub use crate::access::{ProjectAccess, Projects};
 mod view;
 mod words;
 
@@ -129,7 +130,29 @@ enum News {
     Failed(Trouble),
 }
 
+impl crate::Workspace {
+    /// Review only. The optional callback stands in for choosing a project.
+    /// Without it the owner answers in a terminal. No program is run here.
+    pub fn rehearse_agent_projects(
+        &mut self,
+        projects: [Projects; 3],
+        open: Option<fn(Agent) -> Projects>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ready) = &self.ready {
+            ready.update(cx, |ready, cx| {
+                ready.route = access::Route::Exos(Rc::new(projects));
+                ready.open_project = open;
+                cx.notify();
+            });
+        }
+    }
+}
+
 pub(crate) struct Ready {
+    pub(crate) route: access::Route,
+    open_project: Option<fn(Agent) -> Projects>,
+    project: FocusHandle,
     host: Host,
     clock: fn() -> SystemTime,
     /// Whether this is the end of the first run.
@@ -180,6 +203,9 @@ impl Ready {
         let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         Self {
             host,
+            route: Default::default(),
+            open_project: None,
+            project: handle(cx),
             clock,
             first: false,
             open: false,
@@ -281,6 +307,8 @@ impl Ready {
 
     /// Another installation has agents of its own.
     pub(crate) fn forget_latest(&mut self) {
+        self.route = access::Route::Direct;
+        self.open_project = None;
         self.latest = Known::default();
         self.installation += 1;
     }
@@ -292,6 +320,30 @@ impl Ready {
         self.news = None;
         self.lost = false;
         self.said.clear();
+    }
+
+    fn offer_project(&self) -> bool {
+        self.open_project.is_some()
+            && matches!(
+                self.standing(self.agent),
+                Some(Standing::HasAccess {
+                    access: Access::LookOnly,
+                    ..
+                })
+            )
+            && matches!(self.route.words(self.agent).projects, Some(Projects::Known(rows)) if rows.is_empty())
+    }
+
+    fn choose_project(&mut self, cx: &mut Context<Self>) {
+        if !self.offer_project() || self.asked.is_some() {
+            return;
+        }
+        if let (Some(open), access::Route::Exos(all)) = (self.open_project, &mut self.route) {
+            let projects = open(self.agent);
+            self.said = projects.message(Access::LookOnly);
+            Rc::make_mut(all)[self.agent as usize] = projects;
+            cx.notify();
+        }
     }
 
     fn standing(&self, agent: Agent) -> Option<Standing> {
@@ -315,6 +367,10 @@ impl Ready {
     }
 
     pub(crate) fn select(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        if self.agent != agent && matches!(self.route, access::Route::Exos(_)) {
+            // Don't carry a project's announcement over to another agent.
+            self.said.clear();
+        }
         self.agent = agent;
         cx.notify();
     }
@@ -425,7 +481,12 @@ impl Ready {
                     (_, Press::Read { again: true }) => {
                         if let Some(standing) = self.standing(self.agent) {
                             let next = self.access(self.agent);
-                            self.said = words::status(self.agent, standing, next);
+                            self.said = words::status(
+                                self.agent,
+                                standing,
+                                next,
+                                self.route.words(self.agent),
+                            );
                         }
                     }
                     _ => {}
@@ -433,6 +494,11 @@ impl Ready {
             }
             Answer::List(Err(why)) => self.take_list(Err(why)),
             Answer::Add(Ok(grant)) => {
+                if let access::Route::Exos(all) = &mut self.route
+                    && matches!(all[agent as usize], Projects::AgreementNeeded)
+                {
+                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                }
                 if let Known::Grants(grants) = &mut self.known {
                     grants.replace(agent, grant);
                 }
@@ -444,6 +510,9 @@ impl Ready {
                 }
             }
             Answer::Remove(Ok(())) => {
+                if let access::Route::Exos(all) = &mut self.route {
+                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                }
                 if let Known::Grants(grants) = &mut self.known {
                     grants.remove(agent);
                 }
@@ -525,7 +594,7 @@ impl Ready {
 
     fn tell(&mut self, agent: Agent, news: News) {
         self.news = Some((agent, news));
-        self.said = words::news(agent, news);
+        self.said = words::news(agent, news, self.route.words(agent));
         // The message moves what is below it. A press of the mouse gives a
         // button no focus, so name the control.
         self.reveal = Some(match news {
@@ -558,6 +627,7 @@ impl Ready {
             (&self.repeat, shown.repeat),
             (&self.remove, shown.remove),
             (&self.again, shown.again),
+            (&self.project, self.offer_project()),
         ]
         .into_iter()
         .any(|(handle, shown)| !shown && handle.is_focused(window));

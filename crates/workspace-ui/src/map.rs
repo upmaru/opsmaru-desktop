@@ -96,6 +96,7 @@ struct Wire {
 
 pub struct Map {
     facts: Option<Facts>,
+    agent_route: crate::access::Route,
     graph: Rc<Graph>,
     layout: Layout,
     /// The middle of each item of the graph.
@@ -155,6 +156,7 @@ impl Map {
         });
         Self {
             facts: None,
+            agent_route: Default::default(),
             graph: Rc::default(),
             layout: Layout::default(),
             places: vec![],
@@ -244,7 +246,7 @@ impl Map {
         {
             self.settled += 1;
         }
-        let graph = facts.graph();
+        let graph = facts.graph_for(&self.agent_route);
         if graph == *self.graph {
             return;
         }
