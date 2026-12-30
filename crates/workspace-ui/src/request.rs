@@ -376,7 +376,7 @@ pub struct Card {
     zone: TimeZone,
     place: Place,
     stage: Stage,
-    /// A newer version that came while an answer was on its way.
+    /// A newer version that came before the result of an answer.
     newer: Option<Request>,
     news: Option<News>,
     /// A yes before this moment is one for what stood here before.
@@ -512,7 +512,7 @@ impl Card {
         match self.stage {
             Stage::Waiting if request != self.request => self.change(request, window, cx),
             // What was sent gets its own result first.
-            Stage::Sending(_) => self.newer = Some(request),
+            Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => self.newer = Some(request),
             _ => {}
         }
     }
@@ -521,6 +521,8 @@ impl Card {
         let normal = |request: &Request| request.container()?.normal().cloned();
         let (before, now) = (normal(&self.request), normal(&request));
         self.request = request;
+        // What came before this is older.
+        self.newer = None;
         self.stage = Stage::Waiting;
         self.form = None;
         self.second = false;

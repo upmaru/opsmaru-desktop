@@ -680,7 +680,7 @@ impl<'a> App<'a> {
                 input.focus(window, cx);
             });
         });
-        self.w.simulate_keystrokes("cmd-a backspace");
+        self.w.simulate_keystrokes("secondary-a backspace");
         self.w.simulate_input(text);
         self.tree();
     }
@@ -895,6 +895,35 @@ fn a_change_waits_for_the_answer_that_is_under_way(cx: &mut TestAppContext) {
     app.reply(Outcome::NotSent);
     assert!(announced(&app.tree()).starts_with("This changed meanwhile."));
     assert!(app.focused(|card| &card.deny));
+}
+
+/// The result is newer than what came while the answer was under way.
+#[gpui_kit::test]
+fn an_older_change_does_not_come_back(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.update(|card, window, cx| card.receive(create(first()), window, cx));
+    let mut now = container();
+    now.purpose = "To show the newest one".into();
+    app.reply(Outcome::Changed(Box::new(create(now.clone()))));
+    app.w.executor().advance_clock(SETTLE);
+    app.click("request-approve");
+    app.reply(Outcome::NotSent);
+    assert!(announced(&app.tree()).starts_with("Your answer didn’t arrive."));
+    let shown = app.card.read_with(app.w, |card, _| card.request.clone());
+    assert!(shown == create(now));
+}
+
+#[gpui_kit::test]
+fn a_change_is_not_lost_while_the_result_is_unknown(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.reply(Outcome::Unknown);
+    app.update(|card, window, cx| card.receive(create(first()), window, cx));
+    assert_eq!(app.question(), "Did your answer arrive?");
+    app.click("request-check");
+    app.reply(Outcome::NotSent);
+    assert!(announced(&app.tree()).starts_with("This changed meanwhile."));
 }
 
 #[gpui_kit::test]
