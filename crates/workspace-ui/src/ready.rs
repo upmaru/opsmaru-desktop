@@ -312,8 +312,8 @@ impl Ready {
     pub(crate) fn forget_latest(&mut self) {
         self.replace_route(access::Route::Direct, None);
         self.latest = Known::default();
-        if self.open {
-            self.known = Known::Not(Trouble::Unclear);
+        if self.open && self.location.stable() {
+            self.take_list(Err(Trouble::Unclear));
         }
         self.installation += 1;
     }

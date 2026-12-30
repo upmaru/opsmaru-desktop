@@ -336,6 +336,12 @@ impl<'a> App<'a> {
         tree(self.w);
     }
 
+    fn focus_switch(&mut self) {
+        self.focus(|ready| &ready.remove);
+        self.w.update(|w, cx| w.focus_next(cx));
+        assert!(self.focused(|ready| &ready.switch));
+    }
+
     fn clipboard(&mut self) -> Option<String> {
         self.w
             .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
@@ -826,6 +832,52 @@ fn an_answer_about_an_earlier_installation_counts_for_nothing(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn an_installation_change_moves_focus_from_the_switch_to_try_again(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.focus_switch();
+    app.ready.update(app.w, |ready, _| ready.forget_latest());
+    assert!(!app.shows("allow-changes"));
+    assert!(app.focused(|ready| &ready.again));
+    assert_eq!(app.announced(), access::trouble(Trouble::Unclear));
+    assert!(app.calls().is_empty());
+    activate(app.w, "enter");
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[]));
+    assert!(app.focused(|ready| &ready.copy));
+}
+
+#[gpui_kit::test]
+fn an_installation_change_waits_out_the_old_switch_request(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("allow-changes");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    app.ready.update(app.w, |ready, _| ready.forget_latest());
+    assert!(app.focused(|ready| &ready.again));
+    assert_eq!(app.announced(), access::trouble(Trouble::Unclear));
+    app.added(Ok(token(Changes)));
+    assert_eq!(app.calls(), [List]);
+    app.list(grants(&[]));
+    assert!(app.focused(|ready| &ready.copy));
+    assert!(!app.on());
+    assert_eq!(app.announced(), "");
+}
+
+#[gpui_kit::test]
+fn an_installation_change_leaves_a_closed_page_quiet(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[]);
+    app.leave();
+    let elsewhere = app.w.update(|w, cx| {
+        let elsewhere = cx.focus_handle();
+        w.focus(&elsewhere, cx);
+        elsewhere
+    });
+    app.ready.update(app.w, |ready, _| ready.forget_latest());
+    assert_eq!(app.announced(), "");
+    assert!(app.w.update(|w, _| elsewhere.is_focused(w)));
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
 fn a_copy_that_cannot_stay_gives_no_command(cx: &mut TestAppContext) {
     for location in [Location::OutsideApplications, Location::Translocated] {
         let product = Product::new();
@@ -833,6 +885,9 @@ fn a_copy_that_cannot_stay_gives_no_command(cx: &mut TestAppContext) {
         let mut app = App::asking(cx, product);
         assert!(app.calls().is_empty());
         assert!(app.says("Move Macus to the Applications folder"));
+        app.ready.update(app.w, |ready, _| ready.forget_latest());
+        assert_eq!(app.announced(), "");
+        assert!(!app.shows("ready-again"));
         for id in ["agents", "copy-command", "agent-command", "allow-changes"] {
             assert!(!app.shows(id), "{id}");
         }
@@ -1231,13 +1286,8 @@ fn the_command_has_the_colors_of_the_tokens() {
     }
 }
 
-/// Quitting can ask about a shell while the page shows.
-#[gpui_kit::test]
-fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
+fn open_question(app: &mut App) -> FocusHandle {
     use gpui_kit::component::{WindowExt, button::Button};
-    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
-    app.click("remove-access");
-    app.focus(|ready| &ready.remove);
     let keep = app.w.update(|w, cx| {
         let keep = cx.focus_handle().tab_stop(true);
         let button = keep.clone();
@@ -1250,6 +1300,28 @@ fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
         keep
     });
     tree(app.w);
+    keep
+}
+
+#[gpui_kit::test]
+fn an_installation_change_waits_for_the_question_to_close(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.focus_switch();
+    let keep = open_question(&mut app);
+    app.ready.update(app.w, |ready, _| ready.forget_latest());
+    assert!(app.says("Access not known"));
+    assert!(app.w.update(|w, _| keep.is_focused(w)));
+    app.w.update(|w, cx| w.close_dialog(cx));
+    assert!(app.focused(|ready| &ready.again));
+}
+
+/// Quitting can ask about a shell while the page shows.
+#[gpui_kit::test]
+fn a_late_answer_leaves_the_focus_in_a_question(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+    app.click("remove-access");
+    app.focus(|ready| &ready.remove);
+    let keep = open_question(&mut app);
     app.removed(Err(Trouble::NotRunning));
     app.list(Err(Trouble::NotRunning));
     assert!(app.says("Access not known"));
