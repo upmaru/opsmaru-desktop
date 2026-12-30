@@ -1,6 +1,7 @@
 //! What the card says, as data. The view draws it, and a test reads it.
 use super::{
-    Answer, Container, End, Exact, News, Opening, Over, Place, Request, Size, Step, Wants, Why,
+    Answer, Container, End, Exact, News, Opening, Over, Place, Request, Size, Source, Step, Wants,
+    Why,
     totals::{Field, GIB, Image, Normal, Problem, Proposal, Totals},
 };
 use crate::icons;
@@ -266,6 +267,14 @@ fn list(names: &[String]) -> String {
     }
 }
 
+/// Such as acme/shop or the folder notes.
+fn source(from: &Source) -> String {
+    match from {
+        Source::Repository(address) => brief(address),
+        Source::Folder(name) => format!("the folder {}", brief(name)),
+    }
+}
+
 /// The name of an agent, a project or a container is other people's input.
 pub(super) fn question(request: &Request) -> String {
     let agent = brief(&request.agent);
@@ -315,10 +324,14 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
         note: format!("Waits until {}.", at.future(request.ends)),
         main,
     };
-    let claims = |repository: &str| {
+    let claims = |from: &Source| {
+        let icon = match from {
+            Source::Repository(_) => icons::REPOSITORY,
+            Source::Folder(_) => icons::PROJECT,
+        };
         point(
-            icons::REPOSITORY,
-            format!("{agent} says it works in {}", brief(repository)),
+            icon,
+            format!("{agent} says it works in {}", source(from)),
             "Macus can’t check this",
         )
     };
@@ -335,7 +348,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
             "Open it",
             None,
             vec![
-                claims(&claim.repository),
+                claims(&claim.source),
                 point(
                     icons::PROJECT,
                     format!("The project will be called {}", brief(&claim.project)),
@@ -348,7 +361,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 ),
                 alone(),
             ],
-            format!("For {}.", brief(&claim.repository)),
+            format!("For {}.", source(&claim.source)),
         ),
         Wants::NoMoreProjects { claim, most } => project(
             Picture::Place,
@@ -359,8 +372,8 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 "Close a project first",
                 format!("{most} projects are open, and that is the most Macus can have."),
             )),
-            vec![claims(&claim.repository)],
-            format!("For {}.", brief(&claim.repository)),
+            vec![claims(&claim.source)],
+            format!("For {}.", source(&claim.source)),
         ),
         Wants::ReopenProject {
             claim,
@@ -392,19 +405,20 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                     inside,
                 )),
                 vec![
-                    claims(&claim.repository),
+                    claims(&claim.source),
                     point(icons::ASK, can, "You still approve each new one"),
                     alone(),
                 ],
-                format!("For {}.", brief(&claim.repository)),
+                format!("For {}.", source(&claim.source)),
             )
         }
         Wants::JoinProject {
-            claim,
+            project: name,
+            repository,
             owner,
             containers: there,
         } => {
-            let (name, owner) = (brief(&claim.project), brief(owner));
+            let (name, owner) = (brief(name), brief(owner));
             let has = containers(there.len() as u64);
             let has = match there.is_empty() {
                 true => format!("It has {has} yet."),
@@ -420,7 +434,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                     has,
                 )),
                 vec![
-                    claims(&claim.repository),
+                    claims(&Source::Repository(repository.clone())),
                     point(
                         icons::ASK,
                         format!("It can ask for containers in {name} too"),
@@ -695,9 +709,8 @@ fn about_container(container: &Container, at: &Moment) -> Vec<Point> {
         0 => (
             "no containers yet".into(),
             match &container.opened {
-                Some((when, repository)) => {
-                    let (when, repository) = (at.past(*when), brief(repository));
-                    format!("You opened it {when}, for {repository}")
+                Some((when, from)) => {
+                    format!("You opened it {}, for {}", at.past(*when), source(from))
                 }
                 None => "This would be the first".into(),
             },
@@ -923,8 +936,8 @@ pub(super) fn over(
             let name = brief(&container.name);
             (name.clone(), format!("{name} wasn’t created"))
         }
-        Wants::JoinProject { claim, .. } => {
-            let project = brief(&claim.project);
+        Wants::JoinProject { project, .. } => {
+            let project = brief(project);
             let nothing = format!("{agent} didn’t join {project}");
             (format!("{agent} for {project}"), nothing)
         }

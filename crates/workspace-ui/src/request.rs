@@ -30,12 +30,21 @@ mod totals;
 mod view;
 mod words;
 
-/// The repository that an agent says it works in, and the project for it.
-/// Nothing checks the repository.
+/// Where an agent says it works. Nothing checks it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Source {
+    /// Its address, such as acme/shop.
+    Repository(String),
+    /// A folder without a repository, by its own name and never its path. It
+    /// belongs to one agent.
+    Folder(String),
+}
+
+/// Where an agent says it works, and the project for it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Claim {
     pub project: String,
-    pub repository: String,
+    pub source: Source,
 }
 
 /// What a container may use. None is no limit.
@@ -102,8 +111,8 @@ pub struct Container {
     pub contained: bool,
     /// What the project has without it.
     pub now: Totals,
-    /// When the owner opened the project, and for which repository.
-    pub opened: Option<(SystemTime, String)>,
+    /// When the owner opened the project, and for what.
+    pub opened: Option<(SystemTime, Source)>,
     /// All reasons. With none it is inside the normal.
     pub why: Vec<Why>,
     /// What the product suggests as the normal. Without it there is no third
@@ -149,9 +158,11 @@ pub enum Wants {
         /// How many are still in it.
         containers: u64,
     },
-    /// The project of another agent.
+    /// The project of another agent. It has a repository, because nobody can
+    /// ask for the folder of another agent.
     JoinProject {
-        claim: Claim,
+        project: String,
+        repository: String,
         owner: String,
         /// The names of those in it.
         containers: Vec<String>,

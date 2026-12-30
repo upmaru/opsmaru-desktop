@@ -88,7 +88,7 @@ fn container() -> Container {
 fn first() -> Container {
     Container {
         now: Totals::default(),
-        opened: Some((at(ASKED - 180), "acme/billing".into())),
+        opened: Some((at(ASKED - 180), Source::Repository("acme/billing".into()))),
         project: "billing".into(),
         why: vec![Why::NoNormal],
         ..container()
@@ -123,7 +123,7 @@ fn create(container: Container) -> Request {
 fn claim(project: &str) -> Claim {
     Claim {
         project: project.into(),
-        repository: format!("acme/{project}"),
+        source: Source::Repository(format!("acme/{project}")),
     }
 }
 
@@ -306,6 +306,42 @@ fn nothing_is_said_that_the_product_did_not_say() {
     assert_eq!(unknown(2).last().unwrap().text, "2 of them have no limit");
 }
 
+/// It has no repository, and nothing says that it has one.
+#[test]
+fn a_folder_is_named_as_a_folder() {
+    let claim = || Claim {
+        project: "notes".into(),
+        source: Source::Folder("notes".into()),
+    };
+    let kinds = [
+        Wants::OpenProject { claim: claim() },
+        Wants::NoMoreProjects {
+            claim: claim(),
+            most: 64,
+        },
+        Wants::ReopenProject {
+            claim: claim(),
+            closed: at(ASKED - DAY),
+            containers: 2,
+        },
+    ];
+    for kind in kinds {
+        let face = plain(&wants(kind));
+        assert_eq!(face.about, "For the folder notes. Asked at 10:47.");
+        let says = &face.points[0];
+        assert_eq!(says.title, "Claude Code says it works in the folder notes");
+        assert_eq!(says.text, "Macus can’t check this");
+        assert!(says.icon == crate::icons::PROJECT);
+    }
+    let opened = Some((at(ASKED - 180), Source::Folder("no\u{202e}tes".into())));
+    let first = plain(&create(Container { opened, ..first() }));
+    let has = first.points.last().unwrap();
+    assert_eq!(
+        has.text,
+        "You opened it at 10:44, for the folder no\\u{202e}tes"
+    );
+}
+
 #[test]
 fn each_kind_of_request_has_its_words() {
     let face = plain(&open());
@@ -319,7 +355,8 @@ fn each_kind_of_request_has_its_words() {
         let request = Request {
             agent: "Codex".into(),
             ..wants(Wants::JoinProject {
-                claim: claim("shop"),
+                project: "shop".into(),
+                repository: "acme/shop".into(),
                 owner: "Claude Code".into(),
                 containers: containers.iter().map(|name| (*name).into()).collect(),
             })
