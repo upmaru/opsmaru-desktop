@@ -243,7 +243,13 @@ impl Now {
                 words
             };
         } else if waiting.status.as_ref() != Some(&status) {
-            waiting.said.clone_from(&status);
+            // On return, or after the last notice goes, the Review button
+            // is still available. Leave the details to the first announcement.
+            if status.is_empty() {
+                waiting.said = "Review request available.".into();
+            } else {
+                waiting.said.clone_from(&status);
+            }
         }
         waiting.status = Some(status);
         waiting.said.clone()

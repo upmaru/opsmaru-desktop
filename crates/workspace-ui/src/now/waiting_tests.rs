@@ -200,6 +200,40 @@ fn omacus_never_shows_requests(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn returning_from_map_keeps_a_status_without_repeating_an_arrival(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    let normal = announced(&app.tree());
+    let rows = vec![notice(1), notice(2)];
+    let first = announced(&show(&mut app, rows.clone(), true, &presses));
+    assert_eq!(first.matches("is at the gate").count(), 2);
+    assert_eq!(announced(&app.tree()), first);
+    app.click("go-map");
+    assert_eq!(app.focused(), "Map");
+    let back = app.keys("home enter");
+    assert_eq!(app.focused(), "Now");
+    assert!(button(&back, "Review request"));
+    let status = announced(&back);
+    assert_eq!(status, "Review request available.");
+    assert_eq!(announced(&show(&mut app, rows, true, &presses)), status);
+    assert_eq!(app.focused(), "Now");
+
+    // Only the new request arrived while the owner was away.
+    app.click("go-map");
+    show(&mut app, vec![notice(2), notice(3)], true, &presses);
+    assert_eq!(app.focused(), "Map");
+    let new = announced(&app.click("go-now"));
+    assert!(new.contains("shop-3") && !new.contains("shop-2"), "{new}");
+    assert_eq!(new.matches("is at the gate").count(), 1);
+    assert_eq!(announced(&app.tree()), new);
+    assert_eq!(app.focused(), "Now");
+    assert!(presses.borrow().is_empty());
+    assert_eq!(announced(&show(&mut app, vec![], true, &presses)), normal);
+    app.click("go-map");
+    assert_eq!(announced(&app.click("go-now")), normal);
+}
+
+#[gpui_kit::test]
 fn a_changed_notice_does_not_repeat_a_request(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &SOME);
     let presses = Presses::default();
@@ -213,7 +247,32 @@ fn a_changed_notice_does_not_repeat_a_request(cx: &mut TestAppContext) {
     let next = announced(&app.tree());
     assert!(next.contains("Sample restriction"));
     assert!(!next.contains("shop-1"), "{next}");
-    assert!(!announced(&app.show()).contains("shop-1"));
+    let removed = announced(&app.show());
+    assert_eq!(removed, "Review request available.");
+    assert_eq!(announced(&app.tree()), removed);
+    let new = announced(&show(&mut app, vec![notice(1), notice(2)], true, &presses));
+    assert!(new.contains("shop-2") && !new.contains("shop-1"), "{new}");
+    assert!(!new.contains(&removed));
+}
+
+#[gpui_kit::test]
+fn returning_to_last_known_requests_never_offers_review(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    show(&mut app, vec![notice(1)], true, &presses);
+    app.receive(lost(), Default::default());
+    app.show();
+    app.click("go-map");
+    let back = app.click("go-now");
+    assert!(!button(&back, "Review request"));
+    let old = announced(&back);
+    assert!(old.contains("Last known requests."), "{old}");
+    assert!(!old.contains("Review request") && !old.contains("shop-1"));
+
+    let fresh = show(&mut app, vec![notice(1)], true, &presses);
+    assert_eq!(announced(&fresh), "Review request available.");
+    assert_eq!(app.focused(), "Now");
+    assert!(presses.borrow().is_empty());
 }
 
 #[gpui_kit::test]
