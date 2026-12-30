@@ -95,8 +95,12 @@ pub enum Scene {
     ServerOutdated,
     Moved,
     LongPath,
-    /// Two agents have access.
+    /// Two agents have access. Codex can only look.
     Both,
+    /// Both can ask for changes. An example has this file without the scenes
+    /// of projects, which use it.
+    #[allow(dead_code)]
+    BothChange,
 }
 
 /// The name of a scene and the keys that reach it, Connect first.
@@ -165,7 +169,7 @@ fn token(access: Access) -> Grant {
     }
 }
 
-fn grants(scene: Scene) -> Result<Grants, Trouble> {
+pub fn grants(scene: Scene) -> Result<Grants, Trouble> {
     use Access::*;
     let loose = |access| Grant {
         in_file: false,
@@ -194,6 +198,10 @@ fn grants(scene: Scene) -> Result<Grants, Trouble> {
         Scene::Both => vec![
             (Agent::ClaudeCode, token(Changes)),
             (Agent::Codex, token(LookOnly)),
+        ],
+        Scene::BothChange => vec![
+            (Agent::ClaudeCode, token(Changes)),
+            (Agent::Codex, token(Changes)),
         ],
         Scene::Codex => vec![(Agent::Codex, token(LookOnly))],
         _ => Vec::new(),

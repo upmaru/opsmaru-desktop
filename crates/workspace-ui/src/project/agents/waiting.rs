@@ -1,6 +1,10 @@
-//! A container that an agent asked for and that waits for the owner: a dashed
-//! outline on an empty place. It is no instance, so it is neither in the list
-//! nor counted, and it can be neither selected nor opened.
+//! The containers that agents asked for and that wait for the owner: one dashed
+//! outline on an empty place, with their number. They are no instances, so they
+//! are neither in the list nor counted there, and cannot be selected or opened.
+//!
+//! One outline stands for all. Macus says how many wait, and an agent decides
+//! that number, so it must not decide how much is drawn. The names are in the
+//! sealed previews, and nothing opens those for this page.
 use super::*;
 use crate::{
     scene::{Kind, State, Tile},
@@ -32,7 +36,7 @@ const HALF: [f32; 2] = [52., 27.6];
 const BASE: f32 = -8.;
 const TALL: f32 = 60.;
 
-/// The colors of a question, or gray if that is only last known.
+/// The colors of a question, or of an old value if that is only last known.
 pub(super) fn tone(past: bool, cx: &App) -> Pair {
     let p = palette(cx);
     match past {
@@ -41,39 +45,40 @@ pub(super) fn tone(past: bool, cx: &App) -> Pair {
     }
 }
 
-/// The places after so many instances, beside and below them.
+/// The place after so many instances, and the room for it if it begins a row.
 pub(super) fn after(
-    count: usize,
+    instances: usize,
     columns: usize,
-    names: &[String],
+    count: u64,
     past: bool,
     cx: &App,
-) -> (Vec<Stateful<Div>>, f32) {
+) -> (Option<Stateful<Div>>, f32) {
+    let Some(tile) = tile(count, past, cx) else {
+        return (None, 0.);
+    };
     let row = GAP + HEIGHT;
-    let tiles = names.iter().enumerate().map(|(index, name)| {
-        let at = count + index;
-        let left = (at % columns) as f32 * (WIDTH + BESIDE);
-        let top = (at / columns) as f32 * row + GAP;
-        tile(index, name, past, cx)
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-    });
-    let rows = (count + names.len()).div_ceil(columns) - count.div_ceil(columns);
-    (tiles.collect(), rows as f32 * row)
+    let left = (instances % columns) as f32 * (WIDTH + BESIDE);
+    let top = (instances / columns) as f32 * row + GAP;
+    let more = match instances % columns {
+        0 => row,
+        _ => 0.,
+    };
+    (Some(tile.absolute().left(px(left)).top(px(top))), more)
 }
 
-/// As large as the tile of an instance.
-pub(super) fn tile(index: usize, name: &str, past: bool, cx: &App) -> Stateful<Div> {
-    let name = visible(name);
+/// As large as the tile of an instance. None if nothing waits.
+pub(super) fn tile(count: u64, past: bool, cx: &App) -> Option<Stateful<Div>> {
+    if count == 0 {
+        return None;
+    }
     let ask = tone(past, cx);
     let place = Tile::new(Kind::Other, State::Running).last_known(past);
     let [left, top] = [0, 1].map(|i| px(ORIGIN[i] - Tile::FOOT[i]));
-    div()
-        .id(("waiting", index))
-        .debug_selector(move || format!("waiting-{index}"))
+    let tile = div()
+        .id("waiting")
+        .debug_selector(|| "waiting".into())
         .role(Role::Group)
-        .aria_label(words::waiting(&name, past))
+        .aria_label(words::waiting(count, past))
         .relative()
         .flex()
         .flex_col()
@@ -107,9 +112,10 @@ pub(super) fn tile(index: usize, name: &str, past: bool, cx: &App) -> Stateful<D
                 .text_size(px(theme::CONTROL))
                 .line_height(px(20.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
+                .child(words::wanted(count)),
         )
-        .child(label(ask, past))
+        .child(label(ask, past));
+    Some(tile)
 }
 
 /// The state in words, as large as that of an instance.

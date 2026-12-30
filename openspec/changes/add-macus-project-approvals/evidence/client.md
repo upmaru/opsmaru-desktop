@@ -15,7 +15,9 @@ Tests and pictures with invented data. They say nothing about a real Macus, exOS
 | No normal | `an_agent_without_a_normal_says_so` | `ProjectNoNormal` |
 | A total that is exceeded, a container without a limit, nothing read yet | `no_number_is_invented`, `an_amount_is_exact_or_in_smaller_units` | `ProjectExceeded`, `ProjectNoLimit`, `ProjectNotRead` |
 | Empty, and opened from the sidebar with the mouse and the keyboard | `an_empty_project_keeps_its_agents`, `an_empty_project_opens_from_the_sidebar` | `ProjectEmpty`, `ProjectEmptyWaiting` |
-| A container that waits, which is no instance | `what_waits_is_never_an_instance` | `ProjectOneAgent`, `ProjectEmptyWaiting` |
+| A container that waits, which is no instance and has no name here | `what_waits_is_never_an_instance`, `the_place_begins_a_row_of_its_own_if_the_last_is_full` | `ProjectOneAgent`, `ProjectEmptyWaiting` |
+| Many that wait, also in the list, in an empty project and as last known | `however_many_wait_there_is_one_place` | `ProjectManyWaiting`, `ProjectManyWaitingList`, `ProjectLastKnown` |
+| What waits before the details are read, and after they were dropped | `what_waits_is_known_without_the_details` | `ProjectNotRead` |
 | A folder | `a_folder_is_called_a_folder` | `ProjectFolder` |
 | Made by the owner | `a_project_of_the_owner_has_no_repository_and_is_not_closed_here` | `ProjectOwn` |
 | Gone from Incus, also while the list still has its instances | `a_project_that_is_gone_is_not_an_empty_one`, `older_rows_do_not_bring_a_gone_project_back`, `a_gone_project_opens_from_the_sidebar_too` | `ProjectGone`, `ProjectGoneRows` |
@@ -30,12 +32,14 @@ Tests and pictures with invented data. They say nothing about a real Macus, exOS
 
 Every scene was drawn without a window in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. `ProjectOneAgent` was compared with the screen *Project page*.
 
-Each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. At least one of these tests failed each time.
+In the samples a project gives each agent what its access to Macus allows. `a_project_and_the_access_of_its_agents_agree` in `crates/design-review/src/projects.rs` tests that for every scene.
+
+Each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. So were the rules about how many wait, and the agreement of a sample with the access of its agent. At least one of these tests failed each time.
 
 | Check | Result |
 | --- | --- |
 | Format, locked build of the workspace, isolation, Clippy with warnings denied | Passed |
-| All tests of the workspace | 1,202 passed, 4 ignored |
+| All tests of the workspace | 1,206 passed, 4 ignored |
 | Tests of the scripts, strict validation of the plans | Passed |
 
 Linux and the candidate were not built.
@@ -48,6 +52,8 @@ Linux and the candidate were not built.
 | No tasks and no web address | The design leaves them out. |
 | No "is working" on a tile | The list of instances does not know it. |
 | The bar does not count the container that waits | It is not made yet, so it is no instance. |
+| The outline says "New container" and not the name that the agent wants | The name is in the sealed preview, which nothing opens before the owner opens the card. Now leaves it out for the same reason, as sections 2 and 9 and the known differences of the design say. The count in the live topic is enough here. |
+| One outline for all that wait, with their number | Agents decide how many requests there are, so the number must not decide how much is drawn. |
 | Memory and disk are what the containers may use, with a line that says so | The design has decided that. The app has no reading of the whole project. |
 | The line below the instances stays | It says where start and stop are, as on every page of a project. |
 | **Remove…** stands below the words in a small window | Beside it the words had 90 px. |
@@ -55,7 +61,7 @@ Linux and the candidate were not built.
 ### Not done
 
 - The rings of the new controls are not in the test that measures the contrast of every ring. That test opens a page from its shared list, which has no such project. Only the ring of **Add an agent…** has a test here, for its place and size in both looks.
-- The outline of a container that waits cannot be pressed. The card that it would open is not on this page yet.
+- The outline of what waits cannot be pressed. The card that it would open is not on this page yet.
 - `lib.rs` does not name the types of a project and of a change yet, so only this crate can match on a change.
 - In the list look of a small window, the table is as wide as without the facts and scrolls sideways. Its columns are chosen in `instances.rs`, which this task does not change.
 - The buttons open nothing. Their cards are task 3.2.

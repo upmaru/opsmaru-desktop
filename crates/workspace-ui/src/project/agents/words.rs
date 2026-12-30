@@ -29,7 +29,6 @@ pub(super) const UNREAD: [&str; 2] = [
     "Read the project to see its repository and limits.",
 ];
 pub(super) const WAITS: &str = "Waiting for you";
-pub(super) const NOT_MADE: &str = "An agent asks for this container. It is not made yet.";
 pub(super) const GONE: &str = "This project is gone from Incus";
 const AGAIN: &str = "Macus does not make it again by itself. This command makes it again, empty:";
 const NO_COMMAND: &str = "Macus does not make it again by itself.";
@@ -117,23 +116,41 @@ pub(super) fn source(project: &AgentProject) -> [String; 3] {
     [field.into(), visible(value), said]
 }
 
-/// A container that waits, for a screen reader. It must not sound like one
-/// that is there.
-pub(super) fn waiting(name: &str, past: bool) -> String {
-    let past = if past { ", last known" } else { "" };
-    format!("{name}. {WAITS}{past}. This container is not made yet.")
+/// What waits, in place of the names that agents want. Those are not known
+/// before the owner opens the card.
+pub(super) fn wanted(count: u64) -> String {
+    match count {
+        1 => "New container".into(),
+        count => format!("{count} new containers"),
+    }
 }
 
-/// Such as 2, and 1 waiting.
+/// Why they are not among the instances.
+pub(super) fn not_made(count: u64) -> &'static str {
+    match count {
+        1 => "An agent asks for this container. It is not made yet.",
+        _ => "There is a request for each of these containers. They are not made yet.",
+    }
+}
+
+/// The containers that wait, for a screen reader. They must not sound like
+/// some that are there.
+pub(super) fn waiting(count: u64, past: bool) -> String {
+    let past = if past { ", last known" } else { "" };
+    format!("{}. {WAITS}{past}. {}", wanted(count), not_made(count))
+}
+
+/// Such as 2, and 1 waiting. What waits is known before the rest.
 pub(super) fn containers(project: &AgentProject) -> String {
     let there = match project.uses.map(|uses| uses.containers) {
         None => instance::MISSING.to_owned(),
         Some(0) => "None".into(),
         Some(count) => count.to_string(),
     };
-    match project.waiting.len() {
-        0 => there,
-        waiting => format!("{there}, and {waiting} waiting"),
+    match (project.waiting, project.uses) {
+        (0, _) => there,
+        (waiting, None) => format!("Not known, and {waiting} waiting"),
+        (waiting, _) => format!("{there}, and {waiting} waiting"),
     }
 }
 

@@ -72,7 +72,7 @@ struct Use {
 }
 
 /// A project that agents have. [`Workspace::agent_project`] begins one. It has
-/// no `Debug`, so that its repository and its requests reach no log.
+/// no `Debug`, so that its repository and its limits reach no log.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AgentProject {
     name: String,
@@ -85,8 +85,8 @@ pub struct AgentProject {
     source: Option<(Source, Option<Agent>)>,
     members: Vec<Member>,
     uses: Option<Use>,
-    /// The containers that wait for the owner. None of them is an instance.
-    waiting: Vec<String>,
+    /// How many containers wait for the owner. None of them is an instance.
+    waiting: u64,
     /// It is not in Incus any more.
     gone: bool,
     /// Makes it again.
@@ -105,7 +105,7 @@ impl AgentProject {
             source: None,
             members: Vec::new(),
             uses: None,
-            waiting: Vec::new(),
+            waiting: 0,
             gone: false,
             command: None,
             age: Age::Current,
@@ -142,10 +142,12 @@ impl AgentProject {
         self
     }
 
-    /// An agent asked for a container with this name, and the owner has not
-    /// answered. It is no instance and never shown as one.
-    pub fn waiting(mut self, name: impl Into<String>) -> Self {
-        self.waiting.push(name.into());
+    /// So many containers were asked for, and the owner has not answered. None
+    /// is an instance or ever shown as one. Only their number is known here:
+    /// the name that an agent wants is in the sealed preview, which nothing
+    /// opens before the owner opens the card.
+    pub fn waiting(mut self, containers: u64) -> Self {
+        self.waiting = containers;
         self
     }
 
@@ -176,12 +178,12 @@ impl AgentProject {
     }
 
     /// Drop what may be in memory only while the page shows it: the
-    /// repository, the command, the limits and what waits.
+    /// repository, the command and the limits. The agents and how many
+    /// containers wait stay, because Macus says those without a reading.
     fn strip(&mut self) {
         self.source = None;
         self.command = None;
         self.uses = None;
-        self.waiting.clear();
         for member in &mut self.members {
             member.normal = None;
         }

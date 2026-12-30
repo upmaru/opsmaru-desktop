@@ -22,7 +22,7 @@ const GIB: u64 = 1 << 30;
 
 /// Each scene and the keys that reach it. The focus starts in the sidebar. Tab
 /// goes through the bar to the instances.
-const SCENES: [(&str, &str); 24] = [
+const SCENES: [(&str, &str); 26] = [
     ("ProjectOneAgent", ""),
     ("ProjectTwoAgents", ""),
     ("ProjectLookOnly", ""),
@@ -34,6 +34,9 @@ const SCENES: [(&str, &str); 24] = [
     // These two open from the sidebar, as an owner opens them.
     ("ProjectEmpty", "down down down enter"),
     ("ProjectEmptyWaiting", "down down down enter"),
+    // However many wait, there is one outline.
+    ("ProjectManyWaiting", ""),
+    ("ProjectManyWaitingList", "tab tab enter"),
     ("ProjectFolder", ""),
     ("ProjectOwn", ""),
     ("ProjectGone", ""),
@@ -144,53 +147,82 @@ fn update(scene: &str, lost: bool) -> Update {
     }
 }
 
+const CLAUDE: Agent = Agent::ClaudeCode;
+const CODEX: Agent = Agent::Codex;
+
+/// What the two agents can do with Macus.
+fn access(scene: &str) -> agents::Scene {
+    match scene {
+        "ProjectTwoAgents" => agents::Scene::BothChange,
+        _ => agents::Scene::Both,
+    }
+}
+
+/// The agents of the project, in line with their access to Macus: a project
+/// gives an agent no more than its token does.
+fn members(scene: &str) -> Vec<(Agent, Option<Access>, Option<Normal>)> {
+    let claude = |normal| (CLAUDE, Some(Access::Changes), normal);
+    match scene {
+        "ProjectNoAgents" | "ProjectOther" => Vec::new(),
+        "ProjectNoNormal" | "ProjectEmpty" | "ProjectEmptyWaiting" | "ProjectNotRead" => {
+            vec![claude(None)]
+        }
+        "ProjectTwoAgents" => vec![
+            claude(Some(normal(1))),
+            (CODEX, Some(Access::Changes), Some(normal(2))),
+        ],
+        "ProjectLookOnly" | "ProjectMayBeOld" => {
+            vec![
+                claude(Some(normal(1))),
+                (CODEX, Some(Access::LookOnly), None),
+            ]
+        }
+        // It has access to Macus, and to this project not yet.
+        "ProjectNotConfirmed" => vec![claude(Some(normal(1))), (CODEX, None, None)],
+        _ => vec![claude(Some(normal(1)))],
+    }
+}
+
 /// What Macus would say about the project.
 fn know(scene: &str, view: &mut Workspace, cx: &mut Context<Workspace>) {
-    const CLAUDE: Agent = Agent::ClaudeCode;
-    const CODEX: Agent = Agent::Codex;
-    const ASKS: Option<Access> = Some(Access::Changes);
-    const LOOKS: Option<Access> = Some(Access::LookOnly);
     let name = project(scene);
     let some = |amount: u64| Some(amount * GIB);
     let begin = Workspace::agent_project(name.clone(), "sample-1");
+    let begin = (members(scene).into_iter()).fold(begin, |project, (agent, access, normal)| {
+        project.agent(agent, access, normal)
+    });
     let source = Source::Repository(format!("acme/{name}"));
     let shop = begin.clone().source(source.clone(), Some(CLAUDE));
     let used = shop.clone().uses(2, some(2), some(20));
-    let one = used.clone().agent(CLAUDE, ASKS, Some(normal(1)));
     let all = match scene {
         // It stays as it was, whatever Macus says about the others.
         "ProjectOther" => Workspace::agent_project("shop", "sample-2"),
-        "ProjectOneAgent" => one.waiting("web-preview"),
-        "ProjectTwoAgents" => one.agent(CODEX, ASKS, Some(normal(2))),
-        "ProjectLookOnly" => one.agent(CODEX, LOOKS, None),
-        "ProjectNotConfirmed" => one.agent(CODEX, None, None),
-        "ProjectNoAgents" => used,
-        "ProjectNoNormal" => (shop.uses(1, some(2), some(10))).agent(CLAUDE, ASKS, None),
-        "ProjectExceeded" => one.uses(2, some(5), some(20)),
-        "ProjectNoLimit" => one.uses(2, None, some(20)),
+        "ProjectOneAgent" => used.waiting(1),
+        "ProjectManyWaiting" | "ProjectManyWaitingList" => used.waiting(12),
+        "ProjectNoNormal" => shop.uses(1, some(2), some(10)),
+        "ProjectExceeded" => used.uses(2, some(5), some(20)),
+        "ProjectNoLimit" => used.uses(2, None, some(20)),
         // The owner opened it with the +.
         "ProjectEmpty" | "ProjectEmptyWaiting" => {
             let empty = begin.source(source, None).uses(0, some(0), some(0));
-            let empty = empty.agent(CLAUDE, ASKS, None);
             match scene {
                 "ProjectEmpty" => empty,
-                _ => empty.waiting("web-preview"),
+                _ => empty.waiting(1),
             }
         }
-        "ProjectFolder" => (begin.source(Source::Folder(name), Some(CLAUDE)))
-            .uses(1, some(1), some(10))
-            .agent(CLAUDE, ASKS, Some(normal(1))),
-        "ProjectOwn" => {
-            (begin.made_by_owner().uses(2, some(2), some(20))).agent(CLAUDE, ASKS, Some(normal(1)))
+        "ProjectFolder" => {
+            (begin.source(Source::Folder(name), Some(CLAUDE))).uses(1, some(1), some(10))
         }
-        "ProjectGone" | "ProjectGoneRows" => one.gone(Some(
+        "ProjectOwn" => begin.made_by_owner().uses(2, some(2), some(20)),
+        "ProjectGone" | "ProjectGoneRows" => used.gone(Some(
             "macus mcp project open acme/shop --agent claude".into(),
         )),
-        "ProjectMayBeOld" => one.agent(CODEX, LOOKS, None).may_be_old(),
-        "ProjectLastKnown" => one.last_known(),
-        // The agents are known before the rest.
-        "ProjectNotRead" => begin.agent(CLAUDE, ASKS, None),
-        _ => one,
+        "ProjectMayBeOld" => used.waiting(1).may_be_old(),
+        "ProjectLastKnown" => used.waiting(1).last_known(),
+        "ProjectReturned" => used.waiting(1),
+        // The agents and what waits are known before the rest.
+        "ProjectNotRead" => begin.waiting(1),
+        _ => used,
     };
     view.receive_agent_projects(vec![all], cx);
 }
@@ -206,7 +238,7 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.offer_instances(|| {}, |_| {}, cx);
         view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
         view.offer_shell(|_, _, _| None, cx);
-        view.offer_agents(agents::host(agents::Scene::Both), window, cx);
+        view.offer_agents(agents::host(access(scene)), window, cx);
         view.receive(first, cx);
         // The page asks for its details when it opens, and gets them after
         // that, as from Macus.
@@ -235,4 +267,39 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view
     });
     view.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use observation::pairing::Standing;
+
+    /// An agent can do in a project what its token allows, and the page beside
+    /// it, which shows the access to Macus, says the same.
+    #[test]
+    fn a_project_and_the_access_of_its_agents_agree() {
+        let mut both = [false; 2];
+        for (scene, _) in SCENES {
+            let grants = agents::grants(access(scene));
+            let grants = grants.unwrap_or_else(|_| panic!("{scene}"));
+            for (agent, there, normal) in members(scene) {
+                let Standing::HasAccess { access, .. } = grants.standing(agent, clock()) else {
+                    panic!("{scene}: {agent:?} has no access to Macus");
+                };
+                assert!(
+                    there.is_none_or(|there| there == access),
+                    "{scene}: {agent:?}"
+                );
+                // Only what can ask for containers has a normal.
+                assert!(
+                    normal.is_none() || there == Some(Access::Changes),
+                    "{scene}"
+                );
+                if agent == CODEX {
+                    both[usize::from(access == Access::Changes)] = true;
+                }
+            }
+        }
+        assert_eq!(both, [true; 2]);
+    }
 }

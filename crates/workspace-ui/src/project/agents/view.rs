@@ -59,18 +59,18 @@ impl Projects {
     }
 
     /// What waits for the owner, after so many tiles, and the room that it
-    /// needs below them.
+    /// needs below them. It is one tile, however many wait.
     pub(in crate::project) fn waiting_after(
         &self,
-        count: usize,
+        instances: usize,
         columns: usize,
         cx: &App,
-    ) -> (Vec<Stateful<Div>>, f32) {
+    ) -> (Option<Stateful<Div>>, f32) {
         let Some(project) = self.for_agents() else {
-            return (Vec::new(), 0.);
+            return (None, 0.);
         };
         let past = !self.is_known(project);
-        waiting::after(count, columns, &project.waiting, past, cx)
+        waiting::after(instances, columns, project.waiting, past, cx)
     }
 
     /// The agents and what waits are as Macus has them now.
@@ -79,24 +79,23 @@ impl Projects {
     }
 
     /// What waits, below the list, which has no pictures.
-    fn waiting_rows(&self, project: &AgentProject, cx: &App) -> Vec<AnyElement> {
+    fn waiting_row(&self, project: &AgentProject, cx: &App) -> Option<AnyElement> {
+        let count = project.waiting;
+        if count == 0 {
+            return None;
+        }
         let p = palette(cx);
         let past = !self.is_known(project);
         let ask = waiting::tone(past, cx);
-        let names = project.waiting.iter().enumerate();
-        let rows = names.map(|(index, name)| {
-            let name = visible(name);
-            let words = words::waiting(&name, past);
-            let icon = (icons::INSTANCE, ask.text);
-            let label = waiting::label(ask, past).into_any_element();
-            row(icon, name, words::NOT_MADE.into(), Some(label), p.text, p)
-                .id(("waiting", index))
-                .debug_selector(move || format!("waiting-{index}"))
-                .role(Role::Group)
-                .aria_label(words)
-                .into_any_element()
-        });
-        rows.collect()
+        let icon = (icons::INSTANCE, ask.text);
+        let label = waiting::label(ask, past).into_any_element();
+        let (title, body) = (words::wanted(count), words::not_made(count).into());
+        let row = row(icon, title, body, Some(label), p.text, p)
+            .id("waiting")
+            .debug_selector(|| "waiting".into())
+            .role(Role::Group)
+            .aria_label(words::waiting(count, past));
+        Some(row.into_any_element())
     }
 
     /// The agents of the open project, in the part of the page that scrolls.
@@ -235,7 +234,7 @@ impl Projects {
         if self.instances.look == tiles::Look::Tiles {
             return (page, said);
         }
-        let waiting = self.waiting_rows(project, cx);
+        let waiting = self.waiting_row(project, cx);
         let agents = self.agents_part(&self.agents.below, window, cx);
         let most = window.viewport_size().height * 0.4;
         let below = div()
@@ -327,18 +326,10 @@ impl Projects {
         let news = self.action_line(among, None, cx);
         let detail = facts.restricted.then(|| parts::restriction(&facts.detail));
         let past = !self.is_known(project);
-        let names = project.waiting.iter().filter(|_| !project.gone);
-        let waiting = names.enumerate();
-        let waiting = waiting.map(|(index, name)| waiting::tile(index, name, past, cx));
-        let waiting: Vec<_> = waiting.collect();
-        let waiting = (!waiting.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_wrap()
-                .flex_shrink_0()
-                .gap(px(tiles::BESIDE))
-                .children(waiting)
-        });
+        let waiting = match project.gone {
+            true => None,
+            false => waiting::tile(project.waiting, past, cx),
+        };
         let page = div()
             .id("workspace-panel")
             .flex()

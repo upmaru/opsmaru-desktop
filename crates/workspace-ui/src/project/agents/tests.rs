@@ -292,11 +292,7 @@ fn changes(tree: &str) -> Vec<String> {
 
 #[gpui_kit::test]
 fn one_agent_stands_below_the_instances_and_the_facts_beside_them(cx: &mut TestAppContext) {
-    let mut page = Page::offered(
-        cx,
-        shop().waiting("web-preview"),
-        &["postgres", "web-build"],
-    );
+    let mut page = Page::offered(cx, shop().waiting(1), &["postgres", "web-build"]);
     let shown = page.tree();
     assert_eq!(agents(&shown), [CAN_ASK]);
     assert_eq!(
@@ -690,23 +686,33 @@ fn is_bare(project: &AgentProject) -> bool {
     let AgentProject {
         source,
         uses,
-        waiting,
         command,
         members,
         ..
     } = project;
     source.is_none()
         && uses.is_none()
-        && waiting.is_empty()
         && command.is_none()
         && members.iter().all(|member| member.normal.is_none())
 }
 
+/// The facts of [`full`] before they are read.
+const UNREAD: [&str; 3] = [
+    "Not known, and 1 waiting",
+    instance::MISSING,
+    instance::MISSING,
+];
+
 const SHOP: &[(&str, &[&str])] = &[("shop", &["web"])];
 
-/// All that is private about it.
+/// What stands for one container that waits.
+const ONE: &str = "New container";
+const WAITS: &str =
+    "New container. Waiting for you. An agent asks for this container. It is not made yet.";
+
+/// All that is private about it, and one container that waits.
 fn full() -> AgentProject {
-    shop().waiting("web-preview")
+    shop().waiting(1)
 }
 
 fn other_installation() -> Observation {
@@ -751,7 +757,7 @@ fn another_installation_and_lost_access_drop_everything(cx: &mut TestAppContext)
         let shown = end(&mut page);
         assert!(page.kept().is_empty(), "{why}");
         assert!(!has_press(&page), "{why}");
-        for private in ["acme/shop", "web-preview"] {
+        for private in ["acme/shop", ONE] {
             assert!(!shown.contains(private), "{why}: {private}");
         }
         // The same name in the list is only that.
@@ -788,7 +794,7 @@ fn a_replacement_with_the_same_name_gets_nothing_of_the_old_one(cx: &mut TestApp
         page.w.simulate_mouse_up(at, MouseButton::Left, none);
         page.tree();
         assert_eq!(page.pressed(), [], "{id}");
-        for private in ["acme/shop", "web-preview"] {
+        for private in ["acme/shop", ONE] {
             assert!(!shown.contains(private), "{id}: {private}");
         }
         assert_eq!(
@@ -860,7 +866,7 @@ fn details_are_in_memory_only_while_the_page_shows_them(cx: &mut TestAppContext)
         assert!(page.pressed().is_empty(), "{why}");
         // The way back asks once, and shows no old value until then.
         let shown = back(&mut page);
-        assert_eq!(facts(&shown), [instance::MISSING; 3], "{why}");
+        assert_eq!(facts(&shown), UNREAD, "{why}");
         assert!(!shown.contains("acme/shop"), "{why}");
         // Not "No normal yet", because nobody has read that.
         assert_eq!(agents(&shown), ["Claude Code. Can ask for containers."]);
@@ -883,7 +889,7 @@ fn a_window_that_shows_again_reads_nothing_by_itself(cx: &mut TestAppContext) {
     let shown = page.list(SHOP);
     assert_eq!(page.pressed(), []);
     assert!(shown.contains(words::UNREAD[0]) && !shown.contains("acme/shop"));
-    assert_eq!(facts(&shown), [instance::MISSING; 3]);
+    assert_eq!(facts(&shown), UNREAD);
     // Only the owner can ask for them.
     page.click("read-project");
     assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
@@ -954,7 +960,7 @@ fn older_rows_do_not_bring_a_gone_project_back(cx: &mut TestAppContext) {
             let shown = page.list(&[("shop", &["postgres", "web"])]);
             assert!(shown.contains(words::GONE), "{look}");
             assert!(page.area("tile-shop/web").is_none(), "{look}");
-            assert!(page.area("waiting-0").is_none(), "{look}");
+            assert!(page.area("waiting").is_none(), "{look}");
             assert_eq!(fact(&shown, "Type"), None, "{look}");
             assert!(!shown.contains("2 instances"), "{look}");
             let read = Vec::from_iter(old.then(|| "Read shop again".to_owned()));
@@ -1035,24 +1041,19 @@ fn a_gone_project_opens_from_the_sidebar_too(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn what_waits_is_never_an_instance(cx: &mut TestAppContext) {
-    const WAITS: &str = "web-preview. Waiting for you. This container is not made yet.";
     let mut page = Page::offered(cx, full(), &["postgres", "web"]);
     let shown = page.tree();
     // It stands after them in the same row, and as large.
-    let [web, waits] = ["tile-shop/web", "waiting-0"].map(|id| page.area(id).unwrap());
+    let [web, waits] = ["tile-shop/web", "waiting"].map(|id| page.area(id).unwrap());
     assert_eq!((web.top(), web.size), (waits.top(), waits.size));
     assert_eq!(waits.left() - web.right(), px(tiles::BESIDE));
     assert!(labels(&shown, "Group").contains(&WAITS.into()));
     assert!(shown.contains("2 instances on") && !shown.contains("3 instances"));
     assert_eq!(fact(&shown, "Containers").unwrap(), "2, and 1 waiting");
-    assert!(
-        !buttons(&shown)
-            .iter()
-            .any(|label| label.contains("web-preview"))
-    );
+    assert!(!buttons(&shown).iter().any(|label| label.contains(ONE)));
     // Neither a press, a key nor Find gets there.
-    page.click("waiting-0");
-    page.click("waiting-0");
+    page.click("waiting");
+    page.click("waiting");
     page.tab_to("postgres, Container, Running");
     let last = page.keys("end right right down enter");
     assert!(!last.contains(WAITS), "{last}");
@@ -1067,22 +1068,112 @@ fn what_waits_is_never_an_instance(cx: &mut TestAppContext) {
     // In a window with one column it is below them, and the agents below it.
     page.resize(800., 540.);
     let [web, waits, agents] =
-        ["tile-shop/web", "waiting-0", "agents"].map(|id| page.area(id).unwrap());
+        ["tile-shop/web", "waiting", "agents"].map(|id| page.area(id).unwrap());
     assert_eq!(waits.top() - web.bottom(), px(tiles::GAP));
     assert!(agents.top() >= waits.bottom());
     // The list says it in words, below the table.
     page.resize(1280., 820.);
     let list = page.click("show-list");
     assert!(labels(&list, "Group").contains(&WAITS.into()));
-    assert!(page.area("waiting-0").unwrap().top() > page.area("instances").unwrap().top());
+    assert!(page.area("waiting").unwrap().top() > page.area("instances").unwrap().top());
     // While Macus is away it can be answered already.
     let away = page.lose(&[("shop", &["postgres", "web"])]);
     assert!(away.contains("Waiting for you, last known."));
     // An empty project can have one too.
     page.list(&[]);
-    let first = page.know(empty().waiting("web-preview"));
+    let first = page.know(empty().waiting(1));
     assert!(labels(&first, "Group").contains(&WAITS.into()));
     assert!(first.contains("There are no instances in this project."));
+}
+
+/// The groups of the page that speak of a container that waits.
+fn waits(tree: &str) -> Vec<String> {
+    let mut found = labels(tree, "Group");
+    found.retain(|label| label.contains(words::WAITS));
+    found
+}
+
+/// The number comes from requests of agents, so it decides nothing about how
+/// much is drawn or said.
+#[gpui_kit::test]
+fn however_many_wait_there_is_one_place(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["postgres", "web"]);
+    let rows: &[(&str, &[&str])] = &[("shop", &["postgres", "web"])];
+    for (why, instances, look, known) in [
+        ("tiles", rows, "show-tiles", shop as fn() -> AgentProject),
+        ("list", rows, "show-list", shop),
+        ("empty", &[], "show-tiles", empty),
+    ] {
+        page.list(instances);
+        if !instances.is_empty() {
+            page.click(look);
+        }
+        assert_eq!(waits(&page.know(known())), [""; 0], "{why}");
+        assert!(page.area("waiting").is_none(), "{why}");
+        assert_eq!(waits(&page.know(known().waiting(1))), [WAITS], "{why}");
+        let places = |page: &mut Page| ["waiting", "agents"].map(|id| page.area(id).unwrap());
+        let one = places(&mut page);
+        for count in [2, 64, u64::MAX] {
+            let shown = page.know(known().waiting(count));
+            let many = format!(
+                "{count} new containers. Waiting for you. There is a request for each of these \
+                 containers. They are not made yet."
+            );
+            assert_eq!(waits(&shown), [many], "{why}");
+            assert_eq!(places(&mut page), one, "{why}: {count}");
+            let said = fact(&shown, "Containers").unwrap();
+            assert!(said.ends_with(&format!(", and {count} waiting")), "{said}");
+        }
+        // The last known number stays, and the words say that it is.
+        page.know(known().waiting(3));
+        let away = page.lose(instances);
+        let [away] = &waits(&away)[..] else {
+            panic!("{why}");
+        };
+        assert!(away.starts_with("3 new containers. Waiting for you, last known. "));
+    }
+}
+
+#[gpui_kit::test]
+fn the_place_begins_a_row_of_its_own_if_the_last_is_full(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop().waiting(1), &["a"]);
+    let mut names = vec!["a"];
+    for next in ["b", "c", "d", "e", "f"] {
+        let id = format!("tile-shop/{}", names.last().unwrap());
+        let [last, waits] = [id.as_str(), "waiting"].map(|id| page.area(id).unwrap());
+        let beside = waits.top() == last.top() && waits.left() - last.right() == px(tiles::BESIDE);
+        let first = page.area("tile-shop/a").unwrap();
+        let below = waits.top() - last.bottom() == px(tiles::GAP) && waits.left() == first.left();
+        assert!(beside || below, "{next}");
+        assert!(
+            page.area("agents").unwrap().top() >= waits.bottom(),
+            "{next}"
+        );
+        names.push(next);
+        page.list(&[("shop", &names)]);
+    }
+}
+
+/// Macus says how many wait without a reading, as it says who works there. So
+/// the page never looks as if nothing waited.
+#[gpui_kit::test]
+fn what_waits_is_known_without_the_details(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    page.hide(true);
+    page.hide(false);
+    let shown = page.list(SHOP);
+    assert!(shown.contains(words::UNREAD[0]) && !shown.contains("acme/shop"));
+    assert_eq!(waits(&shown), [WAITS]);
+    assert_eq!(facts(&shown)[0], "Not known, and 1 waiting");
+    // It is the present number, also before anybody reads the rest.
+    let begin = || Workspace::agent_project("shop", "shop").agent(ClaudeCode, ASKS, None);
+    assert_eq!(waits(&page.know(begin())), [""; 0]);
+    assert_eq!(facts(&page.tree()), [instance::MISSING; 3]);
+    assert_eq!(waits(&page.know(begin().waiting(1))), [WAITS]);
+    // A project that is gone has none.
+    let gone = page.know(full().gone(None));
+    assert_eq!(waits(&gone), [""; 0]);
+    assert!(page.area("waiting").is_none());
 }
 
 /// The keyboard ring as the window shows it, without what is clipped.
