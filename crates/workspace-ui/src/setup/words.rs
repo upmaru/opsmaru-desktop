@@ -166,7 +166,7 @@ impl Setup {
             Screen::Review { .. } => "This is what setup will do on this Mac.",
             Screen::Answered(answer) => match answer {
                 Answer::Homebrew(_) => {
-                    "Homebrew's Macus is set up on this Mac. The app works with it, so there is nothing to change."
+                    "Homebrew’s Macus is set up on this Mac. The app works with it, so there is nothing to change."
                 }
                 Answer::Other(_) => {
                     "Another copy of Macus is set up on this Mac. The app works with it, so there is nothing to change."

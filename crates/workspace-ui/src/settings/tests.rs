@@ -426,7 +426,7 @@ fn a_change_is_announced_once_by_the_window_in_front(cx: &mut TestAppContext) {
     app.receive(live("Host A"), InstanceState::Current);
     assert_eq!(statuses(app.w).len(), 1);
     assert!(statuses(&mut s).is_empty());
-    // The result of a check too, which the Connection page also shows.
+    // The result of a check too.
     app.act(|view, w, cx| view.select(Page::Now, w, cx));
     bring_forward(&mut s);
     app.act(|view, _, cx| view.request_check(cx));

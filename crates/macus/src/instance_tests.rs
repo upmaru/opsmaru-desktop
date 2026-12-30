@@ -439,7 +439,7 @@ async fn an_instance_is_watched_only_while_it_shows() {
             u.opened.as_ref().is_some_and(|o| o.state == LIVE)
         })
         .await;
-        // The list and Overview stay current beside it.
+        // The list and Now stay current beside it.
         assert_eq!(update.instances.unwrap().state, InstanceState::Current);
         assert_eq!(update.observation.connection(), Connection::Live);
         let shown = update.opened.unwrap();

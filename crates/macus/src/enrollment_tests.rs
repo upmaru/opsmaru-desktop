@@ -254,7 +254,7 @@ async fn a_refusal_is_reported_and_not_repeated() {
             assert_eq!(helper.calls(), ["issue", "revoke"].repeat(i + 1));
         }
         assert!(helper.calls.lock().unwrap()[1].ends_with(ID));
-        // The first connection still serves Overview. Nothing else is asked.
+        // The first connection still serves Now. Nothing else is asked.
         no_connection(&peer).await;
         ws.silent().await;
     })

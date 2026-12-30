@@ -44,7 +44,7 @@ impl SidebarItem for Pages {
             let page = *page;
             let label = super::label(page);
             let icon = match page {
-                Page::Instances => IconName::Boxes,
+                Page::Instances => icons::PROJECT,
                 Page::History => IconName::RotateCcwClock,
                 Page::Now => IconName::Activity,
                 Page::Map => icons::MAP,

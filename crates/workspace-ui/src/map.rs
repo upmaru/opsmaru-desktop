@@ -37,9 +37,6 @@ pub use agents::{Facts, Found, FoundAgent};
 pub use graph::ItemId;
 pub(crate) use page::MapPage;
 
-/// Whether the frame offers Map. It does not mention it before.
-pub const READY: bool = true;
-
 /// What floats over the map keeps this distance from the edges, as in the
 /// approved design.
 const EDGE: Pixels = px(20.);

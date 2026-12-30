@@ -14,12 +14,6 @@
       "source": "assets/icons/box.svg",
       "use": "Instance on the map"
     },
-    "icons/boxes.svg": {
-      "license": "ISC",
-      "sha256": "7e301f6c38337389f5a96675d14cb9d8ef8a613329e99c3dfcf7c635bdd1faae",
-      "source": "assets/icons/boxes.svg",
-      "use": "Instances"
-    },
     "icons/circle-dashed.svg": {
       "license": "ISC",
       "sha256": "9b964be491a821be8ffd714baf3b94ca2d70af789bddcfc1bda6bde250d89187",

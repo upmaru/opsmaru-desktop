@@ -121,7 +121,7 @@ impl Registration {
             ),
             Self::Homebrew(_) => (
                 "Registered by Homebrew",
-                "Homebrew's Macus registered the services. Manage or remove them with Homebrew's Macus.",
+                "Homebrew’s Macus registered the services. Manage or remove them with Homebrew’s Macus.",
             ),
             Self::Other(_) => (
                 "Registered by another installation",
@@ -141,7 +141,7 @@ impl Registration {
             ),
             Self::Unavailable(Unavailable::Inconsistent) => (
                 "Ownership unknown",
-                "The helper's reply could not be trusted. Ownership cannot be established. Try again.",
+                "The helper’s reply could not be trusted. Ownership cannot be established. Try again.",
             ),
             Self::Unavailable(Unavailable::Failed) => (
                 "Check failed",

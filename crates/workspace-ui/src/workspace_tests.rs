@@ -143,7 +143,8 @@ fn a_lost_page_is_explained_until_it_is_back(cx: &mut TestAppContext) {
     assert!(labels(&shown, "Button").contains(&"Map".into()));
     assert!(!shown.contains("This page is gone"));
 
-    let map = app.view.update(app.w, |view, _| view.map.take());
+    // Only an adapter has more than Now.
+    let adapter = app.view.update(app.w, |view, _| view.observe.take());
     let shown = app.show();
     let gone = "This page is gone. Map is unavailable for this installation. Showing Now.";
     assert_eq!(app.place(), Place::Now);
@@ -153,7 +154,7 @@ fn a_lost_page_is_explained_until_it_is_back(cx: &mut TestAppContext) {
     // It stays while the page is away, and is not said again.
     assert_eq!(announced(&app.show()), announced(&shown));
 
-    app.view.update(app.w, |view, _| view.map = map);
+    app.view.update(app.w, |view, _| view.observe = adapter);
     let shown = app.show();
     assert!(labels(&shown, "Button").contains(&"Map".into()));
     assert!(!shown.contains("This page is gone"));

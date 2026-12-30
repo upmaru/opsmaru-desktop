@@ -862,7 +862,7 @@ pub(super) fn describe(
 pub(super) fn reason(why: Missing) -> &'static str {
     match why {
         Missing::AgentSilent => {
-            "The virtual machine's agent does not answer. The machine may still be starting, or it has no Incus agent."
+            "The virtual machine’s agent does not answer. The machine may still be starting, or it has no Incus agent."
         }
         Missing::Closed => "Incus is closed to clients, for example during an upgrade.",
         Missing::TooLarge => "The process list is larger than Macus can read.",

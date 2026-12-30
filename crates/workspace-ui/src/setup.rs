@@ -110,7 +110,7 @@ enum Asked {
 enum Copying {
     #[default]
     No,
-    Going(#[allow(dead_code)] Task<()>),
+    Going(Task<()>),
     Done,
 }
 

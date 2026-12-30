@@ -7,7 +7,7 @@ pub mod assets;
 mod connect;
 mod cover;
 mod creation;
-pub mod find;
+mod find;
 pub mod fonts;
 mod history;
 pub mod icons;

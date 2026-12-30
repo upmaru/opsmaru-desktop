@@ -128,18 +128,7 @@ TZ=UTC cargo run --locked -p design-review --example map -- target/map
 
 ### Speed
 
-`cargo run --locked --release -p workspace-ui --example map_frames` measures the map with 500 instances, or with the number given after `--`.
-
-On an Apple M4 Max on 27 December 2026, in milliseconds, with 100 instances in each project and the whole window with its sidebar. This is the time to handle the input and to lay out and paint the frame on the UI thread, without the GPU, the display and a screen reader. A frame at 60 Hz has 16.7 ms.
-
-| | 500 instances, median / longest | 10,000 instances, median / longest |
-| --- | ---: | ---: |
-| Opening the page | 7.5 | 38.1 |
-| Drag, each frame | 3.3 / 4.2 | 3.7 / 10.1 |
-| Zoom, each frame | 2.8 / 5.7 | 8.9 / 11.8 |
-| New list with one change | 1.3 / 1.4 | 17.7 / 19.3 |
-
-In 10 seconds without input the map used less than 0.1% of one core. For Find, an unoptimized build needed 7 ms to prepare 10,000 instances and about 3 ms for each search, on the same Mac a day later.
+[The speed of all pages](README.md#speed) has the numbers for the map, Find and History.
 
 ### Not tried yet
 

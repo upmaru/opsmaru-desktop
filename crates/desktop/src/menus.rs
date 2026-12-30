@@ -2,7 +2,6 @@
 //! app itself. The item beside the clock is in `menu`.
 use gpui_kit::{App, KeyBinding, Menu, MenuItem};
 use workspace_ui::{
-    find, map,
     ready::ConnectAgent,
     settings::{OpenSettings, ShowHistory, ShowHome, ShowMap},
     titlebar::Find,
@@ -19,32 +18,26 @@ pub fn install(cx: &mut App, quit: impl Fn() + 'static) {
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-1", ShowHome, None),
+        KeyBinding::new("cmd-2", ShowMap, None),
         KeyBinding::new("cmd-3", ShowHistory, None),
+        KeyBinding::new("cmd-k", Find, Some("!Terminal")),
+        KeyBinding::new("cmd-k", AnswerFirst, Some("TerminalQuestion")),
     ]);
-    let mut view = vec![MenuItem::action("Now", ShowHome)];
-    // A page that is not there yet is not mentioned.
-    if map::READY {
-        cx.bind_keys([KeyBinding::new("cmd-2", ShowMap, None)]);
-        view.push(MenuItem::action("Map", ShowMap));
-    }
-    view.push(MenuItem::action("History", ShowHistory));
-    if find::READY {
-        // The terminal has these keys for itself. macOS gives the menu every key
-        // that the window leaves, so its question takes them and does nothing.
-        cx.on_action(|_: &AnswerFirst, _| {});
-        cx.bind_keys([
-            KeyBinding::new("cmd-k", Find, Some("!Terminal")),
-            KeyBinding::new("cmd-k", AnswerFirst, Some("TerminalQuestion")),
-        ]);
-        view.push(MenuItem::action("Find", Find));
-    }
+    // The terminal has the keys of Find for itself. macOS gives the menu every
+    // key that the window leaves, so its question takes them and does nothing.
+    cx.on_action(|_: &AnswerFirst, _| {});
     cx.set_menus([
         Menu::new("Macus").items([
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::separator(),
             MenuItem::action("Quit Macus", Quit),
         ]),
-        Menu::new("View").items(view),
+        Menu::new("View").items([
+            MenuItem::action("Now", ShowHome),
+            MenuItem::action("Map", ShowMap),
+            MenuItem::action("History", ShowHistory),
+            MenuItem::action("Find", Find),
+        ]),
         Menu::new("Help").items([MenuItem::action("Connect an Agent…", ConnectAgent)]),
     ]);
 }

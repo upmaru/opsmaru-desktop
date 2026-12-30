@@ -36,7 +36,6 @@ pub(crate) struct Facts {
     pub(crate) agents_known: bool,
     pub(crate) can: Can,
     /// The pages that [`Ask::Go`] can open now.
-    #[allow(dead_code)] // Find is the first to list them.
     pub(crate) pages: Vec<Page>,
     /// Why the page that was open is gone. Only Now says it.
     pub(crate) removal: Option<String>,
@@ -126,7 +125,6 @@ pub(crate) enum Ask {
     /// The access of this agent, on the same page.
     Agent(Agent),
     /// Settings, on this tab or on the one it had last.
-    #[allow(dead_code)] // Find is the first page to ask for it.
     Settings(Option<Tab>),
     /// Nothing here can take the focus, so it goes to the sidebar.
     Focus,

@@ -861,7 +861,7 @@ fn each_state_says_only_what_is_known(cx: &mut TestAppContext) {
         let shown = page.report(lost.clone());
         assert_eq!(title(&shown).unwrap(), "Last known agents", "{lost:?}");
         assert_eq!(note(&shown), LAST);
-        assert!(!shown.contains("agent's process exists"));
+        assert!(!shown.contains("agent’s process exists"));
         assert_eq!(rows(&shown).len(), 3);
         page.read(without());
         let shown = page.report(lost.clone());
