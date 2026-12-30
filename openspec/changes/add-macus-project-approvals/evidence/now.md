@@ -1,0 +1,31 @@
+# Now client checks
+
+On 31 December 2026, we checked task 6.1 with invented notices on Apple Silicon macOS. The six [review scenes](../../../../crates/design-review/src/waiting.rs) show a project, a container, two and nine requests, a last known list and a full ring.
+
+The [Now tests](../../../../crates/workspace-ui/src/now/waiting_tests.rs) cover the following behavior.
+
+- The earliest deadline comes first. Equal deadlines use the request ID to keep the order stable. The sentence, row and announcement distinguish tomorrow from today. Fixed UTC and UTC+07 clocks cover a two-minute wait across local midnight and New Year.
+- Each new ID contributes one announcement, even when two requests have identical words. Repeating a list or changing an unrelated notice does not repeat the announcement. A request first seen as last known gets its first announcement when it becomes current.
+- Arrival leaves focus alone. **Review request** and the rows identify the intended request by pointer or keyboard. Reordering keeps the selected ID. A held key or a delayed click cannot open a request on a new host that reused the same ID.
+- A full ring keeps all its places. An agent at the gate does not acquire access. Once the last request ends, the ordinary page returns.
+- Last known requests stay gray and have no action. Changing the host or losing access clears them. Omacus shows none.
+
+## Comparison with *Now, a project* and *Now, a container*
+
+We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. The project comparison uses the visible page behind the approved card and the [written design](../design.md#matching-the-approved-design).
+
+- The project leaves a place empty. A container gets a dashed outline only at a known free place. The [ring test](../../../../crates/workspace-ui/src/scene/view.rs) checks that the outline fits below the neighboring label at three scales.
+- The sentence and list use the request kind, agent, known project and local deadline. They omit repository details, text from the agent and the sealed container name. With the clock fixed at 10:46 UTC, the project ends at 10:46 tomorrow and the container at 10:51 today. No sample container request waits more than five minutes.
+- Requesters appear at the gate without a grant. Only Codex has read-only access, so the sidebar and agent list contain just Codex. This keeps the sample independent of the work on Ready. Once [the Ready changes](https://github.com/upmaru/opsmaru-desktop/pull/130) land, the sample can call `Workspace::rehearse_agent_projects` after `offer_agents` with the known projects for each agent. The shared exOS route then supplies the access wording.
+- At narrower widths the heading sits above the ring. Scroll to see **In progress**. At 800 × 540 the ring omits its labels. The heading and the list still name the agent.
+- The button and rows report the selected ID. The card over the page, the number beside Now and the **+** beside Projects belong to task 6.2.
+
+## Verification scope
+
+The offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
+
+The 13 waiting-request tests passed with both UTC and Asia/Bangkok as the local zone. The sample test checked all nine request lifetimes and verified that no requester uses the existing grant.
+
+The workspace test command passed, including the separate native checks for focus, fonts, layout and drawing. The Rust test harness reported 1,186 passes, including 72 Now and ring tests and 34 design review tests. Four tests are marked ignored. Two run through parent tests. The disk image check and ten-minute load test did not run.
+
+This record covers the macOS client only. Linux checks, VoiceOver, live product integration, hardware qualification and release are separate.
