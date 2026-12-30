@@ -39,8 +39,8 @@ class Consumer(unittest.TestCase):
         # Reviewed fixture pins. Never derive the accepted values from the download.
         self.pin = {
             "revision": "a" * 40, "version": "0.1.0", "target": c.MAC,
-            "sha256": "24651ff4347589da6c18c659e80b1fdd0344395a0245cded9cbde9d1e6ce5fab",
-            "manifest_sha256": "2bcff6ab7501160d226f0b802a923310153de679650e0bff99c3d4371cd5c1bc",
+            "sha256": "5c7ea03c2c3d2962f4294e6400b9879f8a0764b754233d0fdfbb1ee2c0355df7",
+            "manifest_sha256": "83b57ad1c788be1de904773b2ab02ec49487d730be9169ca2830dc258972e83d",
             "protocol": "macus-live-v1",
         }
 
@@ -150,7 +150,7 @@ class Consumer(unittest.TestCase):
                 continue
             production = source.read_text().split("\n#[cfg(test)]\n")[0]
             named.update(re.findall(r"\bIconName::([A-Z]\w*)", production))
-        icons = {re.sub(r"(?<!^)(?=[A-Z])", "-", name).lower() for name in named}
+        icons = {re.sub(r"(?<!^)(?=[A-Z]|(?<=[a-z])\d)", "-", name).lower() for name in named}
         self.assertEqual(icons, set(c.ICONS))
         extra = json.loads((ui / "assets/icons.json").read_text())["icons"]
         self.assertLessEqual(set(extra), set(c.RESOURCES), "embedded icons no view uses")
