@@ -28,6 +28,8 @@ pub(super) struct Form {
     pub(super) card: Entity<project_card::Card>,
     about: Option<About>,
     given: Rc<RefCell<Given>>,
+    /// An earlier change was in doubt when the card went.
+    doubted: Rc<Cell<bool>>,
 }
 
 impl Workspace {
@@ -163,7 +165,9 @@ impl Workspace {
         let access = given.access.clone().unwrap_or_default();
         let given = Rc::new(RefCell::new(given));
         let retired = Rc::new(Cell::new(false));
-        let host = self.guarded(host, about.clone(), given.clone(), retired.clone(), cx);
+        let doubted = Rc::new(Cell::new(false));
+        let gone = (retired.clone(), doubted.clone());
+        let host = self.guarded(host, about.clone(), given.clone(), gone, cx);
         let before = self.focus_before(window, cx);
         let card = cx.new(|cx| project_card::Card::new(question, access, host, window, cx));
         cx.subscribe_in(&card, window, |this, sender, left: &Left, window, cx| {
@@ -176,6 +180,7 @@ impl Workspace {
             card: card.clone(),
             about,
             given,
+            doubted,
         };
         self.show_card(&card, Card::Project(form), retired, before, cx);
     }
@@ -233,35 +238,40 @@ impl Workspace {
 
     /// The host of the product, for one card. A yes counts only for what the
     /// owner has read, and the page of the project hears what came of it, also
-    /// after the card is closed.
+    /// after the card is closed. `gone` says whether it is, and whether an
+    /// earlier change was in doubt then.
     fn guarded(
         &self,
         host: Host,
         about: Option<About>,
         given: Rc<RefCell<Given>>,
-        retired: Rc<Cell<bool>>,
+        gone: (Rc<Cell<bool>>, Rc<Cell<bool>>),
         cx: &mut Context<Self>,
     ) -> Host {
         let (view, app, source) = (cx.weak_entity(), cx.to_async(), self.overlay.source);
         let guard = move |ask: Rc<dyn Fn(Wish) -> setup::Later<Outcome>>, sends: bool| {
             let (view, app) = (view.clone(), app.clone());
-            let (about, given, retired) = (about.clone(), given.clone(), retired.clone());
+            let (about, given, gone) = (about.clone(), given.clone(), gone.clone());
             Rc::new(move |wish: Wish| -> setup::Later<Outcome> {
                 let (view, mut app, ask) = (view.clone(), app.clone(), ask.clone());
-                let (about, retired) = (about.clone(), retired.clone());
+                let (about, (retired, doubted)) = (about.clone(), gone.clone());
                 // Something newer can arrive before this goes out.
                 let read = sends.then(|| given.borrow().clone());
                 Box::pin(async move {
                     let refused = read.and_then(|read| {
-                        let refuses = |this: &mut Self, cx: &mut Context<Self>| match retired.get()
-                        {
-                            true => Some(Outcome::NotSent),
-                            false => this.refuses(&wish, about.as_ref(), &read, cx),
+                        let refuses = |this: &mut Self, cx: &mut Context<Self>| {
+                            if retired.get() {
+                                return Some(Outcome::NotSent);
+                            }
+                            doubted.set(this.doubts(about.as_ref(), cx));
+                            this.refuses(&wish, about.as_ref(), &read, cx)
                         };
                         view.update(&mut app, refuses)
                             .unwrap_or(Some(Outcome::NotSent))
                     });
                     let outcome = match refused {
+                        // Nothing went out, so an earlier doubt stays.
+                        Some(outcome) if doubted.get() => return outcome,
                         Some(outcome) => outcome,
                         None => ask(wish).await,
                     };
@@ -293,18 +303,16 @@ impl Workspace {
         cx: &App,
     ) -> Option<Outcome> {
         let now = self.given(about, cx);
-        if let Some(about) = about {
+        if about.is_some() {
             let Some(project) = now.project else {
                 return Some(Outcome::Gone);
             };
             if read.project.as_ref() != Some(&project) {
                 return Some(Outcome::Changed(Box::new(project)));
             }
-            let projects = self.projects.read(cx);
-            // Nobody knows what an earlier change did to the project.
-            if projects.is_change_unknown(&about.project.id) {
-                return Some(Outcome::NotSent);
-            }
+        }
+        if self.doubts(about, cx) {
+            return Some(Outcome::NotSent);
         }
         if let Wish::Open { agent, .. } | Wish::AddAgent { agent, .. } = wish
             && let Some(access) = &now.access
@@ -322,12 +330,21 @@ impl Workspace {
         None
     }
 
+    /// Nobody knows what an earlier change did to the project.
+    fn doubts(&self, about: Option<&About>, cx: &App) -> bool {
+        about.is_some_and(|about| {
+            let projects = self.projects.read(cx);
+            projects.is_change_unknown(&about.project.id)
+        })
+    }
+
     /// The card goes. If its wish is on the way, nobody knows yet what becomes
     /// of it.
     pub(super) fn left_project_card(&mut self, form: &Form, cx: &mut Context<Self>) {
         if let Some(About { project, change }) = &form.about
             && form.card.read(cx).is_sending()
         {
+            form.doubted.set(self.doubts(form.about.as_ref(), cx));
             self.project_change_unknown(&project.id, *change, cx);
         }
     }

@@ -8,7 +8,10 @@ use crate::{
     tests::{labels, observe},
 };
 use Agent::{ClaudeCode, Codex};
-use gpui_kit::{KeyDownEvent, Keystroke, MouseButton, TestAppContext, WindowVisibility};
+use gpui_kit::{
+    KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, PlatformInput, TestAppContext,
+    WindowVisibility,
+};
 use observation::{Event, InstanceState, pairing};
 use std::{
     ops::{Deref, DerefMut},
@@ -624,6 +627,41 @@ fn what_was_sent_goes_on_and_the_page_says_that_nobody_knows(cx: &mut TestAppCon
     }
 }
 
+#[gpui_kit::test]
+fn a_card_that_goes_in_the_moment_of_the_yes_sends_nothing(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    for doubted in [false, true] {
+        app.open("close-project");
+        if doubted {
+            app.act(|view, _, cx| view.project_change_unknown("one", Change::Close, cx));
+        }
+        app.keys("tab");
+        let view = app.view.clone();
+        app.w.update(|w, cx| {
+            let keystroke = Keystroke::parse("enter").unwrap();
+            let down = KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            w.dispatch_event(PlatformInput::KeyDown(down), cx);
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            view.update(cx, |view, cx| {
+                let Some(Card::Project(form)) = view.overlay.shown.as_ref().map(|s| &s.card) else {
+                    panic!("no card");
+                };
+                assert!(form.card.read(cx).is_sending());
+                view.close_card(cx);
+                assert!(view.projects.read(cx).is_change_unknown("one"));
+            });
+        });
+        app.tree();
+        // It is certain that nothing went out. An earlier change is still open.
+        assert!(app.sent().is_empty());
+        assert_eq!(app.is_unsure(), doubted);
+    }
+}
+
 /// What each answer means for the page, with the card open and after Escape.
 #[gpui_kit::test]
 fn every_answer_reaches_the_page(cx: &mut TestAppContext) {
@@ -692,6 +730,30 @@ fn checking_again_can_end_the_doubt(cx: &mut TestAppContext) {
     }
     assert_eq!(app.macus.checked.get(), 2);
     assert_eq!(app.sent().len(), 2);
+}
+
+/// A card can ask again before the page has read the project.
+#[gpui_kit::test]
+fn no_second_change_goes_out_while_the_first_is_not_known(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    app.open("close-project");
+    app.click("project-card-main");
+    app.answer(Outcome::Unknown);
+    app.click("project-card-check");
+    app.answer(Outcome::Changed(seen(|_| {})));
+    app.pass(1);
+    assert_eq!(app.sent().len(), 1);
+    app.click("project-card-main");
+    assert!(app.is_open() && app.is_unsure() && app.sent().is_empty());
+    // Pressing again changes nothing about that.
+    app.pass(1);
+    app.click("project-card-main");
+    assert!(app.is_open() && app.is_unsure() && app.sent().is_empty());
+    let (_, reading) = app.macus.reads.take().pop().unwrap();
+    app.act(|view, _, cx| view.receive_project_read(reading, Some(shop()), cx));
+    app.pass(1);
+    app.click("project-card-main");
+    assert!(app.sent() == [close()]);
 }
 
 #[gpui_kit::test]

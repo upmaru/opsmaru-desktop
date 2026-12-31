@@ -359,7 +359,7 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
     let (scene, _) = scene(index).expect("a scene");
     let changes = Rc::new(RefCell::new(Changes::default()));
     cx.new(|cx| {
-        let first = update(scene, scene == "ProjectLastKnown");
+        let first = update(scene, false);
         let mut view = Workspace::new(first.observation.clone(), window, cx);
         view.embed();
         view.use_clock(clock);
@@ -398,6 +398,9 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.offer_project_cards(host, read, cx);
         if !scene.starts_with("ProjectEmpty") {
             view.rehearse_project(&project(scene), window, cx);
+        }
+        if scene == "ProjectLastKnown" {
+            view.receive(update(scene, true), cx);
         }
         view.receive_agent_projects(catalog(scene, &changes.borrow()), cx);
         if scene == "ProjectReturned" {
