@@ -113,11 +113,18 @@ The app exposes the selection and its position to a screen reader, such as “Se
 
 In the [offline design review](../../README.md#offline-design-review), choose **Actions** in the toolbar. History opens with the focus in **Search history**. Each list keeps its own filter and selection. Choose **Gateway requests** in the title bar, then press Tab to reach **Filter requests**. Choose **Actions** to return to your earlier search and selection.
 
-The newest action comes first. The day and time are local to this computer and refer to the end of the request. Some requests have no project name. Select a row to see when the agent asked and what happened next. **Copy record** copies the details and record ID as text.
+The newest action comes first. Dates and times are local to this computer. Some requests have no project name. Select a row to see when the agent asked and what happened next. **Copy record** copies the details and record ID as text.
 
 - **Denied** tells you whether you said no or your settings ruled out the request. **Expired** means time ran out.
 - **Refused** means there was no room. Nobody was asked. It never counts as waiting or opens a card. The details suggest stopping or deleting a container or giving Macus more memory.
-- **Approved** means you said yes and the result is still outstanding. **Done** means the request succeeded. **Failed** means the approved request did not succeed.
+- **Approved** shows when you said yes. The result is still outstanding. **Done** and **Failed** show when the approved request succeeded or failed.
+
+| Key | What it does |
+| --- | --- |
+| Up Arrow, Down Arrow | Select the previous or next action from **Search history** or the list. With no selection, either key selects the first result. |
+| Page Up, Page Down | In the list, move the selection by a page. With no selection, start at the first result. |
+| Home, End | In the list, select the first or last result. |
+| Escape | Close the details. If they are already closed, clear the search and focus **Search history**. If the search is also empty, go to Now. |
 
 Use **Next scenario** to cycle through the [five examples](../../crates/design-review/src/history.rs).
 
