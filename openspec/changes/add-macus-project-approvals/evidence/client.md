@@ -78,7 +78,7 @@ The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) cover:
 - One minute before the end the card says so once. The text does not change while the time runs down.
 - Every text has a contrast of at least 4.5 on what is behind it, and the focus ring of at least 3 on the card, in Light, Dark and both with increased contrast.
 
-The frame of [#154](https://github.com/upmaru/opsmaru-desktop/pull/154) keeps its own return target, because it also closes cards without the owner. It hears that a card is done after the card has returned the focus, so its choice counts. All 850 workspace UI library tests passed on a local merge of both at `eb806a3`.
+The frame of [#154](https://github.com/upmaru/opsmaru-desktop/pull/154) keeps its own return target, because it also closes cards without the owner. It hears that a card is done after the card has returned the focus, so its choice counts. All 850 workspace UI library tests passed on a local merge of `5cb4896` with its `eb806a3`.
 
 At `c004b00`, 826 workspace UI library tests, including 112 for requests, and all 38 design review tests passed. Formatting, Clippy for both crates with warnings denied and all 18 strict OpenSpec checks passed.
 
