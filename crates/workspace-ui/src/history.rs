@@ -34,10 +34,12 @@ use std::{
 use theme::Material;
 use titlebar::{Field, TitleBar};
 
+mod actions;
 mod days;
 mod lines;
 
 const FILTER: &str = "Filter requests";
+const FILTER_PAUSE: Duration = Duration::from_millis(250);
 const LOSS_LABEL: &str = "Records lost before this was recorded";
 /// How often the page looks for another day or time zone.
 const MINUTE: Duration = Duration::from_secs(60);
@@ -303,6 +305,7 @@ pub(super) struct History {
     filter_timer: Option<gpui_kit::Task<()>>,
     data: Access,
     controls: Option<Controls>,
+    actions: Option<actions::Actions>,
     pending: Option<Arc<AtomicBool>>,
     /// Of this computer.
     zone: fn() -> TimeZone,
@@ -320,6 +323,28 @@ fn filter(rows: &Requests, query: &str, cancelled: &AtomicBool) -> Option<Reques
         }
     }
     Some(matches.into())
+}
+
+/// Keyboard movement is the same in both lists.
+fn next_row(
+    key: &str,
+    scroll: &ScrollHandle,
+    selected: Option<usize>,
+    len: usize,
+) -> Option<usize> {
+    let page = (scroll.bounds().size.height.as_f32() / lines::ROW) as usize;
+    let page = page.saturating_sub(1).max(1);
+    let last = len.checked_sub(1)?;
+    Some(match (key, selected) {
+        ("home", _) => 0,
+        ("end", _) => last,
+        ("up" | "down" | "pageup" | "pagedown", None) => 0,
+        ("up", Some(row)) => row.saturating_sub(1),
+        ("down", Some(row)) => (row + 1).min(last),
+        ("pageup", Some(row)) => row.saturating_sub(page),
+        ("pagedown", Some(row)) => (row + page).min(last),
+        _ => return None,
+    })
 }
 
 impl EventEmitter<Ask> for History {}
@@ -350,6 +375,7 @@ impl History {
             filter_timer: None,
             data: Access::default(),
             controls: None,
+            actions: None,
             pending: None,
             zone: TimeZone::system,
         }
@@ -362,6 +388,7 @@ impl History {
         self.filter_timer = None;
         self.data = Access::default();
         self.controls = None;
+        self.actions = None;
     }
 
     pub(super) fn blocked(&self) -> bool {
@@ -392,6 +419,7 @@ impl History {
             self.cancel();
             self.data.rows = Arc::default();
             self.controls = None;
+            self.actions = None;
             return;
         }
         if source_changed {
@@ -419,9 +447,7 @@ impl History {
 
     // Orca coalesces rapid announcements. Delay only the spoken count.
     fn schedule_filter_feedback(&mut self, cx: &mut Context<Self>) {
-        let delay = cx
-            .background_executor()
-            .timer(std::time::Duration::from_millis(250));
+        let delay = cx.background_executor().timer(FILTER_PAUSE);
         self.filter_timer = Some(cx.spawn(async move |view, cx| {
             delay.await;
             let _ = view.update(cx, |view, cx| {
@@ -507,20 +533,8 @@ impl History {
         if !in_list && !(matches!(key, "up" | "down") && c.input.focus_handle(cx).is_focused(w)) {
             return false;
         }
-        let page = (c.scroll.bounds().size.height.as_f32() / lines::ROW) as usize;
-        let page = page.saturating_sub(1).max(1);
-        let Some(last) = c.rows.len().checked_sub(1) else {
-            return matches!(key, "up" | "down");
-        };
-        let row = match (key, c.selected) {
-            ("home", _) => 0,
-            ("end", _) => last,
-            ("up" | "down" | "pageup" | "pagedown", None) => 0,
-            ("up", Some(row)) => row.saturating_sub(1),
-            ("down", Some(row)) => (row + 1).min(last),
-            ("pageup", Some(row)) => row.saturating_sub(page),
-            ("pagedown", Some(row)) => (row + page).min(last),
-            _ => return false,
+        let Some(row) = next_row(key, &c.scroll, c.selected, c.rows.len()) else {
+            return c.rows.is_empty() && matches!(key, "up" | "down");
         };
         c.select(row);
         self.filter_timer = None;
@@ -900,7 +914,21 @@ impl PageView for History {
         self.facts = facts;
     }
 
-    fn title_bar(&mut self, _: &mut Context<Self>) -> TitleBar {
+    fn title_bar(&mut self, cx: &mut Context<Self>) -> TitleBar {
+        if let Some(actions) = &self.actions {
+            let subtitle = if actions.active {
+                "Agent requests on this Mac"
+            } else {
+                "Requests recorded on this Mac"
+            };
+            let bar = TitleBar::new("History")
+                .subtitle(subtitle)
+                .child(actions.switch(cx));
+            if actions.active {
+                return bar.child(actions.field());
+            }
+            return bar.children(self.controls.as_ref().map(|c| Field::new(&c.input, FILTER)));
+        }
         let bar = TitleBar::new("History").subtitle("Requests recorded on this Mac");
         let filter = self.controls.as_ref().map(|c| Field::new(&c.input, FILTER));
         bar.children(filter)
@@ -916,6 +944,24 @@ impl PageView for History {
                 false => &self.facts.detail,
             });
         }
+        if let Some(actions) = &mut self.actions
+            && actions.active
+        {
+            let zone = (self.zone)();
+            if self.controls.is_none() {
+                // The gateway list also owns the clock for the day headings.
+                let found = Found::new(
+                    self.data.rows.clone(),
+                    SharedString::default(),
+                    zone.clone(),
+                );
+                self.controls = Some(Controls::new(found, self.facts.clock, false, w, cx));
+            }
+            if std::mem::take(&mut self.awaiting) {
+                w.focus(&actions.focus(cx), cx);
+            }
+            return actions.draw(self.facts.clock, zone, w, cx);
+        }
         let panel = self.panel(w, cx);
         let said = self.announcement(w, cx);
         match panel {
@@ -927,10 +973,18 @@ impl PageView for History {
     /// The filter, the list, the button in the details and, while it has focus,
     /// a menu of the filter.
     fn focus_handles(&self, w: &Window, cx: &App) -> Vec<FocusHandle> {
+        let mut handles = Vec::new();
+        if let Some(actions) = &self.actions {
+            handles.extend(actions.switch.iter().cloned());
+            if actions.active {
+                handles.extend(actions.handles(w, cx));
+                return handles;
+            }
+        }
         let Some(c) = &self.controls else {
-            return Vec::new();
+            return handles;
         };
-        let mut handles = vec![c.input.focus_handle(cx)];
+        handles.push(c.input.focus_handle(cx));
         if !c.rows.is_empty() {
             handles.push(c.list.clone());
         }
@@ -945,6 +999,11 @@ impl PageView for History {
 
     /// Not the entry in the sidebar while the filter or the list is there.
     fn fallback(&self, _: &Window, cx: &App) -> Option<FocusHandle> {
+        if let Some(actions) = &self.actions
+            && actions.active
+        {
+            return Some(actions.focus(cx));
+        }
         let c = self.controls.as_ref()?;
         Some(match c.rows.is_empty() {
             true => c.input.focus_handle(cx),
@@ -972,6 +1031,11 @@ impl PageView for History {
     /// Wherever the focus is, Escape closes the details first, then clears the
     /// filter, and then goes to Now.
     fn key_first(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(actions) = &mut self.actions
+            && actions.active
+        {
+            return actions.key(key, w, cx);
+        }
         match key.key.as_str() {
             "escape" => {
                 if !self.deselect(cx) && !self.clear_filter(w, cx) {
