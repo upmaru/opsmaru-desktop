@@ -474,6 +474,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 question: question(request),
                 about: match brief(&container.purpose).trim() {
                     "" => asked,
+                    cut if cut.ends_with('…') => format!("{cut} {asked}"),
                     purpose => format!("{}. {asked}", purpose.trim_end_matches('.')),
                 },
                 news: None,
@@ -1117,22 +1118,27 @@ pub(super) fn course(opening: &Opening, at: &Moment) -> Course {
 /// Every character that nobody can see stands as its code, so that a text
 /// hides nothing and does not change its line.
 pub(super) fn exact(text: &str) -> String {
-    let mut shown = String::with_capacity(text.len());
-    for c in text.chars() {
-        match visible(c.encode_utf8(&mut [0; 4])).is_empty() {
-            true => shown.extend(c.escape_unicode()),
-            false => shown.push(c),
-        }
-    }
-    shown
+    text.chars().map(seen).collect()
 }
 
-/// A text from an agent or from Macus, with a limit in length. The exact
-/// request has all of it.
+fn seen(c: char) -> String {
+    match visible(c.encode_utf8(&mut [0; 4])).is_empty() {
+        true => c.escape_unicode().to_string(),
+        false => c.into(),
+    }
+}
+
+/// A text from an agent or from Macus, with a limit in length that counts the
+/// codes too. The exact request has all of it.
 pub(super) fn brief(text: &str) -> String {
     const MOST: usize = 200;
-    match text.char_indices().nth(MOST) {
-        Some((end, _)) => format!("{}…", exact(&text[..end])),
-        None => exact(text),
+    let (mut shown, mut length) = (String::new(), 0);
+    for part in text.chars().map(seen) {
+        length += part.chars().count();
+        if length > MOST {
+            return format!("{}…", shown.trim_end());
+        }
+        shown += &part;
     }
+    shown
 }
