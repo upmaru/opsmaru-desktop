@@ -55,6 +55,19 @@ Connect and Ready use the same page. In the first run they take the whole window
 - **Messages.** The result of a press takes the place of the sentence below the heading, so the controls stay where they were pressed. Only a failure needs more room.
 - **Focus.** The ring of **Copy** goes around the whole box, because the focus color is too close to the dark fill.
 
+### Ready with projects in the review app
+
+The installed app uses direct access. In the matching samples, **ReadyLookOnly** and **ReadyChanges**, the first request is “List my Macus instances”. With **Allow changes** off, the agent can still see all settings, including stored passwords. With it on, the agent can create, change and stop instances and run commands in them without asking before each step.
+
+To compare the [project scenes](../../crates/design-review/src/agents.rs), open **Setup** in the [offline design review](../../README.md#offline-design-review) and choose **Next scenario** until you reach **ReadyFirstRequest**. Only the review app shows this way of working through exOS. It uses invented access and runs no command.
+
+- **ReadyFirstRequest** shows **Allow changes** on. The suggested prompt for the selected client in your repository is “Ask Macus for a project for this repository”. The agent can ask for projects and containers in them. You approve each one. The agent cannot change, stop or delete instances or run commands in them.
+- **ReadyProjectLookOnly** shows the switch off. The agent sees nothing until you give it a project. It can then see the names of settings there, without stored passwords. **Open a project…** simulates giving just the selected agent access to look in `shop`. The first request becomes “List my Macus instances in shop”.
+- **ReadyWithProjects** lists `shop` and `garden`. **ReadyTerminal** shows how to open a project in Terminal when the app cannot do it. With requests allowed, the terminal instructions explain how to review and answer them.
+- **ReadyNotConfirmed**, **ReadyAgreeAgain**, **ReadyWithdrawing** and **ReadyNoAnswer** distinguish unconfirmed access, a new agreement, a withdrawal still in progress and no answer from exOS. None of these messages grants access. Ready and the agent panels on Now and the map [share these words](../../crates/workspace-ui/src/access.rs).
+
+In these eight scenes, **Current token ends** gives the token’s expiry date. Only exOS can confirm when project access ends. Try **Remove Access** and issue a new token. The review app remembers the change until you leave the scene. Returning to it restores the sample.
+
 ## The approved design
 
 Welcome, Setting up and Ready have approved screens. The review, Connect, the other answers and the failures have none and use the same parts. The [design](../../openspec/changes/adopt-macus-app-layout/design.md#differences-from-the-mockup) lists the differences that hold for the whole app. These hold for setup:
@@ -73,8 +86,8 @@ Welcome, Setting up and Ready have approved screens. The review, Connect, the ot
 | Ready | Sentences instead of headings above the command and the request | One layout for all pages |
 | Ready | Tabs for the agents instead of a button for another agent | The access of each is one press away |
 | Ready | "Other MCP client" instead of "Another MCP client" | Settings and the sidebar use that name |
-| Ready | The request to try is "List my Macus instances" | It works for an agent that can only look |
-| Ready | No sentence about an approval | Macus does not ask before each step |
+| Ready with direct access | The request to try is "List my Macus instances" | It works for an agent that can only look |
+| Ready with direct access | No sentence about an approval | Macus does not ask before each step |
 | Ready | The oldest version that should connect | An older one may not connect |
 | Ready | The line about more agents stands below the button, names the place and is only in the first run | The owner finds it again later |
 | Ready | **Done** instead of **Open Macus** when it is opened later | Macus is open already |
@@ -82,14 +95,29 @@ Welcome, Setting up and Ready have approved screens. The review, Connect, the ot
 | All | Marks and small text have the full text color | The secondary color is too faint on the translucent page |
 | All | Fine dots on the orb, and headings with normal letter spacing | The artwork of the whole app has the dots, and GPUI cannot set the spacing |
 
+### Ready, first request and Ready, look only
+
+The [Ready design](../../openspec/changes/add-macus-project-approvals/design.md#11-ready) covers both project screens. The [comparison in Light and Dark](../../openspec/changes/add-macus-project-approvals/evidence/client.md#ready) uses the first-run layout.
+
+| Different from the two screens | Why |
+| --- | --- |
+| A flat page marked **SAMPLE DATA**, without the window frame | The review app draws the page on its own and identifies the invented data |
+| The tabs keep **Claude Code**, **Codex** and **Other MCP client** and the page shows the supported client versions | The same clients and version requirements apply with either kind of access |
+| The access details, **Remove Access**, **Allow changes** and the footer actions stay in place | The owner can check or remove access and finish setup as before |
+| The command uses the bundled helper and a sample token path | It shows how Macus connects the client without using a real token |
+| The first request names the selected client and highlights what to ask | The owner can tell where to start and which words to use |
+| The picture shrinks at 1280 × 820 and disappears at 960 × 640 and 800 × 540. At 800 × 540 the words can scroll | The instructions need room and the footer actions stay in view |
+
 ## Checks
 
 The tests use invented runs and the progress files that `macus-helper` keeps for its decoder: a full run, a cached download, a failure and an interruption. They cover a failure and an interruption in each of the eight steps, one announcement for each step, a bar that never moves back, and words and buttons in view at 1280 × 820, 960 × 640, 880 × 640 and 800 × 540. The contrast of text and status icons on the translucent page is the one of the sidebar, checked over black and white in [`theme_tests.rs`](../../crates/workspace-ui/src/theme_tests.rs).
 
-To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them. `Setup` stands for the pages up to Setting up, `Agents` for Connect and Ready:
+To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them. `Setup` covers the pages up to Setting up and `Agents` covers Connect and Ready. The renderer creates each output directory. Choose a new directory name each time you repeat a command.
 
 ```sh
-cargo run --locked -p design-review --example overview -- target/overview Setup
+mkdir -p target
+cargo run --locked -p design-review --example overview -- target/overview-setup Setup
+cargo run --locked -p design-review --example overview -- target/overview-agents Agents
 ```
 
 These pictures show the solid page. Not checked yet: a real setup from these pages, the packaged app, VoiceOver, and the translucent page on a real desktop.

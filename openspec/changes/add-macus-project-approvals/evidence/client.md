@@ -7,6 +7,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 2.2 | 31 December 2026 | On Apple Silicon macOS, 50 request tests passed at `e646c9a`. Compared [the second step](#22-the-second-step) in Light and Dark offscreen. The [Desktop run for `c98585d`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52889721489) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 2.3 | 31 December 2026 | On Apple Silicon macOS, all 97 request tests passed at `0f160ba`. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen at the revisions below. The earlier [Desktop run for `dce1981`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928446417) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. [OpenSpec validation](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928454987) passed at the same commit. | Hosted checks for this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads, 26 scenes drawn offscreen in Light and Dark at three sizes, and a [List layout check](#list-beside-project-details). | Linux, VoiceOver and a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
 | 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
@@ -49,6 +50,129 @@ Compared *Card, further states* and *Card, ended* at 1280 × 820, 960 × 640 and
 | --- | --- | --- |
 | Unreadable request | [Light](request-outcomes/RequestUnreadable-800-light.png) | [Dark](request-outcomes/RequestUnreadable-800-dark.png) |
 | Access ended during confirmation | [Light](request-outcomes/RequestLateNoAccess-800-light.png) | [Dark](request-outcomes/RequestLateNoAccess-800-dark.png) |
+
+## 3.1 Agents and facts of a project
+
+Checked `4d5a80b` on Apple Silicon macOS with cached dependencies. The review app uses invented projects.
+
+| Case of the task | Test in `crates/workspace-ui/src/project/agents/tests.rs` | Scene in the review app |
+| --- | --- | --- |
+| One agent | `one_agent_stands_below_the_instances_and_the_facts_beside_them` | `ProjectOneAgent` |
+| Two agents | `with_two_agents_the_largest_total_counts` | `ProjectTwoAgents` |
+| No agents | `without_an_agent_the_page_says_so` | `ProjectNoAgents` |
+| Can only look, access not confirmed | `looking_and_not_confirmed_are_not_the_same` | `ProjectLookOnly`, `ProjectNotConfirmed` |
+| No normal | `an_agent_without_a_normal_says_so` | `ProjectNoNormal` |
+| A total that is exceeded, a container without a limit, nothing read yet | `no_number_is_invented`, `an_amount_is_exact_or_in_smaller_units` | `ProjectExceeded`, `ProjectNoLimit`, `ProjectNotRead` |
+| Empty, and opened from the sidebar with the mouse and the keyboard | `an_empty_project_keeps_its_agents`, `an_empty_project_opens_from_the_sidebar` | `ProjectEmpty`, `ProjectEmptyWaiting` |
+| A container that waits, which is no instance and has no name here | `what_waits_is_never_an_instance`, `the_place_begins_a_row_of_its_own_if_the_last_is_full` | `ProjectOneAgent`, `ProjectEmptyWaiting` |
+| Many that wait, also in the list, in an empty project and as last known | `however_many_wait_there_is_one_place` | `ProjectManyWaiting`, `ProjectManyWaitingList`, `ProjectLastKnown` |
+| What waits before the details are read, and after they were dropped | `what_waits_is_known_without_the_details` | `ProjectNotRead` |
+| A folder | `a_folder_is_called_a_folder` | `ProjectFolder` |
+| Made by the owner | `a_project_of_the_owner_has_no_repository_and_is_not_closed_here` | `ProjectOwn` |
+| Gone from Incus, also while the list still has its instances | `a_project_that_is_gone_is_not_an_empty_one`, `older_rows_do_not_bring_a_gone_project_back`, `a_gone_project_opens_from_the_sidebar_too` | `ProjectGone`, `ProjectGoneRows` |
+| Limits that may be old | `limits_that_may_be_old_are_read_again_only_when_asked` | `ProjectMayBeOld` |
+| Last known values, and Macus answers again | `last_known_values_cannot_be_changed`, `values_stay_while_macus_is_away_and_need_a_reading_after` | `ProjectLastKnown`, `ProjectReturned` |
+| Another installation, denied, no access to workloads | `another_installation_and_lost_access_drop_everything` | |
+| Another project with the same name | `a_replacement_with_the_same_name_gets_nothing_of_the_old_one`, `an_older_wish_does_not_reach_the_replacement` | |
+| Replies after access loss, a return to the same page, a newer catalog or another read | `another_installation_and_lost_access_drop_everything`, `returning_to_the_same_page_does_not_revive_a_read`, `a_read_cannot_overwrite_a_new_catalog_or_another_id`, `only_the_newest_read_can_answer_once_for_its_own_project` | |
+| Failure and retry, two projects after reconnecting | `a_failed_read_needs_an_owner_retry`, `reading_one_project_after_reconnecting_leaves_the_other_stale` | |
+| Leaving the page, an open instance, a hidden window | `details_are_in_memory_only_while_the_page_shows_them`, `a_window_that_shows_again_reads_nothing_by_itself` | `ProjectNotRead` |
+| A project without agents, `default`, Docker | `other_projects_stay_as_they_were`, `without_a_source_there_is_nothing_and_without_a_way_no_button` | `ProjectOther` |
+| Selecting an instance and going back | `an_instance_takes_the_place_of_the_facts_and_gives_it_back` | `ProjectInstance`, `ProjectInstanceBack` |
+| Keyboard and small windows | `tab_goes_from_the_instances_to_the_agents_and_then_to_the_details`, `the_focus_stays_on_the_page_when_its_button_goes`, `every_agent_can_be_reached_in_a_small_window`, `add_an_agent_works_with_the_keyboard` | `ProjectAdd`, `ProjectList`, `ProjectLongNames` |
+
+Every scene was drawn offscreen in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. All 156 files matched the renders from `c288696` byte for byte. `ProjectOneAgent` was compared with the screen *Project page*.
+
+In the samples a project gives each agent what its access to Macus allows. `a_project_and_the_access_of_its_agents_agree` in `crates/design-review/src/projects.rs` tests that for every scene.
+
+Before the read guard, each rule about dropping data, another project, a gone project, the sidebar and Macus answering again was taken out of the code once. So were the rules about how many wait, and the agreement of a sample with the access of its agent. At least one of these tests failed each time.
+
+| Check | Result |
+| --- | --- |
+| Format, locked build of the workspace, isolation, Clippy with warnings denied | Passed |
+| Project tests | 38 passed, including replies delivered after the page, installation or catalog changed |
+| Workspace tests | 1,211 passed, 4 ignored. The separate offscreen checks passed too. |
+| Tests of the scripts, strict validation of the plans | 17 script tests and 18 OpenSpec checks passed |
+
+Two helper tests needed permission to inspect their own temporary child processes with `ps`. Both passed on the rerun. Linux and the candidate were not built locally.
+
+### List beside project details
+
+On Apple Silicon macOS at `820d6a1`, all 70 focused tests of projects, instance details and instance lists passed. The two new tests failed on the previous code. `the_list_fits_beside_project_and_instance_details` checks opening List, selecting an instance, dismissing its details and resizing. `only_visible_details_take_room_from_the_list` checks that removing project details restores the full table and that `default` keeps it.
+
+We compared 12 offscreen renders of `ProjectList` and `ProjectManyWaitingList` in Light and Dark against the earlier samples. At 800 × 540, Name and Status now fit without scrolling sideways. At 960 × 640, Type fits too. At 1,280 × 820 all four columns fit, and the four files matched the previous renders byte for byte.
+
+All 659 `workspace-ui` library tests passed, including the 70 above. Formatting, the locked workspace build, isolation and all-target Clippy with warnings denied passed. The full workspace test count above belongs to `4d5a80b`.
+
+### Project access across pages
+
+After merging `develop` at `0401d6d`, the project samples use the same invented memberships on Ready, Now and Map. Last known access and access after a connection returns stay unconfirmed. A missing Incus project gives no working access. Older or unread limits leave current memberships intact.
+
+The [project scene tests](../../../../crates/design-review/src/projects.rs) follow Codex through all three views with unconfirmed, look-only and container-request access. A separate grant to Claude Code gives Codex no access.
+
+On Apple Silicon macOS, all 717 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting, all-target Clippy with warnings denied and 18 strict OpenSpec checks passed. All 156 offscreen project renders matched the previous samples byte for byte in both themes at all three sizes. This check used only sample data.
+
+### Leaving a project during a read
+
+Three [project page tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) failed on `dfd8f0d`. A replacement client now offers **Read again** and ignores the old reply even while the new read is pending. First-run setup drops project details. A project gone from Incus closes an open instance and an older link to the instance leads to the gone project. Another test covers leaving Ready and reading details once.
+
+All 721 `workspace-ui` library tests and 37 `design-review` tests passed offline on Apple Silicon macOS, along with formatting and all-target Clippy with warnings denied. These checks used sample data.
+
+### A project that takes another project’s name
+
+Four new tests failed on `e4e3605`. The [action test](../../../../crates/workspace-ui/src/actions_tests.rs) checks that a Stop question loses confirmation immediately, focus returns to Close and a delayed answer cannot restore the action. The [shell test](../../../../crates/workspace-ui/src/shell_tests.rs) checks that the old sample console and its pending question close together.
+
+The [project tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) check that only the visible project keeps its details, in either catalog order. Choosing the same project keeps a manual read in progress, including after reconnecting. Closing an instance when its project disappears reveals the supplied recovery command. The test also checks that hiding or covering the page clears that command.
+
+On Apple Silicon macOS, 725 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting and all-target Clippy with warnings denied passed. This check used simulated interactions. The render comparisons above belong to the earlier revisions.
+
+### A project omitted from the agent catalog
+
+Twelve focused headless tests passed offline on Apple Silicon macOS. Three new cases cover an omitted project while an instance is selected, a Stop confirmation has focus or a sample console has an open question. The ordinary instance row remains available, the old selection and console close, and even a late answer cannot restore confirmation. Only an explicit **Gone from Incus** report hides the row and shows a supplied recovery command. The behavior was already present at `b6086f9`.
+
+### A later catalog and changing pages during a press
+
+After integrating `develop` at `f4472a1`, the [project tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) reproduced two problems. A later catalog started a reading for a project omitted from an earlier list. A mouse press on **Add an agent** could finish on a different project after direct navigation. The tests now check both fixes, a delayed first list, **Read again**, changing projects with the keyboard and a fresh press on the new project.
+
+On Apple Silicon macOS, 85 project and 30 waiting request tests passed offline. These are sample checks only. No new frames were drawn for the change to event handling.
+
+### A project beyond the instance list limit
+
+On `f069af0`, `a_truncated_list_cannot_say_a_project_is_empty` failed when the first 10,000 instances belonged to another project. It now checks the title, heading, explanation and announcement, the agents and waiting request, an explicit **Gone from Incus** and a complete list with no matching rows. All 86 project and 30 waiting request tests passed offline on Apple Silicon macOS. The sample layouts were unchanged and no new frames were drawn.
+
+### When every agent already has the project
+
+On `b704c92`, the page offered **Add an agent…** even when grants were unknown. The new [test](../../../../crates/workspace-ui/src/project/agents/tests.rs) checks unknown and empty grants, every eligible agent already in the project, a membership waiting for confirmation, an old press, losing the last eligible agent while the row has focus, and a fresh key press when one returns. All 87 project and 30 waiting request tests passed offline on Apple Silicon macOS.
+
+We compared 36 offscreen frames in Light and Dark at the three review sizes. The row disappears in `ProjectTwoAgents`, `ProjectLookOnly`, `ProjectNotConfirmed` and `ProjectMayBeOld` because both agents already belong. In `ProjectLastKnown` the grants are unknown. Sixteen frames changed where the row was visible. The other 14 and all six `ProjectAdd` controls matched the earlier renders byte for byte.
+
+Samples at 1,280 × 820 with invented data
+
+| Case | Light | Dark |
+| --- | --- | --- |
+| Both agents already belong | [Light](project/ProjectTwoAgents-1280-light.png) | [Dark](project/ProjectTwoAgents-1280-dark.png) |
+| Another agent can join | [Light](project/ProjectAdd-1280-light.png) | [Dark](project/ProjectAdd-1280-dark.png) |
+
+### Differences from the screen
+
+| Difference | Reason |
+| --- | --- |
+| The same icon for every agent | The app has no other icon for an agent. |
+| No tasks and no web address | The design leaves them out. |
+| No "is working" on a tile | The list of instances does not know it. |
+| The bar does not count the container that waits | It is not made yet, so it is no instance. |
+| The outline says "New container" and not the name that the agent wants | The name is in the sealed preview, which nothing opens before the owner opens the card. Now leaves it out for the same reason, as sections 2 and 9 and the known differences of the design say. The count in the live topic is enough here. |
+| One outline for all that wait, with their number | Agents decide how many requests there are, so the number must not decide how much is drawn. |
+| Memory and disk are what the containers may use, with a line that says so | The design has decided that. The app has no reading of the whole project. |
+| The line below the instances stays | It says where start and stop are, as on every page of a project. |
+| **Remove…** stands below the words in a small window | Beside it the words had 90 px. |
+
+### Not done
+
+- The rings of the new controls are not in the test that measures the contrast of every ring. That test opens a page from its shared list, which has no such project. Only the ring of **Add an agent…** has a test here, for its place and size in both looks.
+- The outline of what waits cannot be pressed. The card that it would open is not on this page yet.
+- `lib.rs` does not name the types of a project and of a change yet, so only this crate can match on a change.
+- The buttons open nothing. Their cards are task 3.2.
 
 ## 4.1 Actions in History
 

@@ -13,17 +13,17 @@ use observation::InstanceRows;
 use std::{cell::Cell, sync::Arc};
 
 /// Room for the picture with its platform and the outline of the focus.
-const WIDTH: f32 = 188.;
-const HEIGHT: f32 = 216.;
+pub(super) const WIDTH: f32 = 188.;
+pub(super) const HEIGHT: f32 = 216.;
 /// Between two tiles side by side.
-const BESIDE: f32 = 2.;
+pub(super) const BESIDE: f32 = 2.;
 /// Above each row. Nothing of a tile reaches into it.
-const GAP: f32 = 8.;
+pub(super) const GAP: f32 = 8.;
 /// Where the picture has its origin in a tile, and where in its own area.
-const ORIGIN: [f32; 2] = [WIDTH / 2., 104.];
+pub(super) const ORIGIN: [f32; 2] = [WIDTH / 2., 104.];
 const IN_PICTURE: [f32; 2] = [TILE[0] / 2., 99.];
 /// From the top of a tile to its name.
-const NAME: f32 = 164.;
+pub(super) const NAME: f32 = 164.;
 /// The pointer is over a tile, also over its name or state.
 const HOVER: &str = "tile";
 
@@ -294,11 +294,11 @@ impl Projects {
     }
 
     fn move_in_tiles(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) -> bool {
+        let columns = columns(room(window, self.has_details()));
         let list = &mut self.instances;
         let Some(rows) = list.rows() else {
             return false;
         };
-        let columns = columns(room(window, list.beside.is_some()));
         let Some(to) = step(key, list.cursor.at(), rows.len(), columns) else {
             return false;
         };
@@ -308,7 +308,8 @@ impl Projects {
         true
     }
 
-    /// All tiles of the project, in the part of the page that scrolls.
+    /// All tiles of the project, in the part of the page that scrolls. After
+    /// them stands what waits for the owner, and below the agents that have it.
     pub(crate) fn tiles(
         &mut self,
         data: &Instances,
@@ -316,8 +317,8 @@ impl Projects {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let columns = columns(room(window, self.has_details()));
         let list = &mut self.instances;
-        let columns = columns(room(window, list.beside.is_some()));
         // A tile that is selected or has the focus stays in view when the rows
         // change with the width.
         let held = list.cursor.selected().is_some() || list.tiles.is_focused(window);
@@ -351,7 +352,7 @@ impl Projects {
             move |area: gpui_kit::Bounds<gpui_kit::Pixels>, _: &mut Window, _: &mut App| {
                 hidden.set((scroll.bounds().top() - area.top()).as_f32());
             };
-        div()
+        let tiles = div()
             .id("instances")
             .debug_selector(|| "instances".into())
             .role(Role::ListBox)
@@ -366,7 +367,24 @@ impl Projects {
                 }
             }))
             .child(canvas(measure, |_, _, _, _| {}).absolute().size_full())
-            .child(drawn)
+            .child(drawn);
+        let (waiting, more) = self.waiting_after(count, columns, cx);
+        let agents = self.agents_part(&self.scroll, window, cx);
+        div()
+            .id("project-parts")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(28.))
+            .child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .pb(px(more))
+                    .child(tiles)
+                    .children(waiting),
+            )
+            .children(agents)
     }
 }
 

@@ -44,7 +44,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 3. Project page, with sample data
 
-- [ ] 3.1 Add the agents below the instances and the facts of the project beside them. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, one that the owner made, one that is gone from Incus, last known values, a project without agents, and selecting an instance and going back.
+- [x] 3.1 Add the agents below the instances and the facts of the project beside them. [Project, the frame and Ready](design.md#build-order-and-files) each contribute their own files to this task. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, one that the owner made, one that is gone from Incus, last known values, a project without agents, and selecting an instance and going back.
 - [ ] 3.2 Add the cards to open a project, add or remove an agent, change the repository and close the project. Screens: *Open by hand*, *Add, remove, repository* and *Close a project*. Needs 2.1. Test a link with a token, an address with a host, one that is refused, a repository that has a project, no agent with access, a waiting request that would end, an answer that is not confirmed, and the first focus on **Cancel**.
 - [ ] 3.3 Extend the guide for projects and list every difference.
 
@@ -56,7 +56,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 ## 5. Ready, with sample data
 
 - [x] 5.1 Give Ready, the panel of an agent on Now and the one on the map their second set of texts, from one place, and a value that chooses the set. [Ready and the frame](design.md#ready-and-the-frame-in-task-51) each contribute their own files to this task. The product always chooses the present one. Screens: *Ready, first request* and *Ready, look only*. Test each text in each place for both sets, all three tabs, an agent with one, many and no projects, access that is not confirmed, a new agreement that is needed, exOS without an answer, and that every present text is unchanged. [Client checks](evidence/client.md#ready)
-- [ ] 5.2 Extend the guide for setup and list every difference.
+- [x] 5.2 Extend the [guide for setup](../../../docs/workspace/setup.md#ready-with-projects-in-the-review-app) and list [every difference](../../../docs/workspace/setup.md#ready-first-request-and-ready-look-only).
 
 ## 6. Now and the frame, with sample data
 

@@ -11,7 +11,7 @@ Two controls in the bar choose tiles or the list. The choice holds until the app
 | Look | What it shows |
 | --- | --- |
 | Tiles | A picture of a container or a virtual machine, running or not, with name and state |
-| List | Name, type, state and image. Beside the details, the image and then the type give way if there is no room. |
+| List | Name, Type, Status and Image. Beside project or instance details, Image and then Type give way so Name and Status stay in view. |
 
 - **Selection.** A selected tile stands on a filled platform with an outline. The keyboard focus has an outline of its own, also without a selection. Name and state can be pressed too.
 - **States.** A state that the app does not know keeps its own word, with a neutral icon.
@@ -36,6 +36,51 @@ Selecting an instance opens its details at the right. Type and image come from t
 
 What cannot be used says why. Selecting another instance closes the question, and nothing is sent. If the instance is deleted, the details say so and offer nothing. No other instance is selected in its place.
 
+## Agents of a project
+
+**Only the review app shows this, with invented data.** The product does not read these facts from Macus yet, so its pages stay without them. `default`, the projects of Docker and those that Macus does not name never have this part.
+
+The agents stand below the instances, in both looks. Each has what it can do there and what is normal for it: the CPUs, memory and disk of one container that the owner approved as normal. An agent whose access is not confirmed says that, and not that it can only look.
+
+Containers that agents asked for and that wait for the owner stand after the instances as one dashed outline with **Waiting for you**. It says "New container" or how many there are, such as "3 new containers". In the list it is one line below the table. They are no instances: the bar does not count them, and they cannot be selected or opened.
+
+The page does not say what an agent wants to call a container. The name is part of the sealed preview, which Macus opens only when the owner opens the card. The number comes from requests of agents, so there is one outline however large it is.
+
+A project of agents is in the sidebar also while it has no instance.
+
+While no instance is selected, the facts of the project stand at the right. Selecting an instance puts its details there. Escape brings the facts back.
+
+| Fact | What it says |
+| --- | --- |
+| Repository or Folder | Where the work is, and who says so. The app does not check it. |
+| Containers | How many there are, and how many wait for the owner |
+| Memory, Disk | What the containers may use, not what they use now. The bar compares it with the total of the normal. With several agents that is the largest total. |
+| Approval | Macus asks for every container |
+
+- **No normal.** The number stands alone, without a bar.
+- **More than normal** says so, and the bar is full.
+- **A container without a limit.** Then the sum is not known, and there is no number.
+- **Not read yet.** A dash, never zero. If something waits, "Not known, and 1 waiting".
+- **A project that the owner made** has no repository and cannot be closed in the app.
+- **Empty.** A complete list with no instances in the project still shows which agents have it.
+- **Incomplete list.** If the list ends before any instances of the project appear, the page explains the limit and leaves the count out of the title. The agents and waiting requests stay visible.
+- **Gone from Incus.** The page shows the recovery command when Macus sends one, including when a project disappears while an instance is open. The app offers nothing else. An open instance of that project closes, including its shell. Instances that are still in the list do not show, because the list is older. An older link to one opens the project page instead. Only Macus can say that the project is there again.
+- **These limits may be old.** The project changed after they were read. Only **Read again** reads them.
+- **Last known values.** Macus is not answering. The values stay, and no button works. When Macus answers again, only **Read again** works until the project was read.
+- **Details not read.** The window was hidden, or the reading gave only the agents. **Read again** gets the rest.
+
+The repository, the limits and the command are in memory only while the page shows them. How many containers wait stays, as the agents do, because Macus says both without a reading of the project. Leaving the page, opening an instance, covering the page with setup or Ready and hiding the window drop them. Opening the page asks for them once. Choosing the same project while **Read again** is in progress keeps that reading. A window that shows again asks for nothing. If the app replaces the connection to the project while waiting for details, **Read again** asks for a fresh copy. Another installation and lost access also drop the projects themselves.
+
+The first list of agent projects can arrive after the owner opens a page. If that list includes the open project, the page can still ask for its details once. If the list leaves the project out, even when the list is empty, a later update cannot start a reading. The owner can press **Read again** or reopen the project. A mouse press begun on one project cannot finish on another, even when the same control is under the pointer.
+
+When another project takes the same name, or Macus stops listing the project for agents, the app clears the selection and closes the old instance and its shell. An action still waiting for confirmation cannot go ahead, even if the new project has a container with the same name. The page keeps details only for the project it shows.
+
+A project can stop appearing in the list for agents while its instances remain in Incus. The ordinary instance list still applies. Only an explicit report from Macus that the project is gone from Incus hides those instances and shows the recovery command when supplied.
+
+**Add an agent…** appears only when Macus reports an agent with access who is outside this project. A membership waiting for confirmation already counts. If the app does not know who has access, it offers nobody.
+
+**Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
+
 ## An open instance
 
 The bar has the way back, the name and project, the state, the tabs **Details** and **Terminal**, and the actions that fit now. Here the question before an action is a dialog over the page.
@@ -56,15 +101,16 @@ After that the page shows the instances again, with one line for the progress an
 
 | Window | Layout |
 | --- | --- |
-| Any | The details are 288 px wide. At least one column of tiles, or name and state in the list, stays beside them. |
+| Any | Project and instance details are 288 px wide. Beside either panel the list shows Name and Status at 800 px, adds Type at 960 px and shows all four columns at 1,280 px. At least one column of tiles fits. |
 | Page of at least 620 px without the sidebar | An open instance has its state in the bar. More than two addresses get a line of their own below both columns. |
-| Less, as at 800 × 540 | The state stands below the name, as in "Running · default", and any address below both columns. A table that is too wide scrolls sideways. |
+| Less than 340 px for the instances, as at 800 × 540 | **Remove…** stands below the words of its agent. |
+| Page of less than 620 px, as at 800 × 540 | The state stands below the name, as in "Running · default", and any address below both columns. A table that is too wide scrolls sideways. |
 
 ## Keys
 
 | Where | Key | What it does |
 | --- | --- | --- |
-| Page of a project | Tab | From the bar to the instances, which are one stop, and to the buttons of the details |
+| Page of a project | Tab | From the bar to the instances, which are one stop, to the agents and to the buttons of the details |
 | Tiles | Arrows, Home, End | Select an instance. Up and Down follow the columns. |
 | List | Up, Down | Select an instance |
 | Tiles or list | Enter, or a double click | Open the instance |
@@ -87,6 +133,8 @@ After going back, the same instance is selected. A screen reader gets each insta
 | `instances.rs` | The list, its columns, and what stands in its place |
 | `project/tiles.rs`, `platform.rs` | The tiles, the one selection of both looks, and the platform below a picture |
 | `project/beside.rs` | The details beside the instances |
+| `project/agents.rs`, `agents/view.rs`, `agents/words.rs` | The agents of a project, its facts and its buttons |
+| `project/agents/waiting.rs` | The outline for the containers that wait |
 | `instance.rs`, `instance/agents.rs` | An open instance: facts, processes and agents |
 | `shell.rs` | The tabs, and the panel around the terminal |
 | `actions.rs` | Buttons, question and result of start, stop and restart |
@@ -94,6 +142,9 @@ After going back, the same instance is selected. A screen reader gets each insta
 
 - **One selection.** `Cursor` holds the instance, not its position, so it stays the same one when others come and go. Kit's table has a selection of its own, which follows it.
 - **One reading.** The product reads one instance at a time. The page of an instance takes over the reading of the details, so do not end it in between.
+- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. Offer them again after another installation or lost access, which drop both. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
+- **Answer only the read that was asked for.** Pass the reading back once to `receive_project_read` with that project, or with `None` on failure so the owner can try again. A new catalog or read, leaving the page, hiding the window or losing the connection cancels the old reading. After reconnecting, reading one project leaves the others stale.
+- **One ID for one project.** `Workspace::agent_project` takes a name and an ID. Another project never has the same ID, also not under the same name. A press that began on one project does nothing on the next.
 - **Nothing is sent from here.** Actions, the form and the shell ask the product through callbacks that the app sets. A test can count the calls.
 
 To write pictures with invented data in Light and Dark, without opening a window:

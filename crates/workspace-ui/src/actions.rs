@@ -852,11 +852,15 @@ impl Projects {
             let view = cx.entity().downgrade();
             let last = RefCell::new(None);
             let handles = [cancel.clone(), accept.clone()];
-            Place::Window(window.open_alert_dialog(cx, move |alert, _, cx| {
+            Place::Window(window.open_alert_dialog(cx, move |alert, window, cx| {
                 let Some(view) = view.upgrade() else {
                     return alert;
                 };
                 if let Some(shown) = view.read(cx).shown(id) {
+                    // The project can disappear between product answers.
+                    if shown.blocked && handles[1].is_focused(window) {
+                        window.focus(&handles[0], cx);
+                    }
                     last.replace(Some(shown));
                 }
                 match &*last.borrow() {
@@ -951,6 +955,13 @@ impl Projects {
             (control.dismiss)();
         }
         board.dialog.take_if(|dialog| dialog.is_inline());
+        // Dismissal can take time. Even a late Ready must not enable an
+        // action on a replacement with the same project and instance names.
+        if let Some(dialog) = &mut board.dialog
+            && !matches!(dialog.state, AskState::Blocked(_))
+        {
+            dialog.state = AskState::Blocked(Blocked::NotOffered);
+        }
     }
 
     fn confirm_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
