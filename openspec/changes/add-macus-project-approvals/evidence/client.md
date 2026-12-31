@@ -204,7 +204,81 @@ Samples at 1,280 × 820 with invented data
 - The rings of the new controls are not in the test that measures the contrast of every ring. That test opens a page from its shared list, which has no such project. Only the ring of **Add an agent…** has a test here, for its place and size in both looks.
 - The outline of what waits cannot be pressed. The card that it would open is not on this page yet.
 - `lib.rs` does not name the types of a project and of a change yet, so only this crate can match on a change.
-- The buttons open nothing. Their cards are task 3.2.
+- The buttons open nothing in the product. Their cards are in [3.2](#32-cards-that-change-a-project).
+
+## 3.2 Cards that change a project
+
+Checked `c2f7a30` on Apple Silicon macOS with cached dependencies. The review app uses invented projects, and its answers are invented too. Nothing was sent to a Macus.
+
+| Case of the task | Test in `crates/workspace-ui/src/project/card/tests.rs` | Scene in the review app |
+| --- | --- | --- |
+| A link with a token | `what_can_have_a_password_in_it_is_a_link`, `a_link_does_not_stay_anywhere`, `a_link_is_refused_for_a_new_repository_too` | `ProjectOpenLink` |
+| An address with a host | `an_address_has_an_owner_and_a_name`, `an_address_with_a_host_goes_out_as_it_is` | `ProjectOpenHost` |
+| An address that is refused, or not complete | `an_address_that_macus_refuses_can_be_corrected`, `an_address_that_is_not_complete_is_a_mistake_after_the_field` | `ProjectOpenRefused`, `ProjectOpenPart` |
+| A repository that has a project | `a_repository_that_has_a_project_leads_to_it` | `ProjectOpenExists` |
+| No agent with access | `without_an_agent_the_card_leads_to_connecting_one`, `an_agent_that_loses_its_access_is_not_chosen_any_more` | `ProjectOpenNoAgent`, `ProjectAddNoAccess` |
+| A waiting request that would end | `a_card_says_what_happens_to_the_containers`, `a_card_says_only_what_is_known`, `many_names_and_requests_stay_short` | `ProjectRemoveAgent`, `ProjectClose` |
+| An answer that is not confirmed | `an_answer_that_is_not_confirmed_is_only_checked`, `the_question_names_the_agent_that_was_sent` | `ProjectOpenUnknown`, `ProjectCloseUnknown`, `ProjectCloseNotKnown` |
+| The first focus on **Cancel** | `every_card_starts_on_cancel_and_return_changes_nothing` | Every card |
+| A double press, a held key | `each_wish_goes_out_once_and_names_the_project`, `a_double_click_sends_once`, `the_card_itself_sends_and_checks_once`, `a_held_key_does_not_say_yes` | `ProjectOpenSending` |
+| Keyboard only | `a_project_opens_with_the_keyboard_only`, `tab_does_not_leave_the_card`, `escape_closes_every_card_also_from_the_field` | |
+| Names, roles and a result that is announced once | `every_part_has_a_name`, `a_result_is_announced_once` | |
+| Another project with the same name | `a_project_with_the_same_name_gets_nothing` | `ProjectCloseReplaced` |
+| A change meanwhile, a project or agent that is gone | `a_change_shows_again_and_a_quick_yes_does_not_count`, `a_change_waits_for_the_answer_that_is_under_way`, `a_project_or_agent_that_is_gone_leaves_only_close` | `ProjectCloseChanged`, `ProjectCloseGone` |
+| Not confirmed by macOS, not sent | `without_touch_id_nothing_changes`, `taking_access_away_asks_for_no_fingerprint` | `ProjectAddNotSent` |
+| A small window | `only_the_middle_scrolls_in_a_small_window` | Every card |
+
+After pasting a link, the test looks for its password in the field, in everything that assistive technology gets, in the announcement and in Undo. The types with private text cannot be printed, which `private_text_cannot_be_printed` checks when it compiles. The clipboard still holds what the owner copied.
+
+The page behind a card shows an answer that is not known. `a_change_that_is_not_confirmed_needs_a_reading` and `a_change_that_is_not_confirmed_belongs_to_one_project` in `project/agents/tests.rs` test it. In `crates/design-review/src/projects/cards.rs` the tests press the buttons of a page, and check that the focus comes back and that a card and its page have the same facts.
+
+Twelve rules were taken out of the code one at a time, among them the ID of the project, the second of waiting, the new field after a link and the first focus. At least one test failed each time. The rule that **Check again** asks once first had no test of its own, because the button is off then too. `the_card_itself_sends_and_checks_once` was added for it.
+
+| Check | Result |
+| --- | --- |
+| Format, locked build of the workspace, isolation, Clippy for the workspace with warnings denied | Passed |
+| `workspace-ui` tests | 806 passed, 129 of them for projects and 40 of those for the cards |
+| `design-review` tests | 42 passed |
+| Strict validation of the plans | 18 passed |
+
+Every scene of a card was drawn offscreen in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast. The 208 pictures of the 26 earlier scenes matched those of `6550912` byte for byte.
+
+After merging `develop` at `b36d92b`, format, the locked build, isolation, Clippy, 830 `workspace-ui` tests and the `design-review` tests passed again. The pictures of the cards did not change.
+
+Samples with invented data
+
+| Card | Light | Dark |
+| --- | --- | --- |
+| Open a project | [Light](project/ProjectOpenByHand-1280-light.png) | [Dark](project/ProjectOpenByHand-1280-dark.png) |
+| Add an agent | [Light](project/ProjectAddAgent-1280-light.png) | [Dark](project/ProjectAddAgent-1280-dark.png) |
+| Remove an agent | [Light](project/ProjectRemoveAgent-1280-light.png) | [Dark](project/ProjectRemoveAgent-1280-dark.png) |
+| Change the repository | [Light](project/ProjectRepository-1280-light.png) | [Dark](project/ProjectRepository-1280-dark.png) |
+| Close a project | [Light](project/ProjectClose-1280-light.png) | [Dark](project/ProjectClose-1280-dark.png) |
+| A link was removed | [Light](project/ProjectOpenLink-1280-light.png) | |
+| The repository has a project | [Light](project/ProjectOpenExists-1280-light.png) | |
+| Not known if it closed | [Light](project/ProjectCloseUnknown-1280-light.png) | |
+| Another project has the name | [Light](project/ProjectCloseReplaced-1280-light.png) | |
+
+### A reading of another project
+
+Up to `5f5650e` the page kept one unconfirmed change for all projects. Reading another project dropped it, and so did a second one, so the first project looked current again. `0064526` keeps them by the ID of the project. Three tests in `project/agents/tests.rs` check it:
+
+- `reading_another_project_keeps_what_is_not_known`, also when the next reading of the first project fails
+- `two_changes_can_be_unknown_at_once`, also when a list leaves one project out, one is gone, and the installation changes
+- `an_older_reading_does_not_say_what_became_of_a_change`, for the page itself, another page, a hidden window, an open instance and a lost connection
+
+Each of the six rules behind this was taken out once, and at least one test failed each time. Format, the locked build, isolation, Clippy with warnings denied, 833 `workspace-ui` tests, 43 `design-review` tests and 18 strict OpenSpec checks passed on Apple Silicon macOS.
+
+### Not done
+
+- Nothing in the product opens a card. The + from [6.2](#62-request-cards-and-the-sidebar) does not open the first one yet, and reading and changing projects is task 8.4.
+- Macus does not yet refuse a change for a project that was replaced under the same name. The card names the ID that the owner saw, so that Macus can. See [the open issue](https://github.com/upmaru/macus/issues/199).
+- The cards were not tried in a real window, with Touch ID or with VoiceOver.
+- The measures of a card are a copy of those in `request/view.rs`, which other work was changing at the time.
+
+## 3.3 The guide for projects
+
+The [guide](../../../../docs/workspace/projects.md#what-differs-from-the-approved-pictures) describes the page and the cards, and lists each difference from the approved pictures. The five cards were compared side by side with them in Light and Dark at 1,280 × 820.
 
 ## 4.1 Actions in History
 

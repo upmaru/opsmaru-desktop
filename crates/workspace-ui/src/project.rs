@@ -15,6 +15,7 @@ use titlebar::{Control, Group, TitleBar};
 
 mod agents;
 pub(super) mod beside;
+pub mod card;
 mod platform;
 pub(super) mod tiles;
 

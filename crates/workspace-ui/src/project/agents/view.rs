@@ -75,7 +75,10 @@ impl Projects {
 
     /// The agents and what waits are as Macus has them now.
     fn is_known(&self, project: &AgentProject) -> bool {
-        !matches!(self.age(project), Age::LastKnown | Age::Returned)
+        !matches!(
+            self.age(project),
+            Age::LastKnown | Age::Returned | Age::Unsure(_)
+        )
     }
 
     /// What waits, below the list, which has no pictures.
@@ -381,7 +384,9 @@ impl Projects {
         let name = visible(&project.name);
         let state = match (gone, age) {
             (true, _) => StateLabel::new(Meaning::Failed, "Gone from Incus"),
-            (false, Age::LastKnown | Age::Returned) => StateLabel::new(Meaning::Stale, "Open"),
+            (false, Age::LastKnown | Age::Returned | Age::Unsure(_)) => {
+                StateLabel::new(Meaning::Stale, "Open")
+            }
             (false, _) => StateLabel::new(Meaning::Healthy, "Open"),
         };
         let mut facts = Vec::new();
@@ -433,6 +438,7 @@ impl Projects {
             Age::LastKnown => Some(("project-last-known", words::LAST)),
             Age::Returned => Some(("project-returned", words::RETURNED)),
             Age::Unread => Some(("project-unread", words::UNREAD)),
+            Age::Unsure(change) => Some(("project-unsure", words::unsure(change))),
         };
         let step = old.map(|(_, [title, body])| format!("{name}. {title}. {body}"));
         let old = old.map(|(id, [title, body])| {
