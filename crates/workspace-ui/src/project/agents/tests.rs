@@ -28,12 +28,12 @@ fn normal(memory: u64) -> Normal {
             memory: memory * GIB,
             disk: 10 * GIB,
         },
-        image: Image {
+        images: vec![Image {
             system: "Debian".into(),
             release: "Debian 12".into(),
             made: UNIX_EPOCH,
             digest: "sample".into(),
-        },
+        }],
         totals: Totals {
             containers: 3,
             cpus: 6,

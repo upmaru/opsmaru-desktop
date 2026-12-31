@@ -37,7 +37,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 ## 2. Card, with sample data
 
 - [x] 2.1 Build the card with its model for every kind of request and every reason. Screens: *Card, open a project*, *Card, join*, *Card, above the normal*, *Card, first container*, *Card, inside the normal*, and *opened again*, *no place* and *a small window* from *Card, further states*. Test the words of each kind, several reasons at once, an unknown reason, when the third choice is missing, a request for a folder, a request without a reason or a limit, control and direction characters, names of 63 characters, a request that is higher than the window, and that the choices stay in view.
-- [ ] 2.2 Build the second step with its four fields. Screen: *Second step*. Test the first and a later normal, each field empty, too small, too large and with letters, **Back** and forward with changed numbers, the end during the second step, and that only the last button sends.
+- [x] 2.2 Build the second step with its four fields. Screen: *Second step*. Test the first and a later normal, each field empty, too small, too large and with letters, **Back** and forward with changed numbers, the end during the second step, and that only the last button sends. [Client tests](evidence/client.md#22-the-second-step).
 - [ ] 2.3 Build what happens after an answer and at the end of a request. Screens: *opening* and *a failed step* from *Card, further states*, and *Card, ended*. Test each outcome, a double press, Return and Escape on a new card, a Return that is held while the card opens, a change less than a second before a yes, an answer from elsewhere, a request that can't be shown, **Check again** without a second answer, and closing and opening the card while a project opens.
 - [ ] 2.4 Give the card its form for the menu bar, 420 px wide. Screen: *Panel*. Test that the third choice leads to the window and that no text is cut without an ellipsis.
 - [ ] 2.5 Finish the card for the keyboard and assistive technology, and write its guide. Test the name and role of the card, the focus inside it and where it returns, each amount with its normal, one announcement when one minute is left, and contrast in both appearances.
@@ -50,12 +50,12 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 4. History, with sample data
 
-- [ ] 4.1 Add the switch and the list of actions with its details. Screen: *History, refused*. Test denied, refused with and without amounts, expired, approved and failed, opening again, an entry without a project, a gap, 50,000 entries, a day change, a filter and selection for each list, and that nothing refused counts as waiting.
-- [ ] 4.2 Extend the guide and list every difference.
+- [x] 4.1 Add the switch and the list of actions with its details. Screen: *History, refused*. Test denied, refused with and without amounts, expired, approved and failed, opening again, an entry without a project, a gap, 50,000 entries, a day change, a filter and selection for each list, and that nothing refused counts as waiting.
+- [x] 4.2 Extend the guide and list every difference. See [Actions in the review app](../../../docs/workspace/map.md#actions-in-the-review-app) and [differences from the approved picture](../../../docs/workspace/map.md#differences-from-the-approved-picture).
 
 ## 5. Ready, with sample data
 
-- [ ] 5.1 Give Ready, the panel of an agent on Now and the one on the map their second set of texts, from one place, and a value that chooses the set. The product always chooses the present one. Screens: *Ready, first request* and *Ready, look only*. Test each text in each place for both sets, all three tabs, an agent with one, many and no projects, access that is not confirmed, a new agreement that is needed, exOS without an answer, and that every present text is unchanged.
+- [x] 5.1 Give Ready, the panel of an agent on Now and the one on the map their second set of texts, from one place, and a value that chooses the set. [Ready and the frame](design.md#ready-and-the-frame-in-task-51) each contribute their own files to this task. The product always chooses the present one. Screens: *Ready, first request* and *Ready, look only*. Test each text in each place for both sets, all three tabs, an agent with one, many and no projects, access that is not confirmed, a new agreement that is needed, exOS without an answer, and that every present text is unchanged. [Client checks](evidence/client.md#ready)
 - [ ] 5.2 Extend the guide for setup and list every difference.
 
 ## 6. Now and the frame, with sample data

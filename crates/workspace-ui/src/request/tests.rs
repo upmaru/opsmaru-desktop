@@ -65,7 +65,7 @@ fn totals(containers: u64, cpus: u64, memory: u64, disk: u64) -> Totals {
 fn normal(memory: u64) -> Normal {
     Normal {
         each: limits(2, memory, 10),
-        image: image(2),
+        images: vec![image(2)],
         totals: totals(3, 6, 3 * memory, 30),
     }
 }
@@ -176,7 +176,11 @@ fn only_what_differs_stands_beside_the_normal() {
     // The same amount is normal.
     assert!(rows(because(vec![Why::Above(normal(2))])).is_empty());
     let other = |image: Image| {
-        let normal = Normal { image, ..normal(2) };
+        let images = vec![image];
+        let normal = Normal {
+            images,
+            ..normal(2)
+        };
         rows(because(vec![Why::Above(normal)]))
     };
     let old = other(image(18));
@@ -194,6 +198,17 @@ fn only_what_differs_stands_beside_the_normal() {
         same_day,
         [row(["Image", "Another one", "Normal: 18 December"])]
     );
+    // One of several is normal, and another one is not.
+    let several = |days: [u64; 2]| {
+        let images = days.map(image).into();
+        rows(because(vec![Why::Above(Normal {
+            images,
+            ..normal(2)
+        })]))
+    };
+    assert!(several([18, 2]).is_empty());
+    let none = several([18, 9]);
+    assert_eq!(none, [row(["Image", "18 December", "Normal: 2 others"])]);
     // Without a limit there is no total to compare.
     let endless = Container {
         size: Size {
@@ -202,7 +217,7 @@ fn only_what_differs_stands_beside_the_normal() {
         },
         ..container()
     };
-    assert!(endless.offer().is_none());
+    assert!(endless.proposal().is_none());
     assert_eq!(
         rows(endless),
         [row(["Memory", "No limit", "Normal: 1 GiB"])]
@@ -220,7 +235,7 @@ fn every_reason_shows_and_a_warning_is_first() {
         Why::LittleMemory,
         Why::Hidden(vec!["cloud-init.user-data".into()]),
     ]);
-    assert!(several.offer().is_none());
+    assert!(several.proposal().is_none());
     let reason = plain(&create(several)).reason.unwrap();
     assert_eq!(reason.tone, words::Tone::Warning);
     assert_eq!(
@@ -481,14 +496,24 @@ fn a_size_without_a_limit_is_no_amount() {
 // The totals
 
 fn proposal() -> Proposal {
-    Proposal::new(&normal(2), totals(2, 4, 3, 20), limits(2, 2, 10))
+    create(container()).proposal().unwrap()
+}
+
+/// The proposal for this container if the product suggests this.
+fn suggests(suggested: Normal, container: Container) -> Option<Proposal> {
+    let suggested = Some(suggested);
+    create(Container {
+        suggested,
+        ..container
+    })
+    .proposal()
 }
 
 #[test]
 fn totals_have_room_for_what_is_there() {
     let proposal = proposal();
-    assert_eq!(proposal.offered(), totals(3, 6, 6, 30));
-    assert_eq!(proposal.room(proposal.offered()), 3);
+    assert_eq!(proposal.offered(), &normal(2));
+    assert_eq!(proposal.room(totals(3, 6, 6, 30)), 3);
     let read = |field, text| proposal.read(field, text);
     assert_eq!(read(Field::Memory, " 5 "), Ok(5 * GIB));
     assert_eq!(read(Field::Memory, "4"), Err(Problem::Below(5)));
@@ -504,29 +529,195 @@ fn totals_have_room_for_what_is_there() {
         proposal.totals(["3", "6", "x", ""]),
         Err((Field::Memory, Problem::NotWhole))
     );
-    assert!(proposal.normal(proposal.offered()) == normal(2));
+    // A suggestion fits, however large it is.
+    let mut large = normal(2);
+    large.totals.disk = 20_000 * GIB;
+    let large = suggests(large, container()).unwrap();
+    assert_eq!(large.read(Field::Disk, "20000"), Ok(20_000 * GIB));
+    assert_eq!(
+        large.read(Field::Disk, "20001"),
+        Err(Problem::Above(20_000))
+    );
 
-    // A suggestion that is too small, or not a whole number, is rounded up.
-    let mut small = normal(1);
-    small.totals = Totals {
-        memory: GIB / 2,
-        ..totals(1, 1, 0, 1)
+    // One that is not a whole number is rounded up, and that is what shows.
+    let mut part = normal(2);
+    part.totals.memory = 6 * GIB + 1;
+    let part = suggests(part, container()).unwrap();
+    assert_eq!(part.offered().totals, totals(3, 6, 7, 30));
+}
+
+#[test]
+fn typing_past_the_largest_suggested_total_is_an_error() {
+    let mut offered = normal(2);
+    offered.totals = totals(u64::MAX, u64::MAX, 6, 30);
+    let proposal = suggests(offered, container()).unwrap();
+    let above = (u128::from(u64::MAX) + 1).to_string();
+    for field in [Field::Containers, Field::Cpus] {
+        assert_eq!(proposal.read(field, &u64::MAX.to_string()), Ok(u64::MAX));
+        assert_eq!(proposal.read(field, &above), Err(Problem::Above(u64::MAX)));
+    }
+}
+
+#[test]
+fn a_project_that_cannot_fit_the_request_has_no_suggestion() {
+    let mut offered = normal(2);
+    offered.totals = totals(u64::MAX, u64::MAX, 6, 30);
+    for now in [totals(u64::MAX, 4, 3, 20), totals(2, u64::MAX - 1, 3, 20)] {
+        assert!(suggests(offered.clone(), Container { now, ..container() }).is_none());
+    }
+}
+
+/// Debian 12 from a day, with a fingerprint of its own.
+fn twin(days: u64, digest: &str) -> Image {
+    Image {
+        digest: digest.into(),
+        ..image(days)
+    }
+}
+
+/// The normal before had the first images, and the agent now wants another.
+fn extends(before: Vec<Image>, wants: Image) -> Container {
+    let mut images = before.clone();
+    images.push(wants.clone());
+    Container {
+        image: wants,
+        why: vec![Why::Above(Normal {
+            images: before,
+            ..normal(1)
+        })],
+        suggested: Some(Normal {
+            images,
+            ..normal(2)
+        }),
+        ..container()
+    }
+}
+
+/// The card shows one normal and gives back the same, so it has to be the one
+/// that belongs to this request. It is never corrected.
+#[test]
+fn a_suggestion_that_does_not_belong_to_the_request_is_withheld() {
+    type Change = fn(&mut Normal);
+    let (a, b) = (image(18), image(2));
+    let extended = || extends(vec![a.clone()], b.clone());
+    assert!(create(extended()).proposal().is_some());
+    let change = |change: Change| {
+        let mut suggested = extended().suggested.unwrap();
+        change(&mut suggested);
+        suggests(suggested, extended())
     };
-    let small = Proposal::new(&small, totals(2, 4, 3, 20), limits(2, 2, 10));
-    assert_eq!(small.offered(), totals(3, 6, 5, 30));
+    let wrong: [(&str, Change); 13] = [
+        ("only A, and the request has B", |n| {
+            n.images.pop();
+        }),
+        ("only B, and A was normal", |n| {
+            n.images.remove(0);
+        }),
+        ("no image", |n| n.images.clear()),
+        ("one that nobody asked for", |n| n.images.push(image(9))),
+        ("one twice", |n| n.images.push(image(2))),
+        ("the day of B is another one", |n| {
+            n.images[1].made = image(9).made
+        }),
+        ("the fingerprint of B is another one", |n| {
+            n.images[1].digest = "another".into()
+        }),
+        ("less than the container", |n| n.each.memory = GIB),
+        ("more than anybody asked for", |n| n.each.memory = 3 * GIB),
+        ("fewer CPUs than before", |n| n.each.cpus = 1),
+        ("more disk", |n| n.each.disk += 1),
+        ("no room for this container", |n| {
+            n.totals.memory = 5 * GIB - 1
+        }),
+        ("more than can be counted", |n| n.totals.disk = u64::MAX),
+    ];
+    for (what, wrong) in wrong {
+        assert!(change(wrong).is_none(), "{what}");
+    }
+    // Larger totals are for the owner to decide.
+    let larger = change(|n| n.totals = totals(9, 9, 9, 90));
+    assert_eq!(larger.unwrap().offered().totals, totals(9, 9, 9, 90));
+
+    // There is room for this container, and there was more before.
+    let mut before = normal(1);
+    before.totals.disk = 50 * GIB;
+    let mut suggested = normal(2);
+    let mut with = |disk| {
+        suggested.totals.disk = disk * GIB;
+        suggests(suggested.clone(), because(vec![Why::Above(before.clone())]))
+    };
+    assert!(with(49).is_none() && with(50).is_some());
+
+    // A first normal has only what the request has.
+    let first = |images| {
+        suggests(
+            Normal {
+                images,
+                ..normal(2)
+            },
+            first(),
+        )
+    };
+    assert!(first(vec![b.clone()]).is_some());
+    assert!(first(vec![a.clone(), b.clone()]).is_none());
+    assert!(first(vec![a]).is_none());
+
+    // It says both that there is a normal and that there is none, or has two.
+    for why in [
+        vec![Why::Above(normal(1)), Why::NoNormal],
+        vec![Why::Above(normal(1)), Why::Above(normal(2))],
+    ] {
+        assert!(create(because(why)).proposal().is_none());
+    }
+}
+
+/// The second step has no room for a text that is cut, so there is none.
+#[test]
+fn a_suggestion_that_would_be_cut_is_withheld() {
+    let long = "a".repeat(201);
+    let with = |change: &dyn Fn(&mut Image)| {
+        let mut new = image(2);
+        change(&mut new);
+        create(extends(vec![image(18)], new)).proposal()
+    };
+    assert!(with(&|_| ()).is_some());
+    assert!(with(&|new| new.release = "a".repeat(200)).is_some());
+    assert!(with(&|new| new.release = long.clone()).is_none());
+    assert!(with(&|new| new.release = " ".into()).is_none());
+    assert!(with(&|new| new.digest = long.clone()).is_none());
+    assert!(with(&|new| new.digest = "sha256:".into()).is_none());
+    // The same fingerprint, written in another way.
+    let written = |other: &str| extends(vec![twin(2, "sha256:abc")], twin(2, other));
+    assert!(create(written("abc")).proposal().is_none());
+    assert!(create(written("abd")).proposal().is_some());
+    // As many as exOS keeps in a normal, and one more.
+    let old = |count: u64| (3..3 + count).map(image).collect();
+    assert!(create(extends(old(63), image(2))).proposal().is_some());
+    assert!(create(extends(old(64), image(2))).proposal().is_none());
+    // The step says for whom and where.
+    let agent = Request {
+        agent: long.clone(),
+        ..create(container())
+    };
+    assert!(agent.proposal().is_none() && plain(&agent).third.is_none());
+    let project = long.clone();
+    let project = create(Container {
+        project,
+        ..container()
+    });
+    assert!(project.proposal().is_none() && plain(&project).third.is_none());
 }
 
 #[test]
 fn the_second_step_says_what_changes() {
     let request = create(container());
-    let terms = words::terms(&request, &container(), &proposal(), &moment());
+    let terms = words::terms(&request, &container(), &normal(2), &moment());
     assert_eq!(terms.question, "Make this the new normal?");
-    let was: Vec<_> = terms
-        .each
-        .iter()
-        .map(|(_, _, was)| was.as_deref())
-        .collect();
-    assert_eq!(was, [None, Some("Was 1 GiB"), None, None, None]);
+    let was = |terms: &words::Terms| {
+        let lines = terms.each.iter().flat_map(|limit| limit.lines.clone());
+        Vec::from_iter(lines.map(|(_, was)| was.unwrap_or_default()))
+    };
+    assert_eq!(was(&terms), ["", "Was 1 GiB", "", "", ""]);
     assert_eq!(
         words::before(Field::Memory, Some(6 * GIB), &normal(1)),
         (true, "Was 3 GiB".into())
@@ -535,6 +726,11 @@ fn the_second_step_says_what_changes() {
         words::before(Field::Cpus, Some(6), &normal(1)),
         (false, "As before".into())
     );
+    // An amount is never rounded here.
+    let mut exact = normal(2);
+    exact.each.memory = 2_000_000_000;
+    let terms = words::terms(&request, &container(), &exact, &moment());
+    assert_eq!(terms.each[1].lines[0].0, "Up to 2,000,000,000 bytes");
     let hint = words::room(&proposal(), totals(9, 9, 100, 500));
     assert_eq!(
         hint,
@@ -543,10 +739,62 @@ fn the_second_step_says_what_changes() {
     let problem = words::problem(Field::Memory, Problem::Below(5));
     assert!(problem.starts_with("Memory: at least 5 GiB."), "{problem}");
 
-    let first = words::terms(&create(first()), &self::first(), &proposal(), &moment());
+    let first = words::terms(&create(first()), &self::first(), &normal(2), &moment());
     assert_eq!(first.question, "Make this the normal?");
     assert_eq!(first.main, "Approve and make this the normal");
-    assert!(first.each.iter().all(|(_, _, was)| was.is_none()));
+    assert_eq!(was(&first), [""; 5]);
+}
+
+/// All images that become normal are there, and the ones that are new.
+#[test]
+fn the_second_step_names_every_image() {
+    let images = |container: Container| {
+        let request = create(container.clone());
+        let proposal = request.proposal().unwrap();
+        let terms = words::terms(&request, &container, proposal.offered(), &moment());
+        let limit = terms.each.into_iter().nth(3).unwrap();
+        let lines = limit.lines.into_iter();
+        let lines = lines.map(|(text, was)| [text, was.unwrap_or_default()].join("|"));
+        (limit.name, lines.collect::<Vec<_>>())
+    };
+    let next = "A newer one asks again.";
+    let same = format!("Debian 12 from 18 December. {next}|");
+    assert_eq!(images(container()), ("Image", vec![same.clone()]));
+    assert_eq!(images(first()), ("Image", vec![same]));
+    let next = format!("{next}|");
+    assert_eq!(
+        images(extends(vec![image(18)], image(2))).1,
+        [
+            "Debian 12 from 2 December|",
+            "Debian 12 from 18 December|New",
+            &next
+        ]
+    );
+    let eleven = Image {
+        release: "Debian 11".into(),
+        ..twin(18, "eleven")
+    };
+    let (name, lines) = images(extends(vec![eleven, image(18)], image(2)));
+    assert_eq!((name, lines.len()), ("Images", 4));
+    assert_eq!(lines[0], "Debian 11 from 2 December|");
+    // Two of the same day need their fingerprints, and as much as differs.
+    let twins = images(extends(
+        vec![twin(2, "sha256:3f1c9a07b2c4d5e6")],
+        twin(2, "sha256:8d20c51be9a1f0b7"),
+    ));
+    assert_eq!(
+        twins.1[..2],
+        [
+            "Debian 12 from 18 December, 3f1c9a07b2c4|",
+            "Debian 12 from 18 December, 8d20c51be9a1|New"
+        ]
+    );
+    let near = images(extends(
+        vec![twin(2, "3f1c9a07b2c4d5e6")],
+        twin(2, "3f1c9a07b2c4d5a1"),
+    ));
+    assert!(near.1[0].ends_with(", 3f1c9a07b2c4d5e|"), "{near:?}");
+    assert!(near.1[1].ends_with(", 3f1c9a07b2c4d5a|New"), "{near:?}");
 }
 
 // The card
@@ -1041,6 +1289,149 @@ fn a_wrong_total_cannot_be_sent(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn each_total_is_checked_at_its_field(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    // What the project has with this container, and what it is offered.
+    let fields = [
+        ("Containers", 3, "3"),
+        ("CPUs", 6, "6"),
+        ("Memory", 5, "6"),
+        ("Disk", 30, "30"),
+    ];
+    for (index, (name, least, offered)) in fields.into_iter().enumerate() {
+        let small = (least - 1).to_string();
+        for (text, problem) in [
+            ("", "enter a number."),
+            (&small[..], "at least "),
+            ("10000", "at most 9999"),
+            ("two", "use a whole number."),
+        ] {
+            app.set_field(index, text);
+            let tree = app.tree();
+            let problem = format!("{name}: {problem}");
+            assert!(announced(&tree).starts_with(&problem), "{problem}");
+            let said = labels(&tree, "TextInput");
+            for (at, field) in said.iter().enumerate() {
+                assert_eq!(field.contains(&problem), at == index, "{field}");
+            }
+            // The button is off, by pointer and by keyboard.
+            app.click("request-approve");
+            app.press("enter");
+            assert!(app.calls().is_empty(), "{problem}");
+        }
+        app.set_field(index, offered);
+    }
+    app.click("request-approve");
+    assert_eq!(
+        app.calls(),
+        [Call::Answer(Answer::ApproveAsNormal(normal(2)))]
+    );
+}
+
+#[gpui_kit::test]
+fn a_first_normal_goes_out_with_the_last_button_only(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(first()));
+    app.click("request-third");
+    assert_eq!(app.question(), "Make this the normal?");
+    let main = "Approve and make this the normal";
+    assert_eq!(app.buttons(), [main, "Back"]);
+    app.set_field(0, "7");
+    app.click("request-back");
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    app.click("request-third");
+    let fields = labels(&app.tree(), "TextInput");
+    assert_eq!(fields[0], "Containers together");
+    assert!(app.calls().is_empty());
+    app.click("request-approve");
+    let mut chosen = first().suggested.unwrap();
+    chosen.totals.containers = 7;
+    assert_eq!(app.calls(), [Call::Answer(Answer::ApproveAsNormal(chosen))]);
+}
+
+/// The issue: the card showed B, and its answer would have had A.
+#[gpui_kit::test]
+fn a_mismatched_suggestion_leaves_once_and_no(cx: &mut TestAppContext) {
+    let wrong = || {
+        create(Container {
+            suggested: Some(Normal {
+                images: vec![image(18)],
+                ..normal(2)
+            }),
+            ..first()
+        })
+    };
+    let mut app = App::new(cx, wrong());
+    assert_eq!(app.buttons(), ["Approve once", "Deny"]);
+    app.update(|card, window, cx| card.show_normal(window, cx));
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    app.click("request-approve");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+
+    // It can also come while the second step is open.
+    let mut app = App::new(cx, create(first()));
+    app.click("request-third");
+    app.update(|card, window, cx| card.receive(wrong(), window, cx));
+    assert_eq!(app.question(), "Let Claude Code create web-preview?");
+    assert_eq!(app.buttons(), ["Approve once", "Deny"]);
+    app.click("request-deny");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Deny)]);
+}
+
+/// Every limit, image and total that the second step says is in the answer, and
+/// nothing else is.
+#[gpui_kit::test]
+fn the_answer_is_what_the_second_step_shows(cx: &mut TestAppContext) {
+    let (a, b) = (
+        twin(2, "sha256:3f1c9a07b2c4d5e6"),
+        twin(2, "sha256:8d20c51be9a1f0b7"),
+    );
+    let mut asked = extends(vec![a.clone(), image(18)], b.clone());
+    asked.size.memory = Some(2_000_000_000);
+    asked.suggested.as_mut().unwrap().each.memory = 2_000_000_000;
+    let mut app = App::new(cx, create(asked));
+    app.click("request-third");
+    for (index, text) in ["4", "9", "7", "50"].into_iter().enumerate() {
+        app.set_field(index, text);
+    }
+    let tree = app.tree();
+    let shown = labels(&tree, "Group");
+    for limit in [
+        "CPUs: Up to 2",
+        "Memory: Up to 2,000,000,000 bytes. Was 1 GiB",
+        "Disk: Up to 10 GiB, and no access to your files",
+        "Images: Debian 12 from 18 December, 3f1c9a07b2c4. Debian 12 from 2 December. \
+         Debian 12 from 18 December, 8d20c51be9a1. New. A newer one asks again.",
+    ] {
+        assert!(shown.iter().any(|text| text == limit), "{limit}: {shown:?}");
+    }
+    app.click("request-approve");
+    let answer = Normal {
+        each: Limits {
+            memory: 2_000_000_000,
+            ..limits(2, 0, 10)
+        },
+        images: vec![a, image(18), b],
+        totals: totals(4, 9, 7, 50),
+    };
+    assert_eq!(app.calls(), [Call::Answer(Answer::ApproveAsNormal(answer))]);
+}
+
+#[gpui_kit::test]
+fn the_end_takes_the_second_step_away(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.set_field(1, "9");
+    app.pass(240);
+    assert_eq!(app.question(), "web-preview wasn’t created");
+    assert!(labels(&app.tree(), "TextInput").is_empty());
+    assert!(app.focused(|card| &card.close));
+    app.update(|card, window, cx| card.show_normal(window, cx));
+    assert_eq!(app.buttons(), ["Close"]);
+    assert!(app.calls().is_empty());
+}
+
+#[gpui_kit::test]
 fn a_project_opens_step_by_step(cx: &mut TestAppContext) {
     let mut app = App::new(cx, open());
     app.click("request-approve");
@@ -1292,17 +1683,32 @@ fn tab_does_not_leave_the_card(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_field_comes_into_view(cx: &mut TestAppContext) {
+fn a_field_comes_into_view_with_what_is_wrong(cx: &mut TestAppContext) {
     let mut app = App::new(cx, create(container()));
     app.resize(800., 540.);
     app.click("request-third");
+    let within = |app: &mut App, name: &'static str| {
+        let part = app.bounds(name).unwrap();
+        let middle = app.bounds("request-middle").unwrap();
+        assert!(part.is_contained_within(&middle), "{part:?} {middle:?}");
+    };
     // The last field, over the main button.
     app.press("tab");
     app.press("tab");
     app.tree();
-    let field = app.bounds("total-Containers").unwrap();
-    let middle = app.bounds("request-middle").unwrap();
-    assert!(field.is_contained_within(&middle), "{field:?} {middle:?}");
+    within(&mut app, "total-Containers");
+    within(&mut app, "request-hint");
+    // Also after the owner has scrolled away from it.
+    app.update(|card, _, cx| {
+        card.scroll.set_offset(Default::default());
+        cx.notify();
+    });
+    app.press("delete");
+    app.w.simulate_input("1");
+    let said = announced(&app.tree());
+    assert!(said.starts_with("Containers: at least 3."), "{said}");
+    within(&mut app, "total-Containers");
+    within(&mut app, "request-hint");
 }
 
 #[gpui_kit::test]
