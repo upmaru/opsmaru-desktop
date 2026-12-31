@@ -26,6 +26,8 @@ mod panel;
 pub mod parts;
 mod place;
 mod project;
+/// The cards that change a project of agents.
+pub use project::card as project_card;
 pub mod ready;
 pub mod request;
 mod rows;

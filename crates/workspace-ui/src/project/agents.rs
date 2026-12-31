@@ -16,7 +16,7 @@ use observation::{
 
 mod view;
 mod waiting;
-mod words;
+pub(super) mod words;
 
 /// What the owner wants to change in a project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,8 @@ enum Age {
     Returned,
     /// Its agents are current. The rest is not here, and nobody asked for it.
     Unread,
+    /// Nobody knows whether Macus did this. The rest is as it was before.
+    Unsure(Change),
 }
 
 /// How far the owner's visit to a page has got.
@@ -231,6 +233,8 @@ pub(super) struct Board {
     has_catalog: bool,
     client: Option<Client>,
     pending: Option<Rc<()>>,
+    /// The ID of a project, and a change that Macus did not confirm.
+    unsure: Option<(String, Change)>,
     visit: Visit,
     /// Counts the projects that the controls were for. A press that began on
     /// one of them is none on the next.
@@ -273,6 +277,7 @@ impl Board {
             has_catalog: false,
             client: None,
             pending: None,
+            unsure: None,
             visit: Visit::Opened,
             turn: 0,
             controls: Controls::new(cx),
@@ -289,6 +294,7 @@ impl Board {
         self.has_catalog = false;
         self.client = None;
         self.pending = None;
+        self.unsure = None;
         self.visit = Visit::Over;
         self.turn += 1;
         self.focused = None;
@@ -332,6 +338,11 @@ impl Board {
             }
             self.pending = None;
         }
+    }
+
+    fn unsure_about(&self, project: &AgentProject) -> Option<Change> {
+        let unsure = self.unsure.as_ref().filter(|(id, _)| *id == project.id);
+        unsure.map(|(_, change)| *change)
     }
 
     fn handle(&self, change: Change) -> &FocusHandle {
@@ -400,6 +411,9 @@ impl Projects {
             Connection::Live if matches!(project.age, Age::Returned | Age::LastKnown) => {
                 project.age
             }
+            Connection::Live if let Some(change) = self.agents.unsure_about(project) => {
+                Age::Unsure(change)
+            }
             Connection::Live if project.lacks() && self.agents.visit == Visit::Over => Age::Unread,
             Connection::Live => project.age,
             _ => Age::LastKnown,
@@ -415,7 +429,7 @@ impl Projects {
         let aside = self.instances.beside().is_some();
         let old = matches!(
             self.age(project),
-            Age::MayBeOld | Age::Returned | Age::Unread
+            Age::MayBeOld | Age::Returned | Age::Unread | Age::Unsure(_)
         );
         let read = (old && !aside).then_some(Change::Read);
         if project.gone {
@@ -446,7 +460,9 @@ impl Projects {
         let age = self.for_agents().map(|project| self.age(project));
         match age {
             Some(Age::Current | Age::MayBeOld | Age::Unread) => self.offers().contains(&change),
-            Some(Age::Returned) => change == Change::Read && self.offers().contains(&change),
+            Some(Age::Returned | Age::Unsure(_)) => {
+                change == Change::Read && self.offers().contains(&change)
+            }
             Some(Age::LastKnown) | None => false,
         }
     }
@@ -530,6 +546,10 @@ impl Projects {
         let had_catalog = self.agents.has_catalog;
         self.agents.has_catalog = true;
         self.agents.projects = all;
+        // Macus says itself that the project is gone.
+        let projects = &self.agents.projects;
+        let unsure = &mut self.agents.unsure;
+        unsure.take_if(|(id, _)| !projects.iter().any(|p| p.id == *id && !p.gone));
         self.agents.follow(self.connection);
         let current = id(self);
         let changed = current != old;
@@ -617,6 +637,7 @@ impl Workspace {
                     .find(|p| p.id == answer.id)
             {
                 *entry = answer;
+                projects.agents.unsure = None;
             }
             projects.after_update(cx);
         });
@@ -638,6 +659,27 @@ impl Workspace {
         let visible = self.shows_project_page();
         self.projects.update(cx, |projects, cx| {
             projects.receive_agents(all, visible, cx);
+        });
+        cx.notify();
+    }
+
+    /// Macus did not confirm this change of the project with this ID, so nobody
+    /// knows whether it happened. The page says so and reads the project
+    /// again. Until that worked nothing can be changed there, and the project
+    /// stays as Macus reported it last.
+    pub fn project_change_unknown(&mut self, id: &str, change: Change, cx: &mut Context<Self>) {
+        let visible = self.shows_project_page();
+        self.projects.update(cx, |projects, cx| {
+            if change == Change::Read || !projects.agents.projects.iter().any(|p| p.id == id) {
+                return;
+            }
+            projects.agents.unsure = Some((id.to_owned(), change));
+            let shown = projects.for_agents().is_some_and(|p| p.id == id);
+            let reads = visible && !projects.is_inside();
+            if shown && reads && projects.connection == Connection::Live {
+                projects.request_details();
+            }
+            cx.notify();
         });
         cx.notify();
     }

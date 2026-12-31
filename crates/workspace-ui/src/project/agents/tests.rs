@@ -1799,3 +1799,59 @@ fn omitting_a_project_drops_selection_without_saying_it_is_gone(cx: &mut TestApp
     assert_eq!(fact(&shown, "Command").as_deref(), Some("make it"));
     assert!(page.area("tile-shop/web").is_none());
 }
+
+#[gpui_kit::test]
+fn a_change_that_is_not_confirmed_needs_a_reading(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    for (change, title) in [
+        (Change::Close, "Not known if it was closed"),
+        (Change::Repository, "Not known if it was changed"),
+    ] {
+        page.pressed();
+        page.change(|view, _, cx| view.project_change_unknown("shop", change, cx));
+        // The page reads by itself, once.
+        assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+        let shown = page.tree();
+        assert!(shown.contains(title) && shown.contains("acme/shop"));
+        assert!(page.has_entry("shop"));
+        for button in ["close-project", "change-repository", "add-agent"] {
+            page.click(button);
+        }
+        assert!(page.pressed().is_empty());
+        // Neither a failure nor an older list says what became of it.
+        let failed = page.reading();
+        page.change(|view, _, cx| view.receive_project_read(failed, None, cx));
+        assert!(page.know(full()).contains(title));
+        page.click("read-project");
+        let read = page.reading();
+        assert!(!page.answer(read, full()).contains(title));
+        page.pressed();
+        page.click("close-project");
+        assert_eq!(page.pressed(), [("shop".into(), Change::Close)]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_change_that_is_not_confirmed_belongs_to_one_project(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let title = words::unsure(Change::Close)[0];
+    page.pressed();
+    page.change(|view, _, cx| view.project_change_unknown("shop-2", Change::Close, cx));
+    assert!(page.pressed().is_empty() && !page.tree().contains(title));
+
+    page.change(|view, _, cx| view.project_change_unknown("shop", Change::Close, cx));
+    assert!(page.tree().contains(title));
+    // Another project with the same name has no such question.
+    let source = Source::Repository("acme/shop".into());
+    let other = Workspace::agent_project("shop", "shop-2").source(source, None);
+    assert!(!page.know(other).contains(title));
+    // Macus says that the first is there no more, so nothing is left to know.
+    assert!(!page.know(full()).contains(title));
+
+    page.change(|view, _, cx| view.project_change_unknown("shop", Change::Close, cx));
+    page.click("go-now");
+    page.pressed();
+    // Coming back reads it once more, as for every page.
+    assert!(page.enter("shop").contains(title));
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+}

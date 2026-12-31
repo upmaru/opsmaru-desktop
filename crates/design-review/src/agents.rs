@@ -109,6 +109,9 @@ pub enum Scene {
     /// of projects, which use it.
     #[allow(dead_code)]
     BothChange,
+    /// All three have access. The other client can only look.
+    #[allow(dead_code)]
+    Three,
 }
 
 /// The name of a scene and the keys that reach it, Connect first.
@@ -256,6 +259,11 @@ pub fn grants(scene: Scene) -> Result<Grants, Trouble> {
         Scene::BothChange => vec![
             (Agent::ClaudeCode, token(Changes)),
             (Agent::Codex, token(Changes)),
+        ],
+        Scene::Three => vec![
+            (Agent::ClaudeCode, token(Changes)),
+            (Agent::Codex, token(Changes)),
+            (Agent::Other, token(LookOnly)),
         ],
         Scene::Codex => vec![(Agent::Codex, token(LookOnly))],
         _ => Vec::new(),

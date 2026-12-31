@@ -29,6 +29,17 @@ pub(super) const UNREAD: [&str; 2] = [
     "Details not read",
     "Read the project to see its repository and limits.",
 ];
+/// Macus did not confirm a change.
+pub(super) fn unsure(change: Change) -> [&'static str; 2] {
+    let title = match change {
+        Change::Close => "Not known if it was closed",
+        _ => "Not known if it was changed",
+    };
+    [
+        title,
+        "Macus didn’t confirm it. Read the project before you change it.",
+    ]
+}
 pub(super) const WAITS: &str = "Waiting for you";
 pub(super) const GONE: &str = "This project is gone from Incus";
 const AGAIN: &str = "Macus does not make it again by itself. This command makes it again, empty:";
@@ -43,7 +54,7 @@ pub(super) fn gone(command: Option<&str>) -> &'static str {
 }
 
 /// Such as 3 GiB or 1.5 GiB. Less than that is in whole MiB, rounded up.
-fn size(bytes: u64) -> String {
+pub(in crate::project) fn size(bytes: u64) -> String {
     match gib(bytes) {
         Some(gib) => format!("{gib} GiB"),
         None => format!("{} MiB", bytes.div_ceil(1 << 20)),
