@@ -1330,9 +1330,21 @@ fn a_closed_card_ignores_late_answers_and_checks(cx: &mut TestAppContext) {
             assert!(matches!(card.stage, Stage::Closed));
             assert!(card.request.exact.is_none() && card.form.is_none());
             assert!(card.said.is_empty() && card.newer.is_none() && card.given.is_none());
+            assert!(card.ended.is_none());
         });
         assert_eq!(app.calls().len(), if check { 2 } else { 1 });
     }
+}
+
+#[gpui_kit::test]
+fn closing_forgets_a_refused_suggestion(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.click("request-approve");
+    app.reply(Outcome::NotNormal);
+    app.update(|card, _, _| assert_eq!(card.refused.len(), 1));
+    app.press("escape");
+    app.update(|card, _, _| assert!(card.refused.is_empty()));
 }
 
 #[gpui_kit::test]
@@ -1429,6 +1441,118 @@ fn progress_can_confirm_a_project_approval_whose_result_was_lost(cx: &mut TestAp
             });
             assert_eq!(app.buttons(), ["Cancel", "Try again"]);
             assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn stopped_progress_can_arrive_before_the_result_or_the_end(cx: &mut TestAppContext) {
+    for (unknown, checking) in [(false, false), (true, false), (true, true)] {
+        for end in [false, true] {
+            let mut app = App::new(cx, open());
+            app.click("request-approve");
+            if unknown {
+                app.reply(Outcome::Unknown);
+            }
+            if checking {
+                app.click("request-check");
+            }
+            app.update(|card, window, cx| {
+                card.follow(opening(), window, cx);
+                card.follow(
+                    Opening {
+                        stopped: Some(at(ASKED + 42)),
+                        ..opening()
+                    },
+                    window,
+                    cx,
+                );
+            });
+            if end {
+                app.ends(APPROVED);
+            }
+            if !unknown || checking {
+                app.reply(Outcome::Unknown);
+            }
+            assert_eq!(app.buttons(), ["Cancel", "Try again"]);
+            assert_eq!(app.calls().len(), if checking { 2 } else { 1 });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn pending_progress_cannot_override_a_negative_end_or_denial(cx: &mut TestAppContext) {
+    for (action, end) in [
+        ("request-approve", DENIED),
+        ("request-approve", NO_ACCESS),
+        ("request-approve", End::Time),
+        ("request-deny", APPROVED),
+    ] {
+        for checking in [false, true] {
+            let mut app = App::new(cx, open());
+            app.click(action);
+            if checking {
+                app.reply(Outcome::Unknown);
+                app.click("request-check");
+            }
+            app.update(|card, window, cx| card.follow(opening(), window, cx));
+            app.ends(end);
+            app.update(|card, window, cx| card.follow(opening(), window, cx));
+            app.reply(Outcome::Unknown);
+            app.update(|card, window, cx| {
+                assert!(card.progress.is_none());
+                card.follow(opening(), window, cx);
+            });
+            assert_eq!(app.buttons(), ["Close"]);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn queued_progress_stays_with_one_approval_and_is_forgotten_on_close(cx: &mut TestAppContext) {
+    for close in [true, false] {
+        let mut app = App::new(cx, open());
+        app.click("request-approve");
+        app.update(|card, window, cx| {
+            card.follow(
+                Opening {
+                    agent: "Another".into(),
+                    ..opening()
+                },
+                window,
+                cx,
+            );
+            assert!(card.progress.is_none());
+            card.follow(opening(), window, cx);
+            card.follow(
+                Opening {
+                    approved: at(ASKED + 32),
+                    stopped: Some(at(ASKED + 44)),
+                    ..opening()
+                },
+                window,
+                cx,
+            );
+            assert!(card.progress.as_ref() == Some(&opening()));
+            card.follow(
+                Opening {
+                    access: Some(at(ASKED + 50)),
+                    ..opening()
+                },
+                window,
+                cx,
+            );
+            card.follow(opening(), window, cx);
+        });
+        if close {
+            app.press("escape");
+        }
+        app.reply(Outcome::Unknown);
+        app.update(|card, _, _| assert!(card.progress.is_none()));
+        if close {
+            assert_eq!(*app.left.borrow(), [Left::Closed]);
+        } else {
+            assert_eq!(app.question(), "billing is open");
         }
     }
 }

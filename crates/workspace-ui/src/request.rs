@@ -452,6 +452,8 @@ pub struct Card {
     refused: Vec<Normal>,
     /// The end of the request, if it came before the result of an answer.
     ended: Option<End>,
+    /// Matching progress that arrived while an approval or its check was pending.
+    progress: Option<Opening>,
     news: Option<News>,
     /// A yes before this moment is one for what stood here before.
     settled: Option<Instant>,
@@ -529,6 +531,7 @@ impl Card {
             newer: None,
             refused: Vec::new(),
             ended: None,
+            progress: None,
             news: None,
             settled: None,
             given: None,
@@ -677,9 +680,20 @@ impl Card {
             }
             // The approval may be ours if the answer was lost. Matching progress
             // confirms the opening, without ever offering a second answer.
-            Stage::Over(Over::Ended(End::Answered { approved: true }))
+            Stage::Sending(_) | Stage::Over(Over::Unknown { checking: true })
                 if matches!(self.given, Some((Answer::Approve, _))) =>
             {
+                if self
+                    .progress
+                    .as_ref()
+                    .is_none_or(|now| now.approved == opening.approved && now.step() != Step::Ready)
+                {
+                    self.progress = Some(opening);
+                }
+            }
+            Stage::Over(
+                Over::Unknown { checking: false } | Over::Ended(End::Answered { approved: true }),
+            ) if matches!(self.given, Some((Answer::Approve, _))) => {
                 self.open(opening, window, cx);
             }
             Stage::Waiting => self.open(opening, window, cx),
@@ -690,6 +704,7 @@ impl Card {
     fn open(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
         self.time = None;
         self.newer = None;
+        self.given = None;
         self.stage = Stage::Opening(opening);
         self.second = false;
         self.news = None;
@@ -834,6 +849,13 @@ impl Card {
             self.given = None;
         }
         let ended = self.ended.take();
+        // A negative end or a definite answer beats provisional progress.
+        if let Some(progress) = self.progress.take()
+            && matches!(outcome, Outcome::Unknown)
+            && matches!(ended, None | Some(End::Answered { approved: true }))
+        {
+            return self.open(progress, window, cx);
+        }
         // Only what became of the answer itself says more than the end.
         let own = matches!(
             outcome,
@@ -1046,6 +1068,9 @@ impl Card {
             self.request.id.clear();
             self.request.agent.clear();
             self.newer = None;
+            self.refused.clear();
+            self.ended = None;
+            self.progress = None;
             self.given = None;
             self.form = None;
             self.said.clear();
