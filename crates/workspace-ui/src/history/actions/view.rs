@@ -10,6 +10,8 @@ impl Actions {
                 .on_press(cx.listener(move |history, _, window, cx| {
                     if let Some(actions) = &mut history.actions {
                         actions.active = i == 0;
+                        actions.filter_timer = None;
+                        actions.feedback = Feedback::Source;
                         window.focus(&actions.switch[i], cx);
                         cx.notify();
                     }
@@ -54,7 +56,7 @@ impl Actions {
                 } else {
                     self.input
                         .update(cx, |input, cx| input.set_value("", w, cx));
-                    self.filter(cx);
+                    self.filter_changed(cx);
                     w.focus(&self.focus(cx), cx);
                 }
             }
@@ -163,12 +165,33 @@ impl Actions {
             .child(page.child(about))
             .children(details);
         self.on_copy = self.copy.is_focused(w);
-        let said = if self.more.is_some() {
-            "There are newer actions"
-        } else {
-            ""
-        };
-        Drawn::new(content, said)
+        Drawn::new(content, self.announcement(w, cx))
+    }
+
+    fn announcement(&self, w: &Window, cx: &App) -> String {
+        let count = self.shown.len();
+        match self.feedback {
+            Feedback::Source if self.more.is_some() => "There are newer actions".into(),
+            Feedback::Filter if self.pending.is_none() => {
+                let mut message = match count {
+                    0 if self.rows.is_empty() => "0 actions · No actions recorded".into(),
+                    0 => "0 actions · No matching actions".into(),
+                    1 => "1 action".into(),
+                    _ => format!("{count} actions"),
+                };
+                if self.hidden_gap {
+                    message.push_str(" · ");
+                    message.push_str(HIDDEN_GAP);
+                }
+                message
+            }
+            Feedback::Selection if self.focus(cx).is_focused(w) || self.list.is_focused(w) => {
+                self.selected.map_or_else(String::new, |row| {
+                    format!("Selected action {} of {count}", row + 1)
+                })
+            }
+            _ => String::new(),
+        }
     }
 
     fn list(
@@ -263,20 +286,37 @@ impl Actions {
             }));
         let p = palette(cx);
         let (meaning, word) = record.outcome.state();
-        let step = |icon, color, text: String, at| {
-            let when = self.zone.to_datetime(at).strftime("%-H:%M:%S").to_string();
+        let start = self.zone.to_datetime(record.asked.at);
+        let end = self.zone.to_datetime(record.ended);
+        let dates = start.date() != end.date();
+        let step = |id: &'static str, icon, color, text: String, at: jiff::civil::DateTime| {
+            let format = if dates {
+                "%-d %B %Y, %-H:%M:%S"
+            } else {
+                "%-H:%M:%S"
+            };
+            let when = at.strftime(format).to_string();
+            let time = div()
+                .text_color(rgb(p.secondary))
+                .text_size(px(theme::SMALL))
+                .child(when.clone());
+            let label = format!("{text} · {when}");
+            let words = div().flex_1().min_w_0().child(text);
             div()
+                .id(id)
+                .role(Role::Label)
+                .aria_label(label)
                 .flex()
                 .items_start()
                 .gap(px(10.))
                 .child(Icon::new(icon).size(px(16.)).text_color(rgb(color)))
-                .child(div().flex_1().min_w_0().child(text))
-                .child(
-                    div()
-                        .text_color(rgb(p.secondary))
-                        .text_size(px(theme::SMALL))
-                        .child(when),
-                )
+                .map(|line| {
+                    if dates {
+                        line.child(words.child(time))
+                    } else {
+                        line.child(words).child(time)
+                    }
+                })
         };
         let asked = format!("{} asked", agent_name(record.asked.agent));
         let steps = div()
@@ -284,12 +324,13 @@ impl Actions {
             .flex_col()
             .gap(px(14.))
             .flex_shrink_0()
-            .child(step(icons::ASK, p.text, asked, record.asked.at))
+            .child(step("action-asked", icons::ASK, p.text, asked, start))
             .child(step(
+                "action-answer",
                 meaning.icon(),
                 meaning.tone(p).text,
                 record.outcome.answer().into(),
-                record.ended,
+                end,
             ));
         let facts = record.facts().into_iter().map(|(name, value)| {
             let field = Fact::new(name, value);

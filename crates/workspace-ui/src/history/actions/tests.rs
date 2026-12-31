@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::{labels, observe, sample_row, tree};
+use crate::tests::{announced, labels, observe, sample_row, tree};
 use gpui_kit::{TestAppContext, VisualTestContext};
 use observation::{Event, Update};
 use std::time::UNIX_EPOCH;
@@ -82,17 +82,148 @@ fn words_keep_the_owner_settings_capacity_and_result_apart() {
             "Failed",
             "You approved, but it failed",
         ),
-        (
-            request().completed_after_approval(now()),
-            "Done",
-            "It succeeded",
-        ),
         (request().refused(None), "Refused", "Nobody was asked"),
     ];
     for (record, state, why) in rows {
         assert_eq!(record.outcome.state().1, state);
         assert!(record.line().contains(why));
     }
+}
+
+#[test]
+fn done_says_only_who_asked_and_who_approved() {
+    let done = asked("one", "Open docs").completed_after_approval(now());
+    assert_eq!(done.outcome.state().1, "Done");
+    assert_eq!(done.line(), "Claude Code asked. You approved.");
+}
+
+#[gpui_kit::test]
+fn selection_does_not_move_the_reader_on_refresh_or_zone_change(cx: &mut TestAppContext) {
+    for selected in [5, 102] {
+        // Midnight in UTC is between the first row and the visible one.
+        let at =
+            SystemTime::try_from("2026-12-31T00:30:00Z".parse::<Timestamp>().unwrap()).unwrap();
+        let rows = (0..200)
+            .map(|i| {
+                let at = at - Duration::from_secs(i * 60);
+                Workspace::agent_request(&format!("id-{i}"), Agent::Codex, at, "Open shop")
+                    .denied(at)
+            })
+            .collect();
+        let more = Workspace::agent_request("new", Agent::Codex, at, "Open docs").denied(at);
+        let (view, w) = open(cx, rows, Some(more));
+        let history = view.read_with(w, |v, _| v.history.clone());
+        history.update(w, |h, cx| {
+            h.zone = || TimeZone::UTC;
+            cx.notify();
+        });
+        tree(w);
+        history.update(w, |h, cx| {
+            let actions = h.actions.as_mut().unwrap();
+            actions.select(selected);
+            let offset = actions.places.top(100) + 13.;
+            actions.scroll.set_offset(point(px(0.), px(-offset)));
+            cx.notify();
+        });
+        let check = |w: &mut VisualTestContext| {
+            tree(w);
+            history.read_with(w, |h, _| {
+                let actions = h.actions.as_ref().unwrap();
+                let offset = -actions.scroll.offset().y.as_f32();
+                let first = actions.places.at(offset);
+                assert_eq!(actions.shown[first].record.asked.id, "id-100");
+                assert_eq!(offset - actions.places.top(first), 13.);
+                assert_eq!(
+                    actions.selected().unwrap().asked.id,
+                    format!("id-{selected}")
+                );
+            });
+        };
+        check(w);
+        click(w, "read-actions");
+        check(w);
+        history.update(w, |h, cx| {
+            h.zone = || TimeZone::fixed(jiff::tz::offset(7));
+            cx.notify();
+        });
+        check(w);
+        w.simulate_keystrokes("s h o p");
+        tree(w);
+        history.read_with(w, |h, _| {
+            let actions = h.actions.as_ref().unwrap();
+            assert_eq!(actions.places.days().len(), 1);
+            assert_eq!(actions.selected, Some(selected));
+            let offset = -actions.scroll.offset().y.as_f32();
+            let top = actions.places.top(selected);
+            assert!(top >= offset && top < offset + actions.scroll.bounds().size.height.as_f32());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn actions_announce_settled_results_hidden_gaps_and_selection(cx: &mut TestAppContext) {
+    let (_, w) = open(cx, sample(), None);
+    let pause = Duration::from_millis(250);
+    w.simulate_keystrokes("n o t e");
+    w.executor().advance_clock(Duration::from_millis(240));
+    assert_eq!(announced(&tree(w)), "");
+    w.simulate_keystrokes("s");
+    w.executor().advance_clock(Duration::from_millis(20));
+    assert_eq!(announced(&tree(w)), "");
+    w.executor().advance_clock(pause);
+    assert_eq!(announced(&tree(w)), format!("1 action · {HIDDEN_GAP}"));
+    w.simulate_keystrokes("down");
+    assert_eq!(announced(&tree(w)), "Selected action 1 of 1");
+    w.simulate_keystrokes("x");
+    w.executor().advance_clock(pause);
+    assert_eq!(
+        announced(&tree(w)),
+        format!("0 actions · No matching actions · {HIDDEN_GAP}")
+    );
+    w.simulate_keystrokes("escape");
+    w.executor().advance_clock(pause);
+    assert_eq!(announced(&tree(w)), "4 actions");
+    w.simulate_keystrokes("s h o p");
+    tree(w);
+    w.simulate_keystrokes("down");
+    w.executor().advance_clock(pause);
+    assert_eq!(announced(&tree(w)), "Selected action 1 of 3");
+}
+
+fn step_labels(cx: &mut TestAppContext, zone: fn() -> TimeZone) -> Vec<String> {
+    let start = SystemTime::try_from("2026-12-30T23:50:00Z".parse::<Timestamp>().unwrap()).unwrap();
+    let end = start + Duration::from_secs(22 * 60);
+    let record = Workspace::agent_request("one", Agent::Codex, start, "Open shop").denied(end);
+    let (view, w) = open(cx, vec![record], None);
+    let history = view.read_with(w, |v, _| v.history.clone());
+    history.update(w, |h, cx| {
+        h.zone = zone;
+        cx.notify();
+    });
+    labels(&tree(w), "Label")
+}
+
+#[gpui_kit::test]
+fn each_step_names_the_event_and_time_on_one_local_day(cx: &mut TestAppContext) {
+    let steps = step_labels(cx, || TimeZone::fixed(jiff::tz::offset(7)));
+    assert!(steps.contains(&"Codex asked · 6:50:00".into()), "{steps:?}");
+    assert!(
+        steps.contains(&"You denied it · 7:12:00".into()),
+        "{steps:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn each_step_has_a_date_across_local_midnight(cx: &mut TestAppContext) {
+    let steps = step_labels(cx, || TimeZone::UTC);
+    assert!(
+        steps.contains(&"Codex asked · 30 December 2026, 23:50:00".into()),
+        "{steps:?}"
+    );
+    assert!(
+        steps.contains(&"You denied it · 31 December 2026, 0:12:00".into()),
+        "{steps:?}"
+    );
 }
 
 #[gpui_kit::test]

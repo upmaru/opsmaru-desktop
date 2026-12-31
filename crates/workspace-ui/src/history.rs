@@ -39,6 +39,7 @@ mod days;
 mod lines;
 
 const FILTER: &str = "Filter requests";
+const FILTER_PAUSE: Duration = Duration::from_millis(250);
 const LOSS_LABEL: &str = "Records lost before this was recorded";
 /// How often the page looks for another day or time zone.
 const MINUTE: Duration = Duration::from_secs(60);
@@ -446,9 +447,7 @@ impl History {
 
     // Orca coalesces rapid announcements. Delay only the spoken count.
     fn schedule_filter_feedback(&mut self, cx: &mut Context<Self>) {
-        let delay = cx
-            .background_executor()
-            .timer(std::time::Duration::from_millis(250));
+        let delay = cx.background_executor().timer(FILTER_PAUSE);
         self.filter_timer = Some(cx.spawn(async move |view, cx| {
             delay.await;
             let _ = view.update(cx, |view, cx| {

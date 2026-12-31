@@ -72,7 +72,7 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         selected = "ex_797";
         rows.insert(
             2,
-            request(selected, codex, at(10, 43, 0), "Open ci")
+            request(selected, codex, at(23, 50, 0) - yesterday, "Open ci")
                 .denied(at(10, 44, 0))
                 .gap_before(),
         );

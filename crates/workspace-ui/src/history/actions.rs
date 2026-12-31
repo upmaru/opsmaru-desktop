@@ -57,7 +57,7 @@ impl Outcome {
             Self::Expired => "Time ran out",
             Self::Approved => "You approved. No result yet",
             Self::Failed => "You approved, but it failed",
-            Self::Done => "You approved. It succeeded",
+            Self::Done => "You approved",
         }
     }
 
@@ -312,6 +312,8 @@ pub(super) struct Actions {
     pub(super) switch: [FocusHandle; 2],
     rows: Entries,
     pending: Option<Arc<AtomicBool>>,
+    feedback: Feedback,
+    filter_timer: Option<Task<()>>,
     hidden_gap: bool,
     more: Option<Record>,
     read: FocusHandle,
@@ -355,7 +357,7 @@ impl Actions {
                 && let Some(actions) = &mut view.actions
                 && actions.input == input
             {
-                actions.filter(cx);
+                actions.filter_changed(cx);
                 cx.notify();
             }
         });
@@ -373,6 +375,8 @@ impl Actions {
             switch: [focus(), focus()],
             rows,
             pending: None,
+            feedback: Feedback::Source,
+            filter_timer: None,
             hidden_gap: false,
             more,
             read: focus(),
@@ -403,6 +407,24 @@ impl Actions {
         if let Some(ticket) = self.pending.take() {
             ticket.store(true, Ordering::Relaxed);
         }
+    }
+
+    // Like Gateway requests, filter immediately but wait for a typing pause
+    // and the matching snapshot before announcing the count.
+    fn filter_changed(&mut self, cx: &mut Context<History>) {
+        self.feedback = Feedback::Silent;
+        let delay = cx.background_executor().timer(FILTER_PAUSE);
+        self.filter_timer = Some(cx.spawn(async move |view, cx| {
+            delay.await;
+            let _ = view.update(cx, |history, cx| {
+                if let Some(actions) = &mut history.actions {
+                    actions.filter_timer = None;
+                    actions.feedback = Feedback::Filter;
+                    cx.notify();
+                }
+            });
+        }));
+        self.filter(cx);
     }
 
     fn filter(&mut self, cx: &mut Context<History>) {
@@ -450,7 +472,8 @@ impl Actions {
         self.pending = None;
         let selected = self.selected().map(|r| r.asked.id.clone());
         let places = Places::new(found.days, found.shown.len());
-        if self.query != found.query || selected.is_some() {
+        let changed = self.query != found.query;
+        if changed {
             self.scroll.set_offset(Default::default());
         } else {
             self.keep_place(&found.shown, &places);
@@ -465,7 +488,7 @@ impl Actions {
             // Only a change of selection during a search needs a second lookup.
             selected.and_then(|id| self.position(&id))
         };
-        if let Some(row) = self.selected {
+        if changed && let Some(row) = self.selected {
             self.places.reveal(row, &self.scroll);
         }
         true
@@ -503,6 +526,8 @@ impl Actions {
             self.beside.set_offset(Default::default());
         }
         self.selected = Some(at);
+        self.filter_timer = None;
+        self.feedback = Feedback::Selection;
         self.places.reveal(at, &self.scroll);
     }
 
