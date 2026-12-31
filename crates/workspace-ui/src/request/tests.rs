@@ -1083,13 +1083,21 @@ fn a_second_click_on_the_normal_cannot_answer_the_first_step(cx: &mut TestAppCon
         Outcome::NotNormal,
         Outcome::NotSent,
         Outcome::Changed(Box::new(create(first()))),
+        Outcome::NotConfirmed,
     ] {
+        let reply = |app: &mut App<'_>| {
+            if matches!(outcome, Outcome::NotConfirmed) {
+                // An update arrived while the Mac was asking the owner.
+                app.update(|card, window, cx| card.receive(create(first()), window, cx));
+            }
+            app.reply(outcome.clone());
+        };
         // Measure both choices with the current platform's fonts.
         let mut layout = App::new(cx, create(container()));
         layout.resize(800., 540.);
         layout.click("request-third");
         layout.click("request-approve");
-        layout.reply(outcome.clone());
+        reply(&mut layout);
         for (button, answer, bounds) in [
             (
                 "request-approve",
@@ -1111,7 +1119,7 @@ fn a_second_click_on_the_normal_cannot_answer_the_first_step(cx: &mut TestAppCon
             app.w.simulate_click(here, Modifiers::default());
             let first = Call::Answer(Answer::ApproveAsNormal(normal(2)));
             assert_eq!(app.calls(), std::slice::from_ref(&first));
-            app.reply(outcome.clone());
+            reply(&mut app);
             let next = app.bounds(button).unwrap();
             assert!(next.contains(&here), "{main:?} {next:?}");
             app.w.simulate_click(here, Modifiers::default());
@@ -2325,6 +2333,65 @@ fn a_change_shows_again_and_a_quick_yes_does_not_count(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_held_answer_cannot_follow_a_new_request_version(cx: &mut TestAppContext) {
+    for (button, answer) in [
+        ("request-approve", Answer::Approve),
+        ("request-deny", Answer::Deny),
+    ] {
+        let mut app = App::new(cx, create(container()));
+        app.resize(800., 540.);
+        let here = app.bounds(button).unwrap().center();
+        let left = gpui_kit::MouseButton::Left;
+        app.w.simulate_mouse_down(here, left, Modifiers::default());
+        let mut changed = container();
+        changed.purpose = "A different purpose".into();
+        app.update(|card, window, cx| card.receive(create(changed), window, cx));
+        app.pass(2);
+        assert!(app.bounds(button).unwrap().contains(&here));
+        app.w.simulate_mouse_up(here, left, Modifiers::default());
+        assert!(app.calls().is_empty());
+        app.click(button);
+        assert_eq!(app.calls(), [Call::Answer(answer)]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_held_approval_cannot_cross_steps(cx: &mut TestAppContext) {
+    for back in [false, true] {
+        let mut app = App::new(cx, create(container()));
+        app.resize(800., 540.);
+        let once = app.bounds("request-approve").unwrap();
+        app.click("request-third");
+        let second = app.bounds("request-approve").unwrap();
+        let here = once.intersect(&second).center();
+        assert!(once.contains(&here) && second.contains(&here));
+        if !back {
+            app.click("request-back");
+        }
+        let left = gpui_kit::MouseButton::Left;
+        app.w.simulate_mouse_down(here, left, Modifiers::default());
+        app.update(|card, window, cx| {
+            if back {
+                card.go_back(window, cx);
+            } else {
+                card.show_normal(window, cx);
+            }
+        });
+        app.pass(2);
+        assert!(app.bounds("request-approve").unwrap().contains(&here));
+        app.w.simulate_mouse_up(here, left, Modifiers::default());
+        assert!(app.calls().is_empty());
+        app.click("request-approve");
+        let answer = if back {
+            Answer::Approve
+        } else {
+            Answer::ApproveAsNormal(normal(2))
+        };
+        assert_eq!(app.calls(), [Call::Answer(answer)]);
+    }
+}
+
+#[gpui_kit::test]
 fn a_no_counts_at_once(cx: &mut TestAppContext) {
     let mut app = App::new(cx, create(container()));
     app.update(|card, window, cx| {
@@ -2380,6 +2447,19 @@ fn a_change_is_not_lost_while_the_result_is_unknown(cx: &mut TestAppContext) {
     app.click("request-check");
     app.reply(Outcome::NotSent);
     assert!(announced(&app.tree()).starts_with("This changed meanwhile."));
+}
+
+#[gpui_kit::test]
+fn an_identical_queued_version_keeps_an_immediate_retry(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-approve");
+    app.update(|card, window, cx| card.receive(create(container()), window, cx));
+    app.reply(Outcome::NotConfirmed);
+    app.click("request-approve");
+    assert_eq!(
+        app.calls(),
+        [Call::Answer(Answer::Approve), Call::Answer(Answer::Approve)]
+    );
 }
 
 #[gpui_kit::test]

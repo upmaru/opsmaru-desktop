@@ -472,8 +472,8 @@ pub struct Card {
     progress: Option<Opening>,
     /// The last stop the owner retried on this approval.
     retried: Option<(Step, SystemTime)>,
-    /// A new step or stop time needs a new pointer target, even if Try again stays visible.
-    retry_key: usize,
+    /// A press stays with the request version, step or failure where it began.
+    action_key: usize,
     news: Option<News>,
     /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
@@ -560,7 +560,7 @@ impl Card {
             ended: None,
             progress: None,
             retried: None,
-            retry_key: 0,
+            action_key: 0,
             news: None,
             settled: None,
             answer_after: None,
@@ -678,6 +678,7 @@ impl Card {
         let normal = |request: &Request| request.container()?.normal().cloned();
         let (before, now) = (normal(&self.request), normal(&request));
         self.request = request;
+        self.action_key += 1;
         // What came before this is older.
         self.newer = None;
         self.stage = Stage::Waiting;
@@ -715,7 +716,7 @@ impl Card {
                 let moved = now.stopped.is_some() != opening.stopped.is_some();
                 // advances already compared both the step and the stop time.
                 if opening.stopped.is_some() {
-                    self.retry_key += 1;
+                    self.action_key += 1;
                 }
                 let lost = (opening.stopped.is_none() && self.again.is_focused(window))
                     || (opening.step() == Step::Ready && self.cancel.is_focused(window));
@@ -958,12 +959,16 @@ impl Card {
                 return self.report_end(end, window, cx);
             }
         }
-        // Either choice can replace the button just pressed. Canceling the
-        // Mac's confirmation directly leaves the owner on the same step.
+        // Either choice can replace the button just pressed. Direct cancellation
+        // keeps the same step unless a changed request was queued during confirmation.
+        let changed = self
+            .newer
+            .as_ref()
+            .is_some_and(|next| next != &self.request);
         if matches!(
             outcome,
             Outcome::Changed(_) | Outcome::NotNormal | Outcome::NotSent
-        ) || (checking && matches!(outcome, Outcome::NotConfirmed))
+        ) || ((checking || changed) && matches!(outcome, Outcome::NotConfirmed))
         {
             self.answer_after = Some(cx.background_executor().now() + SETTLE);
         }
@@ -1082,6 +1087,7 @@ impl Card {
         if self.form.is_none() {
             self.form = Some(Self::form(proposal, window, cx));
         }
+        self.action_key += 1;
         self.second = true;
         self.news = None;
         self.said.clear();
@@ -1138,6 +1144,7 @@ impl Card {
 
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.stage, Stage::Waiting) {
+            self.action_key += 1;
             self.second = false;
             self.said.clear();
             self.return_to_form(window, cx);

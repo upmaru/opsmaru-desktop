@@ -222,7 +222,7 @@ impl Card {
             // GPUI keeps a pending mouse down by element ID across renders.
             .child(
                 below
-                    .id(("request-actions", self.retry_key))
+                    .id(("request-actions", self.action_key))
                     .pb(px(22.))
                     .child(parts.foot),
             )

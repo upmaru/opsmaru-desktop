@@ -192,6 +192,17 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 - **THEN** neither approval nor denial counts for one second
 - **AND** a fresh press after that can answer a request that is still waiting
 
+#### Scenario: A change arrives during confirmation
+
+- **WHEN** the owner cancels confirmation and the card applies a queued request update that changes the content
+- **THEN** the first step returns and neither approval nor denial counts for one second
+- **AND** an identical update alone does not delay a fresh click after cancellation
+
+#### Scenario: A press spans a change
+
+- **WHEN** a request or step changes between pressing a choice and releasing it
+- **THEN** releasing it MUST NOT answer the new version or step, even after one second
+
 #### Scenario: A waiting request changes without an answer
 
 - **WHEN** an update changes a waiting request while the owner is reading it
