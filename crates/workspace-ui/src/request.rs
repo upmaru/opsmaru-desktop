@@ -351,6 +351,51 @@ impl Opening {
     }
 }
 
+/// The host's in-memory progress for one approval. Keep this between cards.
+/// Feed new reports to [Self::follow] instead of replacing it with a snapshot.
+#[derive(Clone)]
+pub struct SavedOpening {
+    latest: Opening,
+    retrying: bool,
+}
+
+impl From<Opening> for SavedOpening {
+    fn from(latest: Opening) -> Self {
+        Self {
+            latest,
+            retrying: false,
+        }
+    }
+}
+
+impl SavedOpening {
+    /// In [`Host::again`], mark the displayed stop as retried before dispatch.
+    /// Only the first press on a matching failed step returns a stop to retry.
+    pub fn retry(&mut self, request: &Request) -> Option<&Opening> {
+        if self.retrying || self.latest.step() == Step::Ready || !request.owns(&self.latest) {
+            return None;
+        }
+        self.latest.stopped?;
+        self.retrying = true;
+        Some(&self.latest)
+    }
+
+    /// Accept a later step or a newer stop of this exact approval, including
+    /// while closed. Keep the old stop during a retry to reject stale reports.
+    pub fn follow(&mut self, report: Opening) -> bool {
+        if report.request_id != self.latest.request_id
+            || report.project != self.latest.project
+            || report.agent != self.latest.agent
+            || !report.advances(&self.latest)
+        {
+            return false;
+        }
+        self.latest = report;
+        self.retrying = false;
+        true
+    }
+}
+
 pub type Send = dyn Fn(&Request, Answer) -> Later<Outcome>;
 pub type Check = dyn Fn(&Request) -> Later<Outcome>;
 
@@ -365,8 +410,8 @@ pub struct Host {
     /// no answer.
     pub check: Rc<Check>,
     /// Retry the failed step once, without another approval. This callback
-    /// receives only the request and returns no result. Retain the matching
-    /// [`Opening`] and report the outcome through [`Card::follow`], including
+    /// receives only the request and returns no result. Use [`SavedOpening::retry`]
+    /// on the matching displayed progress and report through [`Card::follow`], including
     /// failure to deliver the retry. A new failure at the same step needs a
     /// strictly later `stopped` even if the clock went back. Keep the exact
     /// approval time and advance `made` or `access` only on confirmed progress.
@@ -531,18 +576,33 @@ impl Card {
     /// A project approved in time can still be opening after its deadline.
     /// Call this before creating a card. A mismatch returns no entity and
     /// leaves focus alone. Never offer a new answer for saved progress.
+    /// Pass the host's [`SavedOpening`] across retries. A bare [`Opening`]
+    /// starts with no retry in flight.
     pub fn resume(
         request: Request,
-        opening: Opening,
+        saved: impl Into<SavedOpening>,
         host: Host,
         place: Place,
         window: &mut Window,
         cx: &mut gpui_kit::App,
     ) -> Option<Entity<Self>> {
+        let SavedOpening {
+            latest: mut opening,
+            retrying,
+        } = saved.into();
         if !request.owns(&opening) {
             return None;
         }
-        Some(cx.new(|cx| Self::start(request, host, place, Stage::Opening(opening), window, cx)))
+        let retried = if retrying {
+            Some((opening.step(), opening.stopped.take()?))
+        } else {
+            None
+        };
+        Some(cx.new(|cx| {
+            let mut card = Self::start(request, host, place, Stage::Opening(opening), window, cx);
+            card.retried = retried;
+            card
+        }))
     }
 
     fn start(
@@ -931,16 +991,6 @@ impl Card {
             }
             _ => outcome,
         };
-        // The check reads the request, without an identifier for the answer.
-        // A matching decision could have come from here.
-        let may_be_ours = checking
-            && matches!((&outcome, &self.given),
-                (Outcome::Ended(End::Answered { approved }), Some((answer, _)))
-                    if *approved == matches!(answer, Answer::Approve | Answer::ApproveAsNormal(_))
-            );
-        if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
-            self.given = None;
-        }
         // A checked container decision is final for both approval choices.
         // A project approval notice alone, unlike an Opening result, cannot
         // supersede a negative end. The check can find approval elsewhere
@@ -956,6 +1006,22 @@ impl Card {
             Outcome::Done | Outcome::Opening(_) | Outcome::Ended(_) => true,
             _ => false,
         };
+        // A check reads the request, without an identifier for the answer.
+        // Compare with the decision that actually won, including a denial
+        // that took precedence over a checked project approval.
+        let decision = match outcome {
+            Outcome::Ended(end) if own => Some(end),
+            Outcome::Ended(_) => ended,
+            _ => None,
+        };
+        let may_be_ours = checking
+            && matches!((decision, &self.given),
+                (Some(End::Answered { approved }), Some((answer, _)))
+                    if approved == matches!(answer, Answer::Approve | Answer::ApproveAsNormal(_))
+            );
+        if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
+            self.given = None;
+        }
         if !own {
             if matches!(ended, None | Some(End::Answered { approved: true }))
                 && !matches!(self.given, Some((Answer::Deny, _)))

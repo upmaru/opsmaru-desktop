@@ -848,7 +848,7 @@ impl<'a> App<'a> {
     }
 
     fn at(cx: &'a mut TestAppContext, request: Request, place: Place, confirms: bool) -> Self {
-        Self::start(cx, request, place, confirms, None)
+        Self::start(cx, request, place, confirms, None::<Opening>)
     }
 
     fn start(
@@ -856,7 +856,7 @@ impl<'a> App<'a> {
         request: Request,
         place: Place,
         confirms: bool,
-        saved: Option<Opening>,
+        saved: Option<impl Into<SavedOpening>>,
     ) -> Self {
         cx.update(crate::initialize);
         NOW.set(ASKED + 60 + if saved.is_some() { DAY } else { 0 });
@@ -2026,6 +2026,11 @@ fn a_checked_approval_after_an_uncertain_denial_keeps_progress(cx: &mut TestAppC
                 assert_eq!(app.buttons(), ["Cancel"]);
             } else {
                 assert_eq!(app.buttons(), ["Close"]);
+                if end == Some(DENIED) {
+                    assert!(app.tree().contains("This was denied"));
+                    assert!(!app.tree().contains("in another place"));
+                    assert!(!announced(&app.tree()).contains("in another place"));
+                }
                 app.update(|card, _, _| {
                     assert!(matches!(card.stage, Stage::Over(Over::Ended(why)) if Some(why) == end))
                 });
@@ -3060,6 +3065,95 @@ fn a_host_can_reject_mismatched_saved_progress_before_creating_a_card(cx: &mut T
     });
     assert!(app.calls().is_empty());
     assert!(app.left.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_retry_survives_closing_and_reopening(cx: &mut TestAppContext) {
+    let stopped = |when| Opening {
+        stopped: Some(at(ASKED + when)),
+        ..opening()
+    };
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.reply(Outcome::Opening(stopped(42)));
+    let saved = Rc::new(RefCell::new(SavedOpening::from(stopped(42))));
+    let host = saved.clone();
+    app.update(|card, _, _| {
+        let send = card.host.again.clone();
+        card.host.again = Rc::new(move |request| {
+            let mut state = host.borrow_mut();
+            assert!(state.retry(request) == Some(&stopped(42)));
+            send(request);
+        });
+    });
+    app.pass(1);
+    app.click("request-again");
+    assert_eq!(app.buttons(), ["Cancel"]);
+    app.press("escape");
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
+
+    let mut saved = saved.borrow_mut();
+    assert!(saved.retry(&open()).is_none());
+    let stale = [
+        stopped(42),
+        stopped(41),
+        Opening {
+            request_id: "other".into(),
+            ..stopped(43)
+        },
+        Opening {
+            approved: opening().approved + Duration::from_millis(1),
+            ..stopped(43)
+        },
+    ];
+    for report in &stale {
+        assert!(!saved.follow(report.clone()));
+    }
+    let mut resumed = App::start(cx, open(), Place::Window, true, Some(saved.clone()));
+    assert_eq!(resumed.buttons(), ["Cancel"]);
+    for report in stale {
+        resumed.update(|card, window, cx| card.follow(report, window, cx));
+        assert_eq!(resumed.buttons(), ["Cancel"]);
+    }
+    assert!(saved.follow(stopped(43)));
+    resumed.update(|card, window, cx| card.follow(stopped(43), window, cx));
+    assert_eq!(resumed.buttons(), ["Cancel", "Try again"]);
+    assert!(resumed.calls().is_empty());
+    resumed.press("escape");
+    let mut failed = App::start(cx, open(), Place::Window, true, Some(saved.clone()));
+    assert_eq!(failed.buttons(), ["Cancel", "Try again"]);
+}
+
+#[gpui_kit::test]
+fn a_saved_retry_needs_the_same_request_and_approval(cx: &mut TestAppContext) {
+    let mut other = open();
+    other.id = "other".into();
+    let mut saved = SavedOpening::from(Opening {
+        made: None,
+        stopped: Some(at(ASKED + 42)),
+        ..opening()
+    });
+    assert!(saved.retry(&other).is_none());
+    assert!(saved.retry(&open()).is_some());
+    let app = App::new(cx, open());
+    let current = app.card.clone();
+    app.w.update(|window, cx| {
+        let host = current.read(cx).host.clone();
+        assert!(Card::resume(other, saved.clone(), host, Place::Window, window, cx).is_none());
+        assert!(current.read(cx).deny.is_focused(window));
+    });
+    assert!(!saved.follow(Opening {
+        approved: at(ASKED + 32),
+        ..opening()
+    }));
+    assert!(saved.follow(Opening {
+        made: Some(at(ASKED + 42)),
+        stopped: Some(at(ASKED + 42)),
+        ..opening()
+    }));
+    let mut next = App::start(cx, open(), Place::Window, true, Some(saved));
+    assert_eq!(next.buttons(), ["Cancel", "Try again"]);
 }
 
 #[gpui_kit::test]
