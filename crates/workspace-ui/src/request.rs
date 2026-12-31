@@ -475,6 +475,8 @@ pub struct Card {
     news: Option<News>,
     /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
+    /// After a refused or unsent answer either choice can move under the pointer.
+    answer_after: Option<Instant>,
     /// Return can land on Deny after another button disappears.
     deny_after: Option<Instant>,
     /// What the owner answered, and when, unless it is certain that it does not
@@ -558,6 +560,7 @@ impl Card {
             retried: None,
             news: None,
             settled: None,
+            answer_after: None,
             deny_after: None,
             given: None,
             form: None,
@@ -853,7 +856,11 @@ impl Card {
         if !self.can_answer(window, cx) {
             return;
         }
-        if answer != Answer::Deny && self.settling(cx) {
+        if self
+            .answer_after
+            .is_some_and(|until| cx.background_executor().now() < until)
+            || (answer != Answer::Deny && self.settling(cx))
+        {
             return;
         }
         // The outcome decides whether to start waiting for the deadline again.
@@ -984,6 +991,7 @@ impl Card {
     /// Back to the first step, which has the message and **Deny**.
     fn wait_after(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
         self.second = false;
+        self.answer_after = Some(cx.background_executor().now() + SETTLE);
         self.tell(news);
         self.wait_again(window, cx);
     }
