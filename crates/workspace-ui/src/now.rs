@@ -33,6 +33,8 @@ use titlebar::{Control, Group, TitleBar};
 mod look;
 mod ring;
 mod saying;
+mod waiting;
+pub use waiting::{Asking, WaitingRequest};
 
 /// The height of one instance or agent.
 const ROW: f32 = 50.;
@@ -69,6 +71,9 @@ pub(super) struct Now {
     connect: FocusHandle,
     create: FocusHandle,
     again: FocusHandle,
+    review: FocusHandle,
+    requests: FocusHandle,
+    waiting: waiting::Waiting,
     /// **Connect an agent** in the bar.
     connect_agent: FocusHandle,
     /// The same in the list without agents.
@@ -267,6 +272,9 @@ impl Now {
             connect: handle(),
             create: handle(),
             again: handle(),
+            review: handle(),
+            requests: handle(),
+            waiting: Default::default(),
             connect_agent: handle(),
             invite: handle(),
             instances: handle(),
@@ -296,7 +304,9 @@ impl Now {
     /// Of everything on the page that can have it.
     fn all_focus(&self) -> impl Iterator<Item = &FocusHandle> {
         let buttons = [&self.connect, &self.create, &self.again, &self.invite];
-        buttons.into_iter().chain([&self.instances, &self.agents])
+        buttons
+            .into_iter()
+            .chain([&self.review, &self.requests, &self.instances, &self.agents])
     }
 
     fn main_focus(&self, main: Main) -> &FocusHandle {
@@ -304,14 +314,27 @@ impl Now {
             Main::Connect(_) => &self.connect,
             Main::Create => &self.create,
             Main::Again => &self.again,
+            Main::Review => &self.review,
         }
     }
 
-    fn press_main(&mut self, main: Main, cx: &mut Context<Self>) {
+    fn press_main(
+        &mut self,
+        main: Main,
+        review: Option<&waiting::Target>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.emit(match main {
             Main::Connect(_) => Ask::Connect,
             Main::Create => Ask::Go(Place::NewInstance),
             Main::Again => Ask::TryAgain,
+            Main::Review => {
+                if let Some(target) = review {
+                    self.review_press(target, window, cx);
+                }
+                return;
+            }
         });
     }
 
@@ -324,7 +347,9 @@ impl Now {
             "end" => Some(len - 1),
             _ => None,
         };
-        let moved = if self.instances.is_focused(window) {
+        let moved = if self.requests.is_focused(window) && self.can_review() {
+            to(self.waiting.at, self.waiting.rows.len()).map(|at| self.waiting.at = at)
+        } else if self.instances.is_focused(window) {
             let data = self.facts.instances.as_ref();
             let rows = data.map(|data| data.rows.clone()).unwrap_or_default();
             let at = self.at_instance(&rows);
@@ -369,7 +394,8 @@ impl Now {
     /// The page and what the live region says.
     fn page(&mut self, window: &Window, cx: &mut Context<Self>) -> (Div, String) {
         let p = palette(cx);
-        let saying = Saying::new(&self.facts, p);
+        let now = self.request_time();
+        let saying = self.saying(p, now.as_ref());
         self.keep_look(window);
         // Tab goes on to a list that is below the picture and out of view.
         let has = self.all_focus().find(|handle| handle.is_focused(window));
@@ -385,16 +411,42 @@ impl Now {
             *place = at;
         }
         let (notices, news) = self.notices();
-        let said = saying.said(news);
+        let said = self.announcement(&saying, news, now.as_ref());
         let main = saying.main.map(|main| {
             let button = self.main_button(main, cx);
-            self.seen(button, self.main_focus(main), follow, window)
+            let button = self.seen(button, self.main_focus(main), follow, window);
+            if main == Main::Review {
+                button
+                    .id(("review", self.waiting.source))
+                    .into_any_element()
+            } else {
+                button.into_any_element()
+            }
         });
         let width = window.viewport_size().width - px(sidebar::WIDTH);
         // A card or a long sentence needs the place of the ring.
         let beside =
             width >= px(WIDE) && saying.access.is_none() && ring::fits_beside(&saying, window);
-        let picture = (self.ring.scene(&self.facts, &saying).beside(beside))
+        let mut scene = self.ring.scene(&self.facts, &saying);
+        if saying.main == Some(Main::Review)
+            && let Some(first) = self.waiting.rows.first()
+        {
+            let connected = self
+                .facts
+                .agents
+                .iter()
+                .position(|(agent, _)| *agent == first.agent);
+            scene = scene.waiting(
+                connected,
+                agent_name(first.agent),
+                saying.heading,
+                matches!(first.asking, Asking::Container(_)),
+                waiting::tone(cx),
+            );
+        }
+        let agents = scene.agent_places().max(self.facts.agents.len());
+        let picture = scene
+            .beside(beside)
             .on_more(cx.listener(Self::show_list))
             .on_press(&self.laid.spots, {
                 let view = cx.weak_entity();
@@ -467,7 +519,6 @@ impl Now {
                 )
             }
         };
-        let agents = self.facts.agents.len();
         let height = match beside {
             true => Scene::height_beside(agents),
             false => Scene::height(f32::from(width).min(Scene::WIDTH), agents),
@@ -526,6 +577,7 @@ impl Now {
                 }
             }))
             .children(first)
+            .children(self.request_list(now.as_ref(), follow, window, cx))
             .children(self.lists(&saying, follow, window, cx));
         let look = self.small_panel(&saying, cx);
         let page = div()
@@ -554,11 +606,19 @@ impl Now {
             Main::Connect(connecting) => ("connect-workloads", "Connect to workloads", connecting),
             Main::Create => ("create-instance", "Create instance", false),
             Main::Again => ("try-again", "Try Again", false),
+            Main::Review => ("review-request", "Review request", false),
         };
+        let review = self
+            .waiting
+            .rows
+            .first()
+            .map(|row| self.waiting.target(row));
         let button = Action::new(id, label, self.main_focus(main))
             .primary()
             .disabled(disabled)
-            .on_press(cx.listener(move |this, _, _, cx| this.press_main(main, cx)));
+            .on_press(cx.listener(move |this, _, window, cx| {
+                this.press_main(main, review.as_ref(), window, cx)
+            }));
         match main {
             Main::Again => button.icon(icons::REFRESH),
             _ => button,
@@ -800,11 +860,14 @@ impl PageView for Now {
     }
 
     fn focus_handles(&self, _: &Window, cx: &App) -> Vec<FocusHandle> {
-        let saying = Saying::new(&self.facts, palette(cx));
+        let saying = self.saying(palette(cx), self.request_time().as_ref());
         let main = saying.main.map(|main| self.main_focus(main).clone());
         let mut handles = Vec::from_iter(main);
         if self.facts.can.connect_agent {
             handles.push(self.connect_agent.clone());
+        }
+        if self.can_review() {
+            handles.push(self.requests.clone());
         }
         if !saying.rows.is_empty() {
             handles.push(self.instances.clone());
@@ -845,6 +908,7 @@ impl PageView for Now {
         self.agent = None;
         self.look = None;
         self.ring.forget();
+        self.waiting.silence();
     }
 }
 
