@@ -272,7 +272,7 @@ fn together(now: Totals) -> String {
 /// Such as a, b, c and 2 more.
 fn list(names: &[String]) -> String {
     const SHOWN: usize = 3;
-    let shown = names.iter().take(SHOWN).map(|name| brief(name));
+    let shown = names.iter().take(SHOWN).map(String::as_str).map(brief);
     let mut shown: Vec<_> = shown.collect();
     let last = match names.len() - shown.len() {
         0 => shown.pop().unwrap_or_default(),
@@ -310,6 +310,33 @@ pub(super) fn question(request: &Request) -> String {
         }
         Wants::Unreadable => "This request can’t be shown".into(),
     }
+}
+
+/// Keeps two words in one line where a text is drawn.
+const TOGETHER: &str = "\u{a0}";
+
+/// For drawing. The name of an agent stays in one line.
+pub(super) fn with_names(question: &str, request: &Request) -> String {
+    let owner = match &request.wants {
+        Wants::JoinProject { owner, .. } => Some(owner),
+        _ => None,
+    };
+    let names = [Some(&request.agent), owner].into_iter().flatten();
+    names
+        .map(String::as_str)
+        .map(brief)
+        .filter(|name| name.split_whitespace().count() > 1)
+        .fold(question.to_owned(), |text, name| {
+            text.replace(&name, &name.replace(' ', TOGETHER))
+        })
+}
+
+/// For drawing. The time at the end stays with its **at**.
+pub(super) fn with_time(mut about: String) -> String {
+    if let Some(at) = about.rfind(" at ") {
+        about.replace_range(at + 3..at + 4, TOGETHER);
+    }
+    about
 }
 
 pub(super) fn picture(wants: &Wants) -> Picture {

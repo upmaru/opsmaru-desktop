@@ -58,11 +58,48 @@ For each new failure on the same step, `stopped` must be strictly later than the
 
 ## In the menu bar
 
-The same card is 420 wide there, or as wide as its place. It has no second step. The third choice closes it with `Left::ForWindow`, and `show_normal` opens that step on a card in the window. The panel for it does not exist yet.
+The same card is 420 wide there, or as wide as its place. The review app draws it below the title bar at the right. The panel for it does not exist yet.
+
+- A text that has no room goes on in the next line, also an amount and its normal. Only a very long name in the question ends with an ellipsis. The exact request has all of it.
+- A question that needs two lines has two lines of about the same length. The name of an agent stays in one line, and so does **at** with its time. A screen reader gets the usual text.
+- It has no second step. The third choice says that it opens Macus. It closes the card with `Left::ForWindow`, and `show_normal` opens that step on a card in the window.
 
 ## Keyboard and screen readers
 
-Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, and the choices always stay in view. An amount and its normal are one phrase. The card announces a change, a wrong total, the end of a request, and once that one minute is left. This was tested with the accessibility tree of the app. VoiceOver was not tried.
+| Key | What it does |
+| --- | --- |
+| Tab, Shift-Tab | Go through the choices and fields. They stay inside the card |
+| Return, Space | Press what has the focus. A key that is still held does nothing |
+| Escape | Closes the card without an answer |
+| Page Up, Page Down, Home, End | Scroll the middle, unless a field has the focus |
+
+Tab goes from **Deny** to the main button, the third choice and back to **Deny**. In the second step it goes from **Back** to the main button and the four totals. No key gives a yes without the focus on its button.
+
+When the card closes, the focus returns to where it was before the card opened. If something else has taken the focus meanwhile, it stays there. A host can choose another place when it hears `Left`, for example if the control from before is gone.
+
+The card is a dialog. Its name is the question with the line below it. The question is a heading, and each reason is a group in which an amount and its normal are one phrase. A total says its unit, what it was and what is wrong with it. Every reason has an icon and words besides its color.
+
+The card announces a change, what is wrong with a total, what became of an answer and the end of a request. It says once that one minute is left, and does not count down.
+
+This was tested with the accessibility tree of the app. VoiceOver was not tried.
+
+## Differences from the approved pictures
+
+In both forms:
+
+- The card is solid. GPUI cannot blur what is behind it in its own window. The panel can become translucent when it has a window of its own.
+- The focus ring is the one of the whole app. It lies on the edge of the button, not around it with a gap.
+- The container of another agent has the general icon for an agent. The app shows no logo of another company.
+- The box for joining a project does not say who made the containers, because Macus does not report it. The box is therefore one line shorter in the menu bar.
+- Behind the card is the sample workspace. If the window is low, the middle of the card scrolls and a line stands above the choices.
+
+Only in the menu bar:
+
+- The line around the card is part of its 420. In the picture it lies outside, so that card is 422 wide with it. The texts have the same room.
+- In *Card, first container*, "wants" is on the second line of the box instead of the first.
+- The pictures show the menu bar of the Mac with the dot, and a terminal. The review app has neither. The line to other requests and to the menu comes with the panel.
+
+Only in the window, for a request with an unknown result, "the" is on the first line of the box instead of the second.
 
 ## Synthetic pictures
 
