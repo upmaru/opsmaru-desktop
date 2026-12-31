@@ -90,11 +90,22 @@ pub(super) struct Waiting {
     // when the targets change, keeping request IDs out of the element tree.
     pub(super) source: usize,
     deadline: Option<gpui_kit::Task<()>>,
+    activation: Option<gpui_kit::Subscription>,
     /// Only active IDs already announced from a current reading.
     spoken: HashSet<String>,
     /// The previous status without and with the most recent arrivals.
     status: Option<String>,
     said: String,
+}
+
+// "Tomorrow" changes at the next local day, even when no request has ended.
+fn next_delay(now: SystemTime, end: SystemTime, zone: TimeZone) -> std::time::Duration {
+    let midnight = jiff::Timestamp::try_from(now)
+        .and_then(|at| at.to_zoned_datetime(zone.clone()).date().tomorrow())
+        .and_then(|date| date.to_zoned_datetime(zone))
+        .and_then(|next| SystemTime::try_from(next.timestamp()));
+    let next = midnight.ok().filter(|at| *at > now).unwrap_or(end);
+    next.min(end).duration_since(now).unwrap_or_default()
 }
 
 impl Waiting {
@@ -188,16 +199,39 @@ impl Now {
         waiting.review = review;
 
         // A late or disconnected source may never deliver an end event.
-        let delay = waiting.rows[0].ends.duration_since(now).unwrap_or_default();
+        let delay = next_delay(now, waiting.rows[0].ends, TimeZone::system());
         let timer = cx.background_executor().timer(delay);
         waiting.deadline = Some(cx.spawn(async move |this, cx| {
             timer.await;
             let _ = this.update(cx, |this, cx| {
-                let rows = this.waiting.rows.clone();
-                this.set_waiting(rows, this.waiting.review.clone(), clock, cx);
+                this.refresh_waiting(clock, cx);
                 cx.notify();
             });
         }));
+    }
+
+    fn refresh_waiting(&mut self, clock: fn() -> SystemTime, cx: &mut Context<Self>) {
+        let rows = self.waiting.rows.clone();
+        self.set_waiting(rows, self.waiting.review.clone(), clock, cx);
+    }
+
+    // A timer can pause while the computer sleeps. Reset it on activation
+    // and drop expired rows on the first drawing even if focus never left.
+    pub(super) fn check_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(first) = self.waiting.rows.first() else {
+            return;
+        };
+        self.waiting.activation.get_or_insert_with(|| {
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.refresh_waiting(this.facts.clock, cx);
+                    cx.notify();
+                }
+            })
+        });
+        if first.ends <= (self.facts.clock)() {
+            self.refresh_waiting(self.facts.clock, cx);
+        }
     }
 
     pub(super) fn can_review(&self) -> bool {
@@ -294,6 +328,7 @@ impl Now {
         cx: &mut Context<Self>,
     ) {
         let Some(at) = self.review_at(target) else {
+            cx.notify();
             return;
         };
         self.waiting.at = at;
@@ -310,6 +345,8 @@ impl Now {
                 && let Some(review) = now.waiting.review.clone()
             {
                 review(&target.id, window, cx);
+            } else {
+                view.update(cx, |_, cx| cx.notify());
             }
         });
     }

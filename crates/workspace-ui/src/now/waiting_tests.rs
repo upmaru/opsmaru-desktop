@@ -102,6 +102,7 @@ fn nine_requests_keep_selection_through_reordering_and_announce_only_new_ids(
         ["private-id-0", "private-id-8", "private-id-9"]
     );
     show(&mut app, vec![notice(8)], true, &presses);
+    assert_eq!(app.focused(), "Now");
     app.keys("enter");
     assert!(presses.borrow().is_empty(), "No press on a replacement row");
 }
@@ -127,6 +128,21 @@ fn the_same_second_and_identical_words_do_not_merge_ids(cx: &mut TestAppContext)
     app.click("waiting-1");
     assert_eq!(presses.take(), ["private-id-1", "private-id-2"]);
     assert!(app.find("waiting-2").is_none());
+}
+
+#[gpui_kit::test]
+fn a_partial_instance_list_cannot_confirm_a_free_place(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let mut list = app.roster.snapshot();
+    list.more = true;
+    app.receive(crate::sidebar::tests::live(), list);
+    let shown = show(&mut app, vec![notice(1)], true, &Presses::default());
+    assert!(shown.contains("at least 3 instances"));
+    assert!(button(&shown, "Review request"));
+    assert!(!shown.contains("dashed container"));
+    assert!(app.find("waiting-outline").is_none());
+    assert!(app.show().contains("A dashed container waits for you."));
+    assert!(app.find("waiting-outline").is_some());
 }
 
 #[gpui_kit::test]
@@ -382,6 +398,9 @@ fn deadlines_use_the_local_calendar_across_midnight_and_new_year() {
     request.ends = now + std::time::Duration::from_secs(120);
     assert_eq!(request.deadline(Some(&local(0))), "17:01");
     assert_eq!(request.deadline(Some(&local(7))), "00:01 tomorrow");
+    let delay = |hours| next_delay(now, request.ends, local(hours).time_zone().clone());
+    assert_eq!(delay(0).as_secs(), 120);
+    assert_eq!(delay(7).as_secs(), 60);
     request.ends += std::time::Duration::from_secs(86_400);
     assert_eq!(request.deadline(Some(&local(7))), "00:01 on 2 January 2027");
     assert_eq!(request.deadline(None), "an unknown time");
@@ -514,9 +533,41 @@ fn an_other_client_uses_the_single_shared_access_when_every_agent_is_connected(
     other.agent = Agent::Other;
     let shown = show(&mut app, vec![other], true, &Presses::default());
     assert!(shown.contains("3 agents with access"));
-    assert!(shown.contains("Other MCP client is at the gate."));
+    assert_eq!(heading(&shown), "Another MCP client is at the gate");
+    assert!(shown.contains("Another MCP client is at the gate."));
+    assert!(!shown.contains("Other MCP client is at the gate."));
     assert!(app.find("spot-agent-2").is_some());
     assert!(app.find("spot-agent-3").is_none());
+}
+
+#[gpui_kit::test]
+fn a_redraw_after_sleep_drops_expired_rows_before_the_timer_runs(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    thread_local! { static SECOND: Cell<u64> = const { Cell::new(1_799_000_000) }; }
+    fn clock() -> SystemTime {
+        at(SECOND.get())
+    }
+    let mut app = Frame::new(cx, &SOME);
+    app.act(|view, _, _| view.use_clock(clock));
+    let presses = Presses::default();
+    show(&mut app, vec![notice(0), notice(1)], true, &presses);
+    // Only wall time changed. The executor has not advanced.
+    SECOND.set(1_799_000_060);
+    let next = app.tree();
+    assert!(!next.contains("shop-0"));
+    assert!(next.contains("shop-1"));
+    app.click("review-request");
+    assert_eq!(presses.take(), ["private-id-1"]);
+    // Activation also rechecks time while Now is offscreen.
+    app.click("go-map");
+    app.w.deactivate_window();
+    SECOND.set(1_799_000_120);
+    app.w.update(|window, _| window.activate_window());
+    app.w.run_until_parked();
+    app.act(|view, _, cx| assert!(view.first.read(cx).waiting.rows.is_empty()));
+    let done = app.click("go-now");
+    assert!(!done.contains("Review request"));
+    assert!(!done.contains("In progress"));
 }
 
 #[gpui_kit::test]
@@ -549,7 +600,8 @@ fn a_queued_review_rechecks_the_host_and_clock_after_the_press(cx: &mut TestAppC
                 SECOND.set(1_799_000_120);
             }
         });
-        app.tree();
+        let shown = app.tree();
+        assert_eq!(button(&shown, "Review request"), switch);
         assert!(presses.borrow().is_empty());
     }
 }

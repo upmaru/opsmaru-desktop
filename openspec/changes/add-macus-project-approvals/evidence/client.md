@@ -68,4 +68,6 @@ The initial workspace test command passed, including the separate native checks 
 
 After `8214b8e`, two tests covered returning to Now. The review fixes after `3084552` added seven more. All 21 tests in `waiting_tests.rs` passed locally in both UTC and Asia/Bangkok. The local runs passed all 659 workspace UI library tests and 34 design review tests. All 36 offscreen renders matched the earlier images byte for byte.
 
+After `20845a7`, all 23 waiting tests passed in UTC and Asia/Bangkok. A partial instance list leaves the dashed outline out until a complete list confirms room. The picture description uses the same words as the heading for another MCP client. Focus returns to Now when the selected row leaves. The timer uses the earlier of local midnight and the first deadline. Tests advanced the wall clock without advancing the timer, then checked redraw, window activation and a queued press. All 661 workspace UI library tests and all 34 design review tests passed. All 36 offscreen renders matched those of `20845a7` byte for byte. Actual sleep and wake remain untested.
+
 The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.

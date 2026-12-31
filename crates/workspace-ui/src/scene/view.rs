@@ -43,6 +43,7 @@ pub(super) const BALL: f32 = 140.;
 struct Gate {
     agent: usize,
     name: &'static str,
+    heading: &'static str,
     slot: Option<Slot>,
     tone: Pair,
     scale: f32,
@@ -403,6 +404,7 @@ impl Scene {
         mut self,
         connected: Option<usize>,
         name: &'static str,
+        heading: &'static str,
         container: bool,
         tone: Pair,
     ) -> Self {
@@ -411,11 +413,15 @@ impl Scene {
             .unwrap_or(self.agents.len());
         let taken = self.taken();
         let slot = Slot::ALL.into_iter().rev().find(|slot| {
-            container && self.known[0] && !taken.iter().any(|(occupied, _)| occupied == slot)
+            container
+                && self.known[0]
+                && !self.partial
+                && !taken.iter().any(|(occupied, _)| occupied == slot)
         });
         self.gate = Some(Gate {
             agent,
             name,
+            heading,
             slot,
             tone,
             scale: 1.,
@@ -544,7 +550,7 @@ impl Scene {
             format!("{start}{least} {counted}.")
         };
         if let Some(gate) = self.gate {
-            text += &format!(" {} is at the gate.", gate.name);
+            text += &format!(" {}.", gate.heading);
             if gate.slot.is_some() {
                 text += " A dashed container waits for you.";
             }
@@ -950,6 +956,7 @@ fn waiting_outline_clears_the_label_behind_it() {
         let mut gate = Gate {
             agent: 0,
             name: "Agent",
+            heading: "Agent is at the gate",
             slot: Some(Slot::FrontRight),
             tone: Pair { text: 0, fill: 0 },
             scale: 1.,
