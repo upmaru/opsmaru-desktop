@@ -5,8 +5,8 @@ use crate::{
     agents,
     sample::{self, Scenario, clock},
 };
-use cards::{Changes, OPENED, Page};
-use gpui_kit::{AnyView, App, AsyncApp, Context, Entity, Window, prelude::*};
+use cards::{Changes, OPENED};
+use gpui_kit::{AnyView, App, AsyncApp, Context, Window, prelude::*};
 use observation::{
     Instance, InstanceState, Instances, Outdated, Update,
     pairing::{Access, Agent},
@@ -19,7 +19,7 @@ use std::{
 };
 use workspace_ui::{
     Workspace,
-    project_card::{AgentProject, Change},
+    project_card::AgentProject,
     ready::{ProjectAccess, Projects},
     request::{Image, Limits, Normal, Source, Totals},
 };
@@ -41,9 +41,9 @@ const SCENES: [(&str, &str); 26] = [
     ("ProjectNoNormal", ""),
     ("ProjectExceeded", ""),
     ("ProjectNoLimit", ""),
-    // These two open from the sidebar, as an owner opens them.
-    ("ProjectEmpty", "down down down enter"),
-    ("ProjectEmptyWaiting", "down down down enter"),
+    // These two open from the sidebar, as an owner opens them, after the +.
+    ("ProjectEmpty", "down down down down enter"),
+    ("ProjectEmptyWaiting", "down down down down enter"),
     // However many wait, there is one outline.
     ("ProjectManyWaiting", ""),
     ("ProjectManyWaitingList", "tab tab enter"),
@@ -348,19 +348,16 @@ fn catalog(scene: &str, changes: &Changes) -> Vec<AgentProject> {
     shown.into_iter().chain(opened(scene, changes)).collect()
 }
 
-pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
-    let (scene, _) = scene(index).expect("a scene");
-    cx.new(|cx| Page::new(scene, window, cx)).into()
+/// Macus says what it knows now.
+fn tell(view: &mut Workspace, scene: &str, changes: &Changes, cx: &mut Context<Workspace>) {
+    view.rehearse_agent_projects(ready_projects(scene, changes), None, cx);
+    view.receive_agent_projects(catalog(scene, changes), cx);
 }
 
-/// The window with the page of the project. `press` gets the buttons.
-fn page(
-    scene: &'static str,
-    changes: Rc<RefCell<Changes>>,
-    press: impl Fn(Change) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<Workspace> {
+/// The window with the page of the project, and the card of the scene over it.
+pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
+    let (scene, _) = scene(index).expect("a scene");
+    let changes = Rc::new(RefCell::new(Changes::default()));
     cx.new(|cx| {
         let first = update(scene, scene == "ProjectLastKnown");
         let mut view = Workspace::new(first.observation.clone(), window, cx);
@@ -397,7 +394,8 @@ fn page(
             };
             app.spawn(answer).detach();
         };
-        view.offer_agent_projects(move |_, _, change| press(change), read, cx);
+        let host = cards::host(scene, changes.clone(), cx);
+        view.offer_project_cards(host, read, cx);
         if !scene.starts_with("ProjectEmpty") {
             view.rehearse_project(&project(scene), window, cx);
         }
@@ -406,8 +404,10 @@ fn page(
             view.receive(update(scene, true), cx);
             view.receive(update(scene, false), cx);
         }
+        cards::open(scene, window, cx);
         view
     })
+    .into()
 }
 
 #[cfg(test)]

@@ -6,14 +6,13 @@ use crate::{
 use gpui_kit::{AnyView, App, Context, Window, prelude::*};
 use observation::pairing::Agent;
 use std::{
-    cell::Cell,
     future::ready,
     rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime},
 };
 use workspace_ui::{
-    Asking, WaitingRequest, Workspace,
+    Asking, WaitingRequest, Workspace, project_card,
     ready::{ProjectAccess::Look, Projects, Projects::Known},
     request::{
         Claim, Container, Exact, Host, Image, Limits, Outcome, Request, Source, Totals, Wants, Why,
@@ -270,9 +269,14 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.rehearse_agent_projects(grants(scene), None, cx);
         view.receive(update, cx);
         if scene == Scene::Sidebar {
-            // Only this sample offers the stop. Task 3.2 supplies the form.
-            let presses = Cell::new(0usize);
-            view.offer_open_project(true, move |_, _| presses.set(presses.get() + 1), cx);
+            // Only this sample offers the +. Nothing takes the wish.
+            let nothing = || Box::pin(ready(project_card::Outcome::NotSent));
+            let host = project_card::Host {
+                send: Rc::new(move |_| nothing()),
+                check: Rc::new(move |_| nothing()),
+                confirms: false,
+            };
+            view.offer_project_cards(host, |_, _, _| {}, cx);
         }
         waiting(
             &mut view,
