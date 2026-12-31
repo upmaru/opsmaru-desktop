@@ -272,7 +272,7 @@ fn together(now: Totals) -> String {
 /// Such as a, b, c and 2 more.
 fn list(names: &[String]) -> String {
     const SHOWN: usize = 3;
-    let shown = names.iter().take(SHOWN).map(|name| brief(name));
+    let shown = names.iter().take(SHOWN).map(String::as_str).map(brief);
     let mut shown: Vec<_> = shown.collect();
     let last = match names.len() - shown.len() {
         0 => shown.pop().unwrap_or_default(),
@@ -323,7 +323,8 @@ pub(super) fn with_names(question: &str, request: &Request) -> String {
     };
     let names = [Some(&request.agent), owner].into_iter().flatten();
     names
-        .map(|name| brief(name))
+        .map(String::as_str)
+        .map(brief)
         .filter(|name| name.split_whitespace().count() > 1)
         .fold(question.to_owned(), |text, name| {
             text.replace(&name, &name.replace(' ', TOGETHER))

@@ -2871,7 +2871,7 @@ fn a_delayed_close_never_cancels_a_project(cx: &mut TestAppContext) {
         let dismiss = Card::close;
         app.update(|card, window, cx| card.follow(opening(), window, cx));
         app.pass(2);
-        app.update(|card, window, cx| dismiss(card, window, cx));
+        app.update(dismiss);
         assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
         assert_eq!(*app.left.borrow(), [Left::Closed]);
     }
