@@ -22,7 +22,7 @@ The suggestion must include exactly the images from before and the one requested
 
 The second step shows the exact per-container limits, using bytes for an amount that is not whole in MiB. The project totals may be larger than the minimum. The **Memory** and **Disk** totals round up to whole GiB so the project still fits. The answer includes the images and limits shown and only the four totals you see when you confirm, including any edits. A `Normal` has only what the step shows, so the code that reads the requests has to leave out a suggestion with anything else in it, such as another network.
 
-An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
+An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it. For a request that it refuses, the host gives `Wants::Unreadable`. The card then says **This request can’t be shown**, who asked, when, and when it ends. It has only **Close**, and the request still waits.
 
 The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes. Everywhere else a text of the agent ends after 200 characters, and the line below the title always says when it asked.
 
@@ -32,7 +32,8 @@ The dark box has the request as the agent sent it. A hidden value is named and n
 - An answer goes out once. The card never sends it again. If nobody knows what came of it, the card says so, and **Check again** asks only for the result.
 - If the request changes, the card shows it again from its first step. A yes counts only one second later.
 - A request that has ended cannot be answered. The clock decides at each press, so this also holds after the Mac has slept.
-- For a project, the card follows each step until it is open. **Cancel** stops that. Closing the card does not.
+- `Card::end` reports that the request with this id ended elsewhere, and that is final. If the card waits for the result of an answer or of **Check again**, it keeps the end until then. A result of the answer itself (`Done`, `Opening` or `Ended`) counts first. After any other result the card shows the end and has only **Close**. A result of an earlier attempt changes nothing.
+- For a project, the card follows each step until it is open. The request ID, project and agent in `Opening` must match the card. **Cancel** stops the opening. Escape closes the card and leaves the work running. A fresh card starts with `Card::resume` and receives later steps with `Card::follow`. The approval must be at or after the request and before its deadline. Once approved, the project can still be opening after that deadline. A mismatch returns no card.
 
 ## In the menu bar
 
@@ -44,7 +45,7 @@ Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, a
 
 ## Synthetic pictures
 
-Run this from the repository root with a fresh output directory. It writes 384 PNGs: 48 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
+Run this from the repository root with a fresh output directory. It writes 416 PNGs covering 52 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
 
 ```sh
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests

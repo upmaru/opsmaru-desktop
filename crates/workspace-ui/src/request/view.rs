@@ -276,14 +276,17 @@ impl Card {
             let terms = words::terms(&self.request, container, form.proposal.offered(), &at);
             return self.second_step(terms, form, c, cx);
         }
-        let face = words::face(&self.request, self.place, self.news, &at);
-        match self.stage {
-            Stage::Over(why) => {
-                let given = self.given.as_ref();
-                let ending = words::over(&self.request, why, given, &at);
-                self.over(face.picture, ending, why, c, cx)
-            }
-            _ => self.first_step(face, c, window, cx),
+        if let Stage::Over(why) = self.stage {
+            let ending = words::over(&self.request, why, self.given.as_ref(), &at);
+            let checking = match why {
+                Over::Unknown { checking } => Some(checking),
+                Over::Ended(_) => None,
+            };
+            return self.over(ending, checking, c, cx);
+        }
+        match words::face(&self.request, self.place, self.news, &at) {
+            Some(face) => self.first_step(face, c, window, cx),
+            None => self.over(words::unreadable(&self.request, &at), None, c, cx),
         }
     }
 
@@ -391,30 +394,29 @@ impl Card {
             .into_any_element()
     }
 
+    /// Nobody can answer here. **Check again** is there only if it says whether
+    /// the app checks.
     fn over(
         &self,
-        picture: words::Picture,
         ending: Ending,
-        why: Over,
+        checking: Option<bool>,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Parts {
         let close = Action::new("request-close", words::CLOSE, &self.close)
             .on_press(cx.listener(|card, _, _, cx| card.close(cx)));
-        let check = match why {
-            Over::Unknown { checking } => Some(
-                Action::new("request-check", words::CHECK, &self.main)
-                    .primary()
-                    .icon(if checking {
-                        icons::PROGRESS
-                    } else {
-                        icons::REFRESH
-                    })
-                    .disabled(checking)
-                    .on_press(cx.listener(|card, _, window, cx| card.check(window, cx))),
-            ),
-            Over::Ended(_) => None,
-        };
+        let check = checking.map(|checking| {
+            Action::new("request-check", words::CHECK, &self.main)
+                .primary()
+                .icon(if checking {
+                    icons::PROGRESS
+                } else {
+                    icons::REFRESH
+                })
+                .disabled(checking)
+                .on_press(cx.listener(|card, _, window, cx| card.check(window, cx)))
+        });
+        let picture = words::picture(&self.request.wants);
         let Ending {
             question,
             about,

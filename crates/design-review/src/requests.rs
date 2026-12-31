@@ -1,10 +1,12 @@
 //! The card with what an agent asks, in every state, with invented facts. No
 //! agent asked for anything, and an answer goes nowhere.
 use crate::sample::{Scenario, sample};
-use gpui_kit::{Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb};
+use gpui_kit::{App, Context, Entity, IntoElement, Render, Role, Window, div, prelude::*, px, rgb};
 use std::{
-    future::{pending, ready},
+    cell::Cell,
+    future::{pending, poll_fn, ready},
     rc::Rc,
+    task::{Poll, Waker},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use workspace_ui::{
@@ -13,6 +15,7 @@ use workspace_ui::{
         Answer, Card, Claim, Container, End, Exact, Host, Image, Left, Limits, Normal,
         Opening as Progress, Outcome, Place, Request, Size, Source, Totals, Wants, Why,
     },
+    setup::Later,
     theme::{self, palette},
 };
 
@@ -57,6 +60,8 @@ enum Scene {
     LongNames,
     /// Without a reason of the agent and without a limit on memory.
     NoLimit,
+    /// The app refused what Macus sent.
+    Unreadable,
     // After an answer
     Sending,
     Opening,
@@ -69,6 +74,12 @@ enum Scene {
     Elsewhere,
     NotSent,
     Unknown,
+    /// The agent lost its access while macOS asked for Touch ID, and then the
+    /// owner did not confirm.
+    LateNoAccess,
+    /// The owner denied it in a terminal while the app checked the answer, and
+    /// then the check found none.
+    LateDenied,
 }
 use Scene::*;
 
@@ -77,7 +88,7 @@ const PANEL: Place = Place::MenuBar;
 
 /// Each scene, where it is, and the keys that reach it. The focus starts on
 /// **Deny**, with the main button after it and the third choice before it.
-const SCENES: [(&str, Scene, Place, &str); 48] = [
+const SCENES: [(&str, Scene, Place, &str); 52] = [
     ("RequestOpen", Open, WINDOW, "tab shift-tab"),
     ("RequestOpenPanel", Open, PANEL, "tab shift-tab"),
     ("RequestFolder", Folder, WINDOW, "tab shift-tab"),
@@ -108,6 +119,8 @@ const SCENES: [(&str, Scene, Place, &str); 48] = [
     ("RequestNoLimit", NoLimit, WINDOW, ""),
     ("RequestLongNames", LongNames, WINDOW, ""),
     ("RequestLongNamesPanel", LongNames, PANEL, ""),
+    ("RequestUnreadable", Unreadable, WINDOW, ""),
+    ("RequestUnreadablePanel", Unreadable, PANEL, ""),
     ("NormalNew", Above, WINDOW, "shift-tab enter"),
     ("NormalFirst", First, WINDOW, "shift-tab enter"),
     ("NormalAllAbove", AllAbove, WINDOW, "shift-tab enter"),
@@ -146,6 +159,13 @@ const SCENES: [(&str, Scene, Place, &str); 48] = [
     ("RequestNoAccess", NoAccess, WINDOW, "tab enter"),
     ("RequestNotSent", NotSent, WINDOW, "tab enter"),
     ("RequestUnknown", Unknown, WINDOW, "tab enter"),
+    ("RequestLateNoAccess", LateNoAccess, WINDOW, "tab enter"),
+    (
+        "RequestLateDenied",
+        LateDenied,
+        WINDOW,
+        "tab enter tab enter",
+    ),
 ];
 
 /// The name of a scene and the keys that reach it.
@@ -322,6 +342,13 @@ fn asks_for_container(scene: Scene) -> bool {
 }
 
 fn request(scene: Scene) -> Request {
+    if scene == Unreadable {
+        return Request {
+            wants: Wants::Unreadable,
+            exact: None,
+            ..request(Above)
+        };
+    }
     if asks_for_container(scene) {
         let container = container(scene);
         let size = container.size;
@@ -424,6 +451,7 @@ fn opening(scene: Scene) -> Progress {
         _ => "billing".into(),
     };
     Progress {
+        request_id: asked.id,
         project,
         agent: asked.agent,
         approved: at(ASKED + 31),
@@ -433,14 +461,54 @@ fn opening(scene: Scene) -> Progress {
     }
 }
 
+/// A result that comes only after the end of the request.
+#[derive(Default)]
+struct Late {
+    expected: Cell<bool>,
+    ended: Cell<bool>,
+    waker: Cell<Option<Waker>>,
+}
+
+impl Late {
+    fn result(self: &Rc<Self>, outcome: Outcome) -> Later<Outcome> {
+        self.expected.set(true);
+        let (late, mut outcome) = (self.clone(), Some(outcome));
+        Box::pin(poll_fn(move |cx| {
+            if late.ended.get() {
+                return outcome.take().map_or(Poll::Pending, Poll::Ready);
+            }
+            late.waker.set(Some(cx.waker().clone()));
+            Poll::Pending
+        }))
+    }
+
+    /// Once the card waits for the result, the request ends, and then the
+    /// result comes.
+    fn end(&self, scene: Scene, card: &Entity<Card>, window: &mut Window, cx: &mut App) {
+        if !self.expected.get() || self.ended.replace(true) {
+            return;
+        }
+        let end = match scene {
+            LateNoAccess => End::NoAccess(at(ASKED + MINUTE)),
+            _ => End::Answered { approved: false },
+        };
+        card.update(cx, |card, cx| card.end("sample-request", end, window, cx));
+        if let Some(waker) = self.waker.take() {
+            waker.wake();
+        }
+    }
+}
+
 /// What the adapter would supply.
-fn host(scene: Scene) -> Host {
+fn host(scene: Scene, late: &Rc<Late>) -> Host {
+    let (answers, checks) = (late.clone(), late.clone());
     let ended = |end| Outcome::Ended(end);
     Host {
         answer: Rc::new(move |request, answer| {
             let outcome = match (scene, answer) {
                 (Sending, _) => return Box::pin(pending()),
-                (Unknown, _) => Outcome::Unknown,
+                (LateNoAccess, _) => return answers.result(Outcome::NotConfirmed),
+                (Unknown | LateDenied, _) => Outcome::Unknown,
                 (_, Answer::Deny) => Outcome::Done,
                 (Changed, _) => Outcome::Changed(Box::new(Request {
                     wants: Wants::CreateContainer(Box::new(Container {
@@ -462,7 +530,10 @@ fn host(scene: Scene) -> Host {
             };
             Box::pin(ready(outcome))
         }),
-        check: Rc::new(|_| Box::pin(ready(Outcome::Unknown))),
+        check: Rc::new(move |_| match scene {
+            LateDenied => checks.result(Outcome::NotSent),
+            _ => Box::pin(ready(Outcome::Unknown)),
+        }),
         again: Rc::new(|_| {}),
         cancel: Rc::new(|_| {}),
         confirms: true,
@@ -500,7 +571,12 @@ impl Requests {
 
     fn open(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Entity<Card> {
         let scene = SCENES[self.index].1;
-        let card = cx.new(|cx| Card::new(request(scene), host(scene), place, window, cx));
+        let late = Rc::new(Late::default());
+        let card = cx.new(|cx| Card::new(request(scene), host(scene, &late), place, window, cx));
+        cx.observe_in(&card, window, move |_, card, window, cx| {
+            late.end(scene, &card, window, cx);
+        })
+        .detach();
         cx.subscribe_in(&card, window, |this, _, left: &Left, window, cx| {
             this.card = None;
             if *left == Left::ForWindow {

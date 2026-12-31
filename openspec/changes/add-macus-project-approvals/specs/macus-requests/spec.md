@@ -235,6 +235,12 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 - **WHEN** exOS does not answer while a project is opened
 - **THEN** the card names the step, says that the approval is kept, and offers **Try again** and **Cancel**
 
+#### Scenario: Reopen after the deadline
+
+- **WHEN** a project is still opening after the deadline and the owner opens its card again
+- **THEN** the card starts with progress and offers no answer, provided the saved approval matches the request ID, agent and project and was given at or after the request and before its deadline
+- **AND** a mismatch cannot show the saved progress or turn an ended request back into a waiting one
+
 #### Scenario: Answer lost
 
 - **WHEN** the owner approves and no answer of Macus arrives
@@ -248,6 +254,8 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 ### Requirement: A request that ended
 
 When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+
+An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a result, the card SHALL show that. In every other case it SHALL show the end, and MUST NOT wait for an answer again. The first end counts. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
 
 #### Scenario: Time ran out
 
@@ -263,6 +271,16 @@ When an open request ends without an answer in this app, the card SHALL say why 
 
 - **WHEN** the owner denies the request with `macus` while the card is open
 - **THEN** the card says that it was denied, and offers no other answer
+
+#### Scenario: Ended during the confirmation
+
+- **WHEN** the agent loses its access while macOS asks for Touch ID, and the owner then cancels
+- **THEN** the card says that the request ended with the access, and offers only **Close**
+
+#### Scenario: Ended while the app checks
+
+- **WHEN** the owner denies the request in a terminal while **Check again** runs, and the check then fails
+- **THEN** the card says that it was denied, and offers only **Close**
 
 ### Requirement: Panel in the menu bar
 
