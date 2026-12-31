@@ -2,7 +2,7 @@ use super::*;
 use crate::tests::{activate, announced, labels, nodes, tree};
 use gpui_kit::{
     Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
-    VisualTestContext, base::Root, px, size,
+    VisualTestContext, base::Root, component::ThemeMode, px, size,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -1224,10 +1224,15 @@ fn a_request_that_has_ended_cannot_be_answered(cx: &mut TestAppContext) {
     assert_eq!(announced(&app.tree()), "");
     app.pass(1);
     assert_eq!(announced(&app.tree()), words::NEAR);
+    // It is said once, and the time that is left does not count down there.
+    app.pass(30);
+    assert_eq!(announced(&app.tree()), words::NEAR);
     app.click("request-third");
     app.press("tab");
+    app.pass(29);
+    assert_eq!(announced(&app.tree()), "");
     // The focus is on a button that goes.
-    app.pass(60);
+    app.pass(1);
     assert_eq!(app.question(), "web-preview wasn’t created");
     assert!(announced(&app.tree()).contains("The time ran out at 10:52."));
     assert_eq!(app.buttons(), ["Close"]);
@@ -2866,7 +2871,7 @@ fn a_delayed_close_never_cancels_a_project(cx: &mut TestAppContext) {
         let dismiss = Card::close;
         app.update(|card, window, cx| card.follow(opening(), window, cx));
         app.pass(2);
-        app.update(|card, _, cx| dismiss(card, cx));
+        app.update(|card, window, cx| dismiss(card, window, cx));
         assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
         assert_eq!(*app.left.borrow(), [Left::Closed]);
     }
@@ -3296,6 +3301,117 @@ fn the_menu_bar_leads_to_the_window(cx: &mut TestAppContext) {
     assert!(app.calls().is_empty());
 }
 
+/// As in the approved pictures. A screen reader gets the usual spaces.
+#[gpui_kit::test]
+fn a_question_in_the_menu_bar_has_two_even_lines(cx: &mut TestAppContext) {
+    let join = wants(Wants::JoinProject {
+        project: "shop".into(),
+        repository: "acme/shop".into(),
+        owner: "Claude Code".into(),
+        containers: vec!["web-build".into()],
+    });
+    let join = Request {
+        agent: "Codex".into(),
+        ..join
+    };
+    let drawn = |request: &Request| {
+        let question = words::with_names(&words::question(request), request);
+        view::even(question, 28., |text| text.chars().count() as f32)
+    };
+    let questions = [
+        (open(), "Open a project\nfor Claude\u{a0}Code?"),
+        (join, "Let Codex into\nClaude\u{a0}Code’s project?"),
+        (
+            create(container()),
+            "Let Claude\u{a0}Code\ncreate web-preview?",
+        ),
+    ];
+    for (request, lines) in questions {
+        assert_eq!(drawn(&request), lines);
+        let question = words::question(&request);
+        let mut app = App::at(cx, request, Place::MenuBar, true);
+        assert_eq!(app.question(), question);
+        let height = app.bounds("request-question").unwrap().size.height;
+        assert_eq!(height, px(50.));
+        let about = labels(&app.tree(), "Paragraph")[0].clone();
+        assert!(about.ends_with("Asked at 10:47."), "{about}");
+        assert!(words::with_time(about).ends_with("Asked at\u{a0}10:47."));
+    }
+    // One line, and one that has no room in two.
+    let width = |text: &str| text.len() as f32;
+    assert_eq!(view::even("one line".into(), 8., width), "one line");
+    let long = "Let it create a-name-that-is-too-long?";
+    assert_eq!(view::even(long.into(), 20., width), long);
+}
+
+/// The card for the menu bar is 420 wide. A text that has no room there goes on
+/// in the next line. Only a long name in the title ends with an ellipsis, and
+/// the exact request has all of it.
+#[gpui_kit::test]
+fn in_the_menu_bar_nothing_is_cut(cx: &mut TestAppContext) {
+    let name = "a".repeat(63);
+    let release = |end: &str| Image {
+        release: format!("Debian 12 with a long name that ends in {end}"),
+        digest: end.into(),
+        ..image(2)
+    };
+    let long = create(Container {
+        project: name.clone(),
+        name: name.clone(),
+        image: release("two"),
+        why: vec![Why::Above(Normal {
+            images: vec![release("one")],
+            ..normal(1)
+        })],
+        ..container()
+    });
+    let join = wants(Wants::JoinProject {
+        project: name.clone(),
+        repository: format!("{name}/{name}"),
+        owner: "Claude Code".into(),
+        containers: vec![name.clone(); 3],
+    });
+    let again = wants(Wants::ReopenProject {
+        claim: claim(&name),
+        closed: at(ASKED - 8 * DAY),
+        containers: 2,
+    });
+    let full = wants(Wants::NoMoreProjects {
+        claim: claim(&name),
+        most: 64,
+    });
+    for (index, mut request) in [long, join, again, full].into_iter().enumerate() {
+        // The longest line beside the buttons.
+        request.ends = at(ASKED + 3 * DAY);
+        let mut app = App::at(cx, request, Place::MenuBar, true);
+        app.resize(1000., 1400.);
+        let card = app.bounds("request-card").unwrap();
+        assert_eq!(card.size.width, px(420.));
+        // Nothing is wider or higher than its room.
+        let more = app
+            .card
+            .read_with(app.w, |card, _| card.scroll.max_offset());
+        assert_eq!((more.x, more.y), (px(0.), px(0.)), "{index}");
+        let [note, deny, main] = ["request-note", "request-deny", "request-approve"]
+            .map(|part| app.bounds(part).unwrap());
+        assert!(card.left() < note.left() && note.right() <= deny.left());
+        assert!(deny.right() <= main.left() && main.right() < card.right());
+        assert!(note.size.width >= px(100.), "{note:?}");
+        let about = app.bounds("request-about").unwrap();
+        assert!(about.right() < card.right());
+        if index > 0 {
+            continue;
+        }
+        // Two images whose names differ only at their end.
+        let reason = app.bounds("request-reason").unwrap();
+        let line = app.bounds("request-row-0").unwrap();
+        let image = app.bounds("request-row-1").unwrap();
+        assert!(line.size.height <= px(40.), "{line:?}");
+        assert!(image.size.height >= px(80.), "{image:?}");
+        assert!(image.is_contained_within(&reason));
+    }
+}
+
 #[gpui_kit::test]
 fn without_room_there_is_no_yes(cx: &mut TestAppContext) {
     let full = wants(Wants::NoMoreProjects {
@@ -3566,6 +3682,169 @@ fn a_press_beside_the_card_does_nothing(cx: &mut TestAppContext) {
     app.tree();
     assert!(app.left.borrow().is_empty() && app.calls().is_empty());
     assert!(app.focused(|card| &card.deny));
+}
+
+impl App<'_> {
+    /// Something that has the focus.
+    fn elsewhere(&mut self) -> FocusHandle {
+        self.w.update(|window, cx| {
+            let elsewhere = cx.focus_handle().tab_stop(true);
+            window.focus(&elsewhere, cx);
+            elsewhere
+        })
+    }
+
+    /// Another card for the same host, over a page with this control.
+    fn open_over(&mut self, control: &FocusHandle, request: Request, place: Place) {
+        let (first, left) = (self.card.clone(), self.left.clone());
+        self.card = self.w.update(|window, cx| {
+            let host = first.read(cx).host.clone();
+            let card = cx.new(|cx| Card::new(request, host, place, window, cx));
+            card.update(cx, |card, _| card.zone = TimeZone::UTC);
+            cx.subscribe(&card, move |_, event, _| left.borrow_mut().push(*event))
+                .detach();
+            let page = cx.new(|_| Page(card.clone(), control.clone()));
+            window.replace_root(cx, |window, cx| Root::new(page, window, cx));
+            card
+        });
+        self.tree();
+    }
+
+    fn has_focus(&mut self, handle: &FocusHandle) -> bool {
+        self.w.update(|window, _| handle.is_focused(window))
+    }
+}
+
+/// Where the focus was before the card, it is again after it.
+#[gpui_kit::test]
+fn the_focus_returns_when_the_card_closes(cx: &mut TestAppContext) {
+    let full = wants(Wants::NoMoreProjects {
+        claim: claim("billing"),
+        most: 64,
+    });
+    type Close = fn(&mut App);
+    let closes: [(Request, Place, Left, Close); 8] = [
+        (create(container()), Place::Window, Left::Closed, |app| {
+            app.press("escape");
+        }),
+        (create(container()), Place::MenuBar, Left::Closed, |app| {
+            app.press("enter");
+            app.reply(Outcome::Done);
+        }),
+        // The answer goes on, and the card is closed.
+        (create(container()), Place::Window, Left::Closed, |app| {
+            app.press("enter");
+            app.press("escape");
+        }),
+        (create(container()), Place::Window, Left::Closed, |app| {
+            app.update(|card, window, cx| card.end("sample", End::Time, window, cx));
+            app.press("enter");
+        }),
+        // From a field of the second step.
+        (create(container()), Place::Window, Left::Closed, |app| {
+            app.click("request-third");
+            app.press("shift-tab");
+            app.press("escape");
+        }),
+        (open(), Place::Window, Left::Closed, |app| {
+            app.click("request-approve");
+            app.reply(Outcome::Opening(opening()));
+            app.pass(1);
+            app.press("enter");
+            assert!(app.calls().contains(&Call::Cancel));
+        }),
+        (
+            create(container()),
+            Place::MenuBar,
+            Left::ForWindow,
+            |app| {
+                app.click("request-third");
+            },
+        ),
+        (full, Place::Window, Left::ForProjects, |app| {
+            app.click("request-approve");
+        }),
+    ];
+    for (index, (request, place, left, close)) in closes.into_iter().enumerate() {
+        let mut app = App::new(cx, request.clone());
+        let control = app.elsewhere();
+        app.open_over(&control, request, place);
+        assert!(app.focused(|card| &card.deny), "{index}");
+        close(&mut app);
+        assert_eq!(*app.left.borrow(), [left], "{index}");
+        assert!(app.has_focus(&control), "{index}");
+    }
+}
+
+/// What took the focus from the card keeps it, for example another window or a
+/// question that the app asks meanwhile.
+#[gpui_kit::test]
+fn a_card_that_closes_takes_no_focus_from_elsewhere(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    let control = app.elsewhere();
+    app.open_over(&control, create(container()), Place::Window);
+    app.click("request-approve");
+    let elsewhere = app.elsewhere();
+    app.reply(Outcome::Done);
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+    assert!(app.has_focus(&elsewhere));
+}
+
+/// The third choice of the menu bar: the panel's card goes, and one in the
+/// window has the second step. After that the focus is where it first was.
+#[gpui_kit::test]
+fn the_new_normal_goes_on_in_the_window(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    let control = app.elsewhere();
+    app.open_over(&control, create(container()), Place::MenuBar);
+    app.press("shift-tab");
+    app.press("enter");
+    assert_eq!(*app.left.borrow(), [Left::ForWindow]);
+    app.open_over(&control, create(container()), Place::Window);
+    app.update(|card, window, cx| card.show_normal(window, cx));
+    assert_eq!(app.question(), "Make this the new normal?");
+    assert!(app.focused(|card| &card.back));
+    assert_eq!(app.bounds("request-card").unwrap().size.width, px(540.));
+    app.press("escape");
+    assert!(app.has_focus(&control));
+    assert!(app.calls().is_empty());
+}
+
+/// Every text on what is behind it, and the ring on the card.
+#[gpui_kit::test]
+fn every_color_of_the_card_reads(cx: &mut TestAppContext) {
+    use crate::theme::{self, Material, contrast};
+    cx.update(crate::initialize);
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        for material in [Material::Solid, Material::Contrast] {
+            cx.update(|cx| {
+                cx.set_global(material);
+                theme::apply(cx, mode, None);
+                let p = palette(cx);
+                let mut pairs = vec![
+                    (p.text, p.surface),
+                    (p.secondary, p.surface),
+                    // A total that is wrong.
+                    (p.denied.text, p.surface),
+                    // What was normal before.
+                    (view::ASK[usize::from(mode.is_dark())].text, p.surface),
+                    // The third choice under the pointer.
+                    (p.text, p.hover),
+                    (p.secondary, p.hover),
+                    // The third choice while an answer is on its way.
+                    (p.secondary, p.sidebar),
+                ];
+                for tone in view::tones(p, cx) {
+                    pairs.extend([tone.text, p.text, p.secondary].map(|text| (text, tone.fill)));
+                }
+                for (text, fill) in pairs {
+                    let ratio = contrast(text, fill);
+                    assert!(ratio >= 4.5, "{mode:?} {text:06x} on {fill:06x}: {ratio}");
+                }
+                assert!(contrast(p.focus, p.surface) >= 3., "{mode:?}");
+            });
+        }
+    }
 }
 
 /// The shared palette has no colors for a question or an exact request.
