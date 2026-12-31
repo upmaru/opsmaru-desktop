@@ -13,7 +13,8 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
 | 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
-| 6.2 | 31 December 2026 | [Request cards and the sidebar](#62-request-cards-and-the-sidebar) on Apple Silicon macOS. Synthetic keyboard, pointer and access checks. Light and Dark at three sizes offscreen. | Hosted checks, Linux, VoiceOver, Orca, a window on a screen and product integration |
+| 6.2 | 31 December 2026 | [Request cards and the sidebar](#62-request-cards-and-the-sidebar) and the [cards of projects](#cards-of-projects-in-the-window) on Apple Silicon macOS. Synthetic keyboard, pointer and access checks. Light and Dark at three sizes offscreen. | Hosted checks, Linux, VoiceOver, Orca, a window on a screen and product integration |
+| 6.3 | 31 December 2026 | The guides for [Now](../../../../docs/workspace/now.md#requests-that-wait) and the [workspace](../../../../docs/workspace/README.md#cards-over-a-page) describe requests and cards, with the differences from the pictures *Now, a project*, *Now, a container* and *Sidebar, +* | Nothing |
 
 ## 2.2 The second step
 
@@ -271,10 +272,10 @@ Each of the six rules behind this was taken out once, and at least one test fail
 
 ### Not done
 
-- Nothing in the product opens a card. The + from [6.2](#62-request-cards-and-the-sidebar) does not open the first one yet, and reading and changing projects is task 8.4.
+- Nothing in the product opens a card. The window can, which is recorded in [6.2](#cards-of-projects-in-the-window). Reading and changing projects is task 8.4, and showing it is 9.4.
 - Macus does not yet refuse a change for a project that was replaced under the same name. The card names the ID that the owner saw, so that Macus can. See [the open issue](https://github.com/upmaru/macus/issues/199).
 - The cards were not tried in a real window, with Touch ID or with VoiceOver.
-- The measures of a card are a copy of those in `request/view.rs`, which other work was changing at the time.
+- The measures of a card were a copy of those in `request/view.rs`. Both kinds of cards share them since [6.2](#cards-of-projects-in-the-window).
 
 ## 3.3 The guide for projects
 
@@ -406,7 +407,7 @@ The focus follow-up passed 170 focused tests locally. Replacing a card before re
 - The card takes focus on **Deny**. Its keys stay out of the page and the terminal. Escape restores focus. Find and a card cannot open over one another. The shell question takes precedence over a card. An unanswered card closes. **Keep shell** returns to an answer in flight or its result. Hiding the window, losing access or confirming quit discards the card.
 - Returning to Map from Find or a card does not repeat an arrival. Hiding the window drops the card and preview. On return, the remaining notices and the offered **+** are still there. Reading a preview requires a new press.
 - A different installation or owner and loss of access dismiss the card. A press on **+** cannot move to another installation between press and release. Omacus and a workspace without a source offer none of these controls.
-- In **WaitingSidebar**, the 24 px **+** follows History and precedes the first project. Its label is **Open a project**. Only a capable source with an action offers it. This sample records presses. Task 3.2 supplies the form and task 9.4 connects it to Macus. The [other samples](../../../../crates/design-review/src/waiting.rs) can remove an answered notice in memory without changing a project or starting a container.
+- In **WaitingSidebar**, the 24 px **+** follows History and precedes the first project. Its label is **Open a project**. Only a capable source with an action offers it. Up to `51eff97` this sample only recorded presses. Now the + opens the card from task 3.2, and task 9.4 connects it to Macus. The [other samples](../../../../crates/design-review/src/waiting.rs) can remove an answered notice in memory without changing a project or starting a container.
 
 ### Comparison with *Sidebar, +* and Now
 
@@ -421,3 +422,57 @@ Compared the sidebar, Now and both cards in Light and Dark at 1280 × 820, 960 �
 - The sidebar uses the review app’s solid background, icons and **SAMPLE DATA** label. The capture shows the keyboard focus ring. Hover supplies the tooltip in the drawing.
 - The project behind the **+** uses the existing instance page. The project details belong to task 3.1. The samples use their own projects, grants, container counts and times. They omit tasks and web links as in the [design](../design.md#matching-the-approved-design).
 - The [Now differences](#61-waiting-requests-on-now) still apply to the contents of the page. The number now appears on every workspace page. The project and container cards use the existing solid surface and a scrolling middle when space is short. Approval in this sample needs no system confirmation because it changes only the invented list.
+
+### Cards of projects in the window
+
+Checked on Apple Silicon macOS with cached dependencies, at the commit that adds this section. Projects, agents and answers are invented, and nothing was sent to a Macus. The product offers no cards, so nothing in the app changes. The [guide](../../../../docs/workspace/README.md#cards-over-a-page) has the rules, and what each answer means after a card was closed.
+
+The first tests are in [`overlay/project_tests.rs`](../../../../crates/workspace-ui/src/workspace/overlay/project_tests.rs), those with a terminal in [`shell_tests.rs`](../../../../crates/workspace-ui/src/shell_tests.rs).
+
+| What | Test |
+| --- | --- |
+| The + and each button open their card, and the focus goes back | `every_button_opens_its_card_over_the_page`, `a_yes_sends_what_the_card_says` |
+| What is not known is left out | `a_card_leaves_out_what_is_not_known`, `the_requests_of_an_agent_are_known_only_from_a_whole_list` |
+| Nothing without an offer, or while nobody knows who has access | `without_an_offer_or_the_agents_nothing_opens`, `nothing_opens_in_a_window_that_nobody_sees` |
+| One at a time. A request that arrives is counted, and announced afterwards. | `a_card_keeps_the_window_until_it_is_closed`, `a_request_and_find_come_before_a_project` |
+| A double press, a held Return, a press that ends on another project | `a_double_press_and_a_held_return_send_nothing`, `a_press_belongs_to_the_project_on_which_it_began` |
+| A hidden window, another installation, lost access, a lost connection | `a_card_goes_with_the_window_the_installation_and_the_access` |
+| Each answer, with the card open and after Escape | `a_card_that_goes_in_the_moment_of_the_yes_sends_nothing`, `a_reading_from_before_the_answer_does_not_count`, `every_answer_reaches_the_page`, `what_was_sent_goes_on_and_the_page_says_that_nobody_knows`, `checking_again_can_end_the_doubt` |
+| An answer after the card, the project or the installation is gone | `a_late_answer_says_nothing_about_another_installation`, `a_late_answer_about_a_project_that_is_gone_shows_nothing`, `a_late_answer_to_the_plus_leads_nowhere` |
+| A change while the card is open, and two at once | `an_open_card_hears_what_changes`, `an_open_card_hears_who_has_access`, `an_open_card_keeps_its_agents_while_access_is_not_known` |
+| A change just before a wish goes out, or an earlier one that nobody knows about | `no_second_change_goes_out_while_the_first_is_not_known`, `a_yes_to_something_older_does_not_go_out`, `the_frame_looks_again_before_it_sends`, `access_that_ended_or_changed_is_not_given_to_a_project` |
+| An opened project shows, and connecting an agent leads back | `an_opened_project_shows_and_connecting_leads_back` |
+| The focus if its place is gone or moved | `the_focus_finds_a_place_when_the_button_is_gone`, `what_moves_below_a_card_does_not_take_the_focus` |
+| A terminal in use gets no key, and the question before quitting comes first | `a_project_card_takes_keys_from_a_used_terminal_and_yields_to_quit`, `what_was_sent_waits_below_the_question_to_quit`, `a_confirmed_quit_drops_the_card_and_an_opened_project_asks_first` |
+
+Each of the 49 rules behind these tests was broken once in a copy, and at least one test failed each time. Three gaps that this showed have tests now. One of them was a real mistake: a change that was held back took away the mark that nobody knows about the one before it.
+
+The review scenes now open their card with the button in the window and no longer draw it themselves. All 464 pictures were compared with those from before this work, byte for byte:
+
+| Pictures | Difference |
+| --- | --- |
+| 54 | None |
+| 394 | Only the + beside **Projects**, which is now offered together with the cards |
+| 8 of `ProjectCloseGone` | Also the page behind the card. Macus names the project no more, so the page no longer has it. |
+| 8 of `ProjectLastKnown` | The connection is now lost while the page is open, as in the app, so the agents that were read before still show. Before, the scene began without a connection. |
+
+So the cards themselves look the same. The pictures in [3.2](#32-cards-that-change-a-project) are from before and lack the +. The 416 pictures of the cards with a request did not change.
+
+The cards, the page and the + were compared again with the pictures *Projects, +*, *Open by hand*, *Add, remove, repository*, *Close a project* and *Project page*, in Light and Dark. The [differences](../../../../docs/workspace/projects.md) in the guide are still all of them.
+
+| Sample at 960 × 640 | Light | Dark |
+| --- | --- | --- |
+| The card of the + over a terminal in use | [Light](frame/ShellProjectCard-960-light.png) | [Dark](frame/ShellProjectCard-960-dark.png) |
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --all --check`, Clippy for the workspace with `-D warnings` | Passed |
+| Tests of `workspace-ui` | 927 passed |
+| Tests of `design-review` | 43 passed |
+| Tests of the product | 26 passed |
+| `cargo build --locked --workspace` and `scripts/check-isolation.py` | Passed |
+| Strict OpenSpec validation and `git diff --check` | Passed |
+
+Not checked: both Linux targets, a window on a screen, VoiceOver, Orca, Touch ID and a real Macus.
+
+What remains of task 6.2 is the hosted run on macOS and both Linux targets for this revision.
