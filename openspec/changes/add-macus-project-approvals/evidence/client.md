@@ -4,6 +4,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
+| 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | VoiceOver, a window on a screen |
 
 ## 6.1 Waiting requests on Now

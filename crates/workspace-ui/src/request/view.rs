@@ -733,10 +733,9 @@ fn head(picture: words::Picture, question: String, about: String, c: Colors) -> 
                         .child(question),
                 )
                 .child(
-                    paragraph("request-about", about)
-                        .line_clamp(3)
-                        .text_ellipsis()
-                        .text_color(rgb(c.p.secondary)),
+                    // Its end says when the agent asked, so a long reason goes
+                    // on in the next line.
+                    paragraph("request-about", about).text_color(rgb(c.p.secondary)),
                 ),
         )
         .into_any_element()
