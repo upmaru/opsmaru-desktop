@@ -627,6 +627,38 @@ fn what_was_sent_goes_on_and_the_page_says_that_nobody_knows(cx: &mut TestAppCon
     }
 }
 
+/// A reading can end before the change that it should show.
+#[gpui_kit::test]
+fn a_reading_from_before_the_answer_does_not_count(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let read = |app: &mut App| {
+        let (_, reading) = app.macus.reads.take().pop().expect("a reading");
+        app.act(|view, _, cx| view.receive_project_read(reading, Some(shop()), cx));
+    };
+    // The card was closed, and the page has read the project meanwhile.
+    app.open("close-project");
+    app.click("project-card-main");
+    app.keys("escape");
+    read(&mut app);
+    assert!(!app.is_unsure());
+    app.answer(Outcome::Done);
+    assert!(app.is_unsure());
+    read(&mut app);
+    assert!(!app.is_unsure());
+
+    // The card is open, and the page still reads.
+    app.open("close-project");
+    app.click("project-card-main");
+    app.answer(Outcome::Unknown);
+    app.click("project-card-check");
+    let (_, old) = app.macus.reads.take().pop().expect("a reading");
+    app.answer(Outcome::Done);
+    app.act(|view, _, cx| view.receive_project_read(old, Some(shop()), cx));
+    assert!(app.is_unsure());
+    read(&mut app);
+    assert!(!app.is_unsure());
+}
+
 #[gpui_kit::test]
 fn a_card_that_goes_in_the_moment_of_the_yes_sends_nothing(cx: &mut TestAppContext) {
     let mut app = App::new(cx);
@@ -870,6 +902,19 @@ fn an_open_card_hears_who_has_access(cx: &mut TestAppContext) {
     assert!(!shown.contains("Codex. "), "{shown}");
     app.click("project-card-main");
     assert!(app.sent().is_empty());
+}
+
+/// Not known is not the same as nobody.
+#[gpui_kit::test]
+fn an_open_card_keeps_its_agents_while_access_is_not_known(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let before = app.open("add-agent");
+    assert!(before.contains("Add Codex"));
+    app.forget_access();
+    app.view
+        .read_with(app.frame.w, |view, cx| assert!(view.access(cx).is_none()));
+    let shown = app.tree();
+    assert!(app.is_open() && shown.contains("Add Codex"), "{shown}");
 }
 
 #[gpui_kit::test]

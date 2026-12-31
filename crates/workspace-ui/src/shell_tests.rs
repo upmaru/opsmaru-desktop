@@ -1005,10 +1005,14 @@ fn what_was_sent_waits_below_the_question_to_quit(cx: &mut TestAppContext) {
         assert!(!may_quit(&mut page));
         assert!(asked(&page.settle()));
         assert!(page.w.debug_bounds("project-card").is_none());
+        let before = page.w.update(|w, cx| w.focused(cx));
         macus.answer.replace(answer);
         page.w.executor().advance_clock(Duration::from_secs(2));
         assert!(asked(&page.settle()));
         assert_eq!(focused(&mut page), "Keep shell");
+        // Not even for a moment does the card take the focus.
+        assert!(before.is_some() && before == page.w.update(|w, cx| w.focused(cx)));
+        page.act(|v, _, _| assert_eq!(v.has_card(), back));
         page.click("shell-keep");
         assert_eq!(page.w.debug_bounds("project-card").is_some(), back);
         if back {

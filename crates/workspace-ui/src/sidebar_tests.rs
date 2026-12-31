@@ -144,11 +144,15 @@ impl<'a> App<'a> {
 
     /// Another installation, whose agents the app reads again.
     pub(crate) fn read_access(&mut self) {
+        self.forget_access();
+        self.act(|view, _, cx| view.read_agents(cx));
+        self.tree();
+    }
+
+    /// Nobody knows who has access until it is read again.
+    pub(crate) fn forget_access(&mut self) {
         let host = host(&self.grants, &self.reads);
-        self.act(|view, w, cx| {
-            view.offer_agents(host, w, cx);
-            view.read_agents(cx);
-        });
+        self.act(|view, w, cx| view.offer_agents(host, w, cx));
         self.tree();
     }
 
