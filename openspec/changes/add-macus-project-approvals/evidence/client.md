@@ -6,7 +6,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 2.2 | 31 December 2026 | On Apple Silicon macOS, 50 request tests passed at `e646c9a`. Compared [the second step](#22-the-second-step) in Light and Dark offscreen. The [Desktop run for `c98585d`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52889721489) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
-| 2.3 | 31 December 2026 | On Apple Silicon macOS at `cd14e2b`, 63 request tests passed. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen. | Hosted macOS and Linux checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 2.3 | 31 December 2026 | On Apple Silicon macOS at `08a2009`, 77 request tests passed. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen. | Hosted macOS and Linux checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 
 ## 2.2 The second step
@@ -21,7 +21,11 @@ Compared *Second step* at 1280 × 820, 960 × 640 and 800 × 540. All 64 synthet
 
 The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) hold the answer or **Check again** while access ends or a terminal denies the request. For [#126](https://github.com/upmaru/opsmaru-desktop/issues/126), a confirmed result takes precedence. Otherwise the first end stays visible and announced, with focus on **Close**. No second answer goes out. Late replies, edits to hidden fields and events for other requests cannot replace the result.
 
-The tests also cover double presses, Return, held Return, Escape, the one-second wait after a change, expiry and previews that cannot be read. Reopening a project after the deadline shows its progress only for a matching approval given in time. Closing leaves the opening under way. **Cancel** stops it.
+The tests also cover double presses, Return, held Return, Escape, the one-second wait after a change and previews that cannot be read. A canceled or unsent answer after the deadline leaves only **Close**, even without an end notice.
+
+All eight orders of progress, reply and optional approval notice keep matching project progress. Reopening after the deadline requires a matching approval given in time. An older reply cannot undo a later step. After **Try again**, a repeated stop cannot offer a second retry. A new failure on the same step or a later step still shows. Closing leaves the opening under way. **Cancel** stops it.
+
+All 136 frames at `ed3c6c7` matched `92ca06f` byte for byte. At `08a2009`, 40 frames across five scenes, including the stopped step in the window and panel, matched the previous run. The four samples below also matched byte for byte.
 
 Compared *Card, further states* and *Card, ended* at 1280 × 820, 960 × 640 and 800 × 540. The 17 scenes also include increased contrast at 1280. The solid card uses the review workspace and standard keyboard focus ring. The middle scrolls in short windows to keep the choices visible. The unreadable warning uses an empty place because the preview cannot establish what the agent asked for. The loss during confirmation happened at 10:48 in the sample below. The separate loss after sending keeps 10:49 from the drawing.
 
