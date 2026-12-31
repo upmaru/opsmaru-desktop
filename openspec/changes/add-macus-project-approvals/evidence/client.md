@@ -85,6 +85,14 @@ Three [project page tests](../../../../crates/workspace-ui/src/project/agents/te
 
 All 721 `workspace-ui` library tests and 37 `design-review` tests passed offline on Apple Silicon macOS, along with formatting and all-target Clippy with warnings denied. These checks used sample data.
 
+### A project that takes another project’s name
+
+Four new tests failed on `e4e3605`. The [action test](../../../../crates/workspace-ui/src/actions_tests.rs) checks that a Stop question loses confirmation immediately, focus returns to Close and a delayed answer cannot restore the action. The [shell test](../../../../crates/workspace-ui/src/shell_tests.rs) checks that the old sample console and its pending question close together.
+
+The [project tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) check that only the visible project keeps its details, in either catalog order. Choosing the same project keeps a manual read in progress, including after reconnecting. Closing an instance when its project disappears reveals the supplied recovery command. The test also checks that hiding or covering the page clears that command.
+
+On Apple Silicon macOS, 725 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting and all-target Clippy with warnings denied passed. This check used simulated interactions. The render comparisons above belong to the earlier revisions.
+
 ### Differences from the screen
 
 | Difference | Reason |

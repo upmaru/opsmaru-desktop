@@ -1529,3 +1529,36 @@ fn focus_from_inside_the_terminal_is_not_lost_with_its_instance(cx: &mut TestApp
     assert!(on_page(&mut page, Page::Instances));
     drop(inside);
 }
+
+#[gpui_kit::test]
+fn a_replaced_project_ends_the_old_console_and_its_question(cx: &mut TestAppContext) {
+    let mut page = Fixture::new(cx);
+    let instance = Instance {
+        project: "shop".into(),
+        ..web("Running")
+    };
+    page.roster.complete(vec![instance]);
+    page.show();
+    let row = page.roster.snapshot().rows[0].clone();
+    page.act(|view, w, cx| {
+        view.receive_agent_projects(vec![Workspace::agent_project("shop", "first")], cx);
+        view.go(crate::place::Place::Instance(row), w, cx);
+    });
+    page.show();
+    page.click("tab-Terminal");
+    page.click("open-shell");
+    page.tell(OPEN);
+    page.host.used.set(true);
+    assert_eq!(page.host.alive.get(), 1);
+    assert!(!may_quit(&mut page));
+    assert!(asked(&page.settle()));
+    page.act(|view, _, cx| {
+        view.receive_agent_projects(vec![Workspace::agent_project("shop", "second")], cx);
+    });
+    let shown = page.settle();
+    assert_eq!(page.host.alive.get(), 0);
+    assert!(!asked(&shown));
+    assert!(!shown.contains("private-output"));
+    assert_eq!(page.page(), (Page::Instances, false));
+    assert!(may_quit(&mut page));
+}

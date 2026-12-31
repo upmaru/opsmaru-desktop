@@ -298,13 +298,17 @@ impl Board {
     /// stay for the sidebar.
     pub(super) fn forget(&mut self) {
         self.projects.iter_mut().for_each(AgentProject::strip);
+        self.pending = None;
         self.open();
     }
 
     /// The owner came to the page or chose it again.
     pub(super) fn open(&mut self) {
-        self.pending = None;
-        self.visit = Visit::Opened;
+        // Choosing this page again keeps the read the owner already requested.
+        // Leaving it clears the request in forget().
+        if self.pending.is_none() {
+            self.visit = Visit::Opened;
+        }
     }
 
     /// Nobody sees the window. It can show again without the owner.
@@ -497,43 +501,48 @@ impl Projects {
         }
     }
 
-    /// `shows` if the owner sees the page of the open project.
-    fn receive_agents(&mut self, mut all: Vec<AgentProject>, shows: bool, cx: &mut Context<Self>) {
+    /// `visible` if Instances is in front, including an open instance.
+    fn receive_agents(&mut self, all: Vec<AgentProject>, visible: bool, cx: &mut Context<Self>) {
         self.agents.pending = None;
-        let open = self.instances.project();
-        for project in &mut all {
-            if !shows || project.name != open {
-                project.strip();
-            }
-        }
         let id = |this: &Self| this.for_agents().map(|project| project.id.clone());
         let old = id(self);
         self.agents.projects = all;
         self.agents.follow(self.connection);
-        if shows && self.agents.visit == Visit::Asked {
-            self.agents.visit = Visit::Over;
-        }
-        if id(self) != old {
-            // Another project has the name now. Whatever the owner was about
-            // to do was not for this one.
+        let current = id(self);
+        let changed = current != old;
+        let replaced = changed && old.is_some();
+        if changed {
+            // Whatever the owner was about to do was not for the replacement.
             self.agents.turn += 1;
             self.agents.controls = Controls::new(cx);
-            if old.is_some() {
-                self.deselect();
+        }
+        if replaced {
+            self.deselect();
+        }
+        if self.has_open() && (replaced || self.is_gone()) {
+            // Stop following the instance, including any shell or question.
+            // The owner did not ask to open the project again.
+            self.instances.leave();
+            self.withdraw_action();
+            self.agents.visit = Visit::Over;
+        }
+        // Closing the instance can uncover the recovery command. A live
+        // project can have the name of a gone one. Keep only what now shows.
+        let shows = visible && !self.is_inside();
+        let name = self.instances.project();
+        for project in &mut self.agents.projects {
+            if !shows || project.name != name || current.as_ref() != Some(&project.id) {
+                project.strip();
             }
+        }
+        if shows && self.agents.visit == Visit::Asked {
+            self.agents.visit = Visit::Over;
         }
         self.after_update(cx);
     }
 
     fn after_update(&mut self, cx: &mut Context<Self>) {
         if self.is_gone() {
-            if self.has_open() {
-                // Stop following the instance, including any shell or question.
-                // The owner did not ask to open the project again.
-                self.instances.leave();
-                self.withdraw_action();
-                self.agents.hide();
-            }
             self.put_rows_away();
         }
         cx.notify();
@@ -596,10 +605,9 @@ impl Workspace {
     /// whose page does not show. Another installation and lost access drop
     /// everything, also what [`Self::offer_agent_projects`] gave.
     pub fn receive_agent_projects(&mut self, all: Vec<AgentProject>, cx: &mut Context<Self>) {
-        let shows = self.shows_project_page();
+        let visible = self.shows_project_page();
         self.projects.update(cx, |projects, cx| {
-            let shows = shows && !projects.is_inside();
-            projects.receive_agents(all, shows, cx);
+            projects.receive_agents(all, visible, cx);
         });
         cx.notify();
     }

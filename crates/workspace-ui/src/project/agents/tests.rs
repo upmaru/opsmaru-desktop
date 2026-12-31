@@ -1494,8 +1494,16 @@ fn an_open_instance_goes_with_its_project(cx: &mut TestAppContext) {
     assert_eq!(*calls.borrow(), [Some(web.key())]);
     let shown = page.know(full().gone(Some("make it".into())));
     assert!(shown.contains(words::GONE));
+    assert_eq!(fact(&shown, "Command").as_deref(), Some("make it"));
     assert!(!shown.contains("Back to shop"));
     assert_eq!(*calls.borrow(), [Some(web.key()), None]);
+    assert!(page.pressed().is_empty());
+    page.hide(true);
+    assert!(is_bare(&page.kept()[0]));
+    page.know(full().gone(Some("while hidden".into())));
+    assert!(is_bare(&page.kept()[0]));
+    page.hide(false);
+    assert_eq!(fact(&page.list(SHOP), "Command"), None);
     assert!(page.pressed().is_empty());
     // A search result can still name the old instance.
     for old in [Place::Instance(web.clone()), Place::Details(web.clone())] {
@@ -1544,6 +1552,8 @@ fn ready_drops_details_and_returning_reads_once(cx: &mut TestAppContext) {
         view.connect_agent(w, cx);
     });
     assert!(is_bare(&page.kept()[0]));
+    page.know(full().gone(Some("while covered".into())));
+    assert!(is_bare(&page.kept()[0]));
     page.know(full());
     assert!(is_bare(&page.kept()[0]));
     assert!(page.pressed().is_empty());
@@ -1552,4 +1562,38 @@ fn ready_drops_details_and_returning_reads_once(cx: &mut TestAppContext) {
     assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
     let next = page.reading();
     assert!(page.answer(next, full()).contains("acme/shop"));
+}
+
+#[gpui_kit::test]
+fn only_the_visible_project_keeps_details_when_names_match(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let mut gone = full().gone(Some("old command".into()));
+    gone.id = "shop-old".into();
+    for catalog in [vec![gone.clone(), full()], vec![full(), gone]] {
+        page.change(|view, _, cx| view.receive_agent_projects(catalog, cx));
+        let kept = page.kept();
+        assert_eq!(kept.len(), 2);
+        for project in kept {
+            assert_eq!(is_bare(&project), project.id == "shop-old");
+        }
+        assert!(page.tree().contains("acme/shop"));
+    }
+}
+
+#[gpui_kit::test]
+fn choosing_the_same_project_keeps_a_manual_read_in_progress(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full().may_be_old(), &["web"]);
+    for returned in [false, true] {
+        if returned {
+            page.lose(SHOP);
+            page.list(SHOP);
+        }
+        page.click("read-project");
+        let reading = page.reading();
+        page.enter("shop");
+        assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+        page.answer(reading, full().waiting(2));
+        assert_eq!(page.kept()[0].age, Age::Current);
+        assert_eq!(page.kept()[0].waiting, 2);
+    }
 }

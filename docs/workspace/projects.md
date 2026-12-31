@@ -63,12 +63,14 @@ While no instance is selected, the facts of the project stand at the right. Sele
 - **Not read yet.** A dash, never zero. If something waits, "Not known, and 1 waiting".
 - **A project that the owner made** has no repository and cannot be closed in the app.
 - **Empty.** The page says that there are no instances, and still which agents have the project.
-- **Gone from Incus.** The page says so and shows the command that makes the project again. The app offers nothing else. An open instance of that project closes, including its shell. Instances that are still in the list do not show, because the list is older. An older link to one opens the project page instead. Only Macus can say that the project is there again.
+- **Gone from Incus.** The page shows the recovery command when Macus sends one, including when a project disappears while an instance is open. The app offers nothing else. An open instance of that project closes, including its shell. Instances that are still in the list do not show, because the list is older. An older link to one opens the project page instead. Only Macus can say that the project is there again.
 - **These limits may be old.** The project changed after they were read. Only **Read again** reads them.
 - **Last known values.** Macus is not answering. The values stay, and no button works. When Macus answers again, only **Read again** works until the project was read.
 - **Details not read.** The window was hidden, or the reading gave only the agents. **Read again** gets the rest.
 
-The repository, the limits and the command are in memory only while the page shows them. How many containers wait stays, as the agents do, because Macus says both without a reading of the project. Leaving the page, opening an instance, covering the page with setup or Ready and hiding the window drop them. Opening the page asks for them once. A window that shows again asks for nothing. If the app replaces the connection to the project while waiting for details, **Read again** asks for a fresh copy. Another installation and lost access also drop the projects themselves.
+The repository, the limits and the command are in memory only while the page shows them. How many containers wait stays, as the agents do, because Macus says both without a reading of the project. Leaving the page, opening an instance, covering the page with setup or Ready and hiding the window drop them. Opening the page asks for them once. Choosing the same project while **Read again** is in progress keeps that reading. A window that shows again asks for nothing. If the app replaces the connection to the project while waiting for details, **Read again** asks for a fresh copy. Another installation and lost access also drop the projects themselves.
+
+If another project takes the same name, the old instance and its shell close. An action still waiting for confirmation cannot go ahead, even if the new project has a container with the same name. The page keeps details only for the project it shows.
 
 **Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
 
