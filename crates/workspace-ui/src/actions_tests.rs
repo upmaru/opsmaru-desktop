@@ -1483,9 +1483,18 @@ fn the_offer_to_force_ends(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_replaced_project_blocks_even_a_ready_instance_question(cx: &mut TestAppContext) {
+    check_retired_question(cx, "shop");
+}
+
+#[gpui_kit::test]
+fn omitting_a_project_blocks_even_a_ready_instance_question(cx: &mut TestAppContext) {
+    check_retired_question(cx, "ci");
+}
+
+fn check_retired_question(cx: &mut TestAppContext, next: &str) {
     let mut page = Page::of(cx, listed("shop", "web", "container", "Running"));
-    let catalog = |page: &mut Page, id: &str| {
-        let project = Workspace::agent_project("shop", id);
+    let catalog = |page: &mut Page, name: &str, id: &str| {
+        let project = Workspace::agent_project(name, id);
         let view = page.view.clone();
         page.w.update(|_, cx| {
             view.update(cx, |view, cx| {
@@ -1494,12 +1503,12 @@ fn a_replaced_project_blocks_even_a_ready_instance_question(cx: &mut TestAppCont
         });
         page.settle()
     };
-    catalog(&mut page, "first");
+    catalog(&mut page, "shop", "first");
     page.ready("action-stop", "Running");
     page.focus(accept);
     let delayed = page.product.borrow().actions.clone();
     page.calls();
-    let shown = catalog(&mut page, "second");
+    let shown = catalog(&mut page, next, "second");
     assert_eq!(page.calls(), [Call::Dismiss]);
     assert!(page.product.borrow().visit.is_none());
     assert!(shown.contains("Nothing was sent."));

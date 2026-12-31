@@ -1532,6 +1532,15 @@ fn focus_from_inside_the_terminal_is_not_lost_with_its_instance(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_replaced_project_ends_the_old_console_and_its_question(cx: &mut TestAppContext) {
+    check_retired_console(cx, "shop");
+}
+
+#[gpui_kit::test]
+fn omitting_a_project_ends_the_old_console_and_its_question(cx: &mut TestAppContext) {
+    check_retired_console(cx, "ci");
+}
+
+fn check_retired_console(cx: &mut TestAppContext, next: &str) {
     let mut page = Fixture::new(cx);
     let instance = Instance {
         project: "shop".into(),
@@ -1553,7 +1562,7 @@ fn a_replaced_project_ends_the_old_console_and_its_question(cx: &mut TestAppCont
     assert!(!may_quit(&mut page));
     assert!(asked(&page.settle()));
     page.act(|view, _, cx| {
-        view.receive_agent_projects(vec![Workspace::agent_project("shop", "second")], cx);
+        view.receive_agent_projects(vec![Workspace::agent_project(next, "second")], cx);
     });
     let shown = page.settle();
     assert_eq!(page.host.alive.get(), 0);

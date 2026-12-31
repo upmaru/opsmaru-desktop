@@ -70,7 +70,9 @@ While no instance is selected, the facts of the project stand at the right. Sele
 
 The repository, the limits and the command are in memory only while the page shows them. How many containers wait stays, as the agents do, because Macus says both without a reading of the project. Leaving the page, opening an instance, covering the page with setup or Ready and hiding the window drop them. Opening the page asks for them once. Choosing the same project while **Read again** is in progress keeps that reading. A window that shows again asks for nothing. If the app replaces the connection to the project while waiting for details, **Read again** asks for a fresh copy. Another installation and lost access also drop the projects themselves.
 
-If another project takes the same name, the old instance and its shell close. An action still waiting for confirmation cannot go ahead, even if the new project has a container with the same name. The page keeps details only for the project it shows.
+When another project takes the same name, or Macus stops listing the project for agents, the app clears the selection and closes the old instance and its shell. An action still waiting for confirmation cannot go ahead, even if the new project has a container with the same name. The page keeps details only for the project it shows.
+
+A project can stop appearing in the list for agents while its instances remain in Incus. The ordinary instance list still applies. Only an explicit report from Macus that the project is gone from Incus hides those instances and shows the recovery command when supplied.
 
 **Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
 

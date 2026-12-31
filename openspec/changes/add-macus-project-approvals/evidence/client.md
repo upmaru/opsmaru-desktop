@@ -93,6 +93,10 @@ The [project tests](../../../../crates/workspace-ui/src/project/agents/tests.rs)
 
 On Apple Silicon macOS, 725 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting and all-target Clippy with warnings denied passed. This check used simulated interactions. The render comparisons above belong to the earlier revisions.
 
+### A project omitted from the agent catalog
+
+Twelve focused headless tests passed offline on Apple Silicon macOS. Three new cases cover an omitted project while an instance is selected, a Stop confirmation has focus or a sample console has an open question. The ordinary instance row remains available, the old selection and console close, and even a late answer cannot restore confirmation. Only an explicit **Gone from Incus** report hides the row and shows a supplied recovery command. The behavior was already present at `b6086f9`.
+
 ### Differences from the screen
 
 | Difference | Reason |

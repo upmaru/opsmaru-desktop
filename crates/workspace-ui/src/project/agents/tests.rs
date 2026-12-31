@@ -1597,3 +1597,26 @@ fn choosing_the_same_project_keeps_a_manual_read_in_progress(cx: &mut TestAppCon
         assert_eq!(page.kept()[0].waiting, 2);
     }
 }
+
+#[gpui_kit::test]
+fn omitting_a_project_drops_selection_without_saying_it_is_gone(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let selected = page.click("tile-shop/web");
+    assert_eq!(fact(&selected, "Type").as_deref(), Some("Container"));
+
+    // Macus still lists the instance but no longer names shop for agents.
+    let shown = page.know(project("ci"));
+    assert_eq!(fact(&shown, "Type"), None);
+    assert_eq!(fact(&shown, "Command"), None);
+    assert!(!shown.contains(words::GONE));
+    assert!(changes(&shown).is_empty());
+    assert!(page.area("tile-shop/web").is_some());
+    assert!(page.area("details-panel").is_none());
+    assert!(page.pressed().is_empty());
+
+    // Only an explicit Gone takes precedence over the list.
+    let shown = page.know(full().gone(Some("make it".into())));
+    assert!(shown.contains(words::GONE));
+    assert_eq!(fact(&shown, "Command").as_deref(), Some("make it"));
+    assert!(page.area("tile-shop/web").is_none());
+}

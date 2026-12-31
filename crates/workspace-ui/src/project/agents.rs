@@ -598,8 +598,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Supply a fresh catalog, invalidating outstanding reads. Without
-    /// this call the page of every project has neither agents nor limits.
+    /// Supply the complete catalog of agent projects, invalidating outstanding
+    /// reads. If a known project is omitted, the previous ID can no longer be
+    /// confirmed. Its selection, open instance and pending question end. The
+    /// ordinary instance list still applies. Only an explicit [`AgentProject::gone`]
+    /// overrides that list. Without this call no project has agents or limits.
     ///
     /// Only the names, the agents and what they can do are kept for a project
     /// whose page does not show. Another installation and lost access drop
