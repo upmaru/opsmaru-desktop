@@ -1958,3 +1958,138 @@ fn a_same_access_renewal_keeps_the_confirmed_project(cx: &mut TestAppContext) {
     app.added(Ok(token(Changes)));
     assert!(app.says("Can look and ask for containers in shop."));
 }
+
+#[gpui_kit::test]
+fn ready_names_the_current_token_on_the_project_route(cx: &mut TestAppContext) {
+    for before in [
+        Projects::Known(vec![ProjectAccess::Look("shop".into())]),
+        Projects::Withdrawing,
+        Projects::Unavailable,
+    ] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+        assert!(app.says("Until "));
+        let mut all = no_projects();
+        all[0] = before;
+        show_projects(&mut app, all, None);
+        assert!(app.says("Current token ends "));
+        assert!(!app.says("Until "));
+        app.click("copy-command");
+        app.list(Err(Trouble::NotRunning));
+        app.click("ready-again");
+        app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+        assert!(app.announced().contains("Current token ends "));
+    }
+}
+
+#[gpui_kit::test]
+fn a_later_list_can_confirm_a_downgrade_after_an_error_or_a_new_visit(cx: &mut TestAppContext) {
+    for leave in [false, true] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(Changes))]);
+        let mut all = no_projects();
+        all[0] = Projects::Known(vec![ProjectAccess::Ask("shop".into())]);
+        show_projects(&mut app, all, None);
+        app.click("allow-changes");
+        assert_eq!(app.calls(), [Add(ClaudeCode, LookOnly)]);
+        if leave {
+            app.leave();
+            app.added(Err(Trouble::NotRunning));
+            assert!(app.calls().is_empty());
+            app.open(false);
+        } else {
+            app.added(Err(Trouble::NotRunning));
+            assert_eq!(app.calls(), [List]);
+            app.list(Err(Trouble::NotRunning));
+            app.click("ready-again");
+        }
+        assert_eq!(app.calls(), [List]);
+        app.list(grants(&[(ClaudeCode, token(LookOnly))]));
+        assert!(app.says("confirmed the end of an earlier access"));
+        assert!(!app.says("Can look in shop"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_list_for_one_agent_reconciles_every_current_token(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &Agent::ALL.map(|agent| (agent, token(Changes))));
+    let project = Projects::Known(vec![ProjectAccess::Ask("shop".into())]);
+    show_projects(&mut app, Agent::ALL.map(|_| project.clone()), None);
+    app.click("copy-command");
+    app.list(grants(&[
+        (ClaudeCode, token(Changes)),
+        (Codex, token(LookOnly)),
+    ]));
+    app.ready.read_with(app.w, |ready, _| {
+        assert_eq!(ready.route.words(ClaudeCode).projects, Some(&project));
+        for agent in [Codex, Agent::Other] {
+            assert_eq!(
+                ready.route.words(agent).projects,
+                Some(&Projects::Withdrawing)
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn a_failed_downgrade_with_an_unchanged_token_keeps_the_project(cx: &mut TestAppContext) {
+    let mut app = App::with(cx, &[(ClaudeCode, token(Changes))]);
+    let mut all = no_projects();
+    all[0] = Projects::Known(vec![ProjectAccess::Ask("shop".into())]);
+    show_projects(&mut app, all, None);
+    app.click("allow-changes");
+    app.added(Err(Trouble::NotRunning));
+    app.list(Err(Trouble::NotRunning));
+    app.click("ready-again");
+    app.list(grants(&[(ClaudeCode, token(Changes))]));
+    assert!(app.says("Can look and ask for containers in shop."));
+}
+
+#[gpui_kit::test]
+fn the_launch_list_does_not_count_an_earlier_token_as_current(cx: &mut TestAppContext) {
+    let mut app = App::closed(cx, Product::new());
+    let project = Projects::Known(vec![ProjectAccess::Look("shop".into())]);
+    show_projects(&mut app, Agent::ALL.map(|_| project.clone()), None);
+    app.look();
+    app.list(grants(&[
+        (ClaudeCode, token(LookOnly)),
+        (Codex, loose(Changes)),
+    ]));
+    app.ready.read_with(app.w, |ready, _| {
+        assert_eq!(ready.route.words(ClaudeCode).projects, Some(&project));
+        for agent in [Codex, Agent::Other] {
+            assert_eq!(
+                ready.route.words(agent).projects,
+                Some(&Projects::Withdrawing)
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn removing_a_token_does_not_imply_look_access_or_renew_agreement(cx: &mut TestAppContext) {
+    for next in [LookOnly, Changes] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+        need_agreement(&mut app);
+        assert!(app.says("This agent can only look until you allow changes again."));
+        app.click("remove-access");
+        app.removed(Ok(()));
+        assert_eq!(app.calls(), [Remove(ClaudeCode)]);
+        assert_eq!(app.announced(), "No token remains for Claude Code.");
+        assert!(!app.says("This agent can only look until you allow changes again."));
+        assert!(app.says("This agent needs a token and your agreement to ask for projects."));
+        assert!(!app.says("Ask Macus for a project"));
+        assert!(!app.on());
+        if next == Changes {
+            app.click("allow-changes");
+        }
+        app.click("copy-command");
+        app.list(grants(&[]));
+        assert_eq!(app.calls(), [List, Add(ClaudeCode, next)]);
+        assert!(!app.says("This agent can only look until you allow changes again."));
+        assert!(app.says("This agent needs a token and your agreement to ask for projects."));
+        app.added(Ok(token(next)));
+        assert_eq!(app.on(), next == Changes);
+        assert_eq!(app.says("Agreement needed"), next == LookOnly);
+        assert_eq!(app.says("Ask Macus for a project"), next == Changes);
+        assert_eq!(app.announced(), "Command copied.");
+    }
+}

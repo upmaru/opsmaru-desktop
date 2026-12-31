@@ -167,6 +167,9 @@ pub(crate) struct Ready {
     asked: Option<Asked>,
     /// What this launch knows, also while the page is closed.
     latest: Known,
+    /// Last confirmed token scope for each agent on the project route.
+    /// Errors and leaving Ready do not tell us whether it changed.
+    had_changes: [bool; 3],
     /// Tells an answer about an earlier installation from one about this one.
     installation: u64,
     /// The access was read in this launch, or the owner opened the page.
@@ -215,6 +218,7 @@ impl Ready {
             choice: Default::default(),
             asked: None,
             latest: Known::default(),
+            had_changes: [false; 3],
             installation: 0,
             looked: false,
             look: None,
@@ -288,6 +292,9 @@ impl Ready {
         // This runs inside the task.
         look.task.detach();
         let answer = if look.installation == self.installation {
+            if let Ok(grants) = &answer {
+                self.reconcile_tokens(grants);
+            }
             self.latest = known(answer.clone());
             answer
         } else {
@@ -337,6 +344,21 @@ impl Ready {
                 self.known = Known::Reading;
             }
         }
+        self.had_changes = match (&self.route, &self.latest) {
+            (access::Route::Exos(_), Known::Grants(grants)) => {
+                let now = (self.clock)();
+                Agent::ALL.map(|agent| {
+                    matches!(
+                        grants.standing(agent, now),
+                        Standing::HasAccess {
+                            access: Access::Changes,
+                            ..
+                        }
+                    )
+                })
+            }
+            _ => [false; 3],
+        };
     }
 
     fn forget(&mut self) {
@@ -558,34 +580,48 @@ impl Ready {
         }
     }
 
+    /// A successful list covers all three agents, no matter which tab
+    /// asked for it. An earlier token is not the one in the agent's file.
+    fn reconcile_tokens(&mut self, grants: &Grants) {
+        if matches!(self.route, access::Route::Direct) {
+            return;
+        }
+        let now = (self.clock)();
+        for agent in Agent::ALL {
+            let current = match grants.standing(agent, now) {
+                Standing::HasAccess { access, .. } => Some(access),
+                _ => None,
+            };
+            self.reconcile_token(agent, current);
+        }
+    }
+
+    fn reconcile_token(&mut self, agent: Agent, current: Option<Access>) {
+        let access::Route::Exos(all) = &mut self.route else {
+            return;
+        };
+        let index = agent as usize;
+        let changes = current == Some(Access::Changes);
+        let previous = std::mem::replace(&mut self.had_changes[index], changes);
+        // Only a new project report can confirm that exOS ended the old
+        // grants. A delayed token list proves the same loss as an immediate one.
+        if (current.is_none() || previous && !changes)
+            && matches!(&all[index], Projects::Known(rows) if !rows.is_empty())
+        {
+            Rc::make_mut(all)[index] = Projects::Withdrawing;
+        }
+    }
+
     /// Keep what an answer says, also if the owner has left the page.
     fn keep(&mut self, agent: Agent, press: Press, sent: Sent, answer: &Answer) {
-        // The helper reports tokens. Only a new project report can confirm
-        // that exOS ended the old grants, even after a token is issued again.
-        if let access::Route::Exos(all) = &mut self.route
-            && matches!(&all[agent as usize], Projects::Known(rows) if !rows.is_empty())
-        {
-            let withdrawn = match answer {
-                Answer::Remove(Ok(())) => true,
-                Answer::Add(Ok(grant)) => {
-                    !grant.active
-                        || grant.expires <= (self.clock)()
-                        || matches!(press, Press::Change(Access::LookOnly))
-                            && grant.access == Access::LookOnly
-                }
-                Answer::List(Ok(grants)) => match grants.standing(agent, (self.clock)()) {
-                    Standing::NoAccess | Standing::Ended => true,
-                    Standing::HasAccess {
-                        access: Access::LookOnly,
-                        ..
-                    } => matches!(press, Press::Change(Access::LookOnly)),
-                    _ => false,
-                },
-                _ => false,
-            };
-            if withdrawn {
-                Rc::make_mut(all)[agent as usize] = Projects::Withdrawing;
+        match answer {
+            Answer::List(Ok(grants)) => self.reconcile_tokens(grants),
+            Answer::Remove(Ok(())) => self.reconcile_token(agent, None),
+            Answer::Add(Ok(grant)) => {
+                let current = grant.in_file && grant.active && grant.expires > (self.clock)();
+                self.reconcile_token(agent, current.then_some(grant.access));
             }
+            _ => {}
         }
         match (answer, &mut self.latest) {
             (Answer::List(list), latest) => *latest = known(list.clone()),

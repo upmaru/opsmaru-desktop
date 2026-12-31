@@ -6,7 +6,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
-| 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and twelve offscreen frames. Native checks passed on Apple Silicon macOS and Linux x86-64 and ARM64. | VoiceOver, Orca and a window on a screen |
+| 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
 
 ## 4.1 Actions in History
 
@@ -39,7 +39,7 @@ The review app supplies invented grants. Production still uses the direct texts.
 
 ### Screen comparison
 
-Compared **Ready, first request** (`ReadyFirstRequest`) and **Ready, look only** (`ReadyProjectLookOnly`) with the approved pictures in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All twelve frames used the first-run layout. The rebuilt frames matched the reviewed images byte for byte.
+Compared **Ready, first request** (`ReadyFirstRequest`) and **Ready, look only** (`ReadyProjectLookOnly`) with the approved pictures in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All twelve frames used the first-run layout. The initial rebuilt frames matched the reviewed images byte for byte.
 
 - The review canvas is flat and marked **SAMPLE DATA**. It omits native window decoration.
 - The existing Ready controls, tab names, client versions, access details, removal action and footer stay available. The command uses the bundled helper and an invented token path. The first request names the selected client and emphasizes what to ask, following [the Ready design](../design.md#11-ready).
@@ -49,8 +49,21 @@ Compared **Ready, first request** (`ReadyFirstRequest`) and **Ready, look only**
 
 The Ready tests inspect the headless accessibility tree for Claude Code, Codex and Other MCP client. They check the original requests and switch wording, the project request and terminal fallback, and the selected agent after a simulated project opens. The Now and map tests compare direct and project access with no projects, one or several. Pending access, a pending withdrawal, a new agreement and no answer from exOS each have their own wording.
 
-On macOS arm64, all 42 Ready tests and six focused map tests passed offline. These include an old changes token with a failed and then successful renewal, retry without renewed agreement, uncertain access before and after disconnection, and a current token alongside an earlier one.
+In the initial run on macOS arm64, all 42 Ready tests and six focused map tests passed offline. These include an old changes token with a failed and then successful renewal, retry without renewed agreement, uncertain access before and after disconnection, and a current token alongside an earlier one.
 
 At `ba6be11`, the full offline workspace run on macOS arm64 passed 1,181 tests with four ignored. Two helper state tests failed on the first attempt and both passed in the full rerun. All 18 strict OpenSpec checks passed.
 
 The [native checks at the same commit](https://github.com/upmaru/opsmaru-desktop/actions/runs/52810767821) passed on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. They covered formatting, a clean build, isolation, workspace tests, Clippy and candidate verification. Live routing, hardware and release checks are separate.
+
+### Ready follow-up after `3d2a674`
+
+- On the project route, Ready now says **Current token ends** on screen and in the live region. The date belongs to the token. Only a project report can confirm when exOS ends access. The direct route keeps **Until**.
+- The token list covers all three agents, even after a failed change and a failed read. Tests cover **Try Again**, reopening Ready, an unchanged token, an earlier token outside the agent’s file and a change on another tab. On a confirmed downgrade or loss of the current token, earlier projects wait for confirmation from exOS.
+- Changing the installation, product or known owner or target clears the old access. An open Ready page can show **Access not known** and offer **Try Again**. Connecting for the first time or reconnecting to the same identity does not itself clear access.
+- After **Remove Access**, an agent that needs a new agreement has no token. Ready does not claim it can look. **Copy** defaults to look-only access. The agent can ask for projects only after the owner turns on **Allow changes** and the helper issues a working token. The review app remembers removal and reissue within one project scene and starts afresh on the next visit to the scene.
+
+The updated first-run samples show the current token wording in [First request, Light](ready/ReadyFirstRequest-1280-light.png), [First request, Dark](ready/ReadyFirstRequest-1280-dark.png), [Look only, Light](ready/ReadyProjectLookOnly-1280-light.png) and [Look only, Dark](ready/ReadyProjectLookOnly-1280-dark.png).
+
+The local comparison used Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All 12 first-run and 48 Connect an agent images kept their initial appearance after the sample adapter began remembering changes. Six more images show **ReadyAgreeAgain** after removal.
+
+The offline run on Apple Silicon macOS passed all 667 workspace UI library tests, including 62 Ready tests, and all 34 design review tests. Formatting, workspace Clippy for all targets with warnings denied and all 18 strict OpenSpec checks passed. Hosted checks for these revisions remain separate.

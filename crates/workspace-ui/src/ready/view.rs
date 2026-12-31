@@ -137,6 +137,7 @@ impl Ready {
                 let then = self.shown().copy.then(|| {
                     let (ask, terminal) = words::first_request(
                         self.agent,
+                        standing,
                         self.access(self.agent),
                         self.route.words(self.agent),
                         self.open_project.is_some(),

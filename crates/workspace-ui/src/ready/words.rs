@@ -78,6 +78,9 @@ pub(super) fn detail(agent: Agent, standing: Standing, next: Access, words: Word
         }
         Standing::NoAccess => format!("{gives} and copies the command."),
         Standing::HasAccess { expires, .. } => match day(expires, TimeZone::system()) {
+            Some(day) if words.projects.is_some() => {
+                format!("{} {day}. Copy does not change this.", words.expiry())
+            }
             Some(day) => format!("Until {day}. Copy does not change this."),
             None => "Copy does not change this.".into(),
         },
@@ -164,6 +167,7 @@ pub(super) fn news(agent: Agent, news: News, words: Words) -> String {
 /// A request to try, and (when the app cannot answer) what to do in Terminal.
 pub(super) fn first_request(
     agent: Agent,
+    standing: Standing,
     access: Access,
     words: Words,
     in_app: bool,
@@ -175,6 +179,14 @@ pub(super) fn first_request(
         Agent::Other => "your MCP client",
         _ => agent_name(agent),
     };
+    if matches!(projects, Projects::AgreementNeeded)
+        && !matches!(standing, Standing::HasAccess { .. })
+    {
+        return (
+            "This agent needs a token and your agreement to ask for projects.".into(),
+            None,
+        );
+    }
     if !matches!(projects, Projects::Known(_)) {
         return (projects.message(access), None);
     }
