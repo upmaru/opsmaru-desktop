@@ -242,14 +242,19 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** a reply, a retry or **Back** moves focus to **Cancel** or back to **Deny**
 - **THEN** a second Return within one second MUST NOT cancel the opening or send a denial
 
-#### Scenario: Progress reopens or the retry button disappears
+#### Scenario: Saved progress does not match the request
 
-- **WHEN** the owner reopens the steps or **Cancel** moves into the place of **Try again**
+- **WHEN** the host tries to restore steps that do not match the request, agent, project or approval window
+- **THEN** no card SHALL open and focus SHALL stay where it was
+
+#### Scenario: Progress reopens or the retry button appears or disappears
+
+- **WHEN** the owner reopens the steps, or **Try again** appears or disappears next to **Cancel**
 - **THEN** the card SHALL ignore cancellation or retry presses for one second, even when the retry button did not have focus
 
 #### Scenario: Container approved
 
-- **WHEN** Macus confirms the approval of a container
+- **WHEN** Macus accepts the owner's answer approving a container
 - **THEN** the card closes, and Now says that it is starting until Macus reports how it ended
 
 #### Scenario: Project denied
@@ -282,14 +287,19 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 
 When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**, except when it can show project progress as described below. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
 
-An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. Otherwise it SHALL show the first end, subject to the project exception below. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
+An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. A container decision found by **Check again** also counts as a definite result. Without a definite result the card SHALL show the first end, subject to the project exception below. After an uncertain project approval, a notice of approval alone MUST NOT override a denial, expiry or loss of access. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
 
 Matching project progress SHALL be kept while the answer is sent or checked. If the answer was canceled, unsent or refused, the request changed, or an approval has an unknown result, the card SHALL show that progress even if the approval notice arrives first or last. A denial, expired request or loss of access reported while waiting MUST take precedence over that progress. A pending denial MUST be resolved before progress can be shown.
 
+#### Scenario: Container approval found after an unknown result
+
+- **WHEN** the owner approved once or with a normal and **Check again** confirms approval after a notice of denial, expiry or loss of access during the check
+- **THEN** the card SHALL show approval and offer only **Close**, without claiming that the container was created or saying where it was approved
+
 #### Scenario: Approval found after an unknown result
 
-- **WHEN** an approval has an unknown result and Macus reports both approval and matching progress, in either order, including approval found by **Check again**
-- **THEN** the card shows the project steps and never offers another answer
+- **WHEN** a project approval has an unknown result and Macus reports approval and matching progress in either order, including approval found by **Check again**
+- **THEN** the card never offers another answer and shows the steps unless a denial, expiry or loss of access already ended the request
 
 #### Scenario: Approval elsewhere during confirmation
 
