@@ -6,6 +6,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 2.2 | 31 December 2026 | On Apple Silicon macOS, 50 request tests passed at `e646c9a`. Compared [the second step](#22-the-second-step) in Light and Dark offscreen. The [Desktop run for `c98585d`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52889721489) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 2.3 | 31 December 2026 | On Apple Silicon macOS, all 97 request tests passed at `0f160ba`. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen at the revisions below. The earlier [Desktop run for `dce1981`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928446417) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. [OpenSpec validation](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928454987) passed at the same commit. | Hosted checks for this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads, 26 scenes drawn offscreen in Light and Dark at three sizes, and a [List layout check](#list-beside-project-details). | Linux, VoiceOver and a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
@@ -19,6 +20,37 @@ The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) cover 
 For [#127](https://github.com/upmaru/opsmaru-desktop/issues/127), a mismatched or incomplete suggestion leaves **Deny** and **Approve once**. Adding image B keeps image A. Two images of the same release and day show distinct fingerprints. The tests compare every displayed image, the exact per-container limits and the edited totals with the captured answer.
 
 Compared *Second step* at 1280 × 820, 960 × 640 and 800 × 540. All 64 synthetic frames across eight scenes, including increased contrast at 1280, matched the earlier client samples byte for byte. The card is solid because GPUI cannot blur its own window. The review app uses its sample workspace and standard focus ring. In short windows the middle scrolls so the choices stay in view and a field error appears beside the totals. The drawing shows one image. Additional image rows, **New** and fingerprint prefixes identify exactly what changes.
+
+## 2.3 Request outcomes
+
+The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) hold the answer or **Check again** while access ends or a terminal denies the request. For [#126](https://github.com/upmaru/opsmaru-desktop/issues/126), a confirmed result takes precedence. Otherwise the first end stays visible and announced, with focus on **Close**. No second answer goes out. Late replies, edits to hidden fields and events for other requests cannot replace the result.
+
+The tests also cover double presses, Return, held Return, Escape, the one-second wait after a change and previews that cannot be read. A canceled or unsent answer after the deadline leaves only **Close**, even without an end notice.
+
+All eight orders of progress, reply and optional approval notice keep matching project progress. After an uncertain denial, **Check again** can find a matching approval elsewhere without sending another answer. A known denial, expiry or loss of access still ends the request.
+
+Reopening after the deadline requires a matching approval given in time. An older reply cannot undo a later step. After **Try again**, a repeated stop cannot offer a second retry. A new failure on the same step or a later step still shows. Closing leaves the opening under way. **Cancel** stops it.
+
+On Apple Silicon macOS, 78 request tests passed at `c954de8`, 82 at `a81e635` and 86 at `7eb97df`.
+
+At `0f160ba`, the tests clicked twice in the same place at 800 × 540, with a refused normal or an unsent answer between clicks. Neither **Approve once** nor **Deny** could take the second click. A fresh click or key worked after one second. Tests also covered an earlier approval elsewhere, **Show projects** after expiry, an invalid suggestion in the menu bar and three ways an unreadable request ends. All 40 frames across five scenes, including the refusal and unsent answer, matched `ed3c6c7` byte for byte. The four samples below were unchanged.
+
+At `30b3204`, 92 request tests passed. **Check again** confirmed a container approval after a denial, expiry or loss of access during the check. The card reported approval for both choices without claiming creation. Mismatched saved progress opened no card and left focus alone. A click where **Cancel** had been could not press **Try again** when it appeared. A fresh click worked one second later. All 64 frames across eight scenes matched `ed3c6c7` byte for byte. The four samples below were unchanged.
+
+At `b3168f5`, 89 request tests passed. A checked project approval kept progress in either order. Tests reopened a card and clicked where **Try again** had been before **Cancel** moved there. Neither action canceled the project. All 64 frames across eight scenes matched `ed3c6c7` byte for byte, and the four samples below were unchanged.
+
+Tests at `a81e635` press **Close** or **Check again** across a change to project progress. A delayed click or immediate Return cannot cancel the project or retry a step. A fresh press after one second works with the keyboard and pointer. Escape still dismisses the card.
+
+Tests at `7eb97df` press Return twice on approval and retry, and when focus returns to **Deny**. The second press cannot cancel the project or send a denial. A matching answer read by **Check again** leaves its origin unstated, both on screen and in the announcement. All 56 frames across seven scenes for progress, unknown answers and denials matched `ed3c6c7` byte for byte.
+
+All 136 frames at `ed3c6c7` matched `92ca06f` byte for byte. At `08a2009`, 40 frames across five scenes, including the stopped step in the window and panel, matched the previous run. The four samples below also matched byte for byte. At `a81e635`, all 48 frames across six scenes for project progress, unknown results and answers elsewhere matched `ed3c6c7`.
+
+Compared *Card, further states* and *Card, ended* at 1280 × 820, 960 × 640 and 800 × 540. The 17 scenes also include increased contrast at 1280. The solid card uses the review workspace and standard keyboard focus ring. The middle scrolls in short windows to keep the choices visible. The unreadable warning uses an empty place because the preview cannot establish what the agent asked for. The loss during confirmation happened at 10:48 in the sample below. The separate loss after sending keeps 10:49 from the drawing.
+
+| Sample at 800 × 540 | Light | Dark |
+| --- | --- | --- |
+| Unreadable request | [Light](request-outcomes/RequestUnreadable-800-light.png) | [Dark](request-outcomes/RequestUnreadable-800-dark.png) |
+| Access ended during confirmation | [Light](request-outcomes/RequestLateNoAccess-800-light.png) | [Dark](request-outcomes/RequestLateNoAccess-800-dark.png) |
 
 ## 3.1 Agents and facts of a project
 

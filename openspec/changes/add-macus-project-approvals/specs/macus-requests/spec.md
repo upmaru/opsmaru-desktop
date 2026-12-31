@@ -146,7 +146,7 @@ If the app refuses the answer of Macus about a waiting request, it SHALL say in 
 
 ### Requirement: Answer once and on purpose
 
-**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer brings back changed content, a yes SHALL NOT count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
+**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer or **Check again** brings back changed content, neither approval nor denial SHALL count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
 
 A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password of the Mac. A denial SHALL need no confirmation. The fingerprint SHALL be shown only on a button that asks for this, and no text SHALL promise that it stops other programs.
 
@@ -170,6 +170,12 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 - **WHEN** the owner presses **Approve once** twice quickly
 - **THEN** one answer is sent
 
+#### Scenario: The first step returns after a refused normal or an unsent answer
+
+- **WHEN** Macus refuses the suggested normal or reports that the answer did not arrive
+- **THEN** neither a click nor a key SHALL send another answer for one second, even if a different choice is under the pointer
+- **AND** a fresh press after that can answer a request that is still waiting
+
 #### Scenario: Normal changed after the card opened
 
 - **WHEN** the normal changed in a terminal after the card opened, and the owner presses **Approve once**
@@ -177,8 +183,30 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 
 #### Scenario: Content changes under the pointer
 
-- **WHEN** an answer comes back with a changed normal, and the owner presses a yes half a second later
-- **THEN** nothing is sent, and the changed content is shown and announced
+- **WHEN** an answer comes back with a changed normal, and the owner clicks the same spot half a second later
+- **THEN** nothing is sent even if **Deny** or **Approve once** has moved there, and the changed content is shown and announced
+
+#### Scenario: Check again returns to the choices
+
+- **WHEN** **Check again** reports that the owner did not confirm the answer
+- **THEN** neither approval nor denial counts for one second
+- **AND** a fresh press after that can answer a request that is still waiting
+
+#### Scenario: A change arrives during confirmation
+
+- **WHEN** the owner cancels confirmation and the card applies a queued request update that changes the content
+- **THEN** the first step returns and neither approval nor denial counts for one second
+- **AND** an identical update alone does not delay a fresh click after cancellation
+
+#### Scenario: A press spans a change
+
+- **WHEN** a request or step changes between pressing a choice and releasing it
+- **THEN** releasing it MUST NOT answer the new version or step, even after one second
+
+#### Scenario: A waiting request changes without an answer
+
+- **WHEN** an update changes a waiting request while the owner is reading it
+- **THEN** the owner can still click **Deny** immediately, and approval waits one second
 
 ### Requirement: Make a request the normal
 
@@ -220,9 +248,53 @@ The new normal in the answer SHALL be the one that the second step shows, with t
 
 The app SHALL show what Macus reports after an answer, and MUST NOT call a container created or a project open before that. While a project is being opened it SHALL show each step, also after the card was closed and opened again. A step that fails SHALL be named, with **Try again** and **Cancel**. If the outcome of an answer is not known, the app SHALL say so and offer **Check again**, which SHALL send no answer.
 
+Progress SHALL match the request ID, agent and project, with approval at or after the request and before its deadline. The card SHALL combine steps only for the exact same approval time. An older step MUST NOT replace a later one. At the same step, a stopped opening SHALL stay stopped until **Try again** or a later step.
+
+#### Scenario: The initial reply arrives last
+
+- **WHEN** Macus reports a stopped step or an open project before the initial reply to that approval arrives
+- **THEN** the card keeps the stopped step or the open project
+
+#### Scenario: A stop arrives again after a retry
+
+- **WHEN** the owner presses **Try again** and Macus repeats the same or an older stop for that step
+- **THEN** the card ignores it and shows a failure only for a newer stop on that step or a stop on a later step
+
+#### Scenario: Reopen during a retry
+
+- **WHEN** the owner presses **Try again**, closes the card, and reopens it before that retry finishes
+- **THEN** the host and card SHALL still ignore the same or an older stop on that step
+- **AND** a report for another request or approval MUST NOT replace that progress
+
+#### Scenario: A different failure arrives during a retry press
+
+- **WHEN** the owner holds **Try again** and the same step stops at a later time or another step fails
+- **THEN** releasing the button MUST NOT retry the new failure, even after one second
+- **AND** a fresh press can retry the failure now shown
+
+#### Scenario: Progress arrives during a press
+
+- **WHEN** the owner presses **Close** or **Check again** just as progress replaces those buttons
+- **THEN** the press MUST NOT cancel the project or retry a step, and Escape SHALL still dismiss the card without stopping the work
+
+#### Scenario: A second Return after a change of focus
+
+- **WHEN** a reply, a retry or **Back** moves focus to **Cancel** or back to **Deny**
+- **THEN** a second Return within one second MUST NOT cancel the opening or send a denial
+
+#### Scenario: Saved progress does not match the request
+
+- **WHEN** the host tries to restore steps that do not match the request, agent, project or approval window
+- **THEN** no card SHALL open and focus SHALL stay where it was
+
+#### Scenario: Progress reopens or the retry button appears or disappears
+
+- **WHEN** the owner reopens the steps, or **Try again** appears or disappears next to **Cancel**
+- **THEN** the card SHALL ignore cancellation or retry presses for one second, even when the retry button did not have focus
+
 #### Scenario: Container approved
 
-- **WHEN** Macus confirms the approval of a container
+- **WHEN** Macus accepts the owner's answer approving a container
 - **THEN** the card closes, and Now says that it is starting until Macus reports how it ended
 
 #### Scenario: Project denied
@@ -234,6 +306,12 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 
 - **WHEN** exOS does not answer while a project is opened
 - **THEN** the card names the step, says that the approval is kept, and offers **Try again** and **Cancel**
+
+#### Scenario: Reopen after the deadline
+
+- **WHEN** a project is still opening after the deadline and the owner opens its card again
+- **THEN** the card starts with progress and offers no answer, provided the saved approval matches the request ID, agent and project and was given at or after the request and before its deadline
+- **AND** a mismatch cannot show the saved progress or turn an ended request back into a waiting one
 
 #### Scenario: Answer lost
 
@@ -247,7 +325,38 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 
 ### Requirement: A request that ended
 
-When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**, except when it can show project progress as described below. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+
+An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. A container decision found by **Check again** also counts as a definite result. Without a definite result the card SHALL show the first end, subject to the project exception below. After an uncertain project approval, a notice of approval alone MUST NOT override a denial, expiry or loss of access. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
+
+Matching project progress SHALL be kept while the answer is sent or checked. If the answer was canceled, unsent or refused without ending the request, the request changed, or an approval has an unknown result, the card SHALL show that progress even if the approval notice arrives first or last. A denial, expired request or loss of access reported while waiting MUST take precedence over that progress. A pending denial MUST be resolved before progress can be shown.
+
+#### Scenario: Container approval found after an unknown result
+
+- **WHEN** the owner approved once or with a normal and **Check again** confirms approval after a notice of denial, expiry or loss of access during the check
+- **THEN** the card SHALL show approval and offer only **Close**, without claiming that the container was created or saying where it was approved
+
+#### Scenario: Approval found after an unknown result
+
+- **WHEN** a project approval has an unknown result and Macus reports approval and matching progress in either order, including approval found by **Check again**
+- **THEN** the card never offers another answer and shows the steps unless a denial, expiry or loss of access already ended the request
+
+#### Scenario: Check again finds an approval after an uncertain denial
+
+- **WHEN** the owner pressed **Deny**, its result is unknown and **Check again** reports that the project request was approved
+- **THEN** the card keeps matching progress received before or after the check, unless a known denial, expiry or loss of access ended the request
+- **AND** the check sends no answer
+- **AND** if a known denial takes precedence and matches the owner's answer, the card MUST NOT claim the denial came from elsewhere
+
+#### Scenario: The answer lost to an earlier approval
+
+- **WHEN** Macus refuses the answer because someone else already approved the request
+- **THEN** the card SHALL report approval elsewhere and offer only **Close**, even if project progress arrives before or after that reply
+
+#### Scenario: Approval elsewhere during confirmation
+
+- **WHEN** matching progress arrives while the owner confirms an answer and the owner then cancels
+- **THEN** the card shows the project steps even if no separate approval notice arrives
 
 #### Scenario: Time ran out
 
@@ -263,6 +372,16 @@ When an open request ends without an answer in this app, the card SHALL say why 
 
 - **WHEN** the owner denies the request with `macus` while the card is open
 - **THEN** the card says that it was denied, and offers no other answer
+
+#### Scenario: Ended during the confirmation
+
+- **WHEN** the agent loses its access while macOS asks for Touch ID, and the owner then cancels
+- **THEN** the card says that the request ended with the access, and offers only **Close**
+
+#### Scenario: Ended while the app checks
+
+- **WHEN** the owner denies the request in a terminal while **Check again** runs, and the check then fails
+- **THEN** the card says that it was denied, and offers only **Close**
 
 ### Requirement: Panel in the menu bar
 

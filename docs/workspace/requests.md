@@ -22,7 +22,7 @@ The suggestion must include exactly the images from before and the one requested
 
 The second step shows the exact per-container limits, using bytes for an amount that is not whole in MiB. The project totals may be larger than the minimum. The **Memory** and **Disk** totals round up to whole GiB so the project still fits. The answer includes the images and limits shown and only the four totals you see when you confirm, including any edits. A `Normal` has only what the step shows, so the code that reads the requests has to leave out a suggestion with anything else in it, such as another network.
 
-An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it.
+An empty `why` means that the product said "inside the normal". A missing reason must never become that, so the code that reads the requests has to refuse it. For a request that it refuses, the host gives `Wants::Unreadable`. The card then says **This request can’t be shown**, who asked, when, and when it ends. It has only **Close**, and the request still waits.
 
 The dark box has the request as the agent sent it. A hidden value is named and not shown. Characters that nobody can see stand as their codes. Everywhere else a text of the agent ends after 200 characters, and the line below the title always says when it asked.
 
@@ -30,9 +30,31 @@ The dark box has the request as the agent sent it. A hidden value is named and n
 
 - The focus starts on **Deny**. Return presses only what has the focus, and a key that is still held from before does nothing. Escape closes the card without an answer.
 - An answer goes out once. The card never sends it again. If nobody knows what came of it, the card says so, and **Check again** asks only for the result.
-- If the request changes, the card shows it again from its first step. A yes counts only one second later.
-- A request that has ended cannot be answered. The clock decides at each press, so this also holds after the Mac has slept.
-- For a project, the card follows each step until it is open. **Cancel** stops that. Closing the card does not.
+- An ordinary update to a waiting request shows the first step again. Approval waits one second. You can still click **Deny** immediately. If the request or step changes while you hold a button, releasing it sends nothing. Press again for the choice now shown.
+- When an answer or **Check again** brings back changed content, a refused normal or an unsent answer, the card ignores both approval and denial for one second. Either button can move under the pointer. If **Show projects** replaces **Open it**, it also waits one second before it can open the page.
+- When Macus refuses a normal, the card hides the original suggestion, even if the owner edited the totals before sending it. A refresh with that same suggestion cannot bring it back on this card. A different valid suggestion can be shown.
+- The same one-second wait applies when **Check again** reports that confirmation was canceled. Canceling the Mac’s confirmation directly lets you click again immediately if the request stayed the same. If Macus sent a changed request during confirmation, the card shows the new version and ignores both answers for one second.
+- A request that has ended cannot be answered. The card checks the clock at each press and before offering another answer after a canceled or unsent attempt, even without an end notice.
+- `Card::end` reports that the request with this ID can no longer be answered. While an answer or **Check again** runs, the card keeps the first end and matching project progress. A result of the answer itself (`Done`, `Opening` or `Ended`) counts first. A result of an earlier attempt changes nothing.
+- For a container, **Check again** can confirm approval even if a notice of denial, expiry or loss of access arrived during the check. This holds for **Approve once** and for approval with a normal. Approval alone says nothing about whether the container was created.
+- After an uncertain project approval, a check that reports approval alone counts as a notice. If the card already has a denial, expiry or loss of access, that end takes precedence over the notice and any separate progress updates.
+- Matching progress shows how the project opens even if confirmation was canceled, the answer never arrived, Macus refused the answer without ending the request, the request changed or the approval result is unknown. An approval notice can come before or after that progress. With an end alone the card offers only **Close**.
+- A direct reply to **Deny** cannot open a project. If the result is unknown, **Check again** can find an approval elsewhere. The card keeps matching project progress whether it arrives before or after that check reports approval. A known denial, expiry or loss of access still ends the request. When that denial matches the owner’s answer, the card reports the denial without guessing where it was given.
+- For a project, the card follows each step until it is open. The request ID, project and agent in `Opening` must match the card. **Cancel** stops the opening. Escape closes the card and leaves the work running. To restore saved progress, call `Card::resume` before creating a card. It returns the card for later calls to `Card::follow`, or `None` on a mismatch without moving focus. The approval must be at or after the request and before its deadline. Each later step must report exactly the same approval timestamp as the first step, including fractions of a second. Once approved, the project can still be opening after that deadline. The furthest step counts even when the initial reply comes last. A stopped step stays visible until **Try again** or a later step.
+- A check that finds the same decision as the owner's answer cannot tell where it was given. The card reports that decision without naming a place. After an uncertain approval, a check that finds an approved project keeps matching progress whether the steps arrive before or after the check. When Macus directly refuses an answer because someone already answered, the card says so and offers only **Close**, even if it also receives project progress. A check that finds the opposite decision also says it was answered elsewhere.
+- **Close** and Escape only dismiss the card. **Cancel** and **Try again** ignore presses for one second when progress first appears or reopens, after a retry or when **Try again** appears or disappears. This protects a click where the other button used to be. A press on **Try again** applies only to the step and stop time shown when the press began. If either changes before you release the button, press again for the new failure. When the card returns to **Deny**, Return and Space wait one second too. The owner can still click **Deny** immediately after an ordinary change or **Back**.
+
+### Reporting a retry
+
+Keep one `SavedOpening` in memory per approval, starting with `SavedOpening::from(opening)`. The host must keep this state in sync with the progress on the card. The callback receives only the request, so it cannot independently verify which failure the owner saw.
+
+1. **Try again** clears the stop on the card and calls `Host::again` once. Inside the callback call `saved.retry(request)` before dispatch. Retry only the returned stop, without sending another approval. A mismatch or a repeated call returns `None`.
+2. Report later snapshots to `saved.follow(report)`, including while the card is closed. Pass accepted updates to the open card with `Card::follow`. Keep the saved state when the card closes. Discard it on cancellation or a change of installation.
+3. Pass `saved.clone()` to `Card::resume`. A bare `Opening` carries no retry history. Replacing the saved state with a repeated snapshot could offer the same failed step again.
+
+If the retry cannot be delivered, report a new stop on that same step. Keep the confirmed `made` and `access` values. Only confirmed progress may advance them. A repeated report of the original stop is ignored and would leave the card waiting.
+
+For each new failure on the same step, `stopped` must be strictly later than the last stop, even if the clock stands still or goes backwards. The host must preserve that order across refreshes. A later step can fail at the same time. The current sample interface uses one timestamp for both order and display and has no separate delivery error. A product host needs a reliable way to order failures and distinguish delivery problems from a step that failed in Macus.
 
 ## In the menu bar
 
@@ -44,7 +66,7 @@ Tab stays inside the card. Page Up, Page Down, Home and End scroll its middle, a
 
 ## Synthetic pictures
 
-Run this from the repository root with a fresh output directory. It writes 384 PNGs: 48 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
+Run this from the repository root with a fresh output directory. It writes 416 PNGs covering 52 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name.
 
 ```sh
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests
