@@ -983,6 +983,12 @@ impl Render for Workspace {
         let facts = self.facts(cx);
         if let Some(view) = self.view() {
             view.receive(facts.clone(), cx);
+            if self.page == Page::Now {
+                // A clock jump can remove a focused row or the Review button.
+                // Let keep_focus see that change before the page is drawn.
+                self.first
+                    .update(cx, |now, cx| now.check_waiting(window, cx));
+            }
         }
         self.keep_focus(window, cx);
         self.projects

@@ -856,7 +856,6 @@ impl PageView for Now {
     }
 
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
-        self.check_waiting(window, cx);
         let (page, said) = self.page(window, cx);
         // The dots begin at the top of the window.
         Drawn::new(page, said).behind()

@@ -217,7 +217,7 @@ impl Now {
 
     // A timer can pause while the computer sleeps. Reset it on activation
     // and drop expired rows on the first drawing even if focus never left.
-    pub(super) fn check_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn check_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(first) = self.waiting.rows.first() else {
             return;
         };

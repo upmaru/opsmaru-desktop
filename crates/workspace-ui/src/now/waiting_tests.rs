@@ -605,3 +605,60 @@ fn a_queued_review_rechecks_the_host_and_clock_after_the_press(cx: &mut TestAppC
         assert!(presses.borrow().is_empty());
     }
 }
+
+fn check_focus_after_clock_jump(cx: &mut TestAppContext, rows: Vec<WaitingRequest>, review: bool) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+    use std::cell::Cell;
+    thread_local! { static SECOND: Cell<u64> = const { Cell::new(1_799_000_000) }; }
+    fn clock() -> SystemTime {
+        at(SECOND.get())
+    }
+    SECOND.set(1_799_000_000);
+    let mut app = Frame::new(cx, &SOME);
+    app.act(|view, _, _| view.use_clock(clock));
+    let presses = Presses::default();
+    let remaining = rows.len() > 1;
+    show(&mut app, rows, true, &presses);
+    app.focus_sidebar();
+    app.keys("tab tab tab");
+    assert_eq!(app.focused(), "Review request");
+    if !review {
+        app.keys("tab");
+        assert!(app.focused().contains("shop-0"));
+    }
+    let key = Keystroke::parse("enter").unwrap();
+    app.w.simulate_event(KeyDownEvent {
+        keystroke: key.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    // The clock jumped before the timer could return focus to Now.
+    SECOND.set(1_799_000_060);
+    let shown = app.tree();
+    assert!(!shown.contains("shop-0"));
+    assert_eq!(shown.contains("shop-1"), remaining);
+    assert_eq!(button(&shown, "Review request"), remaining);
+    assert_eq!(app.focused(), "Now");
+    app.w.simulate_event(KeyUpEvent { keystroke: key });
+    app.keys("enter");
+    assert!(presses.borrow().is_empty());
+    if remaining {
+        app.keys("tab tab tab enter");
+        assert_eq!(presses.take(), ["private-id-1"]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_clock_jump_past_the_selected_request_returns_focus_to_now(cx: &mut TestAppContext) {
+    check_focus_after_clock_jump(cx, vec![notice(0), notice(1)], false);
+}
+
+#[gpui_kit::test]
+fn a_clock_jump_past_the_last_row_returns_focus_to_now(cx: &mut TestAppContext) {
+    check_focus_after_clock_jump(cx, vec![notice(0)], false);
+}
+
+#[gpui_kit::test]
+fn a_clock_jump_past_the_last_request_returns_review_focus_to_now(cx: &mut TestAppContext) {
+    check_focus_after_clock_jump(cx, vec![notice(0)], true);
+}
