@@ -232,6 +232,11 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** the owner presses **Try again** and Macus repeats the same or an older stop for that step
 - **THEN** the card ignores it and shows a failure only for a newer stop on that step or a stop on a later step
 
+#### Scenario: Progress arrives during a press
+
+- **WHEN** the owner presses **Close** or **Check again** just as progress replaces those buttons
+- **THEN** the press MUST NOT cancel the project or retry a step, and Escape SHALL still dismiss the card without stopping the work
+
 #### Scenario: Container approved
 
 - **WHEN** Macus confirms the approval of a container

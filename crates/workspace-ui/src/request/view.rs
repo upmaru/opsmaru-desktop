@@ -1,5 +1,5 @@
 //! Draws the card.
-use super::{Card, Form, Over, Place, Pressed, Stage, Step, picture, words};
+use super::{Card, Form, Opening, Over, Place, Pressed, Stage, Step, picture, words};
 use crate::{
     fonts, icons,
     parts::{Action, shadow},
@@ -174,14 +174,14 @@ impl Card {
             // A field takes the key as an action.
             .capture_action(cx.listener(|card, _: &Escape, _, cx| {
                 cx.stop_propagation();
-                card.leave(cx);
+                card.close(cx);
             }))
             .on_key_down(
                 cx.listener(|card, event: &gpui_kit::KeyDownEvent, window, cx| {
                     let key = &event.keystroke;
                     if key.key == "escape" && !key.modifiers.modified() {
                         cx.stop_propagation();
-                        card.leave(cx);
+                        card.close(cx);
                     } else if !card.is_typing(window, cx) && scroll_by_key(&card.scroll, event) {
                         cx.stop_propagation();
                         cx.notify();
@@ -267,9 +267,7 @@ impl Card {
         let at = self.moment();
         if let Stage::Opening(opening) = &self.stage {
             let course = words::course(opening, &at);
-            let ready = opening.step() == Step::Ready;
-            let failed = opening.stopped.is_some();
-            return self.course(course, ready, failed, c, cx);
+            return self.course(course, opening, c, cx);
         }
         let form = self.form.as_ref().filter(|_| self.second);
         if let (Some(form), Some(container)) = (form, self.request.container()) {
@@ -574,8 +572,7 @@ impl Card {
     fn course(
         &self,
         course: Course,
-        ready: bool,
-        failed: bool,
+        opening: &Opening,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Parts {
@@ -636,14 +633,19 @@ impl Card {
             .flex_col()
             .flex_shrink_0()
             .children(steps);
-        let label = if ready { words::CLOSE } else { words::CANCEL };
-        let close = Action::new("request-close", label, &self.close)
-            .on_press(cx.listener(|card, _, _, cx| card.close(cx)));
-        let again = failed.then(|| {
-            Action::new("request-again", words::AGAIN, &self.main)
+        let close = if opening.step() == Step::Ready {
+            Action::new("request-close", words::CLOSE, &self.close)
+                .on_press(cx.listener(|card, _, _, cx| card.close(cx)))
+        } else {
+            Action::new("request-cancel", words::CANCEL, &self.cancel)
+                .on_press(cx.listener(|card, _, _, cx| card.cancel(cx)))
+        };
+        let again = opening.stopped.map(|when| {
+            let stop = (opening.step(), when);
+            Action::new("request-again", words::AGAIN, &self.again)
                 .primary()
                 .icon(icons::REFRESH)
-                .on_press(cx.listener(|card, _, window, cx| card.go_on(window, cx)))
+                .on_press(cx.listener(move |card, _, window, cx| card.go_on(stop, window, cx)))
         });
         Parts {
             name: format!("{}. {}", course.title, course.about),

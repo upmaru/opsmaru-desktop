@@ -468,7 +468,7 @@ pub struct Card {
     /// The last stop the owner retried on this approval.
     retried: Option<(Step, SystemTime)>,
     news: Option<News>,
-    /// A yes before this moment is one for what stood here before.
+    /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
     /// What the owner answered, and when, unless it is certain that it does not
     /// count.
@@ -483,8 +483,9 @@ pub struct Card {
     main: FocusHandle,
     third: FocusHandle,
     back: FocusHandle,
-    /// The only button that is left.
     close: FocusHandle,
+    cancel: FocusHandle,
+    again: FocusHandle,
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
@@ -556,6 +557,8 @@ impl Card {
             third: handle(),
             back: handle(),
             close: handle(),
+            cancel: handle(),
+            again: handle(),
             panel: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             scrolls: false,
@@ -620,6 +623,7 @@ impl Card {
             Stage::Waiting | Stage::Sending(_) if self.second => &self.back,
             Stage::Waiting if !self.request.is_readable() => &self.close,
             Stage::Waiting | Stage::Sending(_) => &self.deny,
+            Stage::Opening(ref now) if now.step() != Step::Ready => &self.cancel,
             Stage::Over(_) | Stage::Opening(_) | Stage::Closed => &self.close,
         }
     }
@@ -684,11 +688,13 @@ impl Card {
                 {
                     return;
                 }
-                // **Try again** goes, so the focus goes on.
-                let lost = opening.stopped.is_none() && self.main.is_focused(window);
+                // Move focus only when its button disappears.
+                let lost = (opening.stopped.is_none() && self.again.is_focused(window))
+                    || (opening.step() == Step::Ready && self.cancel.is_focused(window));
                 *now = opening;
                 self.say_course();
                 if lost {
+                    self.settled = Some(cx.background_executor().now() + SETTLE);
                     let first = self.first().clone();
                     window.focus(&first, cx);
                 }
@@ -716,6 +722,9 @@ impl Card {
     }
 
     fn open(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
+        // Progress can replace Close while a press is on its way.
+        self.settled = matches!(self.stage, Stage::Waiting | Stage::Over(_))
+            .then(|| cx.background_executor().now() + SETTLE);
         self.time = None;
         self.newer = None;
         self.given = None;
@@ -810,6 +819,11 @@ impl Card {
         self.request.is_readable()
     }
 
+    fn settling(&self, cx: &Context<Self>) -> bool {
+        self.settled
+            .is_some_and(|until| cx.background_executor().now() < until)
+    }
+
     fn send(
         &mut self,
         pressed: Pressed,
@@ -820,8 +834,7 @@ impl Card {
         if !self.can_answer(window, cx) {
             return;
         }
-        let early = |settled| cx.background_executor().now() < settled;
-        if answer != Answer::Deny && self.settled.is_some_and(early) {
+        if answer != Answer::Deny && self.settling(cx) {
             return;
         }
         // The outcome decides whether to start waiting for the deadline again.
@@ -896,7 +909,7 @@ impl Card {
             }
         }
         match outcome {
-            Outcome::Done => self.leave(cx),
+            Outcome::Done => self.close(cx),
             Outcome::Opening(opening) => {
                 let latest = self
                     .progress
@@ -1073,29 +1086,32 @@ impl Card {
     }
 
     /// **Try again** after a step has failed.
-    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Stage::Opening(opening) = &mut self.stage
-            && let Some(when) = opening.stopped.take()
+    fn go_on(&mut self, stop: (Step, SystemTime), window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settling(cx)
+            && let Stage::Opening(opening) = &mut self.stage
+            && opening.step() == stop.0
+            && opening.stopped == Some(stop.1)
         {
-            self.retried = Some((opening.step(), when));
+            opening.stopped = None;
+            self.retried = Some(stop);
             (self.host.again)(&self.request);
             self.say_course();
             self.focus_first(window, cx);
         }
     }
 
-    /// The button that is left once there is nothing to answer.
-    fn close(&mut self, cx: &mut Context<Self>) {
-        if let Stage::Opening(opening) = &self.stage
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if !self.settling(cx)
+            && let Stage::Opening(opening) = &self.stage
             && opening.step() != Step::Ready
         {
             (self.host.cancel)(&self.request);
+            self.close(cx);
         }
-        self.leave(cx);
     }
 
     /// Stop updating the view. A detached answer still runs to completion.
-    fn leave(&mut self, cx: &mut Context<Self>) {
+    fn close(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.stage, Stage::Closed) {
             self.time = None;
             self.stage = Stage::Closed;

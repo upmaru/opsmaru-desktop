@@ -37,6 +37,7 @@ The dark box has the request as the agent sent it. A hidden value is named and n
 - A direct reply to **Deny** cannot open a project. If the result is unknown, **Check again** reads the request and can find a matching approval elsewhere. A known denial, expiry or loss of access still ends the request.
 - For a project, the card follows each step until it is open. The request ID, project and agent in `Opening` must match the card. **Cancel** stops the opening. Escape closes the card and leaves the work running. A fresh card starts with `Card::resume` and receives later steps with `Card::follow`. The approval must be at or after the request and before its deadline. Each later step must report exactly the same approval timestamp as the first step, including fractions of a second. Once approved, the project can still be opening after that deadline. A mismatch returns no card. The furthest step counts even when the initial reply comes last. A stopped step stays visible until **Try again** or a later step.
 - After **Try again**, the card ignores the same or an older stop on that step. The host must report a later stop time for a new failure on the same step. A later step can stop at the same time as the previous one.
+- **Close** and Escape only dismiss the card. If progress replaces the waiting or ended card, or removes the focused retry button, **Cancel** and **Try again** ignore presses for one second. A retry applies only to the failure that was shown.
 
 ## In the menu bar
 
