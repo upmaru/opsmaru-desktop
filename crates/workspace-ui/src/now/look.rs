@@ -37,7 +37,7 @@ const INDENT: f32 = 38.;
 struct Says {
     title: SharedString,
     facts: Vec<(&'static str, SharedString)>,
-    note: Option<&'static str>,
+    note: Option<String>,
     go_on: Option<(SharedString, Ask)>,
 }
 
@@ -220,20 +220,21 @@ impl Now {
             Thing::Agent(agent) => {
                 let agents = &self.facts.agents;
                 let (_, standing) = *agents.iter().find(|(a, _)| a == agent)?;
+                let words = self.facts.agent_route.words(*agent);
                 let mut facts = vec![(
                     called("Access", self.facts.is_ready()),
-                    access::standing(standing).into(),
+                    words.standing(standing).into(),
                 )];
                 if let Standing::HasAccess { expires, .. } = standing
                     && let Some(day) = day(expires, TimeZone::system())
                 {
-                    facts.push(("Access ends", day.into()));
+                    facts.push((words.expiry(), day.into()));
                 }
                 let manages = self.facts.can.connect_agent;
                 Some(Says {
                     title: agent_name(*agent).into(),
                     facts,
-                    note: access::earlier(standing),
+                    note: words.panel(standing),
                     go_on: manages.then(|| ("Manage…".into(), Ask::Agent(*agent))),
                 })
             }
@@ -262,7 +263,7 @@ impl Now {
                 let _ = leave.update(cx, |view, cx| view.close_look(window, cx));
             })
             .child(FactList::new(facts))
-            .children(says.note.map(|note| text("panel-note", note, p)));
+            .children(says.note.as_deref().map(|note| text("panel-note", note, p)));
             match says.go_on.clone() {
                 None => panel,
                 Some((label, ask)) => panel.button(

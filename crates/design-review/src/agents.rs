@@ -16,7 +16,7 @@ use std::{
 };
 use workspace_ui::{
     Location, Workspace,
-    ready::{Host, Trouble},
+    ready::{Host, ProjectAccess, Projects, Trouble},
 };
 
 /// Connect, and what the gateway says about this app in each scene.
@@ -95,6 +95,14 @@ pub enum Scene {
     ServerOutdated,
     Moved,
     LongPath,
+    FirstRequest,
+    ProjectLookOnly,
+    ProjectAccess,
+    ProjectWaiting,
+    Agreement,
+    Withdrawal,
+    Unavailable,
+    Terminal,
     /// Two agents have access.
     Both,
 }
@@ -112,7 +120,32 @@ pub fn show(index: usize, view: &mut Workspace, w: &mut Window, cx: &mut Context
     let after = index.checked_sub(CONNECT.len());
     let scene = after.map_or(Scene::First, |index| SCENES[index].1);
     view.use_clock(clock);
-    view.offer_agents(host(scene), w, cx);
+    use ProjectAccess::*;
+    let projects = match scene {
+        Scene::FirstRequest | Scene::ProjectLookOnly | Scene::Terminal => {
+            Some(Projects::Known(vec![]))
+        }
+        Scene::ProjectAccess => Some(Projects::Known(vec![
+            Look("shop".into()),
+            Look("garden".into()),
+        ])),
+        Scene::ProjectWaiting => Some(Projects::Known(vec![Waiting("garden".into())])),
+        Scene::Agreement => Some(Projects::AgreementNeeded),
+        Scene::Withdrawal => Some(Projects::Withdrawing),
+        Scene::Unavailable => Some(Projects::Unavailable),
+        _ => None,
+    };
+    let adapter = if projects.is_some() {
+        project_host(scene)
+    } else {
+        host(scene)
+    };
+    view.offer_agents(adapter, w, cx);
+    if let Some(claude) = projects {
+        let others = [claude, Projects::Known(vec![]), Projects::Known(vec![])];
+        let open = (scene != Scene::Terminal).then_some(open_project as fn(Agent) -> Projects);
+        view.rehearse_agent_projects(others, open, cx);
+    }
     let state = match after {
         None => CONNECT[index].1,
         Some(_) => Some(InstanceState::Current),
@@ -128,7 +161,7 @@ pub fn show(index: usize, view: &mut Workspace, w: &mut Window, cx: &mut Context
 
 /// Each scene, its name and the keys that reach it. Tab goes to the tabs, Copy,
 /// the buttons for the access and then the switch.
-pub const SCENES: [(&str, Scene, &str); 21] = [
+pub const SCENES: [(&str, Scene, &str); 29] = [
     ("ReadyFirst", Scene::First, "tab enter"),
     ("ReadyReading", Scene::Reading, ""),
     ("ReadyNoAccess", Scene::NoAccess, ""),
@@ -154,7 +187,21 @@ pub const SCENES: [(&str, Scene, &str); 21] = [
     ("ReadyServerOutdated", Scene::ServerOutdated, ""),
     ("ReadyMoved", Scene::Moved, ""),
     ("ReadyLongPath", Scene::LongPath, ""),
+    ("ReadyFirstRequest", Scene::FirstRequest, ""),
+    ("ReadyProjectLookOnly", Scene::ProjectLookOnly, ""),
+    ("ReadyWithProjects", Scene::ProjectAccess, ""),
+    ("ReadyNotConfirmed", Scene::ProjectWaiting, ""),
+    ("ReadyAgreeAgain", Scene::Agreement, ""),
+    ("ReadyWithdrawing", Scene::Withdrawal, ""),
+    ("ReadyNoAnswer", Scene::Unavailable, ""),
+    ("ReadyTerminal", Scene::Terminal, ""),
 ];
+
+/// The project card is a separate scene. Here the owner has chosen a
+/// sample project for just the agent on the selected tab.
+fn open_project(_: Agent) -> Projects {
+    Projects::Known(vec![ProjectAccess::Look("shop".into())])
+}
 
 fn token(access: Access) -> Grant {
     Grant {
@@ -176,12 +223,19 @@ fn grants(scene: Scene) -> Result<Grants, Trouble> {
         Scene::NotRunning => return Err(Trouble::NotRunning),
         Scene::ServerOutdated => return Err(Trouble::ServerOutdated),
         Scene::LookOnly
+        | Scene::ProjectLookOnly
+        | Scene::ProjectAccess
+        | Scene::ProjectWaiting
+        | Scene::Agreement
+        | Scene::Withdrawal
+        | Scene::Unavailable
+        | Scene::Terminal
         | Scene::Changing
         | Scene::Changed
         | Scene::ChangeFailed
         | Scene::Removed
         | Scene::LongPath => claude(token(LookOnly)),
-        Scene::Changes => claude(token(Changes)),
+        Scene::Changes | Scene::FirstRequest => claude(token(Changes)),
         Scene::Earlier => vec![
             (Agent::ClaudeCode, token(LookOnly)),
             (Agent::ClaudeCode, loose(Changes)),
@@ -253,4 +307,70 @@ pub fn host(scene: Scene) -> Host {
         }),
         remove: Rc::new(|_| Box::pin(ready(Ok(())))),
     }
+}
+
+/// Only this rehearsal remembers changes. Copy reads the list again, and
+/// must not bring back a token just removed from the same scene.
+fn project_host(scene: Scene) -> Host {
+    let current = Rc::new(std::cell::RefCell::new(
+        grants(scene).expect("sample grants"),
+    ));
+    let list = current.clone();
+    let add = current.clone();
+    Host {
+        list: Rc::new(move || {
+            let list = list.clone();
+            Box::pin(async move { Ok(list.borrow().clone()) })
+        }),
+        add: Rc::new(move |agent, access| {
+            let add = add.clone();
+            Box::pin(async move {
+                let grant = token(access);
+                add.borrow_mut().replace(agent, grant);
+                Ok(grant)
+            })
+        }),
+        remove: Rc::new(move |agent| {
+            let current = current.clone();
+            Box::pin(async move {
+                current.borrow_mut().remove(agent);
+                Ok(())
+            })
+        }),
+        ..host(scene)
+    }
+}
+
+#[cfg(test)]
+#[gpui_kit::test]
+async fn removing_and_reissuing_in_a_project_scene_updates_the_next_list(
+    _cx: &mut gpui_kit::TestAppContext,
+) {
+    use observation::pairing::Standing;
+    let host = project_host(Scene::Agreement);
+    let current = || (host.list)();
+    let agent = Agent::ClaudeCode;
+    let initial = current().await.unwrap();
+    let remove = (host.remove)(agent);
+    assert_eq!(current().await.unwrap(), initial);
+    remove.await.unwrap();
+    assert_eq!(
+        current().await.unwrap().standing(agent, clock()),
+        Standing::NoAccess
+    );
+    let add = (host.add)(agent, Access::Changes);
+    assert_eq!(
+        current().await.unwrap().standing(agent, clock()),
+        Standing::NoAccess
+    );
+    add.await.unwrap();
+    assert!(matches!(
+        current().await.unwrap().standing(agent, clock()),
+        Standing::HasAccess {
+            access: Access::Changes,
+            ..
+        }
+    ));
+    let fresh = project_host(Scene::Agreement);
+    assert_eq!((fresh.list)().await.unwrap(), initial);
 }

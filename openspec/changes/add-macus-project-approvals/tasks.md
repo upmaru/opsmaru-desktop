@@ -55,7 +55,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 5. Ready, with sample data
 
-- [ ] 5.1 Give Ready, the panel of an agent on Now and the one on the map their second set of texts, from one place, and a value that chooses the set. The product always chooses the present one. Screens: *Ready, first request* and *Ready, look only*. Test each text in each place for both sets, all three tabs, an agent with one, many and no projects, access that is not confirmed, a new agreement that is needed, exOS without an answer, and that every present text is unchanged.
+- [x] 5.1 Give Ready, the panel of an agent on Now and the one on the map their second set of texts, from one place, and a value that chooses the set. [Ready and the frame](design.md#ready-and-the-frame-in-task-51) each contribute their own files to this task. The product always chooses the present one. Screens: *Ready, first request* and *Ready, look only*. Test each text in each place for both sets, all three tabs, an agent with one, many and no projects, access that is not confirmed, a new agreement that is needed, exOS without an answer, and that every present text is unchanged. [Client checks](evidence/client.md#ready)
 - [ ] 5.2 Extend the guide for setup and list every difference.
 
 ## 6. Now and the frame, with sample data

@@ -88,7 +88,8 @@ impl PageView for MapPage {
         let new = !self.given.as_ref().is_some_and(|given| given.same(&facts));
         let arrived = std::mem::take(&mut self.arrived);
         let said = self.map.update(cx, |map, cx| {
-            if new {
+            if new || map.agent_route != self.facts.agent_route {
+                map.agent_route = self.facts.agent_route.clone();
                 map.facts = Some(facts.clone());
             }
             if arrived {

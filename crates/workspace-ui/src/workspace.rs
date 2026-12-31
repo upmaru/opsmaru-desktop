@@ -884,6 +884,11 @@ impl Workspace {
             instances: projects.list(),
             connected: projects.is_connected(),
             agents: self.agents_with_access(cx),
+            agent_route: self
+                .ready
+                .as_ref()
+                .map(|r| r.read(cx).route().clone())
+                .unwrap_or_default(),
             agents_known: matches!(known, Some(ready::Known::Grants(_))),
             can: Can {
                 connect: projects.instances.can_connect(),
