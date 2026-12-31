@@ -221,15 +221,20 @@ impl Request {
         named.then(|| container.proposal())?
     }
 
+    fn opening_project(&self) -> Option<&str> {
+        match &self.wants {
+            Wants::OpenProject { claim } | Wants::ReopenProject { claim, .. } => {
+                Some(&claim.project)
+            }
+            Wants::JoinProject { project, .. } => Some(project),
+            _ => None,
+        }
+    }
+
     fn owns(&self, opening: &Opening) -> bool {
-        let project = match &self.wants {
-            Wants::OpenProject { claim } | Wants::ReopenProject { claim, .. } => &claim.project,
-            Wants::JoinProject { project, .. } => project,
-            _ => return false,
-        };
         self.id == opening.request_id
             && self.agent == opening.agent
-            && *project == opening.project
+            && self.opening_project() == Some(opening.project.as_str())
             && (self.asked..self.ends).contains(&opening.approved)
     }
 
@@ -513,19 +518,21 @@ impl Card {
         Self::start(request, host, place, Stage::Waiting, window, cx)
     }
 
-    /// A project approved in time can still be opening after the request's
-    /// deadline. Never offer an answer while restoring the saved progress.
+    /// A project approved in time can still be opening after its deadline.
+    /// Call this before creating a card. A mismatch returns no entity and
+    /// leaves focus alone. Never offer a new answer for saved progress.
     pub fn resume(
         request: Request,
         opening: Opening,
         host: Host,
         place: Place,
         window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Self> {
-        request
-            .owns(&opening)
-            .then(|| Self::start(request, host, place, Stage::Opening(opening), window, cx))
+        cx: &mut gpui_kit::App,
+    ) -> Option<Entity<Self>> {
+        if !request.owns(&opening) {
+            return None;
+        }
+        Some(cx.new(|cx| Self::start(request, host, place, Stage::Opening(opening), window, cx)))
     }
 
     fn start(
@@ -697,14 +704,14 @@ impl Card {
                 {
                     return;
                 }
-                // Cancel can move under the pointer even when Try again
-                // did not have keyboard focus.
-                let retry_gone = now.stopped.is_some() && opening.stopped.is_none();
-                let lost = (retry_gone && self.again.is_focused(window))
+                // Either button can move under the pointer when Try again
+                // appears or disappears, regardless of keyboard focus.
+                let moved = now.stopped.is_some() != opening.stopped.is_some();
+                let lost = (opening.stopped.is_none() && self.again.is_focused(window))
                     || (opening.step() == Step::Ready && self.cancel.is_focused(window));
                 *now = opening;
                 self.say_course();
-                if retry_gone {
+                if moved {
                     self.settled = Some(cx.background_executor().now() + SETTLE);
                 }
                 if lost {
@@ -911,12 +918,15 @@ impl Card {
         if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
             self.given = None;
         }
-        // Reading back an approval is the same notice as Card::end. It can
-        // arrive on either side of progress. A direct refusal stays final.
+        // A checked container decision is final for both approval choices.
+        // A project approval notice alone, unlike an Opening result, cannot
+        // supersede a negative end. It may arrive on either side of progress.
         let mut ended = self.ended.take();
         let own = match outcome {
             Outcome::Ended(end @ End::Answered { approved: true })
-                if checking && matches!(self.given, Some((Answer::Approve, _))) =>
+                if checking
+                    && self.request.opening_project().is_some()
+                    && matches!(self.given, Some((Answer::Approve, _))) =>
             {
                 ended.get_or_insert(end);
                 false

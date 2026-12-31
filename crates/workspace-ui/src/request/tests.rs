@@ -886,14 +886,12 @@ impl<'a> App<'a> {
         let mut card = None;
         let events = left.clone();
         let (_, w) = cx.add_window_view(|window, cx| {
-            let new = cx.new(|cx| {
-                let mut card = match saved {
-                    Some(saved) => Card::resume(request, saved, host, place, window, cx).unwrap(),
-                    None => Card::new(request, host, place, window, cx),
-                };
-                card.zone = TimeZone::UTC;
-                card
-            });
+            let new = match saved {
+                Some(saved) => Card::resume(request, saved, host, place, window, cx)
+                    .expect("saved progress in this fixture belongs to the request"),
+                None => cx.new(|cx| Card::new(request, host, place, window, cx)),
+            };
+            new.update(cx, |card, _| card.zone = TimeZone::UTC);
             cx.subscribe(&new, move |_, _, left: &Left, _| {
                 events.borrow_mut().push(*left)
             })
@@ -1812,6 +1810,31 @@ fn queued_progress_stays_with_one_approval_and_is_forgotten_on_close(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn a_checked_container_approval_is_definite_for_either_choice(cx: &mut TestAppContext) {
+    for normal in [false, true] {
+        for end in [NO_ACCESS, End::Time, DENIED] {
+            let mut app = App::new(cx, create(container()));
+            if normal {
+                app.click("request-third");
+            }
+            app.click("request-approve");
+            app.reply(Outcome::Unknown);
+            app.click("request-check");
+            app.ends(end);
+            app.reply(Outcome::Ended(APPROVED));
+            assert_eq!(app.question(), "Let Claude Code create web-preview?");
+            assert!(!app.tree().contains("in another place"));
+            assert_eq!(
+                matches!(&app.calls()[0], Call::Answer(Answer::ApproveAsNormal(_))),
+                normal
+            );
+            assert_eq!(app.calls()[1..], [Call::Check]);
+            app.is_over("This was approved");
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn a_checked_approval_follows_project_progress_in_either_order(cx: &mut TestAppContext) {
     for before in [false, true] {
         for end in [
@@ -2707,6 +2730,25 @@ fn a_second_return_cannot_deny_what_the_owner_tried_to_approve(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn a_host_can_reject_mismatched_saved_progress_before_creating_a_card(cx: &mut TestAppContext) {
+    let app = App::new(cx, create(container()));
+    let current = app.card.clone();
+    app.w.update(|window, cx| {
+        let host = current.read(cx).host.clone();
+        let mut other = open();
+        other.id = "other".into();
+        for request in [other, create(container())] {
+            let resumed: Option<Entity<Card>> =
+                Card::resume(request, opening(), host.clone(), Place::Window, window, cx);
+            assert!(resumed.is_none());
+            assert!(current.read(cx).deny.is_focused(window));
+        }
+    });
+    assert!(app.calls().is_empty());
+    assert!(app.left.borrow().is_empty());
+}
+
+#[gpui_kit::test]
 fn reopening_requires_a_fresh_press_to_cancel_or_retry(cx: &mut TestAppContext) {
     for stopped in [None, Some(at(ASKED + 44))] {
         let mut app = App::start(
@@ -2736,6 +2778,36 @@ fn reopening_requires_a_fresh_press_to_cancel_or_retry(cx: &mut TestAppContext) 
         }
         assert_eq!(*app.left.borrow(), [Left::Closed]);
     }
+}
+
+#[gpui_kit::test]
+fn a_click_where_cancel_was_cannot_retry_the_project(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.reply(Outcome::Opening(opening()));
+    app.pass(2);
+    let cancel = app.bounds("request-cancel").unwrap();
+    app.update(|card, window, cx| {
+        card.follow(
+            Opening {
+                stopped: Some(at(ASKED + 42)),
+                ..opening()
+            },
+            window,
+            cx,
+        )
+    });
+    let retry = app.bounds("request-again").unwrap();
+    let target = cancel.intersect(&retry).center();
+    assert!(
+        cancel.contains(&target) && retry.contains(&target),
+        "{cancel:?}, {retry:?}"
+    );
+    app.w.simulate_click(target, Modifiers::default());
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+    app.pass(1);
+    app.click("request-again");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
 }
 
 #[gpui_kit::test]
