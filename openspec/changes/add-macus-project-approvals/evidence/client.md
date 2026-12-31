@@ -7,6 +7,8 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 2.2 | 31 December 2026 | On Apple Silicon macOS, 50 request tests passed at `e646c9a`. Compared [the second step](#22-the-second-step) in Light and Dark offscreen. The [Desktop run for `c98585d`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52889721489) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 2.3 | 31 December 2026 | On Apple Silicon macOS, all 97 request tests passed at `0f160ba`. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen at the revisions below. The earlier [Desktop run for `dce1981`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928446417) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. [OpenSpec validation](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928454987) passed at the same commit. | Hosted checks for this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 2.4 | 31 December 2026 | [The card for the menu bar](#24-the-card-for-the-menu-bar) on Apple Silicon macOS at `c004b00`. Eleven scenes drawn offscreen in Light and Dark at three sizes. | Hosted checks, Linux, VoiceOver, a window on a screen, a panel in the menu bar, product integration, hardware qualification and release |
+| 2.5 | 31 December 2026 | [Keyboard and assistive technology](#25-keyboard-and-assistive-technology) on Apple Silicon macOS at `c004b00`, with the accessibility tree of the app. | Hosted checks, Linux, VoiceOver, a window on a screen, a panel in the menu bar, product integration, hardware qualification and release |
 | 3.1 | 31 December 2026 | [Agents and facts of a project](#31-agents-and-facts-of-a-project) on Apple Silicon macOS. Includes delayed reads, 26 scenes drawn offscreen in Light and Dark at three sizes, and a [List layout check](#list-beside-project-details). | Linux, VoiceOver and a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
@@ -50,6 +52,35 @@ Compared *Card, further states* and *Card, ended* at 1280 × 820, 960 × 640 and
 | --- | --- | --- |
 | Unreadable request | [Light](request-outcomes/RequestUnreadable-800-light.png) | [Dark](request-outcomes/RequestUnreadable-800-dark.png) |
 | Access ended during confirmation | [Light](request-outcomes/RequestLateNoAccess-800-light.png) | [Dark](request-outcomes/RequestLateNoAccess-800-dark.png) |
+
+## 2.4 The card for the menu bar
+
+The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) draw the card 420 wide with names of 63 characters in four kinds of request. Nothing is wider than its room. Two images whose names differ only at their end are both shown in full, on several lines. Before, both ended with the same ellipsis. Only the question can end with an ellipsis.
+
+The third choice sends nothing and leads to a card in the window with the second step. The same way is tested in the review app.
+
+Compared *Panel* for opening a project, joining, going beyond the normal and the first container, side by side in Light and Dark at 1280 × 820. The line breaks of the questions, the lines below them and the amounts now match. The [guide](../../../../docs/workspace/requests.md#differences-from-the-approved-pictures) lists what still differs. Every scene of the narrow card was also looked at in Light at 800 × 540 and in Dark at 960 × 640, and two with increased contrast. The choices stay in view.
+
+All 52 scenes were drawn before and after this change. The 328 frames of the card in the window are the same byte for byte. The 88 frames of the narrow card changed.
+
+| Sample | Light | Dark |
+| --- | --- | --- |
+| Beyond the normal, 1280 × 820 | [Light](request-panel/RequestAbovePanel-1280-light.png) | [Dark](request-panel/RequestAbovePanel-1280-dark.png) |
+| Joining a project, 960 × 640 | [Light](request-panel/RequestJoinPanel-960-light.png) | [Dark](request-panel/RequestJoinPanel-960-dark.png) |
+
+## 2.5 Keyboard and assistive technology
+
+The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) cover:
+
+- The card is a dialog named by its question. Every button, heading, point and field has a name. An amount and its normal are one phrase.
+- Tab stays inside the card, also over a page with a control of its own.
+- The focus returns to the control from before in eight cases: Escape, a denial, Escape while an answer is on its way, a request that ended, Escape from a field of the second step, **Cancel** of an opening project, the way to the window and the way to the projects. If something else has the focus by then, it keeps it.
+- One minute before the end the card says so once. The text does not change while the time runs down.
+- Every text has a contrast of at least 4.5 on what is behind it, and the focus ring of at least 3 on the card, in Light, Dark and both with increased contrast.
+
+The frame of [#154](https://github.com/upmaru/opsmaru-desktop/pull/154) keeps its own return target, because it also closes cards without the owner. It hears that a card is done after the card has returned the focus, so its choice counts. All 850 workspace UI library tests passed on a local merge of both at `eb806a3`.
+
+At `c004b00`, 826 workspace UI library tests, including 112 for requests, and all 38 design review tests passed. Formatting, Clippy for both crates with warnings denied and all 18 strict OpenSpec checks passed.
 
 ## 3.1 Agents and facts of a project
 
