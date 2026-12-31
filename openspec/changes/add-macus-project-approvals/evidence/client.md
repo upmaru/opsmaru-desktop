@@ -97,9 +97,14 @@ We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 
 
 - The project leaves a place empty. A container gets a dashed outline only at a known free place. The [ring test](../../../../crates/workspace-ui/src/scene/view.rs) checks that the outline fits below the neighboring label at three scales.
 - The sentence and list use the request kind, agent, known project and local deadline. They omit repository details, text from the agent and the sealed container name. With the clock fixed at 10:46 UTC, the project ends at 10:46 tomorrow and the container at 10:51 today. No sample container request waits more than five minutes.
-- Requesters appear at the gate without a grant. Only Codex has read-only access, so the sidebar and agent list contain just Codex. This keeps the sample independent of the work on Ready. Once [the Ready changes](https://github.com/upmaru/opsmaru-desktop/pull/130) land, the sample can call `Workspace::rehearse_agent_projects` after `offer_agents` with the known projects for each agent. The shared exOS route then supplies the access wording.
+- Now uses the same exOS project access as [Ready](#ready) and the map. Only Codex can look at `shop`. Claude Code and Other MCP client have no projects. A pending request gives neither of them access.
 - At narrower widths the heading sits above the ring. Scroll to see **In progress**. At 800 × 540 the ring omits its labels. The heading and the list still name the agent.
 - The button and rows report the selected ID. The card over the page, the number beside Now and the **+** beside Projects belong to task 6.2.
+
+| Sample at 1280 × 820 | Light | Dark |
+| --- | --- | --- |
+| Project request | [Light](now/WaitingProject-1280-light.png) | [Dark](now/WaitingProject-1280-dark.png) |
+| Container request | [Light](now/WaitingContainer-1280-light.png) | [Dark](now/WaitingContainer-1280-dark.png) |
 
 ### Verification scope
 
@@ -118,5 +123,9 @@ After `20845a7`, all 23 waiting tests passed in UTC and Asia/Bangkok. A partial 
 At `29902d1`, jumping the wall clock ahead without advancing the timer could leave focus on a missing control. The follow-up checks deadlines before the frame decides where focus belongs. Three regressions cover a selected row with another request remaining, the last row and the last **Review request** button. Focus returns to Now. Releasing a held Enter key does not open another request. All 26 waiting tests passed locally in UTC and Asia/Bangkok, along with 664 workspace UI library tests and 34 design review tests.
 
 The follow-up to `1d7f305` checks the live region at local midnight and after an existing request changes. When the day, time zone or a row changes, the app drops the earlier details. The request stays in the list with its current deadline. Only new IDs get an arrival announcement. All 28 waiting tests passed locally in UTC and Asia/Bangkok. The workspace UI library passed 666 tests and design review passed 34.
+
+At `74cd3ba`, all 30 waiting tests passed in UTC and Asia/Bangkok. New arrivals leave an unchanged notice out of the announcement. An idle page checks the clock at least once a minute while requests wait. The 257 focused workspace tests covered Now, the map, Ready, requests and the ring. All 35 design review tests passed, including the access and deadline checks for all nine sample requests.
+
+All 36 frames were compared again at `74cd3ba`. The 12 at 800 × 540 were unchanged. At the two larger sizes the only changes were to the Codex label and, where visible, the current token expiry line.
 
 The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.
