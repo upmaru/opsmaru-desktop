@@ -109,4 +109,6 @@ Run this from the repository root with a fresh output directory. It writes 416 P
 TZ=UTC cargo run --locked -p design-review --example request_frames -- target/requests
 ```
 
+The frame opens the card with `Workspace::review_request`, over any page. [Cards over a page](README.md#cards-over-a-page) says when it does not, and what closes it.
+
 In the interactive review, open **Requests** in the toolbar and choose **Next scenario**.

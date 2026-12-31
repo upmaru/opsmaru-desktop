@@ -3832,7 +3832,10 @@ fn every_color_of_the_card_reads(cx: &mut TestAppContext) {
                     // A total that is wrong.
                     (p.denied.text, p.surface),
                     // What was normal before.
-                    (view::ASK[usize::from(mode.is_dark())].text, p.surface),
+                    (
+                        crate::card::ASK[usize::from(mode.is_dark())].text,
+                        p.surface,
+                    ),
                     // The third choice under the pointer.
                     (p.text, p.hover),
                     (p.secondary, p.hover),
@@ -3865,7 +3868,7 @@ fn the_card_has_the_colors_of_the_tokens() {
         u32::from_str_radix(&hex[1..], 16).unwrap()
     };
     for (index, mode) in ["light", "dark"].into_iter().enumerate() {
-        let (ask, code) = (view::ASK[index], view::CODE[index]);
+        let (ask, code) = (crate::card::ASK[index], view::CODE[index]);
         assert_eq!(ask.text, color("ask", mode));
         assert_eq!(ask.fill, color("ask-tint", mode));
         assert_eq!(code.fill, color("code", mode));

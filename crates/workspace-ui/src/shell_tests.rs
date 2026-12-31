@@ -919,9 +919,142 @@ fn a_quit_question_cannot_restore_a_dismissed_answer(cx: &mut TestAppContext) {
             page.click("shell-keep");
         }
         assert!(page.w.debug_bounds("request-card").is_none(), "{event}");
-        page.act(|v, _, _| assert!(!v.reviewing(), "{event}"));
+        page.act(|v, _, _| assert!(!v.has_card(), "{event}"));
         assert_eq!(sent.get(), 1);
     }
+}
+
+/// The card of the +, over a terminal that the owner used, with an address.
+fn over_a_used_shell<'a>(
+    cx: &'a mut TestAppContext,
+) -> (Fixture<'a>, crate::workspace::overlay::tests::Played) {
+    let macus = crate::workspace::overlay::tests::Played::default();
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    page.act(|v, w, cx| macus.offer_with_an_agent(v, w, cx));
+    page.settle();
+    assert!(page.terminal_focused());
+    page.act(|v, w, cx| assert!(v.rehearse_project_card(None, w, cx)));
+    page.settle();
+    (page, macus)
+}
+
+/// Say yes to an address.
+fn send_address(page: &mut Fixture) {
+    page.key("shift-tab");
+    page.key("shift-tab");
+    page.w.simulate_input("acme/billing");
+    page.settle();
+    page.click("project-card-main");
+}
+
+#[gpui_kit::test]
+fn a_project_card_takes_keys_from_a_used_terminal_and_yields_to_quit(cx: &mut TestAppContext) {
+    let (mut page, macus) = over_a_used_shell(cx);
+    let card = |page: &mut Fixture| page.w.debug_bounds("project-card").is_some();
+    for key in [
+        "x",
+        "tab",
+        "x",
+        "shift-tab",
+        "shift-tab",
+        "x",
+        "down",
+        "home",
+    ] {
+        page.key(key);
+        assert!(!page.terminal_focused(), "{key}");
+    }
+    assert_eq!(page.host.keys.get(), 0);
+    page.key("escape");
+    assert!(!card(&mut page) && page.terminal_focused());
+    page.key("x");
+    assert_eq!(page.host.keys.get(), 1);
+    // The question about the shell takes the place of a card without an answer.
+    page.act(|v, w, cx| assert!(v.rehearse_project_card(None, w, cx)));
+    page.settle();
+    assert!(!may_quit(&mut page));
+    assert!(asked(&page.settle()) && !card(&mut page));
+    page.act(|v, w, cx| assert!(!v.rehearse_project_card(None, w, cx)));
+    page.click("shell-keep");
+    assert!(!card(&mut page) && page.terminal_focused());
+    assert_eq!(page.host.alive.get(), 1);
+    assert!(macus.sent.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn what_was_sent_waits_below_the_question_to_quit(cx: &mut TestAppContext) {
+    use crate::project_card::{Key, Outcome};
+    let opened = || {
+        Outcome::Opened(Key {
+            id: "sample".into(),
+            name: "billing".into(),
+        })
+    };
+    // The answer below the question, and whether the card comes back.
+    for (answer, back) in [
+        (None, true),
+        (Some(Outcome::Unknown), true),
+        (Some(Outcome::Refused), false),
+        (Some(Outcome::NotSent), false),
+        (Some(opened()), false),
+    ] {
+        let (mut page, macus) = over_a_used_shell(cx);
+        send_address(&mut page);
+        assert_eq!(macus.sent.borrow().len(), 1);
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        assert!(page.w.debug_bounds("project-card").is_none());
+        let before = page.w.update(|w, cx| w.focused(cx));
+        macus.answer.replace(answer);
+        page.w.executor().advance_clock(Duration::from_secs(2));
+        assert!(asked(&page.settle()));
+        assert_eq!(focused(&mut page), "Keep shell");
+        // Not even for a moment does the card take the focus.
+        assert!(before.is_some() && before == page.w.update(|w, cx| w.focused(cx)));
+        page.act(|v, _, _| assert_eq!(v.has_card(), back));
+        // End shell still quits, and does not open a project.
+        page.act(|v, _, cx| {
+            let question = v.projects.read(cx).shells.question.as_ref();
+            assert!(question.is_some_and(|question| question.to == Leave::Quit));
+        });
+        page.click("shell-keep");
+        assert_eq!(page.w.debug_bounds("project-card").is_some(), back);
+        if back {
+            assert!(!page.terminal_focused());
+            page.key("escape");
+        }
+        // The page did not change below the question.
+        assert!(page.terminal_focused());
+        assert_eq!(page.host.alive.get(), 1);
+        assert_eq!(macus.sent.borrow().len(), 1);
+    }
+}
+
+#[gpui_kit::test]
+fn a_confirmed_quit_drops_the_card_and_an_opened_project_asks_first(cx: &mut TestAppContext) {
+    use crate::project_card::{Key, Outcome};
+    let (mut page, macus) = over_a_used_shell(cx);
+    send_address(&mut page);
+    // Another page can only show once the owner ends the shell.
+    macus.answer.replace(Some(Outcome::Opened(Key {
+        id: "sample".into(),
+        name: "billing".into(),
+    })));
+    page.w.executor().advance_clock(Duration::from_secs(1));
+    assert!(asked(&page.settle()));
+    page.click("shell-keep");
+    assert!(page.terminal_focused());
+
+    page.act(|v, w, cx| assert!(v.rehearse_project_card(None, w, cx)));
+    page.settle();
+    send_address(&mut page);
+    assert!(!may_quit(&mut page));
+    page.settle();
+    page.click("shell-end");
+    page.act(|v, _, _| assert!(!v.has_card()));
+    assert_eq!(page.host.alive.get(), 0);
+    assert_eq!(macus.sent.borrow().len(), 2);
 }
 
 /// Each way out of the page.

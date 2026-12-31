@@ -1,55 +1,108 @@
-//! A card belongs to the window, independent of the page behind it.
-//! Only the holder of the selected notice supplies its contents.
+//! A card belongs to the window, independent of the page behind it. There is
+//! one at a time: the request of an agent, whose contents only the holder of
+//! the selected notice supplies, or a change of a project, in `project.rs`.
+//! `docs/workspace/README.md` says what comes first when two things want the
+//! window.
 use super::*;
 use crate::{
     access::agent_name,
-    request::{Card, Host, Left, Request, Wants},
+    project::card as project_card,
+    request::{Host, Left, Request, Wants},
 };
+use gpui_kit::AnyView;
 use std::cell::Cell;
 
-struct Review {
-    notice: WaitingRequest,
+mod project;
+
+enum Card {
+    Request {
+        card: Entity<request::Card>,
+        notice: WaitingRequest,
+    },
+    Project(project::Form),
+}
+
+/// The card that is open.
+struct Shown {
+    card: Card,
+    /// Nothing more goes out from it.
     retired: Rc<Cell<bool>>,
-    card: Entity<Card>,
+    /// Had the focus before, and gets it back.
     before: FocusHandle,
 }
 
-/// The project track supplies the form. A missing callback offers nothing.
-type Open = Rc<dyn Fn(&mut Window, &mut App)>;
+impl Shown {
+    fn view(&self) -> AnyView {
+        match &self.card {
+            Card::Request { card, .. } => card.clone().into(),
+            Card::Project(form) => form.card.clone().into(),
+        }
+    }
+
+    /// The owner has not answered it, so it can go without a word.
+    fn asks(&self, cx: &App) -> bool {
+        match &self.card {
+            Card::Request { card, .. } => card.read(cx).needs_notice(),
+            Card::Project(form) => form.card.read(cx).is_asking(),
+        }
+    }
+
+    /// The question before the app quits lies in its place.
+    fn is_under_question(&self, cx: &App) -> bool {
+        match &self.card {
+            Card::Request { card, .. } => card.read(cx).under_question,
+            Card::Project(form) => form.card.read(cx).under_question,
+        }
+    }
+
+    fn go_under_question(&self, cx: &mut App) {
+        match &self.card {
+            Card::Request { card, .. } => card.update(cx, |card, _| card.under_question = true),
+            Card::Project(form) => form.card.update(cx, |card, _| card.under_question = true),
+        }
+    }
+
+    fn return_from_question(&self, window: &mut Window, cx: &mut App) {
+        match &self.card {
+            Card::Request { card, .. } => {
+                card.update(cx, |card, cx| card.return_from_question(window, cx))
+            }
+            Card::Project(form) => form
+                .card
+                .update(cx, |card, cx| card.return_from_question(window, cx)),
+        }
+    }
+}
 
 #[derive(Default)]
-pub(super) struct Overlay {
-    review: Option<Review>,
+pub(crate) struct Overlay {
+    shown: Option<Shown>,
     restore: Option<FocusHandle>,
-    open: Option<Open>,
+    /// What the product does for the cards of projects. Without it none opens.
+    projects: Option<project_card::Host>,
+    /// Counts the offers of the +. A press on an older one opens nothing.
     offer: usize,
+    /// Counts the installations. An answer from an older one changes nothing.
+    pub(super) source: usize,
     pub(super) find_requested: bool,
 }
 
 impl Overlay {
-    pub(super) fn card(&self) -> Option<Entity<Card>> {
-        self.review.as_ref().map(|review| review.card.clone())
+    /// None while the question before the app quits lies in its place.
+    pub(super) fn view(&self, cx: &App) -> Option<AnyView> {
+        let shown = self.shown.as_ref()?;
+        (!shown.is_under_question(cx)).then(|| shown.view())
     }
 
-    pub(super) fn close(&mut self) {
-        if let Some(review) = self.review.take() {
-            review.retired.set(true);
-            self.restore = Some(review.before);
-        }
+    /// What gets the focus when the open card closes.
+    pub(crate) fn before(&mut self) -> Option<&mut FocusHandle> {
+        Some(&mut self.shown.as_mut()?.before)
     }
 
-    pub(super) fn hide(&mut self, side: &mut sidebar::Side) {
-        self.close();
-        // Keep the keyboard position, but invalidate a press from before hiding.
-        self.offer += 1;
-        if self.open.is_some() {
-            side.refresh_plus(self.offer);
-        }
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.close();
-        self.open = None;
+    fn is(&self, card: gpui_kit::EntityId) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|shown| shown.view().entity_id() == card)
     }
 }
 
@@ -73,8 +126,67 @@ fn matches(notice: &WaitingRequest, request: &Request) -> bool {
 }
 
 impl Workspace {
-    pub(crate) fn reviewing(&self) -> bool {
-        self.overlay.review.is_some()
+    pub(crate) fn has_card(&self) -> bool {
+        self.overlay.shown.is_some()
+    }
+
+    /// Nothing else has the window, or is about to take it.
+    fn has_room(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.is_macus()
+            && self.is_ready()
+            && self.visible
+            && window.is_visible()
+            && !self.has_card()
+            && !self.finding
+            && !self.overlay.find_requested
+            && self.setup.is_none()
+            && self.cover.is_none()
+            && !window.has_active_dialog(cx)
+    }
+
+    /// What gets the focus after the next card. One can go and another open
+    /// before a drawing, so this can be from before the first of them.
+    fn focus_before(&mut self, window: &Window, cx: &App) -> FocusHandle {
+        let restore = self.overlay.restore.take();
+        restore
+            .or_else(|| window.focused(cx))
+            .unwrap_or_else(|| self.side.focus.clone())
+    }
+
+    /// Take the card away without an answer. What was sent goes on.
+    pub(crate) fn close_card(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.overlay.shown.take() else {
+            return;
+        };
+        shown.retired.set(true);
+        self.overlay.restore = Some(shown.before);
+        if let Card::Project(form) = shown.card {
+            self.left_project_card(&form, cx);
+        }
+    }
+
+    /// A project is out of reach. What stands on a request does not need it.
+    pub(super) fn close_project_card(&mut self, cx: &mut Context<Self>) {
+        let shown = self.overlay.shown.as_ref();
+        if shown.is_some_and(|shown| matches!(shown.card, Card::Project(_))) {
+            self.close_card(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn hide_cards(&mut self, cx: &mut Context<Self>) {
+        self.close_card(cx);
+        // Keep the keyboard position, but invalidate a press from before hiding.
+        self.overlay.offer += 1;
+        if self.overlay.projects.is_some() {
+            self.side.refresh_plus(self.overlay.offer);
+        }
+    }
+
+    /// A new owner, loss of access or a disconnect needs a fresh offer.
+    pub(super) fn withdraw_cards(&mut self, cx: &mut Context<Self>) {
+        self.close_card(cx);
+        self.overlay.projects = None;
     }
 
     /// An explicit press opens one card. A replacement notice cannot retarget
@@ -86,18 +198,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_macus()
-            || !self.is_ready()
-            || !self.visible
-            || !window.is_visible()
-            || self.reviewing()
-            || self.finding
-            || self.overlay.find_requested
-            || self.setup.is_some()
-            || self.cover.is_some()
-            || window.has_active_dialog(cx)
-            || request.ends <= (self.clock)()
-        {
+        if !self.has_room(window, cx) || request.ends <= (self.clock)() {
             return false;
         }
         let Some(notice) = self
@@ -109,14 +210,7 @@ impl Workspace {
         else {
             return false;
         };
-        // A list update can retire a card and immediately open another.
-        // Carry forward the original return target across both cards.
-        let before = self
-            .overlay
-            .restore
-            .take()
-            .or_else(|| window.focused(cx))
-            .unwrap_or_else(|| self.side.focus.clone());
+        let before = self.focus_before(window, cx);
         host.clock = self.clock;
         // An answer already sent gets its result. If sending failed, a
         // queued press must not answer a retired notice before we redraw.
@@ -130,62 +224,82 @@ impl Workspace {
                 answer(request, choice)
             }
         });
-        let card = cx.new(|cx| Card::new(request, host, request::Place::Window, window, cx));
-        cx.observe(&card, |this, sender, cx| {
-            if let Some(review) = &this.overlay.review
-                && review.card == sender
-                && (review.retired.get() || sender.read(cx).under_question)
-                && sender.read(cx).needs_notice()
-            {
-                this.overlay.close();
-                cx.notify();
-            }
-        })
-        .detach();
+        let card =
+            cx.new(|cx| request::Card::new(request, host, request::Place::Window, window, cx));
         cx.subscribe_in(&card, window, |this, sender, _: &Left, window, cx| {
-            if this.overlay.card().as_ref() == Some(sender) {
-                this.overlay.close();
+            if this.overlay.is(sender.entity_id()) {
+                this.close_card(cx);
                 this.restore_focus(window, cx);
                 cx.notify();
             }
         })
         .detach();
-        self.overlay.review = Some(Review {
-            notice,
+        self.show_card(
+            &card.clone(),
+            Card::Request { card, notice },
             retired,
-            card,
             before,
-        });
-        cx.notify();
+            cx,
+        );
         true
     }
 
-    pub(crate) fn check_review(&mut self, cx: &App) {
+    fn show_card<T: 'static>(
+        &mut self,
+        entity: &Entity<T>,
+        card: Card,
+        retired: Rc<Cell<bool>>,
+        before: FocusHandle,
+        cx: &mut Context<Self>,
+    ) {
+        // An answer that did not go through must not be given again on a card
+        // that is over, or behind the question before the app quits.
+        cx.observe(entity, |this, sender, cx| {
+            if let Some(shown) = &this.overlay.shown
+                && shown.view().entity_id() == sender.entity_id()
+                && (shown.retired.get() || shown.is_under_question(cx))
+                && shown.asks(cx)
+            {
+                this.close_card(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        self.overlay.shown = Some(Shown {
+            card,
+            retired,
+            before,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn check_review(&mut self, cx: &mut Context<Self>) {
         // A last-known list has no current request. Like a removal, it
         // retires the prompt without guessing what happened to an answer.
-        if let Some(review) = &self.overlay.review
-            && self.first.read(cx).current_request(&review.notice.id) != Some(&review.notice)
+        if let Some(shown) = &self.overlay.shown
+            && let Card::Request { notice, .. } = &shown.card
+            && self.first.read(cx).current_request(&notice.id) != Some(notice)
         {
             // A later list with the same ID cannot unretire this card.
-            review.retired.set(true);
-            if review.card.read(cx).needs_notice() {
-                self.overlay.close();
+            shown.retired.set(true);
+            if shown.asks(cx) {
+                self.close_card(cx);
             }
         }
     }
 
     pub(super) fn before_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(review) = &mut self.overlay.review else {
+        let Some(shown) = &self.overlay.shown else {
             return;
         };
-        if review.card.read(cx).under_question {
+        if shown.is_under_question(cx) {
             return;
         }
-        if review.card.read(cx).needs_notice() {
-            self.overlay.close();
+        if shown.asks(cx) {
+            self.close_card(cx);
         } else {
-            review.card.update(cx, |card, _| card.under_question = true);
-            self.overlay.restore = Some(review.before.clone());
+            shown.go_under_question(cx);
+            self.overlay.restore = Some(shown.before.clone());
         }
         self.restore_focus(window, cx);
         cx.notify();
@@ -197,21 +311,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(review) = self
-            .overlay
-            .review
-            .as_mut()
-            .filter(|r| r.card.read(cx).under_question)
-        else {
+        let shown = self.overlay.shown.as_ref();
+        let Some(shown) = shown.filter(|shown| shown.is_under_question(cx)) else {
             return;
         };
         // Visibility, access or owner changes already discarded the entity.
-        if quit || !window.is_visible() || review.card.read(cx).needs_notice() {
-            self.overlay.close();
+        if quit || !window.is_visible() || shown.asks(cx) {
+            self.close_card(cx);
         } else {
-            review
-                .card
-                .update(cx, |card, cx| card.return_from_question(window, cx));
+            shown.return_from_question(window, cx);
         }
         cx.notify();
     }
@@ -222,60 +330,12 @@ impl Workspace {
             && self.setup.is_none()
             && self.cover.is_none()
         {
-            let target = if before.is_rendered(window) {
-                &before
-            } else {
-                self.focus(self.page)
-            };
-            window.focus(target, cx);
+            // What had it can be gone with the project or the request.
+            let gone = !before.is_rendered(window);
+            let near = gone.then(|| self.view()?.fallback(window, cx)).flatten();
+            let entry = gone.then(|| self.focus(self.page).clone());
+            window.focus(&near.or(entry).unwrap_or(before), cx);
         }
-    }
-
-    /// Register only the action offered by this installation. A new owner,
-    /// loss of access or a disconnect needs a fresh offer.
-    pub fn offer_open_project(
-        &mut self,
-        permitted: bool,
-        open: impl Fn(&mut Window, &mut App) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self.overlay.offer += 1;
-        if self.overlay.open.is_some() && permitted {
-            self.side.refresh_plus(self.overlay.offer);
-        }
-        self.overlay.open =
-            (permitted && self.is_macus() && self.is_ready()).then(|| Rc::new(open) as Open);
-        cx.notify();
-    }
-
-    // Each offer gets its own element ID. A press on the old one that
-    // ends on a new installation must never open the new one's form.
-    pub(crate) fn project_offer(&self) -> Option<usize> {
-        (self.overlay.open.is_some()
-            && self.visible
-            && self.is_macus()
-            && self.is_ready()
-            && self.cover.is_none()
-            && self.setup.is_none())
-        .then_some(self.overlay.offer)
-    }
-
-    pub(crate) fn open_project(&self, offer: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let view = cx.weak_entity();
-        window.defer(cx, move |window, cx| {
-            let Some(view) = view.upgrade() else { return };
-            let this = view.read(cx);
-            if window.is_visible()
-                && this.project_offer() == Some(offer)
-                && !this.reviewing()
-                && !this.finding
-                && !this.overlay.find_requested
-                && let Some(open) = this.overlay.open.clone()
-                && !window.has_active_dialog(cx)
-            {
-                open(window, cx);
-            }
-        });
     }
 }
 

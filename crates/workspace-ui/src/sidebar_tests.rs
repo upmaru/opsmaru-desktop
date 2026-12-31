@@ -69,6 +69,20 @@ pub(crate) struct App<'a> {
     pub(crate) w: &'a mut VisualTestContext,
 }
 
+fn host(grants: &Rc<RefCell<Grants>>, reads: &Rc<Cell<usize>>) -> ready::Host {
+    let (list, read) = (grants.clone(), reads.clone());
+    ready::Host {
+        location: Rc::new(|| Location::System),
+        command: Rc::new(|_| Some("sample".into())),
+        list: Rc::new(move || {
+            read.set(read.get() + 1);
+            Box::pin(at_once(Ok(list.borrow().clone())))
+        }),
+        add: Rc::new(|_, _| Box::pin(pending())),
+        remove: Rc::new(|_| Box::pin(at_once(Ok(())))),
+    }
+}
+
 impl<'a> App<'a> {
     pub(crate) fn new(cx: &'a mut TestAppContext, instances: &[(&str, &str)]) -> Self {
         Self::with(cx, instances, &[Agent::ClaudeCode])
@@ -102,18 +116,7 @@ impl<'a> App<'a> {
                 let again = retries.clone();
                 view.offer_try_again(move || again.set(again.get() + 1), cx);
                 view.offer_settings(|_| {}, cx);
-                let (list, read) = (grants.clone(), reads.clone());
-                let host = ready::Host {
-                    location: Rc::new(|| Location::System),
-                    command: Rc::new(|_| Some("sample".into())),
-                    list: Rc::new(move || {
-                        read.set(read.get() + 1);
-                        Box::pin(at_once(Ok(list.borrow().clone())))
-                    }),
-                    add: Rc::new(|_, _| Box::pin(pending())),
-                    remove: Rc::new(|_| Box::pin(at_once(Ok(())))),
-                };
-                view.offer_agents(host, w, cx);
+                view.offer_agents(host(&grants, &reads), w, cx);
                 view
             });
             slot = Some(view.clone());
@@ -137,6 +140,20 @@ impl<'a> App<'a> {
         };
         app.show();
         app
+    }
+
+    /// Another installation, whose agents the app reads again.
+    pub(crate) fn read_access(&mut self) {
+        self.forget_access();
+        self.act(|view, _, cx| view.read_agents(cx));
+        self.tree();
+    }
+
+    /// Nobody knows who has access until it is read again.
+    pub(crate) fn forget_access(&mut self) {
+        let host = host(&self.grants, &self.reads);
+        self.act(|view, w, cx| view.offer_agents(host, w, cx));
+        self.tree();
     }
 
     pub(crate) fn receive(&mut self, observation: Observation, list: Instances) -> String {

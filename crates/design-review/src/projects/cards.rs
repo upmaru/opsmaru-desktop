@@ -1,11 +1,8 @@
-//! The cards that open and change a project, over its page. Macus is played by
-//! [`Page::host`]: it keeps the invented facts of one scene, and forgets them
-//! with it. Nothing is sent.
-use super::{CLAUDE, GIB, agents, members_now, page, project, rows, source, uses, waiting};
-use gpui_kit::{
-    App, AsyncApp, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window, div,
-    prelude::*,
-};
+//! The cards that open and change a project, over its page. The app opens and
+//! draws them itself. Only Macus is played, by [`host`]: it keeps the invented
+//! facts of one scene, and forgets them with it. Nothing is sent.
+use super::{CLAUDE, GIB, agents, members_now, project, rows, source, uses, waiting};
+use gpui_kit::{Context, Window};
 use observation::pairing::{Access, Agent, Standing};
 use std::{
     cell::RefCell,
@@ -14,7 +11,7 @@ use std::{
 };
 use workspace_ui::{
     Workspace,
-    project_card::{Card, Change, Host, Key, Left, Member, Outcome, Project, Question, Wish},
+    project_card::{Change, Host, Key, Member, Outcome, Project, Wish},
 };
 
 /// The project of the scene.
@@ -134,7 +131,8 @@ pub fn access(scene: agents::Scene) -> Vec<(Agent, Access)> {
     .collect()
 }
 
-/// The project as a card has it. The page shows the same facts.
+/// The project as Macus describes it in an answer. The page and the card get
+/// the same facts from [`super::catalog`].
 fn seen(scene: &str, changes: &Changes) -> Project {
     let name = project(scene);
     let there = rows(scene).into_iter().filter(|row| row.project == name);
@@ -143,7 +141,7 @@ fn seen(scene: &str, changes: &Changes) -> Project {
     let members = members.map(|(agent, _, normal)| Member {
         agent,
         has_normal: normal.is_some(),
-        waiting: if agent == CLAUDE { waiting(scene) } else { 0 },
+        waiting: Some(if agent == CLAUDE { waiting(scene) } else { 0 }),
     });
     Project {
         id: changes.id().into(),
@@ -151,6 +149,7 @@ fn seen(scene: &str, changes: &Changes) -> Project {
         containers: Some(there.map(|row| row.name).collect()),
         memory: memory.map(|amount| amount * GIB),
         disk: disk.map(|amount| amount * GIB),
+        waiting: waiting(scene),
         agents: members.collect(),
         name,
     }
@@ -220,129 +219,50 @@ fn answer(scene: &str, wish: Wish, changes: &mut Changes) -> Option<Outcome> {
     })
 }
 
-struct Open {
-    card: Entity<Card>,
-    /// What had the focus before.
-    from: Option<FocusHandle>,
-    _left: Subscription,
-}
-
-/// A scene: the app with the page of a project, and the card over it.
-pub struct Page {
+/// Macus of this scene. What it changes shows everywhere at once.
+pub fn host(
     scene: &'static str,
-    app: Entity<Workspace>,
     changes: Rc<RefCell<Changes>>,
-    open: Option<Open>,
+    cx: &mut Context<Workspace>,
+) -> Host {
+    let (page, app) = (cx.weak_entity(), cx.to_async());
+    let send = move |wish: Wish| -> workspace_ui::setup::Later<Outcome> {
+        let Some(outcome) = answer(scene, wish, &mut changes.borrow_mut()) else {
+            return Box::pin(pending());
+        };
+        // It says nothing more about a change that it did not confirm.
+        if !changes.borrow().unknown {
+            let (page, changes) = (page.clone(), changes.clone());
+            app.spawn(async move |cx| {
+                let changes = changes.borrow();
+                page.update(cx, |view, cx| super::tell(view, scene, &changes, cx))
+                    .ok();
+            })
+            .detach();
+        }
+        Box::pin(ready(outcome))
+    };
+    Host {
+        send: Rc::new(send),
+        check: Rc::new(|_| Box::pin(ready(Outcome::Unknown))),
+        confirms: true,
+    }
 }
 
-impl Page {
-    pub fn new(scene: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let changes = Rc::new(RefCell::new(Changes::default()));
-        let (this, at, app) = (cx.weak_entity(), window.window_handle(), cx.to_async());
-        // A button of the page has no window, so its card opens after it.
-        let press = move |change| {
-            let this = this.clone();
-            let open = async move |cx: &mut AsyncApp| {
-                let open = |window: &mut Window, cx: &mut App| {
-                    let open = |page: &mut Self, cx: &mut Context<Self>| {
-                        page.show(Some(change), window, cx);
-                    };
-                    this.update(cx, open).ok();
-                };
-                at.update(cx, |_, window, cx| open(window, cx)).ok();
-            };
-            app.spawn(open).detach();
-        };
-        let app = page(scene, changes.clone(), press, window, cx);
-        let mut page = Self {
-            scene,
-            app,
-            changes,
-            open: None,
-        };
-        if is_card(scene) {
-            page.show(first(scene), window, cx);
-        }
-        page
+/// Open the card of the scene as soon as the app knows which agents have
+/// access, as a press of the owner then does.
+pub fn open(scene: &'static str, window: &mut Window, cx: &mut Context<Workspace>) {
+    if !is_card(scene) {
+        return;
     }
-
-    /// None opens a project by hand.
-    fn show(&mut self, change: Option<Change>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open.is_some() {
-            return;
+    let this = cx.entity();
+    let mut waits = true;
+    cx.observe_in(&this, window, move |view, _, window, cx| {
+        if waits && view.rehearse_project_card(first(scene), window, cx) {
+            waits = false;
         }
-        let project = seen(self.scene, &self.changes.borrow());
-        let question = match change {
-            None => Question::Open,
-            Some(Change::AddAgent) => Question::AddAgent(project),
-            Some(Change::RemoveAgent(agent)) => Question::RemoveAgent(project, agent),
-            Some(Change::Repository) => Question::Repository(project),
-            Some(Change::Close) => Question::Close(project),
-            Some(Change::Read) => return,
-        };
-        let from = window.focused(cx);
-        let (access, host) = (access(super::access(self.scene)), self.host(change, cx));
-        let card = cx.new(|cx| Card::new(question, access, host, window, cx));
-        let left = cx.subscribe_in(&card, window, |page, _, left: &Left, window, cx| {
-            page.leave(left.clone(), window, cx);
-        });
-        self.open = Some(Open {
-            card,
-            from,
-            _left: left,
-        });
-        cx.notify();
-    }
-
-    fn host(&self, change: Option<Change>, cx: &mut Context<Self>) -> Host {
-        let (scene, changes) = (self.scene, self.changes.clone());
-        let (page, app) = (self.app.downgrade(), cx.to_async());
-        let send = move |wish: Wish| -> workspace_ui::setup::Later<Outcome> {
-            let Some(outcome) = answer(scene, wish, &mut changes.borrow_mut()) else {
-                return Box::pin(pending());
-            };
-            if outcome == Outcome::Unknown
-                && let Some(change) = change
-            {
-                let (page, id) = (page.clone(), changes.borrow().id());
-                app.spawn(async move |cx| {
-                    let unknown = |view: &mut Workspace, cx: &mut Context<Workspace>| {
-                        view.project_change_unknown(id, change, cx);
-                    };
-                    page.update(cx, unknown).ok();
-                })
-                .detach();
-            }
-            Box::pin(ready(outcome))
-        };
-        Host {
-            send: Rc::new(send),
-            check: Rc::new(|_| Box::pin(ready(Outcome::Unknown))),
-            confirms: true,
-        }
-    }
-
-    fn leave(&mut self, left: Left, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.open.take() else { return };
-        if let Some(from) = open.from {
-            window.focus(&from, cx);
-        }
-        let changes = self.changes.borrow();
-        let projects = super::catalog(self.scene, &changes);
-        let ready = super::ready_projects(self.scene, &changes);
-        self.app.update(cx, |app, cx| {
-            if !changes.unknown {
-                app.rehearse_agent_projects(ready, None, cx);
-                app.receive_agent_projects(projects, cx);
-            }
-            match &left {
-                Left::Closed => {}
-                Left::ForProject(key) => app.rehearse_project(&key.name, window, cx),
-                Left::ForAgents => app.connect_agent(window, cx),
-            }
-        });
-        cx.notify();
-    }
+    })
+    .detach();
 }
 
 /// The button that opens the card of the scene.
@@ -353,16 +273,6 @@ fn first(scene: &str) -> Option<Change> {
         name if name.starts_with("ProjectRepository") => Some(Change::Repository),
         name if name.starts_with("ProjectClose") => Some(Change::Close),
         _ => None,
-    }
-}
-
-impl Render for Page {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .relative()
-            .size_full()
-            .child(self.app.clone())
-            .children(self.open.as_ref().map(|open| open.card.clone()))
     }
 }
 
@@ -460,16 +370,16 @@ mod tests {
         assert!(shown.contains("Run this in Terminal to connect Claude Code."));
     }
 
-    /// A card and the page behind it are about the same project.
+    /// What Macus answers is about the project that the page shows.
     #[test]
-    fn a_card_has_the_facts_of_the_page() {
+    fn an_answer_has_the_facts_of_the_page() {
         for (scene, _) in SCENES {
             let project = seen(scene, &Changes::default());
             let (count, ..) = uses(scene);
             let containers = project.containers.unwrap();
             assert_eq!(containers.len() as u64, count, "{scene}");
-            let waiting = project.agents.iter().map(|member| member.waiting);
-            assert_eq!(waiting.sum::<u64>(), super::waiting(scene), "{scene}");
+            let waiting = project.agents.iter().filter_map(|member| member.waiting);
+            assert_eq!(waiting.sum::<u64>(), project.waiting, "{scene}");
         }
     }
 }

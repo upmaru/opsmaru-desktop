@@ -13,7 +13,7 @@ use observation::{
 use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
-mod agents;
+pub(crate) mod agents;
 pub(super) mod beside;
 pub mod card;
 mod platform;
@@ -27,6 +27,8 @@ pub(super) enum Ask {
     Shell(ShellUser),
     /// Whether the owner confirmed quitting at the shell question.
     QuitAnswered(bool),
+    /// Open the card for this change of the project with this ID.
+    Change(String, agents::Change),
 }
 
 /// The keys that go up one level.

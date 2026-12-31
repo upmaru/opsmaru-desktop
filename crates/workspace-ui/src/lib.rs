@@ -4,6 +4,7 @@ mod actions;
 mod appearance;
 pub use appearance::{Choice, Desktop, WindowLayout};
 pub mod assets;
+mod card;
 mod connect;
 mod cover;
 mod creation;

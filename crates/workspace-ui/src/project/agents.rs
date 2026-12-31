@@ -2,8 +2,8 @@
 //! do there, and what its containers may use together. The product supplies
 //! it, and the page of every other project stays without it.
 //!
-//! The page shows only what it was given. A button hands the wish of the owner
-//! to the product. It changes nothing here, and shows no result by itself.
+//! The page shows only what it was given. A button asks the frame for its card.
+//! It changes nothing here, and shows no result by itself.
 use super::*;
 use crate::{
     access::agent_name,
@@ -219,20 +219,15 @@ impl AgentProject {
 /// or request supersedes it, even if the name and ID are the same.
 pub struct Reading(Rc<()>);
 
-type Press = Box<dyn Fn(&str, &str, Change)>;
-type Read = Box<dyn Fn(&str, &str, Reading)>;
-
-struct Client {
-    press: Press,
-    read: Read,
-}
+pub(crate) type Read = Box<dyn Fn(&str, &str, Reading)>;
 
 /// The controls of the agents and of the project, and what they are about.
 pub(super) struct Board {
     projects: Vec<AgentProject>,
     /// An empty reply is as complete as one that names projects.
     has_catalog: bool,
-    client: Option<Client>,
+    /// Reads one of them. Without it the page offers nothing.
+    read: Option<Read>,
     /// The ID of the project that is read.
     pending: Option<(String, Rc<()>)>,
     /// By the ID of a project, the last change that Macus did not confirm. Only
@@ -278,7 +273,7 @@ impl Board {
         Self {
             projects: Vec::new(),
             has_catalog: false,
-            client: None,
+            read: None,
             pending: None,
             unsure: HashMap::new(),
             visit: Visit::Opened,
@@ -295,7 +290,7 @@ impl Board {
     pub(super) fn clear(&mut self) {
         self.projects.clear();
         self.has_catalog = false;
-        self.client = None;
+        self.read = None;
         self.pending = None;
         self.unsure.clear();
         self.visit = Visit::Over;
@@ -429,7 +424,7 @@ impl Projects {
     /// What the page offers for the open project, in the order of its controls.
     /// The buttons of the project give way to the details of an instance.
     fn offers(&self) -> Vec<Change> {
-        let Some(project) = self.for_agents().filter(|_| self.agents.client.is_some()) else {
+        let Some(project) = self.for_agents().filter(|_| self.agents.read.is_some()) else {
             return Vec::new();
         };
         let aside = self.instances.beside().is_some();
@@ -461,9 +456,12 @@ impl Projects {
         offers
     }
 
-    /// Nothing can be changed by what is only last known.
+    /// Nothing can be changed by what is only last known, or without a card.
     fn can(&self, change: Change) -> bool {
         let age = self.for_agents().map(|project| self.age(project));
+        if change != Change::Read && !self.facts.can.change_projects {
+            return false;
+        }
         match age {
             Some(Age::Current | Age::MayBeOld | Age::Unread) => self.offers().contains(&change),
             Some(Age::Returned | Age::Unsure(_)) => {
@@ -481,27 +479,94 @@ impl Projects {
             .collect()
     }
 
-    /// The owner pressed a control of this project. The product decides about
-    /// the rest.
-    fn wish(&mut self, id: &str, change: Change) {
-        if let Some(project) = self.for_agents().filter(|p| p.id == id)
-            && self.can(change)
-            && let Some(client) = &self.agents.client
-        {
+    /// The page shows the project with this ID, and offers this change of it.
+    pub(crate) fn can_change(&self, id: &str, change: Change) -> bool {
+        self.for_agents().is_some_and(|project| project.id == id) && self.can(change)
+    }
+
+    /// The owner pressed a control of this project.
+    fn wish(&mut self, id: &str, change: Change, cx: &mut Context<Self>) {
+        if self.can_change(id, change) {
             match change {
                 Change::Read => self.request_details(),
-                _ => (client.press)(&project.name, &project.id, change),
+                _ => cx.emit(Ask::Change(id.to_owned(), change)),
             }
         }
+    }
+
+    /// Nobody knows what became of the last change of this project.
+    pub(crate) fn is_change_unknown(&self, id: &str) -> bool {
+        self.agents.unsure.contains_key(id)
+    }
+
+    /// The ID of the project of agents that the page shows.
+    pub(crate) fn shown_agent_project(&self) -> Option<String> {
+        self.for_agents().map(|project| project.id.clone())
+    }
+
+    pub(crate) fn agent_project_name(&self, id: &str) -> Option<&str> {
+        let project = self.agents.projects.iter().find(|p| p.id == id)?;
+        Some(&project.name)
+    }
+
+    /// The project that a card is for, or the one that has its name now. Only
+    /// with what is known to be so at this moment: what was read before the
+    /// project changed can be old, and names of containers can be missing in a
+    /// list that is not complete. `asks` has the agent of each request for a
+    /// container in this project, if that is known.
+    pub(crate) fn for_card(
+        &self,
+        key: &card::Key,
+        asks: Option<Vec<Agent>>,
+    ) -> Option<card::Project> {
+        let mut projects = self.agents.projects.iter();
+        let same = projects.find(|p| p.id == key.id && !p.gone);
+        let project = same.or_else(|| self.agent_project_named(&key.name).filter(|p| !p.gone))?;
+        let read = project.age == Age::Current;
+        let uses = project.uses.filter(|_| read);
+        let list = self
+            .list()
+            .filter(|list| list.state == InstanceState::Current && !list.more);
+        let names = list.map(|list| {
+            let rows = list.rows.iter().filter(|row| row.project == project.name);
+            Vec::from_iter(rows.map(|row| row.name.clone()))
+        });
+        // Either the list or the reading is behind if they do not agree.
+        let names =
+            names.filter(|names| uses.is_none_or(|uses| uses.containers == names.len() as u64));
+        let asks = asks.filter(|asks| {
+            asks.len() as u64 == project.waiting && asks.iter().all(|agent| project.has(*agent))
+        });
+        let waiting = |agent| match (project.waiting, &project.members[..], &asks) {
+            (0, ..) => Some(0),
+            (all, [_], _) => Some(all),
+            (.., Some(asks)) => Some(asks.iter().filter(|other| **other == agent).count() as u64),
+            _ => None,
+        };
+        let source = project.source.as_ref().filter(|_| read);
+        Some(card::Project {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            source: source.map(|(source, _)| source.clone()),
+            containers: names,
+            memory: uses.and_then(|uses| uses.memory),
+            disk: uses.and_then(|uses| uses.disk),
+            waiting: project.waiting,
+            agents: Vec::from_iter(project.members.iter().map(|member| card::Member {
+                agent: member.agent,
+                has_normal: read && member.normal.is_some(),
+                waiting: waiting(member.agent),
+            })),
+        })
     }
 
     /// Opening the page and pressing Read again share the same guard.
     fn request_details(&mut self) {
         if let Some(project) = self.for_agents()
-            && let Some(client) = &self.agents.client
+            && let Some(read) = &self.agents.read
         {
             let key = Rc::new(());
-            (client.read)(&project.name, &project.id, Reading(key.clone()));
+            read(&project.name, &project.id, Reading(key.clone()));
             self.agents.pending = Some((project.id.clone(), key));
         }
     }
@@ -524,7 +589,7 @@ impl Projects {
         }
         // Nothing can be asked before the list and the project are here.
         let project = self.for_agents().filter(|_| self.list().is_some());
-        let Some(project) = project.filter(|_| self.agents.client.is_some()) else {
+        let Some(project) = project.filter(|_| self.agents.read.is_some()) else {
             return;
         };
         if project.lacks() {
@@ -660,7 +725,7 @@ impl Workspace {
     ///
     /// Only the names, the agents and what they can do are kept for a project
     /// whose page does not show. Another installation and lost access drop
-    /// everything, also what [`Self::offer_agent_projects`] gave.
+    /// everything, also what [`Self::offer_project_cards`] gave.
     pub fn receive_agent_projects(&mut self, all: Vec<AgentProject>, cx: &mut Context<Self>) {
         let visible = self.shows_project_page();
         self.projects.update(cx, |projects, cx| {
@@ -691,32 +756,37 @@ impl Workspace {
         cx.notify();
     }
 
+    /// It is certain after all that this change did not happen. The project is
+    /// as it was.
+    pub(crate) fn project_change_failed(
+        &mut self,
+        id: &str,
+        change: Change,
+        cx: &mut Context<Self>,
+    ) {
+        self.projects.update(cx, |projects, cx| {
+            if projects.agents.unsure.get(id) == Some(&change) {
+                projects.agents.unsure.remove(id);
+                cx.notify();
+            }
+        });
+    }
+
     fn shows_project_page(&self) -> bool {
         self.page == Page::Instances && self.visible && self.cover.is_none() && self.setup.is_none()
     }
 
-    /// Offer to change the projects of agents. Do that again after another
-    /// installation or lost access, which drop it. `press` gets the name and the ID
-    /// of the project and what the owner chose. Opening a page that lacks its
-    /// details or pressing Read again calls `read`. Answer it after it returns
-    /// with [`Self::receive_project_read`]. Without this call there are no buttons.
-    pub fn offer_agent_projects(
-        &mut self,
-        press: impl Fn(&str, &str, Change) + 'static,
-        read: impl Fn(&str, &str, Reading) + 'static,
-        cx: &mut Context<Self>,
-    ) {
+    /// How the page of a project gets its details. See
+    /// [`Self::offer_project_cards`].
+    pub(crate) fn read_projects_with(&mut self, read: Read, cx: &mut Context<Self>) {
         self.projects.update(cx, |projects, cx| {
             let board = &mut projects.agents;
             board.pending = None;
             if board.visit == Visit::Asked {
-                // Replacing the client is not an owner request. Offer Read again.
+                // Replacing it is not an owner request. Offer Read again.
                 board.visit = Visit::Over;
             }
-            board.client = Some(Client {
-                press: Box::new(press),
-                read: Box::new(read),
-            });
+            board.read = Some(read);
             cx.notify();
         });
     }

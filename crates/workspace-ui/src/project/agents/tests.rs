@@ -1,5 +1,6 @@
 //! All projects, agents and limits here are invented. Nothing is sent: the
-//! page only hands over what the owner wants.
+//! page only asks for a card, which closes again at once. What the cards do is
+//! tested with the overlay.
 use super::{
     super::{place::Place, tiles::Look},
     *,
@@ -65,6 +66,15 @@ fn live() -> Event {
     })
 }
 
+/// No test here says yes to a card.
+fn nothing_sent() -> card::Host {
+    card::Host {
+        send: Rc::new(|_| unreachable!()),
+        check: Rc::new(|_| unreachable!()),
+        confirms: false,
+    }
+}
+
 struct Page<'a> {
     view: Entity<Workspace>,
     pressed: Rc<RefCell<Vec<(String, Change)>>>,
@@ -91,7 +101,20 @@ impl<'a> Page<'a> {
         w.simulate_accessibility_activation();
         w.update(|w, _| w.activate_window());
         let view = slot.borrow_mut().take().unwrap();
-        let pressed = Rc::default();
+        let pressed = Rc::<RefCell<Vec<_>>>::default();
+        let asks = pressed.clone();
+        w.update(|w, cx| {
+            view.update(cx, |view, cx| {
+                let projects = view.projects.clone();
+                cx.subscribe_in(&projects, w, move |view, _, ask, _, cx| {
+                    if let Ask::Change(id, change) = ask {
+                        asks.borrow_mut().push((id.clone(), *change));
+                        view.close_card(cx);
+                    }
+                })
+                .detach();
+            })
+        });
         let mut page = Self {
             view,
             pressed,
@@ -145,20 +168,15 @@ impl<'a> Page<'a> {
     }
 
     fn offer(&mut self) {
-        let pressed = self.pressed.clone();
-        let asks = pressed.clone();
+        let asks = self.pressed.clone();
         let reads = self.reads.clone();
         self.change(move |view, _, cx| {
-            let press = move |name: &str, id: &str, change| {
-                assert!(id.starts_with(name));
-                pressed.borrow_mut().push((id.into(), change))
-            };
             let read = move |name: &str, id: &str, reading| {
                 assert!(id.starts_with(name));
                 asks.borrow_mut().push((id.into(), Change::Read));
                 reads.borrow_mut().push(reading);
             };
-            view.offer_agent_projects(press, read, cx);
+            view.offer_project_cards(nothing_sent(), read, cx);
         });
     }
 
@@ -873,7 +891,7 @@ fn other_installation() -> Observation {
 
 fn has_press(page: &Page) -> bool {
     page.view.read_with(page.w, |view, cx| {
-        view.projects.read(cx).agents.client.is_some()
+        view.projects.read(cx).agents.read.is_some()
     })
 }
 
@@ -1030,6 +1048,8 @@ fn reading_one_project_after_reconnecting_leaves_the_other_stale(cx: &mut TestAp
         page.answer(interrupted, full())
             .contains(words::RETURNED[1])
     );
+    // The product offers its cards again.
+    page.offer();
     page.click("read-project");
     let shop = page.reading();
     assert!(!page.answer(shop, full()).contains(words::RETURNED[1]));
@@ -1173,9 +1193,9 @@ fn a_replacement_with_the_same_name_gets_nothing_of_the_old_one(cx: &mut TestApp
 fn an_older_wish_does_not_reach_the_replacement(cx: &mut TestAppContext) {
     let mut page = Page::offered(cx, full(), &["web"]);
     page.change(|view, _, cx| {
-        view.projects.update(cx, |projects, _| {
-            projects.wish("shop-1", Change::Close);
-            projects.wish("shop", Change::Repository);
+        view.projects.update(cx, |projects, cx| {
+            projects.wish("shop-1", Change::Close, cx);
+            projects.wish("shop", Change::Repository, cx);
         });
     });
     assert_eq!(page.pressed(), [("shop".into(), Change::Repository)]);
@@ -1278,6 +1298,10 @@ fn values_stay_while_macus_is_away_and_need_a_reading_after(cx: &mut TestAppCont
     assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
     let shown = page.know(full());
     assert!(!shown.contains(words::RETURNED[0]));
+    // The cards that were offered before the connection was lost are gone.
+    page.click("add-agent");
+    assert_eq!(page.pressed(), []);
+    page.offer();
     page.click("add-agent");
     assert_eq!(page.pressed(), [("shop".into(), Change::AddAgent)]);
     // Leaving meanwhile drops them all the same, and nothing is asked.
@@ -1324,9 +1348,9 @@ fn older_rows_do_not_bring_a_gone_project_back(cx: &mut TestAppContext) {
         }
         assert_eq!(page.pressed(), [], "{look}");
         page.change(|view, _, cx| {
-            view.projects.update(cx, |projects, _| {
+            view.projects.update(cx, |projects, cx| {
                 for change in [Change::AddAgent, Change::Close, Change::Repository] {
-                    projects.wish("shop", change);
+                    projects.wish("shop", change, cx);
                 }
             });
         });
@@ -1356,10 +1380,11 @@ fn an_empty_project_opens_from_the_sidebar(cx: &mut TestAppContext) {
     let shown = page.know(empty());
     assert_eq!(facts(&shown), ["None"; 3]);
     assert_eq!(changes(&shown).len(), 4);
-    // The keys get there too. The names are in one order, Docker at the end.
+    // The keys get there too, after the +. The names are in one order, Docker
+    // at the end.
     page.click("go-now");
     page.pressed();
-    page.keys("down down down down down enter");
+    page.keys("down down down down down down enter");
     let place = |page: &Page| page.view.read_with(page.w, |view, cx| view.place(cx));
     assert!(matches!(place(&page), Place::Project(name) if name == "shop"));
     assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
@@ -1554,9 +1579,9 @@ fn add_needs_a_known_agent_outside_the_project(cx: &mut TestAppContext) {
         assert!(!changes(&shown).iter().any(|label| is_add(label)));
         assert!(!shown.contains("Your other agents"));
         page.change(|view, _, cx| {
-            view.projects.update(cx, |projects, _| {
+            view.projects.update(cx, |projects, cx| {
                 assert!(!projects.offers().contains(&Change::AddAgent));
-                projects.wish("shop", Change::AddAgent);
+                projects.wish("shop", Change::AddAgent, cx);
             });
         });
         assert!(page.pressed().is_empty());

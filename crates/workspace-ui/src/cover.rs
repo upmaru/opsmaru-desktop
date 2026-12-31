@@ -96,8 +96,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // An open question comes first.
-        if window.has_active_dialog(cx) {
+        // An open question or card comes first, also for Settings.
+        if self.has_card() || window.has_active_dialog(cx) {
             return;
         }
         let Some(ready) = self.ready.clone() else {
@@ -140,8 +140,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Let something move the focus of the page. Below Ready, that is where
-    /// the focus goes after **Done**, and Ready or a question over it keeps it.
+    /// Let something move the focus of the page. Below a card or Ready, that is
+    /// where the focus goes when they close, and they or a question over them
+    /// keep it.
     pub(super) fn below(
         &mut self,
         window: &mut Window,
@@ -149,6 +150,7 @@ impl Workspace {
         act: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
     ) {
         let back = match &self.cover {
+            _ if let Some(before) = self.overlay.before() => Some(before.clone()),
             Some(Cover::Ready(Some(below))) => below.focus.clone(),
             _ => None,
         };
@@ -157,8 +159,11 @@ impl Workspace {
         };
         window.focus(&back, cx);
         act(self, window, cx);
-        if let Some(Cover::Ready(Some(below))) = &mut self.cover {
-            below.focus = window.focused(cx);
+        let back = window.focused(cx);
+        if let Some(before) = self.overlay.before() {
+            *before = back.unwrap_or_else(|| before.clone());
+        } else if let Some(Cover::Ready(Some(below))) = &mut self.cover {
+            below.focus = back;
         }
         window.focus(&top, cx);
     }

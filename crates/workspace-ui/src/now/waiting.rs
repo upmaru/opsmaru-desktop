@@ -175,6 +175,18 @@ impl Now {
         (self.waiting.rows.len(), self.waiting.review.is_some())
     }
 
+    /// The agents that ask for a container in this project, one for each
+    /// request. None if the list is not current.
+    pub(crate) fn askers(&self, project: &str) -> Option<Vec<Agent>> {
+        self.waiting.review.as_ref()?;
+        let rows = self.waiting.rows.iter();
+        let asks = |row: &&WaitingRequest| match &row.asking {
+            Asking::Container(name) => name == project,
+            _ => false,
+        };
+        Some(rows.filter(asks).map(|row| row.agent).collect())
+    }
+
     // The terminal and other pages keep focus. Share the set of spoken IDs
     // with Now, so navigating there doesn't read the same arrivals again.
     pub(crate) fn sidebar_announcement(

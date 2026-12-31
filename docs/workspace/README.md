@@ -11,7 +11,7 @@ The window of Macus has a frame: the sidebar, the title bar, the menus, Settings
 | Find. It lies over a page | `find::Find` | [Find](map.md#find) |
 | Connect, in the first run | `connect::Connect` | [Setup](setup.md#connect-and-ready) |
 
-[Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus has no other page today. A project or History there would use the same views. [The card with a request of an agent](requests.md) is only in the review app.
+[Setup](setup.md) and Ready take their facts from the host, not from the frame. [Settings](settings.md) is part of the frame, and so is Now on Omacus. Omacus has no other page today. A project or History there would use the same views. [Cards](#cards-over-a-page) lie over the pages. Only the review app opens them today.
 
 ## What a page gets
 
@@ -54,7 +54,7 @@ These have a default, so a page writes only what it needs:
 
 ## What goes past this connection
 
-- **Projects** hears from the frame what the product says about the open instance, an action, a creation and a shell. It asks for two more things, in `project::Ask`: show the page because something opened on it, and open a shell. It also gives the lines about a running action or creation, which the frame passes to Now with `take_lines`.
+- **Projects** hears from the frame what the product says about the open instance, an action, a creation and a shell. It asks for three more things, in `project::Ask`: show the page because something opened on it, open a shell, and open the card for a change of the project. It also gives the lines about a running action or creation, which the frame passes to Now with `take_lines`.
 - **History** gets its records with `update`. The product sends them only while the page is open.
 - **Connect** says with `connect::Left` that the owner is done.
 - **Ready** gives the sidebar, Settings and the facts the access of agents.
@@ -62,6 +62,45 @@ These have a default, so a page writes only what it needs:
 ## Find
 
 The frame opens Find with `opened`, closes Ready first if it is open beside the sidebar, and puts Find over the whole window as long as `draw` gives a page. Then the page below gets no keys, and only Find speaks. Find takes the focus itself and gives it back.
+
+## Cards over a page
+
+[The card with a request](requests.md) and [the cards that change a project](projects.md#cards-that-change-a-project) belong to the window and not to a page. [`workspace/overlay.rs`](../../crates/workspace-ui/src/workspace/overlay.rs) opens them, and `overlay/project.rs` has what only the second kind needs. **Only the review app opens them.** The product offers neither, so there is no +, no number beside **Now** and no button that works.
+
+A card opens only after a press of the owner. It lies over every page and beside no other card. The page below stays as it is and gets no key, also if it is a terminal. When the card closes, the focus goes back to where it was. If that is gone, it goes to the place that the page names, or to the entry of the page in the sidebar.
+
+### What comes first
+
+One thing has the window at a time. The first in this list wins, and nothing takes the place of something above it.
+
+| | While it is open |
+| --- | --- |
+| Setup, the first run, Ready | No card opens. Setup closes a card. |
+| A question in a dialog, such as the one before a used shell ends | No card opens |
+| Find, also if it only opens with the next drawing | No card opens |
+| The card with a request, or one about a project | No other card, no Find, no other page, and no Ready opens, also not from Settings |
+
+A press on something that has to wait does nothing, and does not come back later. The two kinds of cards are equal: the one that is open stays. In detail:
+
+| Open now | Then | What happens |
+| --- | --- | --- |
+| A card about a project | A request arrives | It is counted beside **Now**. The card keeps the focus. The request is announced once the card is closed. |
+| A card about a project | The product wants to show the card with a request | Nothing. `review_request` returns `false`. |
+| The card with a request | The owner chooses the + or a button of a project | Nothing. The card lies over them, and an earlier press does not count either. |
+| Any card | The app is asked to quit, and a shell is in use | The question about the shell takes the place of the card. A card without an answer closes. One that sent something comes back after **Keep shell**, with its result. If its answer meanwhile was that nothing happened, it does not come back. |
+| Any card | Quitting is confirmed, or needs no question | The card closes |
+| Any card | Another page, Find, Ready | Nothing |
+
+### What closes a card
+
+| | Card with a request | Card about a project |
+| --- | --- | --- |
+| Hiding the window | Closes. It needs a new press. | The same |
+| Another installation or owner, lost access, no answer from Macus | Closes, and the product has to offer its cards again | The same |
+| The app may not see workloads any more | Stays | Closes, because no project is in reach |
+| The request or project is gone, or another one has its name | Closes, unless an answer is on its way | Stays and says so, with only **Close** |
+
+What was sent goes on without the card. [What the page of a project says then](projects.md#after-the-card-is-closed).
 
 ## Speed
 

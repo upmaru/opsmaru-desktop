@@ -31,7 +31,8 @@ use std::{
     sync::Arc,
 };
 use workspace_ui::{
-    Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, theme,
+    Choice, Desktop, Installation, Location, Registration, WindowLayout, Workspace, project_card,
+    theme,
 };
 
 struct Preview(Entity<Desktop<Workspace>>, Product);
@@ -944,7 +945,7 @@ fn new_instance(status: &str) -> observation::Instance {
 }
 
 /// Every state of a shell, then the questions before pasting lines, before
-/// leaving and before quitting from Ready.
+/// leaving and before quitting from Ready, and last a card over the terminal.
 fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
     for (width, height) in SIZES {
         let mut app = HeadlessAppContext::with_platform(
@@ -1047,6 +1048,23 @@ fn shells(out: &Path, text: &Arc<dyn PlatformTextSystem>) {
         })
         .unwrap();
         save(&mut app, "ShellQuitOverReady");
+        // Back in the terminal, with the card of the + over it.
+        press(&mut app, "escape");
+        press(&mut app, "cmd-[");
+        app.update_window(window, |_, w, cx| {
+            let workspace = shell.read(cx).workspace.clone();
+            workspace.update(cx, |view, cx| {
+                let host = project_card::Host {
+                    send: Rc::new(|_| Box::pin(ready(project_card::Outcome::NotSent))),
+                    check: Rc::new(|_| Box::pin(ready(project_card::Outcome::NotSent))),
+                    confirms: true,
+                };
+                view.offer_project_cards(host, |_, _, _| {}, cx);
+                assert!(view.rehearse_project_card(None, w, cx));
+            });
+        })
+        .unwrap();
+        save(&mut app, "ShellProjectCard");
     }
 }
 

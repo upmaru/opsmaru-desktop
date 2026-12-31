@@ -25,7 +25,6 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// So long before the end the card says that it is near.
 const NEAR: Duration = Duration::from_secs(60);
 
-mod picture;
 mod totals;
 mod view;
 mod words;

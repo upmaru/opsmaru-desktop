@@ -4,7 +4,7 @@ use super::{
     Why,
     totals::{Field, GIB, Image, Normal, Problem, Proposal, Totals},
 };
-use crate::icons;
+use crate::{card::picture::Picture, icons};
 use gpui_kit::assets::IconName;
 use jiff::{ToSpan, ZonedDateTime, tz::TimeZone};
 use observation::visible;
@@ -23,16 +23,6 @@ pub(super) const NEAR: &str = "One minute is left to answer.";
 pub(super) const HIDDEN: &str = "hidden";
 pub(super) const EACH: &str = "Each container";
 const ASKS: &str = "Macus still asks you each time.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Picture {
-    /// An empty place, for a project.
-    Place,
-    /// A container that waits for an answer.
-    Waiting,
-    /// A container that is there.
-    Container,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tone {

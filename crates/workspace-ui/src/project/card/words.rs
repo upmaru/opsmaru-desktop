@@ -1,6 +1,9 @@
 //! What a card says, as data. A word from Macus is only shown.
 use super::{News, Over, Problem, Project, Question};
-use crate::{access::agent_name, icons, project::agents::words::size, request::Source};
+use crate::{
+    access::agent_name, card::picture::Picture, icons, project::agents::words::size,
+    request::Source,
+};
 use gpui_kit::assets::IconName;
 use observation::{
     pairing::{Access, Agent},
@@ -22,14 +25,6 @@ const PARTS: &str = "Write the owner and the name, such as acme/shop.";
 const CHARACTERS: &str = "An address has only letters, digits, hyphens, dots and underscores.";
 pub(super) const REFUSED: &str = "Macus can’t use this address. Check it and try again.";
 pub(super) const SAME: &str = "This is its repository now.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Picture {
-    /// An empty place.
-    Place,
-    /// A container in which an agent works.
-    Container,
-}
 
 /// A yellow box, or a line with an icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -293,7 +288,7 @@ fn removing(project: &Project, agent: Agent, name: &str) -> Vec<Point> {
     let member = project.agents.iter().find(|member| member.agent == agent);
     points.extend(
         member
-            .and_then(|member| match member.waiting {
+            .and_then(|member| match member.waiting? {
                 0 => None,
                 1 => Some("Its request for a container ends".to_owned()),
                 count => Some(format!("Its {count} requests for containers end")),
@@ -352,8 +347,7 @@ fn closing(project: &Project, name: &str) -> Vec<Point> {
             "Agents can’t delete them either. Only you can.",
         ),
     });
-    let waiting = project.agents.iter().map(|member| member.waiting);
-    points.extend(match waiting.fold(0, u64::saturating_add) {
+    points.extend(match project.waiting {
         0 => None,
         1 => Some(ends("The request for a container ends".into())),
         count => Some(ends(format!("The {count} requests for containers end"))),
