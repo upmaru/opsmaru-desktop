@@ -242,6 +242,11 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** a reply, a retry or **Back** moves focus to **Cancel** or back to **Deny**
 - **THEN** a second Return within one second MUST NOT cancel the opening or send a denial
 
+#### Scenario: Progress reopens or the retry button disappears
+
+- **WHEN** the owner reopens the steps or **Cancel** moves into the place of **Try again**
+- **THEN** the card SHALL ignore cancellation or retry presses for one second, even when the retry button did not have focus
+
 #### Scenario: Container approved
 
 - **WHEN** Macus confirms the approval of a container
@@ -283,7 +288,7 @@ Matching project progress SHALL be kept while the answer is sent or checked. If 
 
 #### Scenario: Approval found after an unknown result
 
-- **WHEN** an approval has an unknown result and Macus reports both approval and matching progress, in either order
+- **WHEN** an approval has an unknown result and Macus reports both approval and matching progress, in either order, including approval found by **Check again**
 - **THEN** the card shows the project steps and never offers another answer
 
 #### Scenario: Approval elsewhere during confirmation

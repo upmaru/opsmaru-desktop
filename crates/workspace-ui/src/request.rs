@@ -570,6 +570,7 @@ impl Card {
             time: None,
         };
         if matches!(card.stage, Stage::Opening(_)) {
+            card.settled = Some(cx.background_executor().now() + SETTLE);
             card.say_course();
         } else {
             card.follow_time(window, cx);
@@ -696,13 +697,17 @@ impl Card {
                 {
                     return;
                 }
-                // Move focus only when its button disappears.
-                let lost = (opening.stopped.is_none() && self.again.is_focused(window))
+                // Cancel can move under the pointer even when Try again
+                // did not have keyboard focus.
+                let retry_gone = now.stopped.is_some() && opening.stopped.is_none();
+                let lost = (retry_gone && self.again.is_focused(window))
                     || (opening.step() == Step::Ready && self.cancel.is_focused(window));
                 *now = opening;
                 self.say_course();
-                if lost {
+                if retry_gone {
                     self.settled = Some(cx.background_executor().now() + SETTLE);
+                }
+                if lost {
                     let first = self.first().clone();
                     window.focus(&first, cx);
                 }
@@ -906,12 +911,19 @@ impl Card {
         if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
             self.given = None;
         }
-        let ended = self.ended.take();
-        // Only what became of the answer itself says more than the end.
-        let own = matches!(
-            outcome,
-            Outcome::Done | Outcome::Opening(_) | Outcome::Ended(_)
-        );
+        // Reading back an approval is the same notice as Card::end. It can
+        // arrive on either side of progress. A direct refusal stays final.
+        let mut ended = self.ended.take();
+        let own = match outcome {
+            Outcome::Ended(end @ End::Answered { approved: true })
+                if checking && matches!(self.given, Some((Answer::Approve, _))) =>
+            {
+                ended.get_or_insert(end);
+                false
+            }
+            Outcome::Done | Outcome::Opening(_) | Outcome::Ended(_) => true,
+            _ => false,
+        };
         if !own {
             if matches!(ended, None | Some(End::Answered { approved: true }))
                 && !matches!(self.given, Some((Answer::Deny, _)))
