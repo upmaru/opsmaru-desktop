@@ -227,6 +227,11 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** Macus reports a stopped step or an open project before the initial reply to that approval arrives
 - **THEN** the card keeps the stopped step or the open project
 
+#### Scenario: A stop arrives again after a retry
+
+- **WHEN** the owner presses **Try again** and Macus repeats the same or an older stop for that step
+- **THEN** the card ignores it and shows a failure only for a newer stop on that step or a stop on a later step
+
 #### Scenario: Container approved
 
 - **WHEN** Macus confirms the approval of a container

@@ -465,6 +465,8 @@ pub struct Card {
     ended: Option<End>,
     /// Matching progress that arrived while an answer or its check was pending.
     progress: Option<Opening>,
+    /// The last stop the owner retried on this approval.
+    retried: Option<(Step, SystemTime)>,
     news: Option<News>,
     /// A yes before this moment is one for what stood here before.
     settled: Option<Instant>,
@@ -543,6 +545,7 @@ impl Card {
             refused: Vec::new(),
             ended: None,
             progress: None,
+            retried: None,
             news: None,
             settled: None,
             given: None,
@@ -675,6 +678,12 @@ impl Card {
         }
         match &mut self.stage {
             Stage::Opening(now) if opening.advances(now) => {
+                if let Some((step, when)) = self.retried
+                    && opening.step() == step
+                    && opening.stopped.is_some_and(|stop| stop <= when)
+                {
+                    return;
+                }
                 // **Try again** goes, so the focus goes on.
                 let lost = opening.stopped.is_none() && self.main.is_focused(window);
                 *now = opening;
@@ -1061,8 +1070,9 @@ impl Card {
     /// **Try again** after a step has failed.
     fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Stage::Opening(opening) = &mut self.stage
-            && opening.stopped.take().is_some()
+            && let Some(when) = opening.stopped.take()
         {
+            self.retried = Some((opening.step(), when));
             (self.host.again)(&self.request);
             self.say_course();
             self.focus_first(window, cx);
@@ -1092,6 +1102,7 @@ impl Card {
             self.refused.clear();
             self.ended = None;
             self.progress = None;
+            self.retried = None;
             self.given = None;
             self.form = None;
             self.said.clear();

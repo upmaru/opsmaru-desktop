@@ -1128,6 +1128,19 @@ fn a_request_that_has_ended_cannot_be_answered(cx: &mut TestAppContext) {
     assert!(app.calls().is_empty());
 }
 
+#[gpui_kit::test]
+fn an_unsent_answer_checks_the_deadline_without_an_end_notice(cx: &mut TestAppContext) {
+    for result in [Outcome::NotConfirmed, Outcome::NotSent] {
+        let mut app = App::new(cx, create(container()));
+        app.click("request-approve");
+        app.pass(241);
+        assert_eq!(announced(&app.tree()), words::SENDING);
+        app.reply(result);
+        assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+        app.is_over("The time ran out at 10:52");
+    }
+}
+
 /// The Mac slept, so no timer has noticed the end.
 #[gpui_kit::test]
 fn the_clock_counts_and_not_only_the_timer(cx: &mut TestAppContext) {
@@ -2291,6 +2304,50 @@ fn a_project_opens_step_by_step(cx: &mut TestAppContext) {
     // Nothing is left to cancel.
     app.click("request-close");
     assert_eq!(app.calls().len(), 2);
+}
+
+#[gpui_kit::test]
+fn a_retried_step_ignores_repeated_stops_but_can_fail_again(cx: &mut TestAppContext) {
+    let stopped = |made, when: u64| Opening {
+        made,
+        stopped: Some(at(ASKED + when)),
+        ..opening()
+    };
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.reply(Outcome::Opening(stopped(None, 40)));
+    for when in [40, 44] {
+        assert_eq!(app.buttons(), ["Cancel", "Try again"]);
+        app.click("request-again");
+        let said = announced(&app.tree());
+        for old in [when, when - 1] {
+            app.update(|card, window, cx| card.follow(stopped(None, old), window, cx));
+            assert_eq!(app.buttons(), ["Cancel"]);
+            assert_eq!(announced(&app.tree()), said);
+        }
+        app.update(|card, window, cx| {
+            card.follow(
+                Opening {
+                    made: None,
+                    ..opening()
+                },
+                window,
+                cx,
+            );
+            card.go_on(window, cx);
+        });
+        assert_eq!(app.buttons(), ["Cancel"]);
+        if when == 40 {
+            app.update(|card, window, cx| card.follow(stopped(None, 44), window, cx));
+        }
+    }
+    // A later step may fail within the same clock tick.
+    app.update(|card, window, cx| card.follow(stopped(Some(at(ASKED + 44)), 44), window, cx));
+    assert_eq!(app.buttons(), ["Cancel", "Try again"]);
+    assert_eq!(
+        app.calls(),
+        [Call::Answer(Answer::Approve), Call::Again, Call::Again]
+    );
 }
 
 #[gpui_kit::test]
