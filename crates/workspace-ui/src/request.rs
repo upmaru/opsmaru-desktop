@@ -177,6 +177,9 @@ pub enum Wants {
         containers: Vec<String>,
     },
     CreateContainer(Box<Container>),
+    /// The product refused what Macus sent about it. Nobody can answer that, so
+    /// the card says only who asked, when, and when it ends.
+    Unreadable,
 }
 
 /// The request as the agent sent it, without secrets.
@@ -217,6 +220,42 @@ impl Request {
         let named = named.into_iter().all(|name| words::shows_all(name));
         named.then(|| container.proposal())?
     }
+
+    fn opening_project(&self) -> Option<&str> {
+        match &self.wants {
+            Wants::OpenProject { claim } | Wants::ReopenProject { claim, .. } => {
+                Some(&claim.project)
+            }
+            Wants::JoinProject { project, .. } => Some(project),
+            _ => None,
+        }
+    }
+
+    fn owns(&self, opening: &Opening) -> bool {
+        self.id == opening.request_id
+            && self.agent == opening.agent
+            && self.opening_project() == Some(opening.project.as_str())
+            && (self.asked..self.ends).contains(&opening.approved)
+    }
+
+    /// Even a mistaken extra field must not survive a refused preview.
+    fn for_display(mut self, refused: &[Normal]) -> Self {
+        if !self.is_readable() {
+            self.exact = None;
+        } else if let Wants::CreateContainer(container) = &mut self.wants
+            && container
+                .suggested
+                .as_ref()
+                .is_some_and(|normal| refused.contains(normal))
+        {
+            container.suggested = None;
+        }
+        self
+    }
+
+    fn is_readable(&self) -> bool {
+        !matches!(self.wants, Wants::Unreadable)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,9 +276,10 @@ pub enum Outcome {
     Opening(Opening),
     /// Nothing was approved, because this is the request now.
     Changed(Box<Request>),
-    /// Nothing was approved, because this cannot become the normal.
+    /// Nothing was approved. Suppress the source suggestion for this card,
+    /// even if the owner edited its totals before sending it.
     NotNormal,
-    /// Nothing was approved, because the request had ended.
+    /// A direct answer lost to an earlier end. A check reports the end it read.
     Ended(End),
     /// The owner did not confirm it with Touch ID or the password. Nothing was
     /// sent.
@@ -250,20 +290,22 @@ pub enum Outcome {
     Unknown,
 }
 
-/// How a request ended without an answer from this card.
+/// How a request ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     /// Its time ran out.
     Time,
     /// The agent lost its access at this moment.
     NoAccess(SystemTime),
-    /// The owner answered in another place.
+    /// A check can see which answer counted without knowing where it was given.
     Answered { approved: bool },
 }
 
 /// How far a project is.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Opening {
+    /// The request that was approved. Two requests can name the same project.
+    pub request_id: String,
     pub project: String,
     pub agent: String,
     pub approved: SystemTime,
@@ -275,7 +317,7 @@ pub struct Opening {
     pub stopped: Option<SystemTime>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Making,
     Access,
@@ -283,6 +325,14 @@ enum Step {
 }
 
 impl Opening {
+    /// A reply can carry the initial snapshot long after a later step.
+    /// Only an explicit retry clears a stop at the same step.
+    fn advances(&self, now: &Self) -> bool {
+        self.approved == now.approved
+            && now.step() != Step::Ready
+            && (self.step(), self.stopped) > (now.step(), now.stopped)
+    }
+
     /// The first step that is not done.
     fn step(&self) -> Step {
         match (self.made, self.access) {
@@ -301,6 +351,51 @@ impl Opening {
     }
 }
 
+/// The host's in-memory progress for one approval. Keep this between cards.
+/// Feed new reports to [Self::follow] instead of replacing it with a snapshot.
+#[derive(Clone)]
+pub struct SavedOpening {
+    latest: Opening,
+    retrying: bool,
+}
+
+impl From<Opening> for SavedOpening {
+    fn from(latest: Opening) -> Self {
+        Self {
+            latest,
+            retrying: false,
+        }
+    }
+}
+
+impl SavedOpening {
+    /// In [`Host::again`], mark the displayed stop as retried before dispatch.
+    /// Only the first press on a matching failed step returns a stop to retry.
+    pub fn retry(&mut self, request: &Request) -> Option<&Opening> {
+        if self.retrying || self.latest.step() == Step::Ready || !request.owns(&self.latest) {
+            return None;
+        }
+        self.latest.stopped?;
+        self.retrying = true;
+        Some(&self.latest)
+    }
+
+    /// Accept a later step or a newer stop of this exact approval, including
+    /// while closed. Keep the old stop during a retry to reject stale reports.
+    pub fn follow(&mut self, report: Opening) -> bool {
+        if report.request_id != self.latest.request_id
+            || report.project != self.latest.project
+            || report.agent != self.latest.agent
+            || !report.advances(&self.latest)
+        {
+            return false;
+        }
+        self.latest = report;
+        self.retrying = false;
+        true
+    }
+}
+
 pub type Send = dyn Fn(&Request, Answer) -> Later<Outcome>;
 pub type Check = dyn Fn(&Request) -> Later<Outcome>;
 
@@ -314,7 +409,12 @@ pub struct Host {
     /// Ask what became of a request whose answer was not confirmed. This sends
     /// no answer.
     pub check: Rc<Check>,
-    /// Go on with a project after a step has failed.
+    /// Retry the failed step once, without another approval. This callback
+    /// receives only the request and returns no result. Use [`SavedOpening::retry`]
+    /// on the matching displayed progress and report through [`Card::follow`], including
+    /// failure to deliver the retry. A new failure at the same step needs a
+    /// strictly later `stopped` even if the clock went back. Keep the exact
+    /// approval time and advance `made` or `access` only on confirmed progress.
     pub again: Rc<dyn Fn(&Request)>,
     /// Stop opening a project.
     pub cancel: Rc<dyn Fn(&Request)>,
@@ -348,6 +448,9 @@ pub enum Left {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Over {
     Ended(End),
+    /// A notification of approval can still be followed by project progress.
+    /// A definite result from the answer itself stays final.
+    Approved,
     /// Nobody knows whether the answer arrived.
     Unknown {
         checking: bool,
@@ -376,6 +479,8 @@ enum Stage {
     Sending(Pressed),
     Over(Over),
     Opening(Opening),
+    /// The host can keep the entity alive after the view has gone.
+    Closed,
 }
 
 /// The second step.
@@ -405,12 +510,30 @@ pub struct Card {
     zone: TimeZone,
     place: Place,
     stage: Stage,
+    /// The last time that the product was asked to send or to check an answer.
+    /// The result of an earlier one no longer counts.
+    attempt: u64,
     /// A newer version that came before the result of an answer.
     newer: Option<Request>,
+    /// Suggestions refused for this request must stay gone on a stale refresh.
+    refused: Vec<Normal>,
+    /// The end of the request, if it came before the result of an answer.
+    ended: Option<End>,
+    /// Matching progress that arrived while an answer or its check was pending.
+    progress: Option<Opening>,
+    /// The last stop the owner retried on this approval.
+    retried: Option<(Step, SystemTime)>,
+    /// A press stays with the request version, step or failure where it began.
+    action_key: usize,
     news: Option<News>,
-    /// A yes before this moment is one for what stood here before.
+    /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
-    /// What the owner answered, and when.
+    /// After an answer or check either choice can move under the pointer.
+    answer_after: Option<Instant>,
+    /// Return can land on Deny after another button disappears.
+    deny_after: Option<Instant>,
+    /// What the owner answered, and when, unless it is certain that it does not
+    /// count.
     given: Option<(Answer, SystemTime)>,
     /// It keeps what was typed after **Back**.
     form: Option<Form>,
@@ -424,8 +547,9 @@ pub struct Card {
     main: FocusHandle,
     third: FocusHandle,
     back: FocusHandle,
-    /// The only button that is left.
     close: FocusHandle,
+    cancel: FocusHandle,
+    again: FocusHandle,
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
@@ -440,7 +564,7 @@ pub struct Card {
 impl EventEmitter<Left> for Card {}
 
 impl Card {
-    /// It takes the focus, and has it on **Deny**.
+    /// A new request starts on **Deny**, or **Close** if it cannot be answered.
     pub fn new(
         request: Request,
         host: Host,
@@ -448,16 +572,67 @@ impl Card {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::start(request, host, place, Stage::Waiting, window, cx)
+    }
+
+    /// A project approved in time can still be opening after its deadline.
+    /// Call this before creating a card. A mismatch returns no entity and
+    /// leaves focus alone. Never offer a new answer for saved progress.
+    /// Pass the host's [`SavedOpening`] across retries. A bare [`Opening`]
+    /// starts with no retry in flight.
+    pub fn resume(
+        request: Request,
+        saved: impl Into<SavedOpening>,
+        host: Host,
+        place: Place,
+        window: &mut Window,
+        cx: &mut gpui_kit::App,
+    ) -> Option<Entity<Self>> {
+        let SavedOpening {
+            latest: mut opening,
+            retrying,
+        } = saved.into();
+        if !request.owns(&opening) {
+            return None;
+        }
+        let retried = if retrying {
+            Some((opening.step(), opening.stopped.take()?))
+        } else {
+            None
+        };
+        Some(cx.new(|cx| {
+            let mut card = Self::start(request, host, place, Stage::Opening(opening), window, cx);
+            card.retried = retried;
+            card
+        }))
+    }
+
+    fn start(
+        request: Request,
+        host: Host,
+        place: Place,
+        stage: Stage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
         let mut card = Self {
-            request,
+            request: request.for_display(&[]),
             host,
             zone: TimeZone::system(),
             place,
-            stage: Stage::Waiting,
+            stage,
+            attempt: 0,
             newer: None,
+            refused: Vec::new(),
+            ended: None,
+            progress: None,
+            retried: None,
+            action_key: 0,
             news: None,
             settled: None,
+            answer_after: None,
+            deny_after: None,
             given: None,
             form: None,
             second: false,
@@ -466,6 +641,8 @@ impl Card {
             third: handle(),
             back: handle(),
             close: handle(),
+            cancel: handle(),
+            again: handle(),
             panel: cx.focus_handle(),
             under_question: false,
             scroll: ScrollHandle::new(),
@@ -474,7 +651,12 @@ impl Card {
             said: String::new(),
             time: None,
         };
-        card.follow_time(window, cx);
+        if matches!(card.stage, Stage::Opening(_)) {
+            card.settled = Some(cx.background_executor().now() + SETTLE);
+            card.say_course();
+        } else {
+            card.follow_time(window, cx);
+        }
         card.focus_first(window, cx);
         card
     }
@@ -521,11 +703,12 @@ impl Card {
             let _ = card.update_in(cx, |card, window, cx| {
                 let left = ends.duration_since((card.host.clock)());
                 let waits = matches!(card.stage, Stage::Waiting);
-                if near && waits && left.is_ok_and(|left| left <= NEAR) {
+                let answers = waits && card.request.is_readable();
+                if near && answers && left.is_ok_and(|left| left <= NEAR) {
                     card.said = words::NEAR.into();
                     cx.notify();
                 }
-                if waits || matches!(card.stage, Stage::Sending(_)) {
+                if waits {
                     card.follow_time(window, cx);
                 }
             });
@@ -536,8 +719,10 @@ impl Card {
     fn first(&self) -> &FocusHandle {
         match self.stage {
             Stage::Waiting | Stage::Sending(_) if self.second => &self.back,
+            Stage::Waiting if !self.request.is_readable() => &self.close,
             Stage::Waiting | Stage::Sending(_) => &self.deny,
-            Stage::Over(_) | Stage::Opening(_) => &self.close,
+            Stage::Opening(ref now) if now.step() != Step::Ready => &self.cancel,
+            Stage::Over(_) | Stage::Opening(_) | Stage::Closed => &self.close,
         }
     }
 
@@ -550,15 +735,23 @@ impl Card {
         cx.notify();
     }
 
+    fn return_to_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.deny_after = Some(cx.background_executor().now() + SETTLE);
+        self.focus_first(window, cx);
+    }
+
     /// The product has a newer version of this request.
     pub fn receive(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         if request.id != self.request.id {
             return;
         }
+        let request = request.for_display(&self.refused);
         match self.stage {
             Stage::Waiting if request != self.request => self.change(request, window, cx),
             // What was sent gets its own result first.
-            Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => self.newer = Some(request),
+            Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => {
+                self.newer = Some(request);
+            }
             _ => {}
         }
     }
@@ -567,6 +760,7 @@ impl Card {
         let normal = |request: &Request| request.container()?.normal().cloned();
         let (before, now) = (normal(&self.request), normal(&request));
         self.request = request;
+        self.action_key += 1;
         // What came before this is older.
         self.newer = None;
         self.stage = Stage::Waiting;
@@ -577,31 +771,75 @@ impl Card {
             true => News::Normal,
             false => News::Changed,
         });
-        self.focus_first(window, cx);
+        if !self.request.is_readable() {
+            let ending = words::unreadable(&self.request, &self.moment());
+            self.said = format!("{}. {}", ending.question, ending.reason.said());
+        }
+        self.return_to_form(window, cx);
         self.follow_time(window, cx);
     }
 
-    /// The product knows more about a project that the owner has approved. A
-    /// card that opens again while the project does gets this first.
+    /// The product knows more about a project that the owner has approved.
+    /// Use [Self::resume] to start a new card with saved progress.
     pub fn follow(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.request.owns(&opening) {
+            return;
+        }
         match &mut self.stage {
-            Stage::Opening(now) if *now != opening => {
-                // **Try again** goes, so the focus goes on.
-                let lost = opening.stopped.is_none() && self.main.is_focused(window);
+            Stage::Opening(now) if opening.advances(now) => {
+                if let Some((step, when)) = self.retried
+                    && opening.step() == step
+                    && opening.stopped.is_some_and(|stop| stop <= when)
+                {
+                    return;
+                }
+                // Either button can move under the pointer when Try again
+                // appears or disappears, regardless of keyboard focus.
+                let moved = now.stopped.is_some() != opening.stopped.is_some();
+                // advances already compared both the step and the stop time.
+                if opening.stopped.is_some() {
+                    self.action_key += 1;
+                }
+                let lost = (opening.stopped.is_none() && self.again.is_focused(window))
+                    || (opening.step() == Step::Ready && self.cancel.is_focused(window));
                 *now = opening;
                 self.say_course();
+                if moved {
+                    self.settled = Some(cx.background_executor().now() + SETTLE);
+                }
                 if lost {
                     let first = self.first().clone();
                     window.focus(&first, cx);
                 }
                 cx.notify();
             }
-            Stage::Waiting => self.open(opening, window, cx),
+            Stage::Over(Over::Unknown { checking: false })
+                if matches!(self.given, Some((Answer::Approve, _))) =>
+            {
+                self.open(opening, window, cx);
+            }
+            // Even a denial might never be sent. Another client can approve
+            // the same project while we wait to find out.
+            Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => {
+                if self
+                    .progress
+                    .as_ref()
+                    .is_none_or(|now| opening.advances(now))
+                {
+                    self.progress = Some(opening);
+                }
+            }
+            Stage::Waiting | Stage::Over(Over::Approved) => self.open(opening, window, cx),
             _ => {}
         }
     }
 
     fn open(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
+        // A second press on Approve, Check again or Close can land on Cancel.
+        self.settled = Some(cx.background_executor().now() + SETTLE);
+        self.time = None;
+        self.newer = None;
+        self.given = None;
         self.stage = Stage::Opening(opening);
         self.second = false;
         self.news = None;
@@ -609,12 +847,30 @@ impl Card {
         self.focus_first(window, cx);
     }
 
-    /// The request ended without an answer from this card.
-    pub fn end(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) {
-        // What was sent gets its own result.
-        if matches!(self.stage, Stage::Waiting) {
-            self.finish(Over::Ended(end), window, cx);
+    /// This request ended. The first notice counts, even if the answer
+    /// from this card still has no known result.
+    pub fn end(&mut self, id: &str, end: End, window: &mut Window, cx: &mut Context<Self>) {
+        if id != self.request.id {
+            return;
         }
+        match self.stage {
+            // What was sent gets its own result first.
+            _ if self.expects_result() => {
+                self.ended.get_or_insert(end);
+            }
+            Stage::Waiting | Stage::Over(Over::Unknown { .. }) => {
+                self.report_end(end, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// The product sends an answer now, or checks one.
+    fn expects_result(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Sending(_) | Stage::Over(Over::Unknown { checking: true })
+        )
     }
 
     fn say_course(&mut self) {
@@ -637,7 +893,23 @@ impl Card {
         self.said = words::news(news).said();
     }
 
+    fn report_end(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) {
+        let why = match end {
+            End::Answered { approved: true } if !matches!(self.given, Some((Answer::Deny, _))) => {
+                Over::Approved
+            }
+            _ => Over::Ended(end),
+        };
+        self.finish(why, window, cx);
+    }
+
     fn finish(&mut self, why: Over, window: &mut Window, cx: &mut Context<Self>) {
+        self.time = None;
+        if matches!(why, Over::Ended(_) | Over::Approved) {
+            self.newer = None;
+            self.progress = None;
+            self.form = None;
+        }
         self.stage = Stage::Over(why);
         self.second = false;
         self.news = None;
@@ -656,7 +928,18 @@ impl Card {
             self.finish(Over::Ended(End::Time), window, cx);
             return false;
         }
-        true
+        self.request.is_readable()
+    }
+
+    fn settling(&self, cx: &Context<Self>) -> bool {
+        self.settled
+            .is_some_and(|until| cx.background_executor().now() < until)
+    }
+
+    /// The main button can now lead to projects instead of sending an answer.
+    fn just_returned(&self, cx: &Context<Self>) -> bool {
+        self.answer_after
+            .is_some_and(|until| cx.background_executor().now() < until)
     }
 
     fn send(
@@ -669,39 +952,144 @@ impl Card {
         if !self.can_answer(window, cx) {
             return;
         }
-        let early = |settled| cx.background_executor().now() < settled;
-        if answer != Answer::Deny && self.settled.is_some_and(early) {
+        if self.just_returned(cx) || (answer != Answer::Deny && self.settling(cx)) {
             return;
         }
+        // The outcome decides whether to start waiting for the deadline again.
+        self.time = None;
         self.stage = Stage::Sending(pressed);
         self.news = None;
         self.given = Some((answer.clone(), (self.host.clock)()));
         self.said = words::SENDING.into();
         let sent = (self.host.answer)(&self.request, answer);
-        // The answer goes on after the card is closed.
+        self.expect(sent, window, cx);
+    }
+
+    /// Wait for the result. The product goes on after the card is closed.
+    fn expect(&mut self, result: Later<Outcome>, window: &mut Window, cx: &mut Context<Self>) {
+        self.attempt += 1;
+        let attempt = self.attempt;
         cx.spawn_in(window, async move |card, cx| {
-            let outcome = sent.await;
-            let _ = card.update_in(cx, |card, window, cx| card.settle(outcome, window, cx));
+            let outcome = result.await;
+            let _ = card.update_in(cx, |card, window, cx| {
+                card.settle(attempt, outcome, window, cx);
+            });
         })
         .detach();
         cx.notify();
     }
 
-    fn settle(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
+    fn settle(
+        &mut self,
+        attempt: u64,
+        outcome: Outcome,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if attempt != self.attempt || !self.expects_result() {
+            return;
+        }
+        // A denial cannot open a project. A check reads the request itself
+        // and can find an approval elsewhere unless a negative end is known.
+        let checking = matches!(self.stage, Stage::Over(Over::Unknown { checking: true }));
+        let checked_denial = checking
+            && matches!(self.given, Some((Answer::Deny, _)))
+            && matches!(self.ended, None | Some(End::Answered { approved: true }));
+        // A reply for another request cannot establish what became of ours.
+        // In particular it cannot override an end that arrived meanwhile.
+        let outcome = match &outcome {
+            Outcome::Changed(request) if request.id != self.request.id => Outcome::Unknown,
+            Outcome::Opening(opening)
+                if !self.request.owns(opening)
+                    || !(matches!(self.given, Some((Answer::Approve, _))) || checked_denial) =>
+            {
+                Outcome::Unknown
+            }
+            _ => outcome,
+        };
+        // A checked container decision is final for both approval choices.
+        // A project approval notice alone, unlike an Opening result, cannot
+        // supersede a negative end. The check can find approval elsewhere
+        // after an uncertain denial, on either side of matching progress.
+        let mut ended = self.ended.take();
+        let own = match outcome {
+            Outcome::Ended(end @ End::Answered { approved: true })
+                if checking && self.request.opening_project().is_some() =>
+            {
+                ended.get_or_insert(end);
+                false
+            }
+            Outcome::Done | Outcome::Opening(_) | Outcome::Ended(_) => true,
+            _ => false,
+        };
+        // A check reads the request, without an identifier for the answer.
+        // Compare with the decision that actually won, including a denial
+        // that took precedence over a checked project approval.
+        let decision = match outcome {
+            Outcome::Ended(end) if own => Some(end),
+            Outcome::Ended(_) => ended,
+            _ => None,
+        };
+        let may_be_ours = checking
+            && matches!((decision, &self.given),
+                (Some(End::Answered { approved }), Some((answer, _)))
+                    if approved == matches!(answer, Answer::Approve | Answer::ApproveAsNormal(_))
+            );
+        if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
+            self.given = None;
+        }
+        if !own {
+            if matches!(ended, None | Some(End::Answered { approved: true }))
+                && !matches!(self.given, Some((Answer::Deny, _)))
+                && let Some(progress) = self.progress.take()
+            {
+                return self.open(progress, window, cx);
+            }
+            if let Some(end) = ended {
+                return self.report_end(end, window, cx);
+            }
+        }
+        // Either choice can replace the button just pressed. Direct cancellation
+        // keeps the same step unless a changed request was queued during confirmation.
+        let changed = self
+            .newer
+            .as_ref()
+            .is_some_and(|next| next != &self.request);
+        if matches!(
+            outcome,
+            Outcome::Changed(_) | Outcome::NotNormal | Outcome::NotSent
+        ) || ((checking || changed) && matches!(outcome, Outcome::NotConfirmed))
+        {
+            self.answer_after = Some(cx.background_executor().now() + SETTLE);
+        }
         match outcome {
-            Outcome::Done => cx.emit(Left::Closed),
-            Outcome::Opening(opening) => self.open(opening, window, cx),
-            Outcome::Changed(request) => self.change(*request, window, cx),
+            Outcome::Done => self.close(cx),
+            Outcome::Opening(opening) => {
+                let latest = self
+                    .progress
+                    .take()
+                    .filter(|p| p.advances(&opening))
+                    .unwrap_or(opening);
+                self.open(latest, window, cx);
+            }
+            Outcome::Changed(request) => {
+                self.change(request.for_display(&self.refused), window, cx);
+            }
             Outcome::Ended(end) => self.finish(Over::Ended(end), window, cx),
-            Outcome::Unknown => self.finish(Over::Unknown { checking: false }, window, cx),
+            Outcome::Unknown => {
+                self.finish(Over::Unknown { checking: false }, window, cx);
+            }
             // The owner knows why, and goes on where they were.
             Outcome::NotConfirmed => {
                 self.said.clear();
                 self.wait_again(window, cx);
             }
             Outcome::NotNormal => {
-                if let Wants::CreateContainer(container) = &mut self.request.wants {
-                    container.suggested = None;
+                // Queued and later refreshes both go through receive.
+                if let Wants::CreateContainer(container) = &mut self.request.wants
+                    && let Some(suggestion) = container.suggested.take()
+                {
+                    self.refused.push(suggestion);
                 }
                 self.form = None;
                 self.wait_after(News::NotNormal, window, cx);
@@ -714,14 +1102,12 @@ impl Card {
     fn wait_after(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
         self.second = false;
         self.tell(news);
-        self.stage = Stage::Waiting;
-        self.focus_first(window, cx);
         self.wait_again(window, cx);
     }
 
     fn wait_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage = Stage::Waiting;
-        self.given = None;
+        self.return_to_form(window, cx);
         self.follow_time(window, cx);
         if let Some(newer) = self.newer.take() {
             self.receive(newer, window, cx);
@@ -739,12 +1125,7 @@ impl Card {
         }
         self.said = words::CHECKING.into();
         let checked = (self.host.check)(&self.request);
-        cx.spawn_in(window, async move |card, cx| {
-            let outcome = checked.await;
-            let _ = card.update_in(cx, |card, window, cx| card.settle(outcome, window, cx));
-        })
-        .detach();
-        cx.notify();
+        self.expect(checked, window, cx);
     }
 
     fn deny(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -754,7 +1135,10 @@ impl Card {
     /// The main button of the first step.
     fn approve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Wants::NoMoreProjects { .. } = self.request.wants {
-            return cx.emit(Left::ForProjects);
+            if self.can_answer(window, cx) && !self.just_returned(cx) {
+                cx.emit(Left::ForProjects);
+            }
+            return;
         }
         self.send(Pressed::Main, Answer::Approve, window, cx);
     }
@@ -774,7 +1158,7 @@ impl Card {
     fn choose_third(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.place {
             Place::MenuBar => {
-                if self.can_answer(window, cx) {
+                if self.can_answer(window, cx) && self.request.proposal().is_some() {
                     cx.emit(Left::ForWindow);
                 }
             }
@@ -793,6 +1177,7 @@ impl Card {
         if self.form.is_none() {
             self.form = Some(Self::form(proposal, window, cx));
         }
+        self.action_key += 1;
         self.second = true;
         self.news = None;
         self.said.clear();
@@ -832,6 +1217,11 @@ impl Card {
 
     /// Say what is wrong, or what fits.
     fn typed(&mut self, cx: &mut Context<Self>) {
+        // Hidden fields keep their edits for a retry, but a late event must
+        // not replace an announcement about the result.
+        if !self.second || !matches!(self.stage, Stage::Waiting) {
+            return;
+        }
         if let Some(form) = &self.form {
             self.said = match form.totals(cx) {
                 Ok(totals) => words::room(&form.proposal, totals),
@@ -844,46 +1234,69 @@ impl Card {
 
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.stage, Stage::Waiting) {
+            self.action_key += 1;
             self.second = false;
             self.said.clear();
-            self.focus_first(window, cx);
+            self.return_to_form(window, cx);
         }
     }
 
     /// **Try again** after a step has failed.
-    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Stage::Opening(opening) = &self.stage
-            && opening.stopped.is_some()
+    fn go_on(&mut self, stop: (Step, SystemTime), window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settling(cx)
+            && let Stage::Opening(opening) = &mut self.stage
+            && opening.step() == stop.0
+            && opening.stopped == Some(stop.1)
         {
+            opening.stopped = None;
+            self.retried = Some(stop);
+            self.settled = Some(cx.background_executor().now() + SETTLE);
             (self.host.again)(&self.request);
-            let going = Opening {
-                stopped: None,
-                ..opening.clone()
-            };
-            self.follow(going, window, cx);
+            self.say_course();
+            self.focus_first(window, cx);
         }
     }
 
-    /// The button that is left once there is nothing to answer.
-    fn close(&mut self, cx: &mut Context<Self>) {
-        if let Stage::Opening(opening) = &self.stage
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if !self.settling(cx)
+            && let Stage::Opening(opening) = &self.stage
             && opening.step() != Step::Ready
         {
             (self.host.cancel)(&self.request);
+            self.close(cx);
         }
-        self.leave(cx);
     }
 
-    /// Without an answer.
-    fn leave(&mut self, cx: &mut Context<Self>) {
-        cx.emit(Left::Closed);
+    /// Stop updating the view. A detached answer still runs to completion.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.stage, Stage::Closed) {
+            self.time = None;
+            self.stage = Stage::Closed;
+            self.request.wants = Wants::Unreadable;
+            self.request.exact = None;
+            self.request.id.clear();
+            self.request.agent.clear();
+            self.newer = None;
+            self.refused.clear();
+            self.ended = None;
+            self.progress = None;
+            self.retried = None;
+            self.given = None;
+            self.form = None;
+            self.said.clear();
+            cx.emit(Left::Closed);
+            cx.notify();
+        }
     }
 }
 
 impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if matches!(self.stage, Stage::Closed) {
+            return gpui_kit::div().into_any_element();
+        }
         let p = palette(cx);
-        self.draw(p, window, cx)
+        self.draw(p, window, cx).into_any_element()
     }
 }
 

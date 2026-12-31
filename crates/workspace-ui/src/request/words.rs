@@ -308,11 +308,29 @@ pub(super) fn question(request: &Request) -> String {
         Wants::CreateContainer(container) => {
             format!("Let {agent} create {}?", brief(&container.name))
         }
+        Wants::Unreadable => "This request can’t be shown".into(),
     }
 }
 
-pub(super) fn face(request: &Request, place: Place, news: Option<News>, at: &Moment) -> Face {
-    let mut face = plain(request, place, at);
+pub(super) fn picture(wants: &Wants) -> Picture {
+    match wants {
+        // An empty place says nothing about what it would be for.
+        Wants::OpenProject { .. } | Wants::NoMoreProjects { .. } | Wants::Unreadable => {
+            Picture::Place
+        }
+        Wants::ReopenProject { .. } | Wants::JoinProject { .. } => Picture::Container,
+        Wants::CreateContainer(_) => Picture::Waiting,
+    }
+}
+
+/// None if the app cannot read what the agent asks.
+pub(super) fn face(
+    request: &Request,
+    place: Place,
+    news: Option<News>,
+    at: &Moment,
+) -> Option<Face> {
+    let mut face = plain(request, place, at)?;
     // The new amounts say what changed.
     if news == Some(News::Normal)
         && let Some(reason) = &mut face.reason
@@ -323,14 +341,14 @@ pub(super) fn face(request: &Request, place: Place, news: Option<News>, at: &Mom
     } else {
         face.news = news.map(self::news);
     }
-    face
+    Some(face)
 }
 
-fn plain(request: &Request, place: Place, at: &Moment) -> Face {
+fn plain(request: &Request, place: Place, at: &Moment) -> Option<Face> {
     let agent = brief(&request.agent);
     let asked = format!("Asked {}.", at.past(request.asked));
-    let project = |icon, main, reason, points: Vec<Point>, about: String| Face {
-        picture: icon,
+    let project = |main, reason, points: Vec<Point>, about: String| Face {
+        picture: picture(&request.wants),
         question: question(request),
         about: format!("{about} {asked}"),
         news: None,
@@ -359,9 +377,9 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
             "Your other agents don’t see this one",
         )
     };
-    match &request.wants {
+    let face = match &request.wants {
+        Wants::Unreadable => return None,
         Wants::OpenProject { claim } => project(
-            Picture::Place,
             "Open it",
             None,
             vec![
@@ -381,7 +399,6 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
             format!("For {}.", source(&claim.source)),
         ),
         Wants::NoMoreProjects { claim, most } => project(
-            Picture::Place,
             "Show projects",
             Some(Reason::new(
                 Tone::Warning,
@@ -413,7 +430,6 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 ),
             };
             project(
-                Picture::Container,
                 "Open it again",
                 Some(Reason::new(
                     Tone::Ask,
@@ -442,7 +458,6 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 false => format!("It has {has}: {}.", list(there)),
             };
             project(
-                Picture::Container,
                 "Let it join",
                 Some(Reason::new(
                     Tone::Warning,
@@ -487,7 +502,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 None => "Works once. ",
             };
             Face {
-                picture: Picture::Waiting,
+                picture: picture(&request.wants),
                 question: question(request),
                 about: match brief(&container.purpose).trim() {
                     "" => asked,
@@ -503,7 +518,8 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
                 main: "Approve once",
             }
         }
-    }
+    };
+    Some(face)
 }
 
 fn ends(request: &Request, at: &Moment) -> String {
@@ -1024,11 +1040,13 @@ pub(super) fn over(
             let name = brief(&claim.project);
             (name.clone(), format!("{name} wasn’t opened"))
         }
+        Wants::Unreadable => ("the request".into(), "Nothing was approved".into()),
     };
     let asked = format!("{agent} asked {}.", at.past(request.asked));
     let warning = |icon, title: String, text: &str| Reason::new(Tone::Warning, icon, title, text);
     let end = match why {
         Over::Ended(end) => end,
+        Over::Approved => End::Answered { approved: true },
         Over::Unknown { .. } => {
             let about = given.map_or(asked, |(answer, when)| {
                 let when = at.past(*when);
@@ -1076,13 +1094,18 @@ pub(super) fn over(
         ),
         End::Answered { approved } => {
             let answer = if approved { "approved" } else { "denied" };
+            // It can be the answer from here, if nobody knows what became of it.
+            let place = match given {
+                Some(_) => "",
+                None => " in another place",
+            };
             (
                 // Approved does not say that it is there.
                 if approved { question(request) } else { nothing },
                 Reason::new(
                     Tone::Plain,
                     icons::NOTE,
-                    format!("This was {answer} in another place"),
+                    format!("This was {answer}{place}"),
                     "That answer counts.",
                 ),
             )
@@ -1092,6 +1115,24 @@ pub(super) fn over(
         question,
         about: asked,
         reason,
+    }
+}
+
+/// A request that waits, although the app cannot read what the agent asks.
+pub(super) fn unreadable(request: &Request, at: &Moment) -> Ending {
+    let agent = brief(&request.agent);
+    Ending {
+        question: question(request),
+        about: format!("{agent} asked {}.", at.past(request.asked)),
+        reason: Reason::new(
+            Tone::Warning,
+            icons::WARNING,
+            "Macus sent something that this app can’t read",
+            format!(
+                "Nothing was approved. It ends by itself at {}.",
+                at.future(request.ends)
+            ),
+        ),
     }
 }
 
