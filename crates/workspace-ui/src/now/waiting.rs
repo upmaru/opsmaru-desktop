@@ -95,6 +95,7 @@ pub(super) struct Waiting {
     spoken: HashSet<String>,
     /// The previous status without and with the most recent arrivals.
     status: Option<String>,
+    calendar: Option<(jiff::civil::Date, TimeZone)>,
     said: String,
 }
 
@@ -186,8 +187,8 @@ impl Now {
         }
         if waiting.rows != rows {
             waiting.source += 1;
-        }
-        if !waiting.spoken.is_subset(&ids) {
+            // The same ID can have new details. Retire the old words
+            // without treating that request as a new arrival.
             waiting.spoken.retain(|id| ids.contains(id));
             waiting.status = None;
         }
@@ -274,6 +275,8 @@ impl Now {
             return format!("{} Last known requests.", saying.said(notices));
         }
         let waiting = &mut self.waiting;
+        // A relative deadline can change while the list stays the same.
+        let calendar = now.map(|now| (now.date(), now.time_zone().clone()));
         let status = match saying.main {
             Some(Main::Review) => notices.join(" "),
             _ => saying.said(notices),
@@ -297,7 +300,7 @@ impl Now {
             } else {
                 words
             };
-        } else if waiting.status.as_ref() != Some(&status) {
+        } else if waiting.calendar != calendar || waiting.status.as_ref() != Some(&status) {
             // On return, or after the last notice goes, the Review button
             // is still available. Leave the details to the first announcement.
             if status.is_empty() {
@@ -306,6 +309,7 @@ impl Now {
                 waiting.said.clone_from(&status);
             }
         }
+        waiting.calendar = calendar;
         waiting.status = Some(status);
         waiting.said.clone()
     }

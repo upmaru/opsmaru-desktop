@@ -72,4 +72,6 @@ After `20845a7`, all 23 waiting tests passed in UTC and Asia/Bangkok. A partial 
 
 At `29902d1`, jumping the wall clock ahead without advancing the timer could leave focus on a missing control. The follow-up checks deadlines before the frame decides where focus belongs. Three regressions cover a selected row with another request remaining, the last row and the last **Review request** button. Focus returns to Now. Releasing a held Enter key does not open another request. All 26 waiting tests passed locally in UTC and Asia/Bangkok, along with 664 workspace UI library tests and 34 design review tests.
 
+The follow-up to `1d7f305` checks the live region at local midnight and after an existing request changes. When the day, time zone or a row changes, the app drops the earlier details. The request stays in the list with its current deadline. Only new IDs get an arrival announcement. All 28 waiting tests passed locally in UTC and Asia/Bangkok. The workspace UI library passed 666 tests and design review passed 34.
+
 The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.

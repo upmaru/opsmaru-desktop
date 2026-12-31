@@ -662,3 +662,60 @@ fn a_clock_jump_past_the_last_row_returns_focus_to_now(cx: &mut TestAppContext) 
 fn a_clock_jump_past_the_last_request_returns_review_focus_to_now(cx: &mut TestAppContext) {
     check_focus_after_clock_jump(cx, vec![notice(0)], true);
 }
+
+#[gpui_kit::test]
+fn midnight_retires_tomorrow_without_repeating_the_request(cx: &mut TestAppContext) {
+    use std::{cell::Cell, time::Duration};
+    thread_local! { static CLOCK: Cell<SystemTime> = const { Cell::new(SystemTime::UNIX_EPOCH) }; }
+    fn clock() -> SystemTime {
+        CLOCK.get()
+    }
+    let mut app = Frame::new(cx, &SOME);
+    let before = jiff::civil::date(2027, 1, 3)
+        .at(23, 59, 0, 0)
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap();
+    CLOCK.set(before.timestamp().try_into().unwrap());
+    app.act(|view, _, _| view.use_clock(clock));
+    let mut row = notice(1);
+    row.ends = clock() + Duration::from_secs(120);
+    let presses = Presses::default();
+    let arrival = announced(&show(&mut app, vec![row], true, &presses));
+    assert!(arrival.contains("00:01 tomorrow."), "{arrival}");
+    assert_eq!(announced(&app.tree()), arrival);
+    CLOCK.set(clock() + Duration::from_secs(60));
+    app.w.executor().advance_clock(Duration::from_secs(60));
+    let shown = app.tree();
+    assert!(shown.contains("The request ends at 00:01."));
+    assert!(shown.contains("Ends at 00:01, Needs you"));
+    assert_eq!(announced(&shown), "Review request available.");
+    assert!(!shown.contains("tomorrow"));
+    assert_eq!(announced(&app.tree()), announced(&shown));
+}
+
+#[gpui_kit::test]
+fn a_changed_deadline_for_a_spoken_id_retires_the_old_announcement(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    let mut changed = notice(1);
+    let first = announced(&show(&mut app, vec![changed.clone()], true, &presses));
+    assert!(first.contains("shop-1"));
+    changed.ends += Duration::from_secs(60);
+    let updated = show(&mut app, vec![changed.clone()], true, &presses);
+    assert!(!updated.contains(&first));
+    assert_eq!(announced(&updated), "Review request available.");
+    let next = announced(&show(
+        &mut app,
+        vec![changed.clone(), notice(3)],
+        true,
+        &presses,
+    ));
+    assert!(next.contains("shop-3") && !next.contains("shop-1"));
+    let mut current = notice(3);
+    current.asking = Asking::JoinProject("garden".into());
+    let latest = show(&mut app, vec![changed, current], true, &presses);
+    assert!(latest.contains("Join the garden project"));
+    assert!(!latest.contains("shop-3"));
+    assert_eq!(announced(&latest), "Review request available.");
+}
