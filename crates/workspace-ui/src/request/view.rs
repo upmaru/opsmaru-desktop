@@ -1,17 +1,21 @@
 //! Draws the card.
-use super::{Card, Form, Opening, Over, Place, Pressed, Stage, Step, picture, words};
+use super::{Card, Form, Opening, Over, Place, Pressed, Stage, Step, words};
 use crate::{
+    card::{
+        self, BESIDE, ICON, SIDE, WIDTH, mark, paragraph,
+        picture::{self, Picture},
+        small, title,
+    },
     fonts, icons,
-    parts::{Action, shadow},
+    parts::Action,
     scroll::{bring_into_view, scroll_by_key},
     theme::{self, Material, Pair, Palette},
 };
 use gpui_kit::{
     AnyElement, App, Context, Div, FontFeatures, FontWeight, HighlightStyle, IntoElement,
-    RenderOnce, Role, SharedString, Stateful, StyledText, TextStyle, Window,
+    RenderOnce, Role, Stateful, StyledText, TextStyle, Window,
     assets::IconName,
     base::A11yDisabledExt,
-    canvas,
     component::{
         FocusTrapElement, Icon, Theme,
         input::{Escape, Input},
@@ -19,39 +23,14 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, rgb, rgba,
+    px, rgb,
 };
 use words::{Course, Ending, Face, LineState, Reason, Terms, Tone};
 
-const WIDTH: f32 = 540.;
 const PANEL: f32 = 420.;
-/// Beside what the card shows. The approved picture has the line around the
-/// panel outside its 420, so the lines of its texts are 2 longer.
-const SIDE: f32 = 24.;
+/// The approved picture has the line around the panel outside its 420, so the
+/// lines of its texts are 2 longer than beside [`SIDE`].
 const PANEL_SIDE: f32 = 23.;
-/// Between the picture and the question.
-const BESIDE: f32 = 16.;
-const RADIUS: f32 = 24.;
-/// Around the card in the window.
-const AROUND: f32 = 20.;
-/// Behind the card.
-const VEIL: u32 = 0x0b122440;
-/// A box and a point have their icon here, and their text after it.
-const ICON: f32 = 16.;
-/// The line and the space above what never scrolls, while the middle does.
-const ABOVE: f32 = 12.;
-
-/// `ask` and `ask-tint`, in Light and in Dark. Only this card needs them.
-pub(super) const ASK: [Pair; 2] = [
-    Pair {
-        text: 0x8a2fb0,
-        fill: 0xf8eafd,
-    },
-    Pair {
-        text: 0xe0a8f7,
-        fill: 0x3a1d4b,
-    },
-];
 
 /// The colors of the exact request, which is dark in both themes.
 #[derive(Clone, Copy)]
@@ -98,7 +77,7 @@ impl Colors {
         let dark = usize::from(Theme::global(cx).mode.is_dark());
         Self {
             p,
-            ask: ASK[dark],
+            ask: card::ask(cx),
             code: CODE[dark],
             edges: theme::material(cx) == Material::Contrast,
             amounts: match place {
@@ -151,41 +130,16 @@ impl Card {
         let scrolls = self.scrolls;
         let wide = self.place == Place::Window;
         let side = if wide { SIDE } else { PANEL_SIDE };
-        let fixed = |part: Div| {
-            part.flex_shrink_0().px(px(side)).when(scrolls, |s| {
-                s.pt(px(ABOVE)).border_t_1().border_color(rgb(p.divider))
-            })
-        };
+        let fixed = |part| card::fixed(part, side, scrolls, p);
         let (above, below) = match parts.third {
             Some(third) => (
                 Some(fixed(div().pb(px(16.))).child(third)),
-                div().flex_shrink_0().px(px(side)),
+                card::fixed(div(), side, false, p),
             ),
             None => (None, fixed(div())),
         };
-        let card = div()
-            .id("request-card")
-            .debug_selector(|| "request-card".into())
-            .role(Role::Dialog)
+        let card = card::sheet("request-card", if wide { WIDTH } else { PANEL }, p)
             .aria_label(parts.name)
-            .relative()
-            .flex()
-            .flex_col()
-            .w(px(if wide { WIDTH } else { PANEL }))
-            .max_w_full()
-            .max_h_full()
-            .min_h_0()
-            .overflow_hidden()
-            .rounded(px(RADIUS))
-            .border_1()
-            .border_color(rgb(p.divider))
-            .bg(rgb(p.surface))
-            // GPUI blurs twice as far as the design's number says.
-            .shadow(vec![shadow(24., 40., 0x0b122452)])
-            .text_color(rgb(p.text))
-            .text_size(px(theme::CONTROL))
-            .line_height(px(20.))
-            .occlude()
             // The press that opened the card, or that is held, presses nothing.
             .capture_key_down(
                 cx.listener(|card, event: &gpui_kit::KeyDownEvent, window, cx| {
@@ -224,18 +178,7 @@ impl Card {
                     .overflow_hidden(),
             )
             .child(
-                div()
-                    .id("request-middle")
-                    .debug_selector(|| "request-middle".into())
-                    .flex()
-                    .flex_col()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .px(px(side))
-                    .pt(px(30.))
-                    .pb(px(16.))
-                    .gap(px(14.))
+                card::middle("request-middle", side, &self.scroll)
                     .child(parts.head)
                     .children(parts.middle),
             )
@@ -247,55 +190,19 @@ impl Card {
                     .pb(px(22.))
                     .child(parts.foot),
             )
-            .child(self.measure(cx))
+            .child(card::measure(
+                &self.scroll,
+                scrolls,
+                |card: &mut Self, now| card.scrolls = now,
+                cx,
+            ))
             .focus_trap("request-card", &self.panel);
-        let place = div()
-            .id("request")
-            .debug_selector(|| "request".into())
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center();
-        match wide {
-            // It takes the whole window, and a press beside it does nothing.
-            true => place
-                .absolute()
-                .inset_0()
-                .p(px(AROUND))
-                .bg(rgba(VEIL))
-                .occlude(),
-            false => place.max_h_full().min_h_0(),
-        }
-        .child(card)
+        card::place("request", wide).child(card)
     }
 
     fn is_typing(&self, window: &Window, cx: &App) -> bool {
         let form = self.form.as_ref().filter(|_| self.second);
         form.is_some_and(|form| form.parts.iter().any(|p| p.contains_focused(window, cx)))
-    }
-
-    /// Notices whether the middle scrolls. The line and the space that this
-    /// adds make the middle lower, and must not change the result.
-    fn measure(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (scroll, scrolls) = (self.scroll.clone(), self.scrolls);
-        let card = cx.entity().downgrade();
-        canvas(
-            move |_, window, cx| {
-                let added = if scrolls { ABOVE + 1. } else { 0. };
-                let now = f32::from(scroll.max_offset().y) > added + 0.5;
-                if now != scrolls {
-                    window.defer(cx, move |_, cx| {
-                        _ = card.update(cx, |card, cx| {
-                            card.scrolls = now;
-                            cx.notify();
-                        });
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_0()
     }
 
     fn parts(&self, c: Colors, window: &mut Window, cx: &mut Context<Self>) -> Parts {
@@ -363,52 +270,24 @@ impl Card {
     }
 
     /// The picture, the question and one line about it.
-    fn head(
-        &self,
-        picture: words::Picture,
-        question: String,
-        about: String,
-        c: Colors,
-    ) -> AnyElement {
+    fn head(&self, picture: Picture, question: String, about: String, c: Colors) -> AnyElement {
         let drawn = words::with_names(&question, &self.request);
         // The panel is too narrow for most questions.
         let room = PANEL - 2. * (PANEL_SIDE + 1.) - picture::SIZE - BESIDE;
         let room = (self.place == Place::MenuBar).then_some(room);
         let said = about.clone();
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(BESIDE))
-            .child(picture::draw(picture, c.ask, c.p))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .id("request-question")
-                            .debug_selector(|| "request-question".into())
-                            .role(Role::Heading)
-                            .aria_level(2)
-                            .aria_label(question)
-                            .text_size(px(theme::TITLE))
-                            .line_height(px(25.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            // The exact request has all of a long name.
-                            .line_clamp(3)
-                            .text_ellipsis()
-                            .child(Question(drawn, room)),
-                    )
-                    .child(
-                        // Its end says when the agent asked, so a long reason
-                        // goes on in the next line.
-                        paragraph("request-about", words::with_time(about))
-                            .aria_label(said)
-                            .text_color(rgb(c.p.secondary)),
-                    ),
-            )
-            .into_any_element()
+        card::head(
+            picture::draw(picture, c.ask, c.p),
+            card::question("request-question", question).child(Question(drawn, room)),
+            // Its end says when the agent asked, so a long reason goes on in
+            // the next line.
+            Some(
+                paragraph("request-about", words::with_time(about))
+                    .aria_label(said)
+                    .text_color(rgb(c.p.secondary)),
+            ),
+        )
+        .into_any_element()
     }
 
     /// The mark of Touch ID, only if macOS asks for it.
@@ -631,17 +510,12 @@ impl Card {
             .on_press(cx.listener(|card, _, window, cx| card.go_back(window, cx)));
         Parts {
             name: format!("{} {}", terms.question, terms.about),
-            head: self.head(
-                words::Picture::Waiting,
-                terms.question.into(),
-                terms.about,
-                c,
-            ),
+            head: self.head(Picture::Waiting, terms.question.into(), terms.about, c),
             middle: vec![
                 paragraph("request-terms", terms.text).into_any_element(),
                 div()
                     .flex_shrink_0()
-                    .child(title("request-each", words::EACH.into()))
+                    .child(title("request-each", words::EACH))
                     .child(limits)
                     .into_any_element(),
                 all.flex_shrink_0().into_any_element(),
@@ -733,35 +607,12 @@ impl Card {
         });
         Parts {
             name: format!("{}. {}", course.title, course.about),
-            head: self.head(words::Picture::Place, course.title, course.about, c),
+            head: self.head(Picture::Place, course.title, course.about, c),
             middle: vec![steps.into_any_element()],
             third: None,
             foot: foot(course.note.into(), std::iter::once(close).chain(again), p),
         }
     }
-}
-
-fn mark(icon: IconName, color: u32) -> impl IntoElement {
-    // In the middle of the first line.
-    div()
-        .flex_shrink_0()
-        .h(px(20.))
-        .flex()
-        .items_center()
-        .child(
-            Icon::new(icon)
-                .size(px(ICON))
-                .flex_shrink_0()
-                .text_color(rgb(color)),
-        )
-}
-
-fn small(text: impl Into<SharedString>, p: Palette) -> Div {
-    div()
-        .text_size(px(theme::RECORD))
-        .line_height(px(18.))
-        .text_color(rgb(p.secondary))
-        .child(text.into())
 }
 
 /// What it was before.
@@ -772,64 +623,15 @@ fn changed(text: String, c: Colors) -> Div {
         .child(text)
 }
 
-fn paragraph(id: &'static str, text: String) -> Stateful<Div> {
-    div()
-        .id(id)
-        .debug_selector(|| id.into())
-        .role(Role::Paragraph)
-        .aria_label(text.clone())
-        .flex_shrink_0()
-        .child(text)
-}
-
-/// Above a part of the second step.
-fn title(id: &'static str, text: String) -> impl IntoElement {
-    div()
-        .id(id)
-        .debug_selector(|| id.into())
-        .role(Role::Heading)
-        .aria_level(3)
-        .aria_label(text.clone())
-        .mb(px(6.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text)
-}
-
 fn reason(id: &'static str, why: Reason, c: Colors) -> AnyElement {
     let (tone, p) = (c.tone(why.tone), c.p);
     let said = why.said();
     let items = why.items.into_iter().map(|item| {
-        div()
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .text_color(rgb(tone.text))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(mark(item.icon, tone.text))
-                    .child(div().flex_1().min_w_0().child(item.title)),
-            )
-            .when(!item.text.is_empty(), |s| {
-                s.child(div().mt(px(2.)).pl(px(24.)).child(item.text))
-            })
-            .when(!item.rows.is_empty(), |s| {
-                s.child(Comparison(item.rows, c.amounts, p))
-            })
+        card::item(item.icon, item.title, item.text, tone).when(!item.rows.is_empty(), |s| {
+            s.child(Comparison(item.rows, c.amounts, p))
+        })
     });
-    div()
-        .id(id)
-        .debug_selector(|| id.into())
-        .role(Role::Group)
-        .aria_label(said)
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .gap(px(10.))
-        .px(px(14.))
-        .py(px(12.))
-        .rounded(px(theme::CARD_RADIUS))
-        .bg(rgb(tone.fill))
-        .when(c.edges, |s| s.border_1().border_color(rgb(p.control)))
+    card::note(id, said, tone, c.edges, p)
         .children(items)
         .into_any_element()
 }
@@ -918,42 +720,13 @@ impl RenderOnce for Comparison {
 }
 
 fn points(points: Vec<words::Point>, c: Colors) -> AnyElement {
-    div()
-        .id("request-points")
-        .role(Role::List)
-        .aria_label("What this means")
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .gap(px(10.))
-        .children(points.into_iter().enumerate().map(|(i, point)| {
-            div()
-                .id(("request-point", i))
-                .debug_selector(move || format!("request-point-{i}"))
-                .role(Role::ListItem)
-                .aria_label(format!(
-                    "{}. {}.",
-                    point.title,
-                    point.text.trim_end_matches('.')
-                ))
-                .flex()
-                .gap(px(12.))
-                .child(
-                    div().flex_shrink_0().pt(px(2.)).child(
-                        Icon::new(point.icon)
-                            .size(px(18.))
-                            .text_color(rgb(c.p.text)),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(point.title))
-                        .child(small(point.text, c.p)),
-                )
-        }))
-        .into_any_element()
+    let points = points.into_iter().map(|point| card::Point {
+        said: format!("{}. {}.", point.title, point.text.trim_end_matches('.')),
+        icon: point.icon,
+        title: point.title,
+        text: point.text,
+    });
+    card::points(["request-points", "request-point"], points, c.p).into_any_element()
 }
 
 /// The request as it was sent. A value that is too long goes on in the next

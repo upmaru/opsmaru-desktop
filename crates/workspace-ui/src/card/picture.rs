@@ -1,7 +1,6 @@
-//! The small picture at the top of the card. The place and the container are
+//! The small picture at the top of a card. The place and the container are
 //! drawings of the scene. The outline of what waits for an answer is drawn
 //! here, in the color of a question.
-use super::words::Picture;
 use crate::{
     icons,
     scene::{Kind, State, Tile},
@@ -12,8 +11,18 @@ use gpui_kit::{
     prelude::*, px, rgb,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Picture {
+    /// An empty place, for a project.
+    Place,
+    /// A container that waits for an answer.
+    Waiting,
+    /// A container that is there.
+    Container,
+}
+
 /// The width and height.
-pub(super) const SIZE: f32 = 84.;
+pub(crate) const SIZE: f32 = 84.;
 /// The same in the units of the scene, and where an instance stands in it.
 const UNITS: f32 = 124.;
 const FOOT: [f32; 2] = [62., 74.];
@@ -26,7 +35,7 @@ const LINE: f32 = 1.6;
 const DASH: f32 = 5.;
 
 /// The words of the card say what it shows, so it has no description.
-pub(super) fn draw(picture: Picture, ask: Pair, p: Palette) -> impl IntoElement {
+pub(crate) fn draw(picture: Picture, ask: Pair, p: Palette) -> impl IntoElement {
     let scale = SIZE / UNITS;
     let kind = match picture {
         Picture::Container => Kind::Container,

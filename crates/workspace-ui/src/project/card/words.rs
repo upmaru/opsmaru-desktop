@@ -1,6 +1,9 @@
 //! What a card says, as data. A word from Macus is only shown.
 use super::{News, Over, Problem, Project, Question};
-use crate::{access::agent_name, icons, project::agents::words::size, request::Source};
+use crate::{
+    access::agent_name, card::picture::Picture, icons, project::agents::words::size,
+    request::Source,
+};
 use gpui_kit::assets::IconName;
 use observation::{
     pairing::{Access, Agent},
@@ -22,14 +25,6 @@ const PARTS: &str = "Write the owner and the name, such as acme/shop.";
 const CHARACTERS: &str = "An address has only letters, digits, hyphens, dots and underscores.";
 pub(super) const REFUSED: &str = "Macus can’t use this address. Check it and try again.";
 pub(super) const SAME: &str = "This is its repository now.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Picture {
-    /// An empty place.
-    Place,
-    /// A container in which an agent works.
-    Container,
-}
 
 /// A yellow box, or a line with an icon.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -192,7 +192,7 @@ fn a_card_says_only_what_is_known() {
             "The name shop stays with acme/shop",
         ]
     );
-    assert_eq!(closes.picture, words::Picture::Place);
+    assert_eq!(closes.picture, crate::card::picture::Picture::Place);
 
     project.source = Some(Source::Folder("notes".into()));
     let changes = face(Question::Repository(project.clone()));
@@ -253,8 +253,8 @@ fn the_empty_place_has_the_colors_of_the_tokens() {
         u32::from_str_radix(&hex[1..], 16).unwrap()
     };
     for (index, mode) in ["light", "dark"].into_iter().enumerate() {
-        assert_eq!(view::ASK[index].text, color("ask", mode));
-        assert_eq!(view::ASK[index].fill, color("ask-tint", mode));
+        assert_eq!(crate::card::ASK[index].text, color("ask", mode));
+        assert_eq!(crate::card::ASK[index].fill, color("ask-tint", mode));
     }
 }
 
