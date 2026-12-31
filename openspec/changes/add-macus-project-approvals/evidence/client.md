@@ -9,6 +9,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | 2.3 | 31 December 2026 | On Apple Silicon macOS, all 97 request tests passed at `0f160ba`. Compared [request outcomes](#23-request-outcomes) in Light and Dark offscreen at the revisions below. The earlier [Desktop run for `dce1981`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928446417) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. [OpenSpec validation](https://github.com/upmaru/opsmaru-desktop/actions/runs/52928454987) passed at the same commit. | Hosted checks for this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
+| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
 
 ## 2.2 The second step
 
@@ -108,3 +109,55 @@ The updated first-run samples show the current token wording in [First request, 
 The local comparison used Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All 12 first-run and 48 Connect an agent images kept their initial appearance after the sample adapter began remembering changes. Six more images show **ReadyAgreeAgain** after removal.
 
 The offline run on Apple Silicon macOS passed all 667 workspace UI library tests, including 62 Ready tests, and all 34 design review tests. Formatting, workspace Clippy for all targets with warnings denied and all 18 strict OpenSpec checks passed. Hosted checks for these revisions remain separate.
+
+## 6.1 Waiting requests on Now
+
+The six [review scenes](../../../../crates/design-review/src/waiting.rs) show a project, a container, two and nine requests, a last known list and a full ring.
+
+The [Now tests](../../../../crates/workspace-ui/src/now/waiting_tests.rs) cover the following behavior.
+
+- The earliest deadline comes first. Equal deadlines use the request ID to keep the order stable. The sentence, row and announcement distinguish tomorrow from today. Fixed UTC and UTC+07 clocks cover a two-minute wait across local midnight and New Year.
+- Each new ID contributes one announcement, even when two requests have identical words. Repeating a list or changing an unrelated notice does not repeat the announcement. A request first seen as last known gets its first announcement when it becomes current.
+- Arrival leaves focus alone. **Review request** and the rows identify the intended request by pointer or keyboard. Reordering keeps the selected ID. An earlier arrival keeps focus on **Review request**. A press held across a redraw cannot open a replacement row or a request on another host that reused the ID.
+- The review callback can immediately replace the list. The page checks the host and deadline again before calling it. Expired rows leave both current and last known lists without another read.
+- A full ring keeps all its places. An agent at the gate does not acquire access. With all three agents connected, other MCP clients use [one shared access](../../../../crates/observation/src/pairing.rs) and one place on the ring. Once the last request ends, the ordinary page returns.
+- Last known requests stay gray and have no action. Changing the host or losing access clears them. Omacus shows none.
+
+### Comparison with *Now, a project* and *Now, a container*
+
+We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540. The project comparison uses the visible page behind the approved card and the [written design](../design.md#matching-the-approved-design).
+
+- The project leaves a place empty. A container gets a dashed outline only at a known free place. The [ring test](../../../../crates/workspace-ui/src/scene/view.rs) checks that the outline fits below the neighboring label at three scales.
+- The sentence and list use the request kind, agent, known project and local deadline. They omit repository details, text from the agent and the sealed container name. With the clock fixed at 10:46 UTC, the project ends at 10:46 tomorrow and the container at 10:51 today. No sample container request waits more than five minutes.
+- Now uses the same exOS project access as [Ready](#ready) and the map. Only Codex can look at `shop`. Claude Code and Other MCP client have no projects. A pending request gives neither of them access.
+- At narrower widths the heading sits above the ring. Scroll to see **In progress**. At 800 × 540 the ring omits its labels. The heading and the list still name the agent.
+- The button and rows report the selected ID. The card over the page, the number beside Now and the **+** beside Projects belong to task 6.2.
+
+| Sample at 1280 × 820 | Light | Dark |
+| --- | --- | --- |
+| Project request | [Light](now/WaitingProject-1280-light.png) | [Dark](now/WaitingProject-1280-dark.png) |
+| Container request | [Light](now/WaitingContainer-1280-light.png) | [Dark](now/WaitingContainer-1280-dark.png) |
+
+### Verification scope
+
+For `8214b8e`, [Desktop](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816439995) passed on Apple Silicon macOS and Ubuntu 24.04 on arm64 and x86_64. Each job built from a clean checkout, ran the tests without product services, verified its native candidate and retained it for review. [OpenSpec](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816500868) passed on the same revision.
+
+The initial offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
+
+The initial run passed in both UTC and Asia/Bangkok. Its 13 tests comprised 12 in `waiting_tests.rs` and the ring outline test in `scene/view.rs`. The sample test checked all nine request lifetimes and verified that no requester uses the existing grant.
+
+The initial workspace test command passed, including the separate native checks for focus, fonts, layout and drawing. The Rust test harness reported 1,186 passes, including 72 Now and ring tests and 34 design review tests. Four tests are marked ignored. Two run through parent tests. The disk image check and ten-minute load test did not run.
+
+After `8214b8e`, two tests covered returning to Now. The review fixes after `3084552` added seven more. All 21 tests in `waiting_tests.rs` passed locally in both UTC and Asia/Bangkok. The local runs passed all 659 workspace UI library tests and 34 design review tests. All 36 offscreen renders matched the earlier images byte for byte.
+
+After `20845a7`, all 23 waiting tests passed in UTC and Asia/Bangkok. A partial instance list leaves the dashed outline out until a complete list confirms room. The picture description uses the same words as the heading for another MCP client. Focus returns to Now when the selected row leaves. The timer uses the earlier of local midnight and the first deadline. Tests advanced the wall clock without advancing the timer, then checked redraw, window activation and a queued press. All 661 workspace UI library tests and all 34 design review tests passed. All 36 offscreen renders matched those of `20845a7` byte for byte. Actual sleep and wake remain untested.
+
+At `29902d1`, jumping the wall clock ahead without advancing the timer could leave focus on a missing control. The follow-up checks deadlines before the frame decides where focus belongs. Three regressions cover a selected row with another request remaining, the last row and the last **Review request** button. Focus returns to Now. Releasing a held Enter key does not open another request. All 26 waiting tests passed locally in UTC and Asia/Bangkok, along with 664 workspace UI library tests and 34 design review tests.
+
+The follow-up to `1d7f305` checks the live region at local midnight and after an existing request changes. When the day, time zone or a row changes, the app drops the earlier details. The request stays in the list with its current deadline. Only new IDs get an arrival announcement. All 28 waiting tests passed locally in UTC and Asia/Bangkok. The workspace UI library passed 666 tests and design review passed 34.
+
+At `74cd3ba`, all 30 waiting tests passed in UTC and Asia/Bangkok. New arrivals leave an unchanged notice out of the announcement. An idle page checks the clock at least once a minute while requests wait. The 257 focused workspace tests covered Now, the map, Ready, requests and the ring. All 35 design review tests passed, including the access and deadline checks for all nine sample requests.
+
+All 36 frames were compared again at `74cd3ba`. The 12 at 800 × 540 were unchanged. At the two larger sizes the only changes were to the Codex label and, where visible, the current token expiry line.
+
+The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.

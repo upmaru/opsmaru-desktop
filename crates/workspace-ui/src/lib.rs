@@ -19,6 +19,7 @@ mod mark;
 pub use installation::{Inspect, Installation, Location, Registration, Reply, Unavailable};
 mod navigation;
 mod now;
+pub use now::{Asking, WaitingRequest};
 mod omacus;
 mod page;
 mod panel;

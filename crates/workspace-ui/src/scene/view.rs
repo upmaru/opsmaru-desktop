@@ -2,13 +2,16 @@
 use super::{
     Agent, Instance, Kind, Places, Pose, State, images,
     images::Images,
-    parts::{AGENTS, Part, Slot, project},
+    parts::{AGENTS, Part, Slot, agent_road, project},
     plan::{Placed, Plan},
 };
-use crate::theme::{self, palette};
+use crate::{
+    icons,
+    theme::{self, Pair, palette},
+};
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, ClickEvent, Corners, ElementId, FontWeight,
-    IntoElement, Pixels, Point, Role, SharedString, Window, assets::IconName, canvas,
+    IntoElement, PathBuilder, Pixels, Point, Role, SharedString, Window, assets::IconName, canvas,
     component::Icon, div, point, prelude::*, px, rgb, size,
 };
 use observation::InstanceKey;
@@ -34,7 +37,72 @@ pub(super) const SMALLEST_ORB: f32 = 96.;
 /// The ball inside its drawing, in units.
 pub(super) const BALL: f32 = 140.;
 
-fn paint(images: &Images, plan: Vec<Placed>, fit: Fit, window: &mut Window) {
+/// Only the drawing knows about the outline. It never becomes an instance,
+/// a pointer target, or a reservation in Places.
+#[derive(Clone, Copy)]
+struct Gate {
+    agent: usize,
+    name: &'static str,
+    heading: &'static str,
+    slot: Option<Slot>,
+    tone: Pair,
+    scale: f32,
+}
+
+impl Gate {
+    /// The label behind a free place has a fixed height even as the ring
+    /// shrinks. Leave it alone and fit only the outline below it.
+    fn below(&mut self, area: Bounds<Pixels>, fit: Fit) {
+        let Some(slot) = self.slot else { return };
+        let [x, y] = slot.at();
+        let foot = fit.at(project(x, y, 8.));
+        if area.left() <= foot.x && foot.x <= area.right() && area.bottom() < foot.y {
+            let room = f32::from(foot.y - area.bottom()) - 4.;
+            let height = -project(-30., -30., 60.)[1] * fit.scale;
+            self.scale = self.scale.min((room / height).max(0.));
+        }
+    }
+
+    fn draw(self, placed: &Placed, fit: Fit, window: &mut Window) {
+        let at = |[x, y]: [f32; 2]| fit.at(project(x, y, 0.));
+        let dash = px(5. * fit.scale);
+        let mut stroke = |points: &[Point<Pixels>], closed| {
+            let mut line = PathBuilder::stroke(px(1.7 * fit.scale)).dash_array(&[dash, dash]);
+            line.add_polygon(points, closed);
+            if let Ok(path) = line.build() {
+                window.paint_path(path, rgb(self.tone.text));
+            }
+        };
+        if placed.part == Part::AgentRoad(self.agent) {
+            stroke(
+                &agent_road(self.agent)
+                    .into_iter()
+                    .map(at)
+                    .collect::<Vec<_>>(),
+                false,
+            );
+        }
+        let Some(slot) = self.slot else { return };
+        let [x, y] = slot.at();
+        if placed.part == Part::SlotRoad(slot) {
+            stroke(&slot.road().into_iter().map(at).collect::<Vec<_>>(), false);
+        }
+        if placed.part == Part::Plinth && placed.at == project(x, y, 0.) {
+            let level = |height| {
+                [[-30., -30.], [30., -30.], [30., 30.], [-30., 30.]]
+                    .map(|[a, b]| fit.at(project(x + a * self.scale, y + b * self.scale, height)))
+            };
+            let (foot, top) = (level(8.), level(8. + 60. * self.scale));
+            stroke(&foot, true);
+            stroke(&top, true);
+            for (a, b) in foot.into_iter().zip(top) {
+                stroke(&[a, b], false);
+            }
+        }
+    }
+}
+
+fn paint(images: &Images, plan: Vec<Placed>, fit: Fit, gate: Option<Gate>, window: &mut Window) {
     for mut placed in plan {
         if let Part::Orb(_) = placed.part {
             let grown = (SMALLEST_ORB / (BALL * fit.scale)).max(placed.size);
@@ -42,6 +110,9 @@ fn paint(images: &Images, plan: Vec<Placed>, fit: Fit, window: &mut Window) {
             placed.size = grown;
         }
         paint_part(images, placed, fit, window);
+        if let Some(gate) = gate {
+            gate.draw(&placed, fit, window);
+        }
     }
 }
 
@@ -300,6 +371,7 @@ pub struct Scene {
     beside: bool,
     more: Option<Press>,
     press: Option<(Spots, Pick)>,
+    gate: Option<Gate>,
 }
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -323,7 +395,46 @@ impl Scene {
             beside: false,
             more: None,
             press: None,
+            gate: None,
         }
+    }
+
+    /// The asking agent may be new. Its presence does not imply access.
+    pub(crate) fn waiting(
+        mut self,
+        connected: Option<usize>,
+        name: &'static str,
+        heading: &'static str,
+        container: bool,
+        tone: Pair,
+    ) -> Self {
+        let agent = connected
+            .filter(|&index| index < self.agents.len())
+            .unwrap_or(self.agents.len());
+        let taken = self.taken();
+        let slot = Slot::ALL.into_iter().rev().find(|slot| {
+            container
+                && self.known[0]
+                && !self.partial
+                && !taken.iter().any(|(occupied, _)| occupied == slot)
+        });
+        self.gate = Some(Gate {
+            agent,
+            name,
+            heading,
+            slot,
+            tone,
+            scale: 1.,
+        });
+        self
+    }
+
+    pub(crate) fn agent_places(&self) -> usize {
+        self.agents.len() + usize::from(self.extra_agent().is_some())
+    }
+
+    fn extra_agent(&self) -> Option<Gate> {
+        self.gate.filter(|gate| gate.agent == self.agents.len())
     }
 
     /// The narrowest page with room for a title beside the ring.
@@ -425,7 +536,7 @@ impl Scene {
         let with = "agents with access";
         let agents = agents.then(|| count(self.agents.len(), "agent with access", with));
         let counted = Vec::from_iter(instances.into_iter().chain(agents)).join(" and ");
-        if counted.is_empty() {
+        if counted.is_empty() && self.gate.is_none() {
             return Setup::new("", Step::Welcome).describe().into();
         }
         let start = match self.past {
@@ -433,7 +544,17 @@ impl Scene {
             false => "Picture of",
         };
         let least = if self.partial { " at least" } else { "" };
-        let mut text = format!("{start}{least} {counted}.");
+        let mut text = if counted.is_empty() {
+            "Picture of the ring.".into()
+        } else {
+            format!("{start}{least} {counted}.")
+        };
+        if let Some(gate) = self.gate {
+            text += &format!(" {}.", gate.heading);
+            if gate.slot.is_some() {
+                text += " A dashed container waits for you.";
+            }
+        }
         let taken = self.taken();
         for (_, instance) in &taken {
             text += &format!(" {}: {}{}.", name(instance), instance.note, self.since);
@@ -495,20 +616,36 @@ impl Scene {
                 press: press.clone(),
             }
         });
-        let agents = self.agents.iter().zip(AGENTS).enumerate();
+        let extra = self.extra_agent().map(|gate| Agent {
+            name: gate.name.into(),
+            note: "Waiting for you".into(),
+        });
+        let agents = self
+            .agents
+            .iter()
+            .chain(extra.iter())
+            .zip(AGENTS)
+            .enumerate();
         let agents = agents.map(|(i, (agent, [x, y]))| {
             let [x, y] = project(x, y, 0.);
             Label {
                 name: agent.name.clone(),
                 note: agent.note.clone(),
                 since: SharedString::default(),
-                tone: None,
+                tone: self
+                    .gate
+                    .filter(|gate| gate.agent == i)
+                    .map(|gate| (icons::ASK, gate.tone.text)),
                 at: [x, y + 40.],
                 above: false,
                 room: 136.,
                 item: Item::Agent(i),
                 foot: [x, y],
-                press: press.clone(),
+                press: if i < self.agents.len() {
+                    press.clone()
+                } else {
+                    None
+                },
             }
         });
         instances.chain(agents).collect()
@@ -549,10 +686,15 @@ impl RenderOnce for Scene {
         let more = self.more.take();
         let taken = self.taken();
         let rest = self.rest(taken.len());
-        let taken: Vec<_> = (taken.into_iter())
+        let mut taken: Vec<_> = (taken.into_iter())
             .map(|(slot, instance)| (slot, instance.kind, instance.state))
             .collect();
-        let (agents, beside) = (self.agents.len(), self.beside);
+        let gate = self.gate;
+        if let Some(slot) = gate.and_then(|gate| gate.slot) {
+            // A bare plinth in the paint plan only, under the dashed outline.
+            taken.push((slot, Kind::Other, State::Other));
+        }
+        let (agents, beside) = (self.agent_places(), self.beside);
         let plan = Plan::scene(&taken, agents, self.pose, self.past);
         let images = images::load(&plan.sheets(), window, cx);
         let labels = self.labels(cx);
@@ -567,14 +709,15 @@ impl RenderOnce for Scene {
                 };
                 // The labels wait for the picture that they explain.
                 let Some(images) = images else {
-                    return (fit, None, Vec::new());
+                    return (fit, None, Vec::new(), None);
                 };
+                let mut gate = gate;
                 let names = bounds.size.width >= px(NAMES);
                 let mut drawn = Vec::new();
                 let mut spots = HashMap::new();
                 if let Some((_, press)) = &press {
                     let [side, up, down] = REACH;
-                    for label in &labels {
+                    for label in labels.iter().filter(|label| label.press.is_some()) {
                         let [x, y] = label.foot;
                         let area = Bounds::from_corners(
                             fit.at([x - side, y - up]),
@@ -587,10 +730,53 @@ impl RenderOnce for Scene {
                 for label in labels.into_iter().filter(|_| names) {
                     let item = label.item.clone();
                     let (label, area) = label.hang(bounds, fit, window, cx);
+                    if let Some(gate) = &mut gate {
+                        gate.below(area, fit);
+                    }
                     drawn.push(label);
                     spots
                         .entry(item)
                         .and_modify(|spot| *spot = spot.union(&area));
+                }
+                if names
+                    && let Some(Gate {
+                        slot: Some(slot),
+                        tone,
+                        ..
+                    }) = gate
+                {
+                    // Never give the outline a name, key or pointer target.
+                    let [x, y] = slot.at();
+                    let [x, y] = project(x, y, 0.);
+                    let above = slot == Slot::Left;
+                    let place = fit.at([x, if above { y - 90. } else { y + 44. }]);
+                    let mut tag = div()
+                        .debug_selector(|| "waiting-outline".into())
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px(px(6.))
+                        .py(px(4.))
+                        .rounded(px(10.))
+                        .bg(rgb(tone.fill))
+                        .text_color(rgb(tone.text))
+                        .text_size(px(theme::SMALL))
+                        .whitespace_nowrap()
+                        .child(Icon::new(icons::ASK).size(px(12.)))
+                        .child("Waiting for you")
+                        .into_any_element();
+                    let free = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
+                    let area = tag.layout_as_root(free, window, cx);
+                    let top = if above {
+                        place.y - area.height
+                    } else {
+                        place.y
+                    };
+                    let left = place.x - area.width / 2.;
+                    if area.width <= px(158. * fit.scale) {
+                        tag.prepaint_at(point(left, top), window, cx);
+                        drawn.push(tag);
+                    }
                 }
                 if let Some((noted, _)) = &press {
                     noted.replace(spots);
@@ -619,11 +805,11 @@ impl RenderOnce for Scene {
                     rest.prepaint_at(point(left, fit.at(REST).y), window, cx);
                     drawn.push(rest);
                 }
-                (fit, Some(images), drawn)
+                (fit, Some(images), drawn, gate)
             },
-            move |_, (fit, images, labels), window, cx| {
+            move |_, (fit, images, labels, gate), window, cx| {
                 if let Some(images) = images {
-                    paint(&images, plan.0, fit, window);
+                    paint(&images, plan.0, fit, gate, window);
                 }
                 for mut label in labels {
                     label.paint(window, cx);
@@ -690,7 +876,7 @@ impl RenderOnce for Setup {
                 let scale = (width / w).min(height / h).min(Self::SIZE[0] / w);
                 let top = px((height - h * scale) / 2. + Self::DOWN * scale);
                 let origin = bounds.origin + point(px(width / 2.), top);
-                paint(&images, plan.0, Fit { origin, scale }, window);
+                paint(&images, plan.0, Fit { origin, scale }, None, window);
             },
         );
         frame(self.id, about, picture.size_full())
@@ -747,7 +933,7 @@ impl RenderOnce for Tile {
                 let Some(images) = images else { return };
                 let [x, y] = Self::FOOT.map(|v| px(v * scale));
                 let origin = bounds.origin + point(x, y);
-                paint(&images, plan.0, Fit { origin, scale }, window);
+                paint(&images, plan.0, Fit { origin, scale }, None, window);
             },
         );
         div()
@@ -756,5 +942,33 @@ impl RenderOnce for Tile {
             .flex_shrink_0()
             .overflow_hidden()
             .child(picture.size_full())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn waiting_outline_clears_the_label_behind_it() {
+    for scale in [1., 0.8, 0.68] {
+        let fit = Fit {
+            origin: point(px(0.), px(0.)),
+            scale,
+        };
+        let mut gate = Gate {
+            agent: 0,
+            name: "Agent",
+            heading: "Agent is at the gate",
+            slot: Some(Slot::FrontRight),
+            tone: Pair { text: 0, fill: 0 },
+            scale: 1.,
+        };
+        let [x, y] = Slot::BackRight.at();
+        let at = fit.at(project(x, y, -44.));
+        let label = Bounds::new(at - point(px(45.), px(0.)), size(px(90.), px(LABEL)));
+        gate.below(label, fit);
+        let [x, y] = Slot::FrontRight.at();
+        let a = 30. * gate.scale;
+        let top = fit.at(project(x - a, y - a, 8. + 2. * a));
+        assert!(top.y >= label.bottom() + px(3.9));
+        assert!(gate.scale > 0.5);
     }
 }
