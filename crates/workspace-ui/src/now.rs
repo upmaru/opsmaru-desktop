@@ -33,7 +33,7 @@ use titlebar::{Control, Group, TitleBar};
 mod look;
 mod ring;
 mod saying;
-mod waiting;
+pub(crate) mod waiting;
 pub use waiting::{Asking, WaitingRequest};
 
 /// The height of one instance or agent.

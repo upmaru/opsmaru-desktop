@@ -20,6 +20,7 @@ struct Host {
     /// Consoles that are not dropped yet.
     alive: Cell<usize>,
     used: Cell<bool>,
+    keys: Cell<usize>,
     /// The last state and name of the terminal.
     told: RefCell<Option<(ShellState, String)>>,
     refuses: Cell<bool>,
@@ -31,7 +32,7 @@ struct Fake {
     view: Entity<Plain>,
 }
 
-struct Plain(FocusHandle);
+struct Plain(FocusHandle, Rc<Host>);
 
 impl Render for Plain {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -39,6 +40,10 @@ impl Render for Plain {
             .id("fake")
             .size_full()
             .track_focus(&self.0)
+            .on_key_down({
+                let host = self.1.clone();
+                move |_, _, _| host.keys.set(host.keys.get() + 1)
+            })
             .child("private-output")
     }
 }
@@ -155,7 +160,8 @@ impl<'a> Fixture<'a> {
                         }
                         host.alive.set(host.alive.get() + 1);
                         host.used.set(false);
-                        let view = cx.new(|cx| Plain(cx.focus_handle().tab_stop(true)));
+                        let view =
+                            cx.new(|cx| Plain(cx.focus_handle().tab_stop(true), host.clone()));
                         let host = host.clone();
                         Some(Box::new(Fake { host, view }))
                     },
@@ -804,6 +810,117 @@ fn asked(tree: &str) -> bool {
             assert_eq!((title.as_str(), body.as_str()), QUESTION);
             true
         }
+    }
+}
+
+#[gpui_kit::test]
+fn a_review_takes_keys_from_a_used_terminal_and_yields_to_quit(cx: &mut TestAppContext) {
+    use crate::workspace::overlay::tests::{install, open};
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    let answers = Rc::new(Cell::new(0));
+    page.act(|v, _, cx| install(v, cx, answers.clone()));
+    assert!(said(&page.settle()).contains("1 waiting request"));
+    assert!(page.terminal_focused());
+    page.key("x");
+    assert_eq!(page.host.keys.get(), 1);
+    for quit in [false, true] {
+        page.act(|v, w, cx| assert!(open(v, "first", answers.clone(), w, cx)));
+        assert_eq!(focused(&mut page), "Deny");
+        for key in ["x", "tab", "shift-tab", "down", "home"] {
+            page.key(key);
+            assert!(!page.terminal_focused());
+        }
+        assert_eq!(page.host.keys.get(), 1);
+        if quit {
+            assert!(!may_quit(&mut page));
+            assert!(asked(&page.settle()));
+            page.act(|v, w, cx| assert!(!open(v, "first", answers.clone(), w, cx)));
+            page.click("shell-keep");
+        } else {
+            page.key("escape");
+        }
+        assert!(page.w.debug_bounds("request-card").is_none());
+        assert!(page.terminal_focused());
+        assert_eq!(page.host.alive.get(), 1);
+        assert_eq!(answers.get(), 0);
+    }
+    page.key("x");
+    assert_eq!(page.host.keys.get(), 2);
+}
+
+#[gpui_kit::test]
+fn keeping_a_used_shell_returns_to_the_answer_without_a_second_focus_trap(cx: &mut TestAppContext) {
+    use crate::{request::Outcome, workspace::overlay::tests::start_answer};
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    for answer in [Some(Outcome::Unknown), None] {
+        let sent = Rc::new(Cell::new(0));
+        page.act(|v, w, cx| start_answer(v, w, cx, sent.clone(), answer.clone()));
+        page.settle();
+        page.click("request-approve");
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        assert!(page.w.debug_bounds("request-card").is_none());
+        page.w.executor().advance_clock(Duration::from_secs(2));
+        assert!(asked(&page.settle()));
+        assert_eq!(focused(&mut page), "Keep shell");
+        page.key("tab");
+        assert_eq!(focused(&mut page), "End shell");
+        page.key("shift-tab");
+        page.key("enter");
+        assert!(page.w.debug_bounds("request-card").is_some());
+        assert_eq!(
+            focused(&mut page),
+            if answer.is_some() { "Close" } else { "Cancel" }
+        );
+        assert!(!may_quit(&mut page));
+        page.settle();
+        page.click("shell-keep");
+        assert!(page.w.debug_bounds("request-card").is_some());
+        page.key("escape");
+        assert!(page.terminal_focused());
+        assert_eq!(sent.get(), 1);
+    }
+}
+
+#[gpui_kit::test]
+fn a_quit_question_cannot_restore_a_dismissed_answer(cx: &mut TestAppContext) {
+    use crate::{request::Outcome, workspace::overlay::tests::start_answer};
+    use gpui_kit::WindowVisibility;
+    for event in ["hide", "denied", "unsent", "quit"] {
+        let mut page = Fixture::open(cx);
+        page.host.used.set(true);
+        let sent = Rc::new(Cell::new(0));
+        let outcome = if event == "unsent" {
+            Outcome::NotSent
+        } else {
+            Outcome::Unknown
+        };
+        page.act(|v, w, cx| start_answer(v, w, cx, sent.clone(), Some(outcome)));
+        page.settle();
+        page.click("request-approve");
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        match event {
+            "hide" => {
+                page.w.simulate_visibility_change(WindowVisibility::Hidden);
+                page.w.simulate_visibility_change(WindowVisibility::Visible);
+            }
+            "denied" => page.act(|v, _, cx| v.replace(observe(Event::Denied), cx)),
+            _ => {}
+        }
+        page.w.executor().advance_clock(Duration::from_secs(2));
+        page.settle();
+        if event == "quit" {
+            page.click("shell-end");
+            assert_eq!(page.host.alive.get(), 0);
+        } else if page.w.debug_bounds("shell-keep").is_some() {
+            page.click("shell-keep");
+        }
+        assert!(page.w.debug_bounds("request-card").is_none(), "{event}");
+        page.act(|v, _, _| assert!(!v.reviewing(), "{event}"));
+        assert_eq!(sent.get(), 1);
     }
 }
 

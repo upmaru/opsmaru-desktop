@@ -61,7 +61,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 ## 6. Now and the frame, with sample data
 
 - [x] 6.1 Show waiting requests on Now: heading, sentence, button, the agent at the gate, the place in the ring and the lines in the list. Screens: *Now, a project* and *Now, a container*. Test one, two and nine requests, two that end in the same second, the last one that ends while the page shows, last known requests, a ring that is full, and one announcement for each new request. See the [client checks for `8214b8e`](evidence/client.md#61-waiting-requests-on-now).
-- [ ] 6.2 Let the frame show a card over any page, the number beside Now and the + beside **Projects**. Screen: *Sidebar, +*. Test the order of the arrow keys, a card over a used terminal that gets no key, a card and a question to quit, Find while a card is open, hiding the window, another installation, and that nothing of this shows without a source.
+- [ ] 6.2 Let the frame show a card over any page, the number beside Now and the + beside **Projects**. Screen: *Sidebar, +*. Test the order of the arrow keys, a card over a used terminal that gets no key, a card and a question to quit, Find while a card is open, hiding the window, another installation, and that nothing of this shows without a source. See the [client checks](evidence/client.md#62-request-cards-and-the-sidebar).
 - [ ] 6.3 Extend the guides for Now and the workspace and list every difference.
 
 ## 7. Panel in the menu bar

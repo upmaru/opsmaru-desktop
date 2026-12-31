@@ -127,6 +127,11 @@ fn claim(project: &str) -> Claim {
     }
 }
 
+/// Shared with the workspace overlay tests so the opening belongs to this request.
+pub(crate) fn approval() -> (Request, Opening) {
+    (open(), opening())
+}
+
 fn open() -> Request {
     Request {
         ends: at(ASKED + DAY),

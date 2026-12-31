@@ -630,6 +630,9 @@ impl Projects {
             return;
         };
         window.close_dialog_by_id(question.window, cx);
+        if question.to == Leave::Quit {
+            cx.emit(project::Ask::QuitAnswered(yes));
+        }
         cx.notify();
         if !yes {
             return;

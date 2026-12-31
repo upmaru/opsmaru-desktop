@@ -10,6 +10,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
 | 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
+| 6.2 | 31 December 2026 | [Request cards and the sidebar](#62-request-cards-and-the-sidebar) on Apple Silicon macOS. Synthetic keyboard, pointer and access checks. Light and Dark at three sizes offscreen. | Hosted checks, Linux, VoiceOver, Orca, a window on a screen and product integration |
 
 ## 2.2 The second step
 
@@ -253,3 +254,33 @@ At `74cd3ba`, all 30 waiting tests passed in UTC and Asia/Bangkok. New arrivals 
 All 36 frames were compared again at `74cd3ba`. The 12 at 800 × 540 were unchanged. At the two larger sizes the only changes were to the Codex label and, where visible, the current token expiry line.
 
 The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.
+
+## 6.2 Request cards and the sidebar
+
+The [frame tests](../../../../crates/workspace-ui/src/workspace/overlay_tests.rs) and [terminal fixture](../../../../crates/workspace-ui/src/shell_tests.rs) use invented data. At `31e58f5`, all 716 workspace UI library tests and all 36 design review tests passed locally. The terminal counts keys and runs no commands.
+
+At `855a2c0`, the follow-up passed 94 focused workspace UI tests and both waiting sample tests locally. The frame keeps a pending answer, **Check again**, opening progress and ended results when a refreshed list omits the request. A failed send cannot reactivate the old card, even if the ID returns. A press on the previous drawing cannot answer a removed request.
+
+The follow-up for last known lists passed 128 focused workspace UI tests locally. When the list becomes last known, the card keeps a pending answer and its result. If nothing was sent, the old card closes without claiming the request has ended. Disconnecting closes the card. A refreshed **+** remains inactive until the window is visible and the owner presses it.
+
+The focus follow-up passed 170 focused tests locally. Replacing a card before redraw carries the original return target across both cards. Settings leaves an unheard arrival for the main window. A refreshed **+** from the same source keeps its keyboard position and rejects an earlier press. Removing it moves the cursor to Now.
+
+- A new request updates the number beside Now and is announced once, including while the owner types in a terminal. If it arrives behind Find or a card on Now, the announcement waits for the dialog to close. Its preview stays out of the list. Last known requests have a muted count and no action.
+- The card takes focus on **Deny**. Its keys stay out of the page and the terminal. Escape restores focus. Find and a card cannot open over one another. The shell question takes precedence over a card. An unanswered card closes. **Keep shell** returns to an answer in flight or its result. Hiding the window, losing access or confirming quit discards the card.
+- Returning to Map from Find or a card does not repeat an arrival. Hiding the window drops the card and preview. On return, the remaining notices and the offered **+** are still there. Reading a preview requires a new press.
+- A different installation or owner and loss of access dismiss the card. A press on **+** cannot move to another installation between press and release. Omacus and a workspace without a source offer none of these controls.
+- In **WaitingSidebar**, the 24 px **+** follows History and precedes the first project. Its label is **Open a project**. Only a capable source with an action offers it. This sample records presses. Task 3.2 supplies the form and task 9.4 connects it to Macus. The [other samples](../../../../crates/design-review/src/waiting.rs) can remove an answered notice in memory without changing a project or starting a container.
+
+### Comparison with *Sidebar, +* and Now
+
+Compared the sidebar, Now and both cards in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. These captures show the synthetic app only.
+
+| Sample | Light | Dark |
+| --- | --- | --- |
+| **+** with keyboard focus, 1280 × 820 | [Light](frame/SidebarProject-1280-light.png) | [Dark](frame/SidebarProject-1280-dark.png) |
+| Project request, 800 × 540 | [Light](frame/OverlayProject-800-light.png) | [Dark](frame/OverlayProject-800-dark.png) |
+| Container request, 960 × 640 | [Light](frame/OverlayContainer-960-light.png) | [Dark](frame/OverlayContainer-960-dark.png) |
+
+- The sidebar uses the review app’s solid background, icons and **SAMPLE DATA** label. The capture shows the keyboard focus ring. Hover supplies the tooltip in the drawing.
+- The project behind the **+** uses the existing instance page. The project details belong to task 3.1. The samples use their own projects, grants, container counts and times. They omit tasks and web links as in the [design](../design.md#matching-the-approved-design).
+- The [Now differences](#61-waiting-requests-on-now) still apply to the contents of the page. The number now appears on every workspace page. The project and container cards use the existing solid surface and a scrolling middle when space is short. Approval in this sample needs no system confirmation because it changes only the invented list.
