@@ -1855,3 +1855,162 @@ fn a_change_that_is_not_confirmed_belongs_to_one_project(cx: &mut TestAppContext
     assert!(page.enter("shop").contains(title));
     assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
 }
+
+/// Two projects, and the page of the first is open and read.
+fn two_projects(cx: &mut TestAppContext) -> Page<'_> {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    page.list(&[("ci", &["runner"]), ("shop", &["web"])]);
+    page.change(|view, _, cx| view.receive_agent_projects(vec![full(), project("ci")], cx));
+    page.pressed();
+    page
+}
+
+fn not_confirmed(page: &mut Page) {
+    page.change(|view, _, cx| view.project_change_unknown("shop", Change::Close, cx));
+}
+
+/// The buttons that change a project do nothing.
+fn only_reads(page: &mut Page) {
+    page.pressed();
+    page.click("change-repository");
+    page.click("close-project");
+    assert!(page.pressed().is_empty());
+}
+
+const CLOSED: &str = "Not known if it was closed";
+const CHANGED: &str = "Not known if it was changed";
+
+#[gpui_kit::test]
+fn reading_another_project_keeps_what_is_not_known(cx: &mut TestAppContext) {
+    let mut page = two_projects(cx);
+    page.change(|view, _, cx| view.project_change_unknown("shop", Change::Close, cx));
+    assert!(page.tree().contains(CLOSED));
+    // The other project is read, and has no such note.
+    assert!(!page.enter("ci").contains(CLOSED));
+    let ci = page.reading();
+    assert!(page.answer(ci, project("ci")).contains("acme/ci"));
+    page.pressed();
+    page.click("close-project");
+    assert_eq!(page.pressed(), [("ci".into(), Change::Close)]);
+
+    // Neither coming back nor a reading that fails says what became of it.
+    assert!(page.enter("shop").contains(CLOSED));
+    only_reads(&mut page);
+    let failed = page.reading();
+    page.change(|view, _, cx| view.receive_project_read(failed, None, cx));
+    assert!(page.tree().contains(CLOSED));
+    only_reads(&mut page);
+    page.click("read-project");
+    let read = page.reading();
+    assert!(!page.answer(read, full()).contains(CLOSED));
+    page.pressed();
+    page.click("close-project");
+    assert_eq!(page.pressed(), [("shop".into(), Change::Close)]);
+}
+
+#[gpui_kit::test]
+fn two_changes_can_be_unknown_at_once(cx: &mut TestAppContext) {
+    let mut page = two_projects(cx);
+    page.change(|view, _, cx| {
+        view.project_change_unknown("shop", Change::Close, cx);
+        view.project_change_unknown("ci", Change::Repository, cx);
+    });
+    // Only the project that shows is read.
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    let shown = page.tree();
+    assert!(shown.contains(CLOSED) && !shown.contains(CHANGED));
+    let shown = page.enter("ci");
+    assert!(shown.contains(CHANGED) && !shown.contains(CLOSED));
+    only_reads(&mut page);
+    let ci = page.reading();
+    assert!(!page.answer(ci, project("ci")).contains(CHANGED));
+    assert!(page.enter("shop").contains(CLOSED));
+    only_reads(&mut page);
+
+    // The list ends only what was about a project that it leaves out.
+    page.change(|view, _, cx| {
+        view.project_change_unknown("ci", Change::Repository, cx);
+        view.receive_agent_projects(vec![full()], cx);
+        view.receive_agent_projects(vec![full(), project("ci")], cx);
+    });
+    assert!(page.tree().contains(CLOSED));
+    assert!(!page.enter("ci").contains(CHANGED));
+    page.change(|view, _, cx| {
+        view.project_change_unknown("ci", Change::Repository, cx);
+        view.receive_agent_projects(vec![full().gone(None), project("ci")], cx);
+        view.receive_agent_projects(vec![full(), project("ci")], cx);
+    });
+    assert!(page.tree().contains(CHANGED));
+    assert!(!page.enter("shop").contains(CLOSED));
+
+    // Another installation ends both.
+    page.change(|view, _, cx| {
+        view.project_change_unknown("shop", Change::Close, cx);
+        view.project_change_unknown("ci", Change::Repository, cx);
+    });
+    page.listed(other_installation(), SHOP);
+    let kept = page
+        .view
+        .read_with(page.w, |v, cx| v.projects.read(cx).agents.unsure.len());
+    assert_eq!(kept, 0);
+}
+
+/// A reading can be on its way when a change becomes unknown, and its answer
+/// can be from before that change.
+#[gpui_kit::test]
+fn an_older_reading_does_not_say_what_became_of_a_change(cx: &mut TestAppContext) {
+    type Way = fn(&mut Page);
+    let ways: [(&str, Way); 6] = [
+        ("the page shows", not_confirmed),
+        ("another page", |p| {
+            p.click("go-now");
+            not_confirmed(p);
+            p.enter("shop");
+        }),
+        ("a hidden window", |p| {
+            p.hide(true);
+            not_confirmed(p);
+            p.hide(false);
+            p.list(SHOP);
+        }),
+        ("an open instance", |p| {
+            p.click("tile-shop/web");
+            p.keys("enter");
+            not_confirmed(p);
+            p.keys("escape escape");
+        }),
+        // Nothing is drawn between opening it and going back.
+        ("an instance for a moment", |p| {
+            p.change(|view, w, cx| {
+                let list = view.projects.read(cx).list().unwrap();
+                let web = list.rows[0].clone();
+                view.go(Place::Instance(web), w, cx);
+                assert!(view.projects.read(cx).is_inside());
+                view.project_change_unknown("shop", Change::Close, cx);
+                view.projects.update(cx, |p, cx| p.go_back(w, cx));
+            });
+            // Its details give way to those of the project.
+            p.keys("escape");
+        }),
+        ("a lost connection", |p| {
+            p.lose(SHOP);
+            not_confirmed(p);
+            p.list(SHOP);
+        }),
+    ];
+    let mut page = Page::offered(cx, full(), &["web"]);
+    for (why, way) in ways {
+        page.know(full().may_be_old());
+        page.click("read-project");
+        let older = page.reading();
+        way(&mut page);
+        page.answer(older, full());
+        // The list says nothing about it either.
+        assert!(page.know(full()).contains(CLOSED), "{why}");
+        only_reads(&mut page);
+        page.click("read-project");
+        let read = page.reading();
+        assert!(!page.answer(read, full()).contains(CLOSED), "{why}");
+        page.reads.borrow_mut().clear();
+    }
+}
