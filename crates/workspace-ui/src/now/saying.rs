@@ -19,6 +19,7 @@ pub(super) enum Main {
     Connect(bool),
     Create,
     Again,
+    Review,
 }
 
 pub(super) struct Saying {

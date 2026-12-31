@@ -569,6 +569,7 @@ impl Workspace {
                 Connection::Denied | Connection::Incompatible
             )
         {
+            self.first.update(cx, |now, _| now.forget_requests());
             self.history.update(cx, |history, _| history.clear());
             self.projects
                 .update(cx, |projects, _| projects.instances.clear());
@@ -580,6 +581,9 @@ impl Workspace {
             if let Some(ready) = &self.ready {
                 ready.update(cx, |ready, _| ready.forget_latest());
             }
+        }
+        if !self.is_ready() {
+            self.first.update(cx, |now, _| now.requests_last_known());
         }
         let pages = self.pages();
         self.removed = self.removed.filter(|page| !pages.contains(page));
@@ -984,6 +988,12 @@ impl Render for Workspace {
         let facts = self.facts(cx);
         if let Some(view) = self.view() {
             view.receive(facts.clone(), cx);
+            if self.page == Page::Now {
+                // A clock jump can remove a focused row or the Review button.
+                // Let keep_focus see that change before the page is drawn.
+                self.first
+                    .update(cx, |now, cx| now.check_waiting(window, cx));
+            }
         }
         self.keep_focus(window, cx);
         self.projects
