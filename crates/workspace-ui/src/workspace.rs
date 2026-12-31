@@ -152,7 +152,7 @@ impl Workspace {
         // The embedded review app has no observation adapter to bind.
         cx.observe_window_visibility(window, |this, visibility, _, cx| {
             if !visibility.is_visible() {
-                this.overlay.hide();
+                this.overlay.hide(&mut this.side);
                 this.first.update(cx, |now, _| now.hide_requests());
                 cx.notify();
             }

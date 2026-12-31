@@ -38,10 +38,13 @@ impl Overlay {
         }
     }
 
-    pub(super) fn hide(&mut self) {
+    pub(super) fn hide(&mut self, side: &mut sidebar::Side) {
         self.close();
-        // Invalidate a press from before hiding, without losing the offer.
+        // Keep the keyboard position, but invalidate a press from before hiding.
         self.offer += 1;
+        if self.open.is_some() {
+            side.refresh_plus(self.offer);
+        }
     }
 
     pub(super) fn clear(&mut self) {

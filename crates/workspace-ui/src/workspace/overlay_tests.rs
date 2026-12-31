@@ -526,6 +526,32 @@ fn now_waits_for_the_card_to_close_before_announcing_arrivals(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn showing_the_window_keeps_the_plus_cursor_but_rejects_a_press_from_before_hiding(
+    cx: &mut TestAppContext,
+) {
+    let mut app = Frame::new(cx, &[]);
+    let pressed = Rc::new(Cell::new(0));
+    app.act(|v, _, cx| {
+        let calls = pressed.clone();
+        v.offer_open_project(true, move |_, _| calls.set(calls.get() + 1), cx);
+    });
+    app.tree();
+    app.focus_sidebar();
+    app.keys("home down down down");
+    assert_eq!(app.focused(), "Open a project");
+    let old = app.view.read_with(app.w, |v, _| v.project_offer().unwrap());
+    app.w.simulate_visibility_change(WindowVisibility::Hidden);
+    app.tree();
+    app.w.simulate_visibility_change(WindowVisibility::Visible);
+    app.tree();
+    assert_eq!(app.focused(), "Open a project");
+    app.act(|v, w, cx| v.open_project(old, w, cx));
+    assert_eq!(pressed.get(), 0);
+    app.keys("enter");
+    assert_eq!(pressed.get(), 1);
+}
+
+#[gpui_kit::test]
 fn refreshing_a_project_offer_while_hidden_requires_a_visible_press(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[]);
     app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));

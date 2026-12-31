@@ -413,9 +413,10 @@ impl Workspace {
         if !focused && !self.reviewing() {
             self.side.cursor = None;
         }
-        // What had the cursor can be gone.
+        // The + is absent while hidden. Check it on the next visible drawing.
         if let Some(cursor) = &self.side.cursor
             && !entries.contains(cursor)
+            && (self.visible || !matches!(cursor, Entry::OpenProject(_)))
         {
             self.side.cursor = Some(Entry::Go(Place::Now));
             self.side.follow = true;
