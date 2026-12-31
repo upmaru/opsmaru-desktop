@@ -86,6 +86,8 @@ fn main() {
             app.update_window(window, |_, w, cx| {
                 let desktop = desktop.as_ref().unwrap();
                 desktop.update(cx, |desktop, cx| desktop.choose(choice, w, cx));
+                // Only an active window hears where the focus goes.
+                w.activate_window();
             })
             .unwrap();
             for key in keys.split_whitespace() {

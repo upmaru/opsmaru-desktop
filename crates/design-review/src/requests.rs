@@ -44,6 +44,10 @@ enum Scene {
     Full,
     /// Everything is more than normal, with another image.
     AllAbove,
+    /// Another image of the same release and day.
+    Twins,
+    /// What Macus suggests has an image that the agent did not ask for.
+    Mismatch,
     Restricted,
     Hidden,
     NoTotal,
@@ -73,7 +77,7 @@ const PANEL: Place = Place::MenuBar;
 
 /// Each scene, where it is, and the keys that reach it. The focus starts on
 /// **Deny**, with the main button after it and the third choice before it.
-const SCENES: [(&str, Scene, Place, &str); 45] = [
+const SCENES: [(&str, Scene, Place, &str); 48] = [
     ("RequestOpen", Open, WINDOW, "tab shift-tab"),
     ("RequestOpenPanel", Open, PANEL, "tab shift-tab"),
     ("RequestFolder", Folder, WINDOW, "tab shift-tab"),
@@ -95,6 +99,7 @@ const SCENES: [(&str, Scene, Place, &str); 45] = [
     ("RequestThird", Above, WINDOW, "shift-tab"),
     ("RequestAllAbove", AllAbove, WINDOW, ""),
     ("RequestAllAbovePanel", AllAbove, PANEL, ""),
+    ("RequestMismatch", Mismatch, WINDOW, ""),
     ("RequestRestricted", Restricted, WINDOW, ""),
     ("RequestHidden", Hidden, WINDOW, ""),
     ("RequestNoTotal", NoTotal, WINDOW, ""),
@@ -105,6 +110,8 @@ const SCENES: [(&str, Scene, Place, &str); 45] = [
     ("RequestLongNamesPanel", LongNames, PANEL, ""),
     ("NormalNew", Above, WINDOW, "shift-tab enter"),
     ("NormalFirst", First, WINDOW, "shift-tab enter"),
+    ("NormalAllAbove", AllAbove, WINDOW, "shift-tab enter"),
+    ("NormalTwins", Twins, WINDOW, "shift-tab enter"),
     (
         "NormalTooLittle",
         Above,
@@ -175,7 +182,7 @@ fn totals(containers: u64, cpus: u64, memory: u64, disk: u64) -> Totals {
 fn normal(memory: u64) -> Normal {
     Normal {
         each: limits(2, memory, 10),
-        image: image(2),
+        images: vec![image(2)],
         totals: totals(3, 6, 3 * memory, 30),
     }
 }
@@ -231,13 +238,42 @@ fn container(scene: Scene) -> Container {
             size: limits(8, 16, 100).into(),
             now: totals(3, 6, 3, 30),
             why: vec![Why::Above(Normal {
-                image: image(18),
+                images: vec![image(18)],
                 ..normal(1)
             })],
             suggested: Some(Normal {
                 each: limits(8, 16, 100),
+                images: vec![image(18), image(2)],
                 totals: totals(4, 24, 48, 300),
-                ..normal(1)
+            }),
+            ..shop
+        },
+        Twins => {
+            let twin = |digest: &str| Image {
+                digest: digest.into(),
+                ..image(2)
+            };
+            let (old, new) = (
+                twin("sha256:3f1c9a07b2c4e2b4"),
+                twin("sha256:8d20c51be9a19a1f"),
+            );
+            Container {
+                image: new.clone(),
+                why: vec![Why::Above(Normal {
+                    images: vec![old.clone()],
+                    ..normal(1)
+                })],
+                suggested: Some(Normal {
+                    images: vec![old, new],
+                    ..normal(2)
+                }),
+                ..shop
+            }
+        }
+        Mismatch => Container {
+            suggested: Some(Normal {
+                images: vec![image(18)],
+                ..normal(2)
             }),
             ..shop
         },
@@ -297,13 +333,17 @@ fn request(scene: Scene) -> Request {
             size.disk.map(|bytes| format!("{} GiB disk", bytes / GIB)),
         ];
         let limits = Vec::from_iter(limits.into_iter().flatten()).join(", ");
+        let image = match scene {
+            Twins => "debian/12@sha256:8d20c51b…9a1f",
+            _ => "debian/12@sha256:3f1c9a07…e2b4",
+        };
         let some = |(name, value): (&str, String)| (name.to_owned(), Some(value));
         let mut values = Vec::from(
             [
                 ("project", container.project.clone()),
                 ("name", container.name.clone()),
                 ("type", "container".into()),
-                ("image", "debian/12@sha256:3f1c9a07…e2b4".into()),
+                ("image", image.into()),
                 ("limits", limits),
             ]
             .map(some),

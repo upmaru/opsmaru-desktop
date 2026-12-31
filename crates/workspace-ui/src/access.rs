@@ -193,3 +193,205 @@ pub(crate) fn day(at: SystemTime, zone: TimeZone) -> Option<String> {
     let at = at.to_zoned_datetime(zone);
     Some(at.strftime("%-d %B %Y").to_string())
 }
+
+/// Project access already resolved for presentation. A project name on its
+/// own never grants access. The reader of the real answer belongs to Macus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectAccess {
+    Waiting(String),
+    Look(String),
+    Ask(String),
+    /// Looking works, but exOS has not yet confirmed requests for containers.
+    WaitingToAsk(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Projects {
+    Known(Vec<ProjectAccess>),
+    AgreementNeeded,
+    Withdrawing,
+    Unavailable,
+}
+
+/// Scoped to one installation. The product always uses Direct for now.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) enum Route {
+    #[default]
+    Direct,
+    Exos(std::rc::Rc<[Projects; 3]>),
+}
+
+impl Route {
+    pub(crate) fn words(&self, agent: Agent) -> Words<'_> {
+        match self {
+            Self::Direct => Words { projects: None },
+            Self::Exos(all) => Words {
+                projects: Some(&all[agent as usize]),
+            },
+        }
+    }
+}
+
+/// The same answer on Ready, Now and the map.
+#[derive(Clone, Copy)]
+pub(crate) struct Words<'a> {
+    pub(crate) projects: Option<&'a Projects>,
+}
+
+impl Projects {
+    pub(crate) fn confirmed(&self) -> impl Iterator<Item = &str> {
+        let rows = match self {
+            Self::Known(rows) => &rows[..],
+            _ => &[],
+        };
+        rows.iter().filter_map(|row| match row {
+            ProjectAccess::Waiting(_) => None,
+            ProjectAccess::Look(name)
+            | ProjectAccess::Ask(name)
+            | ProjectAccess::WaitingToAsk(name) => Some(name.as_str()),
+        })
+    }
+
+    pub(crate) fn message(&self, access: Access) -> String {
+        let rows = match self {
+            Self::AgreementNeeded => {
+                return "This agent can only look until you allow changes again.".into();
+            }
+            Self::Withdrawing => {
+                return "exOS hasn’t confirmed the end of an earlier access yet.".into();
+            }
+            Self::Unavailable => {
+                return "exOS didn’t answer. Macus can’t find out what this agent can do right now."
+                    .into();
+            }
+            Self::Known(rows) => rows,
+        };
+        let mut lines = Vec::new();
+        let may_ask = access == Access::Changes;
+        let mut look = Vec::new();
+        let mut ask = Vec::new();
+        let mut waiting = Vec::new();
+        let mut more = Vec::new();
+        for row in rows {
+            match row {
+                ProjectAccess::Look(name) => look.push(name.as_str()),
+                ProjectAccess::Ask(name) if may_ask => ask.push(name.as_str()),
+                ProjectAccess::Ask(name) => look.push(name.as_str()),
+                ProjectAccess::Waiting(name) => waiting.push(name.as_str()),
+                ProjectAccess::WaitingToAsk(name) => {
+                    look.push(name.as_str());
+                    if may_ask {
+                        more.push(name.as_str());
+                    }
+                }
+            }
+        }
+        for (what, names) in [
+            ("Can look in", look),
+            ("Can look and ask for containers in", ask),
+            ("Access isn’t confirmed for", waiting),
+            ("Container requests aren’t confirmed for", more),
+        ] {
+            if let Some(first) = names.first() {
+                let rest = match names.len() {
+                    1 => String::new(),
+                    2 => format!(" and {}", names[1]),
+                    n => format!(" and {} more", n - 1),
+                };
+                lines.push(format!("{what} {first}{rest}."));
+            }
+        }
+        if lines.is_empty() {
+            "No projects yet.".into()
+        } else {
+            lines.join(" ")
+        }
+    }
+}
+
+impl Words<'_> {
+    pub(crate) fn changes(self) -> &'static str {
+        match self.projects {
+            None => {
+                "This agent can create, change and stop your containers and virtual machines and run commands in them. Macus does not ask you before each step."
+            }
+            Some(_) => {
+                "This agent can ask for projects and for containers in them. You approve each one. It can't change, stop or delete instances or run commands in them."
+            }
+        }
+    }
+
+    pub(crate) fn look_only(self) -> &'static str {
+        match self.projects {
+            None => {
+                "While this is off, the agent can look at everything and change nothing. That includes the settings of your instances, with any password stored there."
+            }
+            Some(_) => {
+                "While this is off, the agent can only look, and only in the projects that you give it. It sees the names of settings, but no password stored there."
+            }
+        }
+    }
+
+    /// A token's expiry does not tell us when exOS ends a project grant.
+    pub(crate) fn expiry(self) -> &'static str {
+        match self.projects {
+            Some(_) => "Current token ends",
+            None => "Access ends",
+        }
+    }
+
+    pub(crate) fn standing(self, held: Standing) -> &'static str {
+        match (self.projects, held) {
+            (Some(Projects::Withdrawing | Projects::Unavailable), Standing::NoAccess) => "No token",
+            (Some(projects), Standing::HasAccess { access, .. }) => match projects {
+                Projects::Unavailable => "Access unknown",
+                Projects::Withdrawing => "Ending access",
+                Projects::AgreementNeeded => "Agreement needed",
+                Projects::Known(rows)
+                    if !rows.is_empty() && projects.confirmed().next().is_none() =>
+                {
+                    "Not confirmed"
+                }
+                Projects::Known(_) if access == Access::Changes => "Can ask",
+                Projects::Known(rows) if rows.is_empty() => "No projects yet",
+                Projects::Known(_) => "Can only look",
+            },
+            _ => standing(held),
+        }
+    }
+
+    pub(crate) fn earlier(self, held: Standing) -> Option<&'static str> {
+        let earlier = earlier(held)?;
+        match self.projects {
+            Some(_) => Some("An earlier token still works. Its project access is not shown."),
+            None => Some(earlier),
+        }
+    }
+
+    pub(crate) fn panel(self, held: Standing) -> Option<String> {
+        let Some(projects) = self.projects else {
+            return self.earlier(held).map(str::to_owned);
+        };
+        let mut note = match held {
+            Standing::HasAccess { access, .. } => projects.message(access),
+            _ => String::new(),
+        };
+        if matches!(
+            held,
+            Standing::HasAccess {
+                access: Access::Changes,
+                ..
+            }
+        ) && matches!(projects, Projects::Known(_))
+        {
+            note.push_str(" You approve each project and each container.");
+        }
+        if let Some(earlier) = self.earlier(held) {
+            if !note.is_empty() {
+                note.push(' ');
+            }
+            note.push_str(earlier);
+        }
+        Some(note)
+    }
+}

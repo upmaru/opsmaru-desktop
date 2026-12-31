@@ -140,19 +140,13 @@ fn words(instance: &Instance, making: bool, stale: Option<&str>) -> String {
 }
 
 /// The access of an agent in one line.
-fn allowed(standing: Standing) -> String {
-    let Standing::HasAccess {
-        access, expires, ..
-    } = standing
-    else {
+fn allowed(standing: Standing, words: access::Words) -> String {
+    let Standing::HasAccess { expires, .. } = standing else {
         return String::new();
     };
-    let can = match access {
-        Access::LookOnly => "Can only look",
-        Access::Changes => "Can make changes",
-    };
+    let can = words.standing(standing);
     match day(expires, TimeZone::system()) {
-        Some(day) => format!("{can}. Access ends {day}."),
+        Some(day) => format!("{can}. {} {day}.", words.expiry()),
         None => format!("{can}."),
     }
 }
@@ -808,7 +802,11 @@ impl Now {
             grey: !self.facts.is_ready(),
         };
         let rows = agents.iter().enumerate().map(|(index, (agent, standing))| {
-            let (agent, name, access) = (*agent, agent_name(*agent), allowed(*standing));
+            let (agent, name, access) = (
+                *agent,
+                agent_name(*agent),
+                allowed(*standing, self.facts.agent_route.words(*agent)),
+            );
             let id = SharedString::from(format!("row-agent-{}", agent as usize));
             let selector = id.to_string();
             let title = name.into();

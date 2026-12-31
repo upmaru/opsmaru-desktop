@@ -5,8 +5,18 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
+| 2.2 | 31 December 2026 | On Apple Silicon macOS, 50 request tests passed at `e646c9a`. Compared [the second step](#22-the-second-step) in Light and Dark offscreen. The [Desktop run for `c98585d`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52889721489) passed on macOS 26 arm64 and Ubuntu 24.04 x86-64 and arm64. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and offscreen frames. Native checks passed at `ba6be11` on Apple Silicon macOS and Linux x86-64 and ARM64. | Hosted checks for the latest revisions, VoiceOver, Orca and a window on a screen |
 | 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
+
+## 2.2 The second step
+
+The [request tests](../../../../crates/workspace-ui/src/request/tests.rs) cover a first and a later normal. Each field rejects empty text, letters and numbers outside its range. **Back** keeps edits, expiry prevents an answer and only the last button sends. The tests also reject an overflowing sum or entry.
+
+For [#127](https://github.com/upmaru/opsmaru-desktop/issues/127), a mismatched or incomplete suggestion leaves **Deny** and **Approve once**. Adding image B keeps image A. Two images of the same release and day show distinct fingerprints. The tests compare every displayed image, the exact per-container limits and the edited totals with the captured answer.
+
+Compared *Second step* at 1280 × 820, 960 × 640 and 800 × 540. All 64 synthetic frames across eight scenes, including increased contrast at 1280, matched the earlier client samples byte for byte. The card is solid because GPUI cannot blur its own window. The review app uses its sample workspace and standard focus ring. In short windows the middle scrolls so the choices stay in view and a field error appears beside the totals. The drawing shows one image. Additional image rows, **New** and fingerprint prefixes identify exactly what changes.
 
 ## 4.1 Actions in History
 
@@ -32,6 +42,41 @@ All five [sample scenes](../../../../crates/design-review/src/history.rs) opened
 - At `4d2efa7` the full local macOS workspace run included 41 History tests and 33 design review tests. The build, binary isolation, formatting, Clippy and OpenSpec checks passed. The [Desktop run for `4d2efa7`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52804157473) passed on macOS arm64 and Linux x86-64 and arm64.
 - At `b09dcf6`, 42 History tests and two design review tests passed. All six offscreen renders matched the earlier local images byte for byte. Formatting, Clippy for the two affected crates and strict OpenSpec validation passed. In the [Desktop run for `b09dcf6`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52813284817), the **Test without product services** step passed on Linux x86-64 and arm64.
 - Five additional regression tests failed on `fb95b3b` and passed at `e216d4d`. The 47 History tests include both lists and the same request observed in two time zones. All 33 design review tests, formatting, workspace Clippy and strict OpenSpec validation passed.
+
+## Ready
+
+The review app supplies invented grants. Production still uses the direct texts. **Open a project…** simulates a result for the selected agent. Without that ability Ready shows terminal instructions. Neither path runs a command.
+
+### Screen comparison
+
+Compared **Ready, first request** (`ReadyFirstRequest`) and **Ready, look only** (`ReadyProjectLookOnly`) with the approved pictures in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All twelve frames used the first-run layout. The initial rebuilt frames matched the reviewed images byte for byte.
+
+- The review canvas is flat and marked **SAMPLE DATA**. It omits native window decoration.
+- The existing Ready controls, tab names, client versions, access details, removal action and footer stay available. The command uses the bundled helper and an invented token path. The first request names the selected client and emphasizes what to ask, following [the Ready design](../design.md#11-ready).
+- The picture scales down at the largest size and disappears at the smaller sizes to keep the instructions in view. The body can scroll at the smallest size. The footer actions stay in view.
+
+### Coverage
+
+The Ready tests inspect the headless accessibility tree for Claude Code, Codex and Other MCP client. They check the original requests and switch wording, the project request and terminal fallback, and the selected agent after a simulated project opens. The Now and map tests compare direct and project access with no projects, one or several. Pending access, a pending withdrawal, a new agreement and no answer from exOS each have their own wording.
+
+In the initial run on macOS arm64, all 42 Ready tests and six focused map tests passed offline. These include an old changes token with a failed and then successful renewal, retry without renewed agreement, uncertain access before and after disconnection, and a current token alongside an earlier one.
+
+At `ba6be11`, the full offline workspace run on macOS arm64 passed 1,181 tests with four ignored. Two helper state tests failed on the first attempt and both passed in the full rerun. All 18 strict OpenSpec checks passed.
+
+The [native checks at the same commit](https://github.com/upmaru/opsmaru-desktop/actions/runs/52810767821) passed on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. They covered formatting, a clean build, isolation, workspace tests, Clippy and candidate verification. Live routing, hardware and release checks are separate.
+
+### Ready follow-up after `3d2a674`
+
+- On the project route, Ready now says **Current token ends** on screen and in the live region. The date belongs to the token. Only a project report can confirm when exOS ends access. The direct route keeps **Until**.
+- The token list covers all three agents, even after a failed change and a failed read. Tests cover **Try Again**, reopening Ready, an unchanged token, an earlier token outside the agent’s file and a change on another tab. On a confirmed downgrade or loss of the current token, earlier projects wait for confirmation from exOS.
+- Changing the installation, product or known owner or target clears the old access. An open Ready page can show **Access not known** and offer **Try Again**. Connecting for the first time or reconnecting to the same identity does not itself clear access.
+- After **Remove Access**, an agent that needs a new agreement has no token. Ready does not claim it can look. **Copy** defaults to look-only access. The agent can ask for projects only after the owner turns on **Allow changes** and the helper issues a working token. The review app remembers removal and reissue within one project scene and starts afresh on the next visit to the scene.
+
+The updated first-run samples show the current token wording in [First request, Light](ready/ReadyFirstRequest-1280-light.png), [First request, Dark](ready/ReadyFirstRequest-1280-dark.png), [Look only, Light](ready/ReadyProjectLookOnly-1280-light.png) and [Look only, Dark](ready/ReadyProjectLookOnly-1280-dark.png).
+
+The local comparison used Light and Dark at 1280 × 820, 960 × 640 and 800 × 540. All 12 first-run and 48 Connect an agent images kept their initial appearance after the sample adapter began remembering changes. Six more images show **ReadyAgreeAgain** after removal.
+
+The offline run on Apple Silicon macOS passed all 667 workspace UI library tests, including 62 Ready tests, and all 34 design review tests. Formatting, workspace Clippy for all targets with warnings denied and all 18 strict OpenSpec checks passed. Hosted checks for these revisions remain separate.
 
 ## 6.1 Waiting requests on Now
 

@@ -34,6 +34,7 @@ pub(crate) struct Facts {
     pub(crate) agents: Vec<(Agent, Standing)>,
     /// Macus said which agents have access.
     pub(crate) agents_known: bool,
+    pub(crate) agent_route: crate::access::Route,
     pub(crate) can: Can,
     /// The pages that [`Ask::Go`] can open now.
     pub(crate) pages: Vec<Page>,
@@ -77,6 +78,7 @@ impl Facts {
             connected: false,
             agents: Vec::new(),
             agents_known: false,
+            agent_route: Default::default(),
             can: Can::default(),
             pages: Vec::new(),
             removal: None,
