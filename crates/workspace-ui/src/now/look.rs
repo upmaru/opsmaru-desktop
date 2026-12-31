@@ -228,7 +228,7 @@ impl Now {
                 if let Standing::HasAccess { expires, .. } = standing
                     && let Some(day) = day(expires, TimeZone::system())
                 {
-                    facts.push(("Access ends", day.into()));
+                    facts.push((words.expiry(), day.into()));
                 }
                 let manages = self.facts.can.connect_agent;
                 Some(Says {

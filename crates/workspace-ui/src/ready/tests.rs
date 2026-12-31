@@ -1570,7 +1570,23 @@ fn all_three_agents_keep_their_own_words_in_both_panels(cx: &mut TestAppContext)
             assert!(labels(&tree, "Dialog").contains(&names[index].to_owned()));
             let groups = labels(&tree, "Group");
             assert!(groups.contains(&format!("Access: {title}")), "{title}");
+            let expiry = if exos {
+                "Current token ends"
+            } else {
+                "Access ends"
+            };
+            assert!(
+                groups
+                    .iter()
+                    .any(|line| line.starts_with(&format!("{expiry}: "))),
+                "{groups:?}"
+            );
+            assert!(
+                tree.contains(&format!("{title}. {expiry} ")),
+                "{title}: {expiry}"
+            );
             if exos {
+                assert!(!tree.contains("Access ends"));
                 assert!(groups.iter().any(|line| line == detail), "{detail}");
             }
             app.keys("escape");
@@ -1845,7 +1861,7 @@ fn a_late_removal_cannot_erase_the_next_routes_projects(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_late_removal_clears_only_the_removed_agents_projects(cx: &mut TestAppContext) {
+fn a_late_removal_withdraws_only_the_removed_agents_projects(cx: &mut TestAppContext) {
     let mut app = App::with(
         cx,
         &[(ClaudeCode, token(LookOnly)), (Codex, token(LookOnly))],
@@ -1860,9 +1876,85 @@ fn a_late_removal_clears_only_the_removed_agents_projects(cx: &mut TestAppContex
     app.ready.read_with(app.w, |ready, _| {
         assert_eq!(
             ready.route.words(ClaudeCode).projects,
-            Some(&Projects::Known(vec![]))
+            Some(&Projects::Withdrawing)
         );
         assert_eq!(ready.route.words(Codex).projects, Some(&project));
         assert!(!ready.open && ready.news.is_none() && ready.said.is_empty());
     });
+}
+
+#[gpui_kit::test]
+fn removing_and_reissuing_a_token_cannot_confirm_project_access(cx: &mut TestAppContext) {
+    let waiting = "confirmed the end of an earlier access";
+    for (before, expected) in [
+        (
+            Projects::Known(vec![ProjectAccess::Look("shop".into())]),
+            waiting,
+        ),
+        (
+            Projects::Known(vec![ProjectAccess::Waiting("shop".into())]),
+            waiting,
+        ),
+        (Projects::Withdrawing, waiting),
+        (
+            Projects::Unavailable,
+            "can’t find out what this agent can do",
+        ),
+    ] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(LookOnly))]);
+        let mut all = no_projects();
+        all[0] = before;
+        show_projects(&mut app, all, Some(|_| unreachable!()));
+        app.click("remove-access");
+        app.removed(Ok(()));
+        assert!(app.says(expected), "{expected}");
+        assert!(!app.says("has no access any more"));
+        assert_eq!(app.announced(), "No token remains for Claude Code.");
+        assert!(!app.says("Can look in shop"));
+        assert!(!app.shows("agent-open-project"));
+        app.click("copy-command");
+        app.list(grants(&[]));
+        app.added(Ok(token(LookOnly)));
+        assert!(app.says(expected));
+        assert!(!app.says("Can look in shop"));
+        assert!(!app.shows("agent-open-project"));
+        assert!(app.shows("remove-access"));
+        show_projects(&mut app, no_projects(), Some(|_| unreachable!()));
+        assert!(app.shows("agent-open-project"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_downgrade_or_a_confirmed_removal_withdraws_projects(cx: &mut TestAppContext) {
+    for remove in [false, true] {
+        let mut app = App::with(cx, &[(ClaudeCode, token(Changes))]);
+        let mut all = no_projects();
+        all[0] = Projects::Known(vec![ProjectAccess::Ask("shop".into())]);
+        show_projects(&mut app, all, None);
+        if remove {
+            app.click("remove-access");
+            app.removed(Err(Trouble::NotRunning));
+            app.list(grants(&[]));
+        } else {
+            app.click("allow-changes");
+            app.added(Ok(token(LookOnly)));
+        }
+        assert!(app.says("confirmed the end of an earlier access"));
+        assert!(!app.says("Can look in shop"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_same_access_renewal_keeps_the_confirmed_project(cx: &mut TestAppContext) {
+    let mut app = App::with(
+        cx,
+        &[(ClaudeCode, token(Changes)), (ClaudeCode, loose(LookOnly))],
+    );
+    let mut all = no_projects();
+    all[0] = Projects::Known(vec![ProjectAccess::Ask("shop".into())]);
+    show_projects(&mut app, all, None);
+    app.click("repeat-access");
+    assert_eq!(app.calls(), [Add(ClaudeCode, Changes)]);
+    app.added(Ok(token(Changes)));
+    assert!(app.says("Can look and ask for containers in shop."));
 }

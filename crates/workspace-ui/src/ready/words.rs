@@ -68,6 +68,14 @@ pub(super) fn detail(agent: Agent, standing: Standing, next: Access, words: Word
         Access::Changes => "Copy gives access to make changes",
     };
     match standing {
+        Standing::NoAccess
+            if matches!(
+                words.projects,
+                Some(Projects::Withdrawing | Projects::Unavailable)
+            ) =>
+        {
+            "Copy issues a token and copies the command.".into()
+        }
         Standing::NoAccess => format!("{gives} and copies the command."),
         Standing::HasAccess { expires, .. } => match day(expires, TimeZone::system()) {
             Some(day) => format!("Until {day}. Copy does not change this."),
@@ -142,6 +150,9 @@ pub(super) fn news(agent: Agent, news: News, words: Words) -> String {
             )
         }
         News::Changed(access) => format!("{who} {} from its next request on.", can(access)),
+        News::Removed if words.projects.is_some() => {
+            format!("No token remains for {}.", agent_name(agent))
+        }
         News::Removed => format!("{who} has no access any more."),
         News::Failed(why) => format!(
             "Macus did not confirm the change. {} The access shown is what Macus reports now.",

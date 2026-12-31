@@ -332,8 +332,17 @@ impl Words<'_> {
         }
     }
 
+    /// A token's expiry does not tell us when exOS ends a project grant.
+    pub(crate) fn expiry(self) -> &'static str {
+        match self.projects {
+            Some(_) => "Current token ends",
+            None => "Access ends",
+        }
+    }
+
     pub(crate) fn standing(self, held: Standing) -> &'static str {
         match (self.projects, held) {
+            (Some(Projects::Withdrawing | Projects::Unavailable), Standing::NoAccess) => "No token",
             (Some(projects), Standing::HasAccess { access, .. }) => match projects {
                 Projects::Unavailable => "Access unknown",
                 Projects::Withdrawing => "Ending access",

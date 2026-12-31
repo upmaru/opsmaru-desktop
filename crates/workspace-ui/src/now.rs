@@ -141,7 +141,7 @@ fn allowed(standing: Standing, words: access::Words) -> String {
     };
     let can = words.standing(standing);
     match day(expires, TimeZone::system()) {
-        Some(day) => format!("{can}. Access ends {day}."),
+        Some(day) => format!("{can}. {} {day}.", words.expiry()),
         None => format!("{can}."),
     }
 }

@@ -560,6 +560,33 @@ impl Ready {
 
     /// Keep what an answer says, also if the owner has left the page.
     fn keep(&mut self, agent: Agent, press: Press, sent: Sent, answer: &Answer) {
+        // The helper reports tokens. Only a new project report can confirm
+        // that exOS ended the old grants, even after a token is issued again.
+        if let access::Route::Exos(all) = &mut self.route
+            && matches!(&all[agent as usize], Projects::Known(rows) if !rows.is_empty())
+        {
+            let withdrawn = match answer {
+                Answer::Remove(Ok(())) => true,
+                Answer::Add(Ok(grant)) => {
+                    !grant.active
+                        || grant.expires <= (self.clock)()
+                        || matches!(press, Press::Change(Access::LookOnly))
+                            && grant.access == Access::LookOnly
+                }
+                Answer::List(Ok(grants)) => match grants.standing(agent, (self.clock)()) {
+                    Standing::NoAccess | Standing::Ended => true,
+                    Standing::HasAccess {
+                        access: Access::LookOnly,
+                        ..
+                    } => matches!(press, Press::Change(Access::LookOnly)),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if withdrawn {
+                Rc::make_mut(all)[agent as usize] = Projects::Withdrawing;
+            }
+        }
         match (answer, &mut self.latest) {
             (Answer::List(list), latest) => *latest = known(list.clone()),
             (Answer::Add(Ok(grant)), Known::Grants(grants)) => {
@@ -583,9 +610,6 @@ impl Ready {
             }
             (Answer::Remove(Ok(())), Known::Grants(grants)) => {
                 grants.remove(agent);
-                if let access::Route::Exos(all) = &mut self.route {
-                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
-                }
             }
             // It may have happened all the same.
             (Answer::Add(Err(why)) | Answer::Remove(Err(why)), latest) => {

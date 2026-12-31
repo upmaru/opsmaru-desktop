@@ -232,11 +232,14 @@ impl Facts {
         let name = access::agent_name(agent);
         let line = match standing {
             Standing::NoAccess | Standing::Ended => return None,
-            Standing::HasAccess { .. }
+            // The link goes to the host. A token that can ask for its first
+            // project works, without giving access to any instance.
+            Standing::HasAccess { access, .. }
                 if self.connection() == Connection::Live
-                    && words
-                        .projects
-                        .is_some_and(|p| p.confirmed().next().is_none()) =>
+                    && words.projects.is_some_and(|p| {
+                        !matches!(p, access::Projects::Known(rows) if rows.is_empty() && access == Access::Changes)
+                            && p.confirmed().next().is_none()
+                    }) =>
             {
                 Line::NotWorking
             }
@@ -665,6 +668,15 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     fn panel(stale: bool, projects: Option<&Projects>, earlier: Option<Access>) -> (Item, Link) {
+        panel_for(stale, projects, earlier, Access::LookOnly)
+    }
+
+    fn panel_for(
+        stale: bool,
+        projects: Option<&Projects>,
+        earlier: Option<Access>,
+        access: Access,
+    ) -> (Item, Link) {
         let mut observation = Observation::new(Product::Macus, "Sample");
         let generation = observation.begin();
         assert!(observation.apply(&generation, Event::Authenticated(snapshot("Host"))));
@@ -679,13 +691,43 @@ mod tests {
             found: vec![],
         };
         let standing = Standing::HasAccess {
-            access: Access::LookOnly,
+            access,
             expires: UNIX_EPOCH,
             earlier,
         };
         facts
             .agent(Agent::Codex, standing, "Host", Words { projects })
             .unwrap()
+    }
+
+    #[test]
+    fn can_ask_without_a_project_is_a_working_connection_only() {
+        for stale in [false, true] {
+            let (item, link) =
+                panel_for(stale, Some(&Projects::Known(vec![])), None, Access::Changes);
+            assert_eq!(
+                link.line,
+                if stale {
+                    Line::LastKnown
+                } else {
+                    Line::Allowed
+                }
+            );
+            assert_eq!(item.old, stale);
+            assert!(!item.dashed);
+            assert!(link.spoken.contains("Can ask. No projects yet."));
+            assert!(!link.spoken.contains("has access"));
+            assert!(!item.detail.contains("Can look"));
+        }
+        for projects in [
+            Projects::Unavailable,
+            Projects::Withdrawing,
+            Projects::AgreementNeeded,
+            Projects::Known(vec![ProjectAccess::Waiting("shop".into())]),
+        ] {
+            let (_, link) = panel_for(false, Some(&projects), None, Access::Changes);
+            assert_eq!(link.line, Line::NotWorking);
+        }
     }
 
     #[test]
