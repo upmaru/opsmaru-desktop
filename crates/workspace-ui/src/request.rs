@@ -475,7 +475,7 @@ pub struct Card {
     news: Option<News>,
     /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
-    /// After a refused or unsent answer either choice can move under the pointer.
+    /// After an answer or check either choice can move under the pointer.
     answer_after: Option<Instant>,
     /// Return can land on Deny after another button disappears.
     deny_after: Option<Instant>,
@@ -952,6 +952,15 @@ impl Card {
                 return self.report_end(end, window, cx);
             }
         }
+        // Either choice can replace the button just pressed. Canceling the
+        // Mac's confirmation directly leaves the owner on the same step.
+        if matches!(
+            outcome,
+            Outcome::Changed(_) | Outcome::NotNormal | Outcome::NotSent
+        ) || (checking && matches!(outcome, Outcome::NotConfirmed))
+        {
+            self.answer_after = Some(cx.background_executor().now() + SETTLE);
+        }
         match outcome {
             Outcome::Done => self.close(cx),
             Outcome::Opening(opening) => {
@@ -991,7 +1000,6 @@ impl Card {
     /// Back to the first step, which has the message and **Deny**.
     fn wait_after(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
         self.second = false;
-        self.answer_after = Some(cx.background_executor().now() + SETTLE);
         self.tell(news);
         self.wait_again(window, cx);
     }

@@ -1079,7 +1079,11 @@ fn an_answer_goes_out_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_second_click_on_the_normal_cannot_answer_the_first_step(cx: &mut TestAppContext) {
-    for outcome in [Outcome::NotNormal, Outcome::NotSent] {
+    for outcome in [
+        Outcome::NotNormal,
+        Outcome::NotSent,
+        Outcome::Changed(Box::new(create(first()))),
+    ] {
         // Measure both choices with the current platform's fonts.
         let mut layout = App::new(cx, create(container()));
         layout.resize(800., 540.);
@@ -1142,6 +1146,32 @@ fn a_new_approval_after_an_unsent_answer_requires_a_fresh_press(cx: &mut TestApp
         app.press("enter");
         assert_eq!(app.calls().len(), 2);
         assert_eq!(app.calls()[1], Call::Answer(Answer::Approve));
+    }
+}
+
+#[gpui_kit::test]
+fn a_second_press_on_check_cannot_answer_the_request(cx: &mut TestAppContext) {
+    for (button, answer) in [
+        ("request-approve", Answer::Approve),
+        ("request-deny", Answer::Deny),
+    ] {
+        let mut app = App::new(cx, create(container()));
+        app.click("request-approve");
+        app.reply(Outcome::Unknown);
+        app.click("request-check");
+        app.reply(Outcome::NotConfirmed);
+        app.click(button);
+        assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Check]);
+        app.pass(1);
+        app.click(button);
+        assert_eq!(
+            app.calls(),
+            [
+                Call::Answer(Answer::Approve),
+                Call::Check,
+                Call::Answer(answer)
+            ]
+        );
     }
 }
 

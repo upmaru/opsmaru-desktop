@@ -30,8 +30,9 @@ The dark box has the request as the agent sent it. A hidden value is named and n
 
 - The focus starts on **Deny**. Return presses only what has the focus, and a key that is still held from before does nothing. Escape closes the card without an answer.
 - An answer goes out once. The card never sends it again. If nobody knows what came of it, the card says so, and **Check again** asks only for the result.
-- If the request changes, the card shows it again from its first step. A yes counts only one second later. If Macus refuses a suggested normal, another copy of the same suggestion cannot bring back the third choice on this card.
-- If Macus refuses the normal or the answer did not arrive, the card ignores both approval and denial for one second. Either button can move under the pointer when the first step returns.
+- An ordinary update to a waiting request shows the first step again. Approval waits one second. You can still click **Deny** immediately.
+- When an answer or **Check again** brings back changed content, a refused normal or an unsent answer, the card ignores both approval and denial for one second. Either button can move under the pointer. A refused suggestion stays unavailable even if the same suggestion arrives again.
+- The same one-second wait applies when **Check again** reports that confirmation was canceled. Canceling the Mac’s confirmation directly keeps you on the same step and lets you click again.
 - A request that has ended cannot be answered. The card checks the clock at each press and before offering another answer after a canceled or unsent attempt, even without an end notice.
 - `Card::end` reports that the request with this ID can no longer be answered. While an answer or **Check again** runs, the card keeps the first end and matching project progress. A result of the answer itself (`Done`, `Opening` or `Ended`) counts first. A result of an earlier attempt changes nothing.
 - For a container, **Check again** can confirm approval even if a notice of denial, expiry or loss of access arrived during the check. This holds for **Approve once** and for approval with a normal. Approval alone says nothing about whether the container was created.

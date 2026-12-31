@@ -103,7 +103,7 @@ If it does not fit, everything above the third choice scrolls, and the card open
 - Return presses the button that has the focus, and that is **Deny** when the card opens. The press that opened the card does not count for it, also if the key is held. No shortcut gives a yes.
 - Escape closes the card. The request goes on waiting.
 - A card shows one request. Another one never takes its place, and an answer never opens the next.
-- If an answer brings back changed content, a yes does not count for one second, and the change is announced.
+- If an answer or **Check again** brings back changed content, the card announces it and ignores both approval and denial for one second. Either button may have moved under the pointer. On an ordinary update to a waiting request only approval waits for a second before a click counts.
 - An answer is sent once. While it is under way, both buttons are off.
 
 **The yes** asks for Touch ID or the password of the Mac first (choice 3). If the owner cancels, nothing is sent and the card stays. The fingerprint is on the button because this check happens. The app says nowhere that it protects against programs that run as the owner.

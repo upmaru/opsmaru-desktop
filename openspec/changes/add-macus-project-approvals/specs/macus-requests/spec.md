@@ -146,7 +146,7 @@ If the app refuses the answer of Macus about a waiting request, it SHALL say in 
 
 ### Requirement: Answer once and on purpose
 
-**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer brings back changed content, a yes SHALL NOT count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
+**Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer or **Check again** brings back changed content, neither approval nor denial SHALL count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
 
 A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password of the Mac. A denial SHALL need no confirmation. The fingerprint SHALL be shown only on a button that asks for this, and no text SHALL promise that it stops other programs.
 
@@ -183,8 +183,19 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 
 #### Scenario: Content changes under the pointer
 
-- **WHEN** an answer comes back with a changed normal, and the owner presses a yes half a second later
-- **THEN** nothing is sent, and the changed content is shown and announced
+- **WHEN** an answer comes back with a changed normal, and the owner clicks the same spot half a second later
+- **THEN** nothing is sent even if **Deny** or **Approve once** has moved there, and the changed content is shown and announced
+
+#### Scenario: Check again returns to the choices
+
+- **WHEN** **Check again** reports that the owner did not confirm the answer
+- **THEN** neither approval nor denial counts for one second
+- **AND** a fresh press after that can answer a request that is still waiting
+
+#### Scenario: A waiting request changes without an answer
+
+- **WHEN** an update changes a waiting request while the owner is reading it
+- **THEN** the owner can still click **Deny** immediately, and approval waits one second
 
 ### Requirement: Make a request the normal
 
