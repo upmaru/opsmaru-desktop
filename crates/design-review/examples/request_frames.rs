@@ -39,8 +39,8 @@ impl Render for Frame {
     }
 }
 
-/// As in the design, and the smallest window.
-const SIZES: [(f32, f32); 2] = [(1360., 900.), (800., 540.)];
+/// Those of the plan. Only the first is drawn with increased contrast too.
+const SIZES: [(f32, f32); 3] = [(1280., 820.), (960., 640.), (800., 540.)];
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).expect("the folder to write to"));
@@ -58,6 +58,9 @@ fn main() {
         for ((width, height), (name, choice, material)) in
             (SIZES.iter()).flat_map(|s| looks.iter().map(move |look| (*s, *look)))
         {
+            if material == Material::Contrast && width != SIZES[0].0 {
+                continue;
+            }
             let mut app = HeadlessAppContext::with_platform(
                 text.clone(),
                 Arc::new(workspace_ui::assets::Source),

@@ -4,6 +4,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
+| 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 5.1 | 31 December 2026 | [Ready](#ready), the agent panels on Now and the map, and twelve offscreen frames. Native checks passed on Apple Silicon macOS and Linux x86-64 and ARM64. | VoiceOver, Orca and a window on a screen |
 
 ## Ready
