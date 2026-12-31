@@ -152,10 +152,10 @@ impl Workspace {
         true
     }
 
-    pub(crate) fn check_review(&mut self, current: bool, cx: &App) {
-        if !current {
-            self.overlay.close();
-        } else if let Some(review) = &self.overlay.review
+    pub(crate) fn check_review(&mut self, cx: &App) {
+        // A last-known list has no current request. Like a removal, it
+        // retires the prompt without guessing what happened to an answer.
+        if let Some(review) = &self.overlay.review
             && self.first.read(cx).current_request(&review.notice.id) != Some(&review.notice)
         {
             // A later list with the same ID cannot unretire this card.
@@ -190,8 +190,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.overlay.offer += 1;
-        self.overlay.open = (permitted && self.is_macus() && self.is_ready() && self.visible)
-            .then(|| Rc::new(open) as Open);
+        self.overlay.open =
+            (permitted && self.is_macus() && self.is_ready()).then(|| Rc::new(open) as Open);
         cx.notify();
     }
 

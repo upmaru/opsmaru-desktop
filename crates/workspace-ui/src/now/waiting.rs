@@ -96,6 +96,8 @@ pub(super) struct Waiting {
     activation: Option<gpui_kit::Subscription>,
     /// Only active IDs already announced from a current reading.
     spoken: HashSet<String>,
+    /// Now draws before the frame knows whether Find will cover it.
+    pending: Vec<String>,
     /// The previous status without and with the most recent arrivals.
     status: Option<String>,
     rows_changed: bool,
@@ -128,6 +130,7 @@ impl Waiting {
     }
 
     fn interrupt(&mut self) {
+        self.pending.clear();
         self.status = None;
         self.said.clear();
     }
@@ -157,7 +160,7 @@ impl Workspace {
         let review = (current && self.is_ready()).then(|| Rc::new(review) as Review);
         self.first
             .update(cx, |now, cx| now.set_waiting(rows, review, self.clock, cx));
-        self.check_review(current, cx);
+        self.check_review(cx);
         cx.notify();
     }
 }
@@ -190,6 +193,10 @@ impl Now {
 
     pub(crate) fn hide_requests(&mut self) {
         self.waiting.silence();
+    }
+
+    pub(crate) fn confirm_arrivals(&mut self) {
+        self.waiting.spoken.extend(self.waiting.pending.drain(..));
     }
 
     /// Another live region has taken over. Keep the IDs already announced
@@ -360,7 +367,7 @@ impl Now {
         let mut arrivals = Vec::new();
         for row in &waiting.rows {
             if !waiting.spoken.contains(&row.id) {
-                waiting.spoken.insert(row.id.clone());
+                waiting.pending.push(row.id.clone());
                 arrivals.push(format!("{}. {}", row.heading(), row.sentence(now)));
             }
         }

@@ -1040,17 +1040,19 @@ impl Render for Workspace {
             Some(over) => (&over.said, over.own),
             None => (&words, drawn.own),
         };
-        let announcement = if over.is_some() || self.reviewing() {
-            self.first.update(cx, |now, _| now.interrupt_arrivals());
-            None
-        } else if self.page != Page::Now {
-            Some(
-                self.first
-                    .update(cx, |now, _| now.sidebar_announcement(speaks, self.clock)),
-            )
-        } else {
-            None
-        };
+        // Only the visible live region counts as an announcement. The page
+        // under a card still draws, but the card has its own region.
+        let announcement = self.first.update(cx, |now, _| {
+            let silent = self.reviewing() || !window.is_visible();
+            if silent || over.is_some() {
+                now.interrupt_arrivals();
+                return silent.then(String::new);
+            }
+            let sidebar =
+                (self.page != Page::Now).then(|| now.sidebar_announcement(speaks, self.clock));
+            now.confirm_arrivals();
+            sidebar
+        });
         let said = self
             .voice
             .say(announcement.as_deref().unwrap_or(speaks), front || own);

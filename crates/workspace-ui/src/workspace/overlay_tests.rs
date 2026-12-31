@@ -329,7 +329,7 @@ fn returning_to_map_does_not_reannounce_a_waiting_request(cx: &mut TestAppContex
 }
 
 // The list can update before the answer, even when only one row was waiting.
-fn delayed_answer(app: &mut Frame, outcome: Option<Outcome>) -> Rc<Cell<usize>> {
+fn delayed_answer(app: &mut Frame, outcome: Option<Outcome>, last_known: bool) -> Rc<Cell<usize>> {
     let sent = Rc::new(Cell::new(0));
     app.act(|v, w, cx| {
         let (mut request, mut opening) = request::tests::approval();
@@ -369,10 +369,21 @@ fn delayed_answer(app: &mut Frame, outcome: Option<Outcome>) -> Rc<Cell<usize>> 
     app.tree();
     app.click("request-approve");
     assert_eq!(sent.get(), 1);
-    app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx));
+    app.act(|v, _, cx| {
+        if last_known {
+            v.show_waiting(
+                vec![notice(&request::tests::approval().0.id)],
+                false,
+                |_, _, _| unreachable!(),
+                cx,
+            );
+        } else {
+            v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx);
+        }
+    });
     app.tree();
     assert!(app.find("request-card").is_some());
-    assert!(app.find("waiting-count").is_none());
+    assert_eq!(app.find("waiting-count").is_some(), last_known);
     sent
 }
 
@@ -384,7 +395,7 @@ fn a_replaced_list_keeps_progress_and_uncertain_and_ended_results(cx: &mut TestA
         Some(Outcome::Unknown),
         Some(Outcome::Ended(request::End::Time)),
     ] {
-        let sent = delayed_answer(&mut app, outcome.clone());
+        let sent = delayed_answer(&mut app, outcome.clone(), false);
         app.w.executor().advance_clock(Duration::from_secs(1));
         app.tree();
         app.act(|v, _, cx| {
@@ -410,7 +421,7 @@ fn a_replaced_list_keeps_progress_and_uncertain_and_ended_results(cx: &mut TestA
 #[gpui_kit::test]
 fn a_retired_request_cannot_offer_a_retry_even_if_the_id_returns(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[]);
-    let sent = delayed_answer(&mut app, Some(Outcome::NotSent));
+    let sent = delayed_answer(&mut app, Some(Outcome::NotSent), false);
     let id = request::tests::approval().0.id;
     app.act(|v, _, cx| v.show_waiting(vec![notice(&id)], true, |_, _, _| unreachable!(), cx));
     app.w.executor().advance_clock(Duration::from_secs(1));
@@ -440,9 +451,9 @@ fn a_press_on_the_previous_frame_cannot_answer_a_removed_notice(cx: &mut TestApp
 #[gpui_kit::test]
 fn hiding_or_losing_access_drops_a_pending_result(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[]);
-    for event in ["hidden", "replacement", "denied"] {
+    for event in ["hidden", "replacement", "offline", "denied"] {
         app.show();
-        let sent = delayed_answer(&mut app, Some(Outcome::Unknown));
+        let sent = delayed_answer(&mut app, Some(Outcome::Unknown), false);
         match event {
             "hidden" => {
                 app.w.simulate_visibility_change(WindowVisibility::Hidden);
@@ -451,11 +462,110 @@ fn hiding_or_losing_access_drops_a_pending_result(cx: &mut TestAppContext) {
             "replacement" => app.act(|v, _, cx| {
                 v.replace(observe(Event::Authenticated(snapshot("different"))), cx)
             }),
+            "offline" => app.act(|v, _, cx| v.replace(observe(Event::Offline), cx)),
             _ => app.act(|v, _, cx| v.replace(observe(Event::Denied), cx)),
         }
         app.w.executor().advance_clock(Duration::from_secs(1));
         app.tree();
         assert!(app.find("request-card").is_none(), "{event}");
+        assert_eq!(sent.get(), 1);
+    }
+}
+
+fn arrival_behind_dialog(cx: &mut TestAppContext, find: bool) {
+    let mut app = Frame::new(cx, &[]);
+    app.act(|v, _, cx| install(v, cx, Rc::default()));
+    assert!(announced(&app.tree()).contains("Claude Code is at the gate"));
+    app.act(|v, w, cx| {
+        if find {
+            v.open_find(w, cx);
+        } else {
+            assert!(open(v, "first", Rc::default(), w, cx));
+        }
+    });
+    assert_eq!(labels(&app.tree(), "Dialog").len(), 1);
+    app.act(|v, _, cx| {
+        let second = WaitingRequest {
+            agent: Agent::Codex,
+            ..notice("second")
+        };
+        v.show_waiting(
+            vec![notice("first"), second],
+            true,
+            |_, _, _| unreachable!(),
+            cx,
+        );
+    });
+    let arrival = "Codex is at the gate";
+    let during = labels(&app.tree(), "Status");
+    assert!(!during.iter().any(|s| s.contains(arrival)), "{during:?}");
+    let returned = announced(&app.keys("escape"));
+    assert_eq!(returned.matches(arrival).count(), 1, "{returned}");
+    assert!(!returned.contains("Claude Code is at the gate"));
+    assert_eq!(announced(&app.tree()), returned);
+    app.act(|v, w, cx| v.open_find(w, cx));
+    app.tree();
+    assert!(!announced(&app.keys("escape")).contains(arrival));
+}
+
+#[gpui_kit::test]
+fn now_waits_for_find_to_close_before_announcing_arrivals(cx: &mut TestAppContext) {
+    arrival_behind_dialog(cx, true);
+}
+
+#[gpui_kit::test]
+fn now_waits_for_the_card_to_close_before_announcing_arrivals(cx: &mut TestAppContext) {
+    arrival_behind_dialog(cx, false);
+}
+
+#[gpui_kit::test]
+fn refreshing_a_project_offer_while_hidden_requires_a_visible_press(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));
+    app.tree();
+    app.w.simulate_visibility_change(WindowVisibility::Hidden);
+    let pressed = Rc::new(Cell::new(0));
+    app.act(|v, w, cx| {
+        let calls = pressed.clone();
+        v.offer_open_project(true, move |_, _| calls.set(calls.get() + 1), cx);
+        assert!(v.project_offer().is_none());
+        v.open_project(v.overlay.offer, w, cx);
+    });
+    assert_eq!(pressed.get(), 0);
+    app.w.simulate_visibility_change(WindowVisibility::Visible);
+    app.tree();
+    assert_eq!(pressed.get(), 0);
+    app.click("open-project");
+    assert_eq!(pressed.get(), 1);
+}
+
+#[gpui_kit::test]
+fn last_known_cannot_cancel_a_result_or_reenable_an_unsent_answer(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    for result in [
+        None,
+        Some(Outcome::Unknown),
+        Some(Outcome::Ended(request::End::Time)),
+        Some(Outcome::NotSent),
+        Some(Outcome::NotConfirmed),
+    ] {
+        let sent = delayed_answer(&mut app, result.clone(), true);
+        app.w.executor().advance_clock(Duration::from_secs(1));
+        app.tree();
+        app.act(|v, _, cx| v.show_waiting(vec![], false, |_, _, _| unreachable!(), cx));
+        let shown = app.tree();
+        match result {
+            None => assert!(shown.contains("Opening billing")),
+            Some(Outcome::Unknown) => {
+                assert!(app.find("request-check").is_some());
+                app.click("request-check");
+                assert!(app.find("request-close").is_some());
+            }
+            Some(Outcome::Ended(_)) => assert!(app.find("request-close").is_some()),
+            _ => assert!(app.find("request-card").is_none()),
+        }
+        assert!(app.find("request-approve").is_none());
+        app.keys("escape");
         assert_eq!(sent.get(), 1);
     }
 }

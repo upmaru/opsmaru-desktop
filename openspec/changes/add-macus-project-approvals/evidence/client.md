@@ -135,9 +135,11 @@ The visual comparisons and local test counts cover macOS. Linux coverage comes f
 
 The [frame tests](../../../../crates/workspace-ui/src/workspace/overlay_tests.rs) and [terminal fixture](../../../../crates/workspace-ui/src/shell_tests.rs) use invented data. At `31e58f5`, all 716 workspace UI library tests and all 36 design review tests passed locally. The terminal counts keys and runs no commands.
 
-The follow-up passed 94 focused workspace UI tests and both waiting sample tests locally. The frame keeps a pending answer, **Check again**, opening progress and ended results when a refreshed list omits the request. A failed send cannot reactivate the old card, even if the ID returns. A press on the previous drawing cannot answer a removed request.
+At `855a2c0`, the follow-up passed 94 focused workspace UI tests and both waiting sample tests locally. The frame keeps a pending answer, **Check again**, opening progress and ended results when a refreshed list omits the request. A failed send cannot reactivate the old card, even if the ID returns. A press on the previous drawing cannot answer a removed request.
 
-- A new request updates the number beside Now and is announced once, including while the owner types in a terminal. Its preview stays out of the list. Last known requests have a muted count and no action.
+The follow-up for last known lists passed 128 focused workspace UI tests locally. When the list becomes last known, the card keeps a pending answer and its result. If nothing was sent, the old card closes without claiming the request has ended. Disconnecting closes the card. A refreshed **+** remains inactive until the window is visible and the owner presses it.
+
+- A new request updates the number beside Now and is announced once, including while the owner types in a terminal. If it arrives behind Find or a card on Now, the announcement waits for the dialog to close. Its preview stays out of the list. Last known requests have a muted count and no action.
 - The card takes focus on **Deny**. Its keys stay out of the page and the terminal. Escape restores focus. Find and a card cannot open over one another. A question about quitting takes precedence and leaves the request unanswered.
 - Returning to Map from Find or a card does not repeat an arrival. Hiding the window drops the card and preview. On return, the remaining notices and the offered **+** are still there. Reading a preview requires a new press.
 - A different installation or owner and loss of access dismiss the card. A press on **+** cannot move to another installation between press and release. Omacus and a workspace without a source offer none of these controls.
