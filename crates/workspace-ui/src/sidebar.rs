@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyElement, App, ScrollHandle, SharedString, Task, WeakEntity,
     accesskit::Toggled,
     assets::IconName,
-    component::{Icon, WindowExt},
+    component::{Icon, WindowExt, tooltip::Tooltip},
 };
 use observation::pairing::{Agent, Standing};
 use std::time::{Duration, SystemTime};
@@ -27,6 +27,7 @@ const CHECK: Duration = Duration::from_secs(600);
 pub(super) enum Entry {
     /// A page or a project. Instances have no entry.
     Go(Place),
+    OpenProject(usize),
     Agent(Agent),
     ThisMac,
 }
@@ -34,6 +35,7 @@ pub(super) enum Entry {
 impl Entry {
     fn name(&self) -> SharedString {
         match self {
+            Self::OpenProject(_) => "Open a project".into(),
             Self::Go(Place::Now) => "Now".into(),
             Self::Go(Place::Map) => "Map".into(),
             Self::Go(Place::History) => "History".into(),
@@ -49,6 +51,7 @@ impl Entry {
 
     fn icon(&self) -> IconName {
         match self {
+            Self::OpenProject(_) => icons::ADD,
             Self::Go(Place::Now) => icons::NOW,
             Self::Go(Place::Map) => icons::MAP,
             Self::Go(Place::History) => icons::HISTORY,
@@ -64,6 +67,7 @@ impl Entry {
     /// Of the row. A project can have the name of anything else here.
     fn id(&self) -> SharedString {
         match self {
+            Self::OpenProject(offer) => format!("open-project-{offer}").into(),
             Self::Go(Place::Now) => "go-now".into(),
             Self::Go(Place::Map) => "go-map".into(),
             Self::Go(Place::History) => "go-history".into(),
@@ -123,6 +127,7 @@ struct Look {
     scroll: ScrollHandle,
     open: Option<Entry>,
     cursor: Entry,
+    requests: (usize, bool),
     follow: bool,
 }
 
@@ -168,14 +173,72 @@ impl Look {
             .child(Icon::new(entry.icon()).size(px(16.)))
     }
 
+    fn plus(&self, offer: usize, window: &Window, cx: &App) -> AnyElement {
+        let entry = Entry::OpenProject(offer);
+        let view = self.view.clone();
+        let p = palette(cx);
+        div()
+            .id(entry.id())
+            .debug_selector(|| "open-project".into())
+            .role(Role::Button)
+            .aria_label(entry.name())
+            .relative()
+            .flex()
+            .size(px(24.))
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .text_color(rgb(p.text))
+            .hover(|s| s.bg(theme::sidebar(cx).hover))
+            .tooltip(|w, cx| Tooltip::new("Open a project").build(w, cx))
+            .when(self.cursor == entry, |s| {
+                s.track_focus(&self.focus)
+                    .children(theme::focus_ring(&self.focus, window, cx))
+                    .when(self.follow, |s| s.child(bring_into_view(&self.scroll)))
+            })
+            .on_click(move |_, window, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.press_entry(Entry::OpenProject(offer), window, cx)
+                });
+            })
+            .child(Icon::new(entry.icon()).size(px(16.)))
+            .into_any_element()
+    }
+
     /// An entry that is only a name.
     fn named(&self, entry: Entry, window: &Window, cx: &App) -> AnyElement {
         let name = entry.name();
         let open = self.open.as_ref() == Some(&entry);
+        let (count, current) = self.requests;
+        let badge = (entry == Entry::Go(Place::Now) && count > 0).then(|| {
+            let p = palette(cx);
+            let tone = now::waiting::tone(cx);
+            let (fill, text) = if current {
+                (tone.text, tone.fill)
+            } else {
+                (p.hover, p.secondary)
+            };
+            let noun = if count == 1 { "request" } else { "requests" };
+            let state = if current { "waiting" } else { "last known" };
+            div()
+                .id("waiting-count")
+                .debug_selector(|| "waiting-count".into())
+                .role(Role::Label)
+                .aria_label(format!("{count} {state} {noun}"))
+                .bg(rgb(fill))
+                .text_color(rgb(text))
+                .text_size(px(theme::SMALL))
+                .font_weight(FontWeight::SEMIBOLD)
+                .line_height(px(18.))
+                .px(px(6.))
+                .rounded_full()
+                .child(count.to_string())
+        });
         self.row(entry, window, cx)
             .aria_label(name.clone())
             .aria_toggled(Toggled::from(open))
             .child(div().flex_1().min_w_0().truncate().child(name))
+            .children(badge)
             .into_any_element()
     }
 }
@@ -245,8 +308,9 @@ impl Workspace {
         let projects = self.project_names(cx).into_iter().map(Place::Project);
         let agents = self.agents_with_access(cx).into_iter();
         places
-            .chain(projects)
             .map(Entry::Go)
+            .chain(self.project_offer().map(Entry::OpenProject))
+            .chain(projects.map(Entry::Go))
             .chain(agents.map(|(agent, _)| Entry::Agent(agent)))
             .chain([Entry::ThisMac])
             .collect()
@@ -269,11 +333,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // An open question comes first.
-        if window.has_active_dialog(cx) {
+        if self.reviewing() || window.has_active_dialog(cx) {
             return;
         }
         match entry {
             Entry::Go(place) => self.go(place, window, cx),
+            Entry::OpenProject(offer) => self.open_project(offer, window, cx),
             Entry::Agent(agent) => self.manage_agent(agent, window, cx),
             Entry::ThisMac => {
                 self.side.cursor = Some(Entry::ThisMac);
@@ -337,7 +402,7 @@ impl Workspace {
         self.follow_access(cx);
         let entries = self.entries(cx);
         let focused = self.side.focus.is_focused(window);
-        if !focused {
+        if !focused && !self.reviewing() {
             self.side.cursor = None;
         }
         // What had the cursor can be gone.
@@ -354,15 +419,18 @@ impl Workspace {
             focus: self.side.focus.clone(),
             scroll: self.side.scroll.clone(),
             open,
+            requests: self.first.read(cx).request_count(),
             cursor: cursor.unwrap_or(Entry::Go(Place::Now)),
             follow: std::mem::take(&mut self.side.follow),
         };
         let mut places = Vec::new();
         let mut projects = Vec::new();
+        let mut plus = None;
         let mut agents = Vec::new();
         for entry in entries {
             match entry {
                 Entry::Go(Place::Project(_)) => projects.push(entry),
+                Entry::OpenProject(offer) => plus = Some(look.plus(offer, window, cx)),
                 Entry::Go(_) => places.push(look.named(entry, window, cx)),
                 Entry::Agent(_) => agents.push(look.named(entry, window, cx)),
                 Entry::ThisMac => {}
@@ -377,6 +445,24 @@ impl Workspace {
             .gap(GAP)
             .keep(keep)
         });
+        let projects = match plus {
+            Some(plus) => {
+                let heading = div()
+                    .relative()
+                    .flex_shrink_0()
+                    .child(title("Projects", p))
+                    .child(div().absolute().right(px(6.)).bottom_0().child(plus));
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .child(heading)
+                        .children(projects),
+                )
+            }
+            None => projects.map(|rows| pair((title("Projects", p), rows))),
+        };
         let agents = (!agents.is_empty()).then_some(agents);
         // The native window buttons lie over the top of the sidebar.
         let top = match cfg!(target_os = "macos") && !self.embedded {
@@ -418,7 +504,7 @@ impl Workspace {
                     .px(px(PADDING))
                     .gap(px(GAP))
                     .children(places)
-                    .children(projects.map(|rows| (title("Projects", p), rows)).map(pair))
+                    .children(projects)
                     .children(
                         agents
                             .map(|rows| (title("Agents", p), column(rows)))

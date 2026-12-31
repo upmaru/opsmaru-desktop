@@ -20,6 +20,7 @@ struct Host {
     /// Consoles that are not dropped yet.
     alive: Cell<usize>,
     used: Cell<bool>,
+    keys: Cell<usize>,
     /// The last state and name of the terminal.
     told: RefCell<Option<(ShellState, String)>>,
     refuses: Cell<bool>,
@@ -31,7 +32,7 @@ struct Fake {
     view: Entity<Plain>,
 }
 
-struct Plain(FocusHandle);
+struct Plain(FocusHandle, Rc<Host>);
 
 impl Render for Plain {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -39,6 +40,10 @@ impl Render for Plain {
             .id("fake")
             .size_full()
             .track_focus(&self.0)
+            .on_key_down({
+                let host = self.1.clone();
+                move |_, _, _| host.keys.set(host.keys.get() + 1)
+            })
             .child("private-output")
     }
 }
@@ -155,7 +160,8 @@ impl<'a> Fixture<'a> {
                         }
                         host.alive.set(host.alive.get() + 1);
                         host.used.set(false);
-                        let view = cx.new(|cx| Plain(cx.focus_handle().tab_stop(true)));
+                        let view =
+                            cx.new(|cx| Plain(cx.focus_handle().tab_stop(true), host.clone()));
                         let host = host.clone();
                         Some(Box::new(Fake { host, view }))
                     },
@@ -805,6 +811,42 @@ fn asked(tree: &str) -> bool {
             true
         }
     }
+}
+
+#[gpui_kit::test]
+fn a_review_takes_keys_from_a_used_terminal_and_yields_to_quit(cx: &mut TestAppContext) {
+    use crate::workspace::overlay::tests::{install, open};
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    let answers = Rc::new(Cell::new(0));
+    page.act(|v, _, cx| install(v, cx, answers.clone()));
+    assert!(said(&page.settle()).contains("1 waiting request"));
+    assert!(page.terminal_focused());
+    page.key("x");
+    assert_eq!(page.host.keys.get(), 1);
+    for quit in [false, true] {
+        page.act(|v, w, cx| assert!(open(v, "first", answers.clone(), w, cx)));
+        assert_eq!(focused(&mut page), "Deny");
+        for key in ["x", "tab", "shift-tab", "down", "home"] {
+            page.key(key);
+            assert!(!page.terminal_focused());
+        }
+        assert_eq!(page.host.keys.get(), 1);
+        if quit {
+            assert!(!may_quit(&mut page));
+            assert!(asked(&page.settle()));
+            page.act(|v, w, cx| assert!(!open(v, "first", answers.clone(), w, cx)));
+            page.click("shell-keep");
+        } else {
+            page.key("escape");
+        }
+        assert!(page.w.debug_bounds("request-card").is_none());
+        assert!(page.terminal_focused());
+        assert_eq!(page.host.alive.get(), 1);
+        assert_eq!(answers.get(), 0);
+    }
+    page.key("x");
+    assert_eq!(page.host.keys.get(), 2);
 }
 
 /// Each way out of the page.

@@ -99,6 +99,7 @@ pub(super) struct Waiting {
     /// The previous status without and with the most recent arrivals.
     status: Option<String>,
     rows_changed: bool,
+    sidebar: bool,
     calendar: Option<(jiff::civil::Date, TimeZone)>,
     said: String,
 }
@@ -138,7 +139,8 @@ impl Workspace {
         review: impl Fn(&str, &mut Window, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_macus()
+        if !self.visible
+            || !self.is_macus()
             || matches!(
                 self.observation.connection(),
                 Connection::Denied | Connection::Incompatible
@@ -149,11 +151,37 @@ impl Workspace {
         let review = (current && self.is_ready()).then(|| Rc::new(review) as Review);
         self.first
             .update(cx, |now, cx| now.set_waiting(rows, review, self.clock, cx));
+        self.check_review(cx);
         cx.notify();
     }
 }
 
 impl Now {
+    pub(crate) fn current_request(&self, id: &str) -> Option<&WaitingRequest> {
+        self.waiting.review.as_ref()?;
+        self.waiting.rows.iter().find(|row| row.id == id)
+    }
+
+    pub(crate) fn request_count(&self) -> (usize, bool) {
+        (self.waiting.rows.len(), self.waiting.review.is_some())
+    }
+
+    // The terminal and other pages keep focus. Share the set of spoken IDs
+    // with Now, so navigating there doesn't read the same arrivals again.
+    pub(crate) fn sidebar_announcement(
+        &mut self,
+        status: &str,
+        clock: fn() -> SystemTime,
+    ) -> String {
+        if self.waiting.rows.is_empty() || self.waiting.review.is_none() {
+            return status.to_owned();
+        }
+        let now = jiff::Timestamp::try_from(clock())
+            .ok()
+            .map(|t| t.to_zoned_datetime(TimeZone::system()));
+        self.arrivals(status.to_owned(), now.as_ref(), true)
+    }
+
     pub(crate) fn forget_requests(&mut self) {
         self.waiting = Waiting {
             source: self.waiting.source + 1,
@@ -240,20 +268,25 @@ impl Now {
 
     // A timer can pause while the computer sleeps. Reset it on activation
     // and drop expired rows on the first drawing even if focus never left.
-    pub(crate) fn check_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn check_waiting(
+        &mut self,
+        clock: fn() -> SystemTime,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(first) = self.waiting.rows.first() else {
             return;
         };
         self.waiting.activation.get_or_insert_with(|| {
-            cx.observe_window_activation(window, |this, window, cx| {
+            cx.observe_window_activation(window, move |this, window, cx| {
                 if window.is_window_active() {
-                    this.refresh_waiting(this.facts.clock, cx);
+                    this.refresh_waiting(clock, cx);
                     cx.notify();
                 }
             })
         });
-        if first.ends <= (self.facts.clock)() {
-            self.refresh_waiting(self.facts.clock, cx);
+        if first.ends <= clock() {
+            self.refresh_waiting(clock, cx);
         }
     }
 
@@ -297,13 +330,17 @@ impl Now {
         if !self.can_review() {
             return format!("{} Last known requests.", saying.said(notices));
         }
-        let waiting = &mut self.waiting;
-        // A relative deadline can change while the list stays the same.
-        let calendar = now.map(|now| (now.date(), now.time_zone().clone()));
         let status = match saying.main {
             Some(Main::Review) => notices.join(" "),
             _ => saying.said(notices),
         };
+        self.arrivals(status, now, false)
+    }
+
+    fn arrivals(&mut self, status: String, now: Option<&ZonedDateTime>, sidebar: bool) -> String {
+        let waiting = &mut self.waiting;
+        // A relative deadline can change while the list stays the same.
+        let calendar = now.map(|now| (now.date(), now.time_zone().clone()));
         let mut arrivals = Vec::new();
         for row in &waiting.rows {
             if !waiting.spoken.contains(&row.id) {
@@ -315,6 +352,11 @@ impl Now {
         // notice changes, announce only that change.
         let status_changed = waiting.status.as_ref() != Some(&status);
         if !arrivals.is_empty() {
+            if sidebar {
+                let count = waiting.rows.len();
+                let noun = if count == 1 { "request" } else { "requests" };
+                arrivals.insert(0, format!("{count} waiting {noun}."));
+            }
             if status_changed && !status.is_empty() {
                 arrivals.insert(0, status.clone());
             }
@@ -324,15 +366,20 @@ impl Now {
             } else {
                 words
             };
-        } else if waiting.rows_changed || waiting.calendar != calendar || status_changed {
+        } else if waiting.sidebar != sidebar
+            || waiting.rows_changed
+            || waiting.calendar != calendar
+            || status_changed
+        {
             // On return, or after the last notice goes, the Review button
             // is still available. Leave the details to the first announcement.
-            if status.is_empty() {
+            if !sidebar && status.is_empty() {
                 waiting.said = "Review request available.".into();
             } else {
                 waiting.said.clone_from(&status);
             }
         }
+        waiting.sidebar = sidebar;
         waiting.rows_changed = false;
         waiting.calendar = calendar;
         waiting.status = Some(status);
@@ -458,7 +505,7 @@ impl Now {
 }
 
 // The same ask and ask-tint colors as the request card.
-pub(super) fn tone(cx: &App) -> theme::Pair {
+pub(crate) fn tone(cx: &App) -> theme::Pair {
     if Theme::global(cx).mode.is_dark() {
         theme::Pair {
             text: 0xe0a8f7,

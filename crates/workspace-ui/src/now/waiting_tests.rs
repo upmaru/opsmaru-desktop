@@ -236,12 +236,14 @@ fn returning_from_map_keeps_a_status_without_repeating_an_arrival(cx: &mut TestA
 
     // Only the new request arrived while the owner was away.
     app.click("go-map");
-    show(&mut app, vec![notice(2), notice(3)], true, &presses);
+    let map = show(&mut app, vec![notice(2), notice(3)], true, &presses);
     assert_eq!(app.focused(), "Map");
-    let new = announced(&app.click("go-now"));
+    let new = announced(&map);
+    assert!(new.contains("2 waiting requests"));
     assert!(new.contains("shop-3") && !new.contains("shop-2"), "{new}");
     assert_eq!(new.matches("is at the gate").count(), 1);
     assert_eq!(announced(&app.tree()), new);
+    assert_eq!(announced(&app.click("go-now")), "Review request available.");
     assert_eq!(app.focused(), "Now");
     assert!(presses.borrow().is_empty());
     assert_eq!(announced(&show(&mut app, vec![], true, &presses)), normal);

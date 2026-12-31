@@ -13,6 +13,8 @@ use observation::{
 use std::{rc::Rc, sync::Arc};
 use titlebar::Group;
 
+pub(crate) mod overlay;
+
 pub(super) fn name(product: Product) -> &'static str {
     match product {
         Product::Macus => "Macus",
@@ -98,6 +100,7 @@ pub struct Workspace {
     find_focus: FocusHandle,
     /// Find is open, so the keys are not for the page.
     finding: bool,
+    overlay: overlay::Overlay,
     /// Tells the adapter to try the connection now.
     pub(super) again: Option<Box<dyn Fn()>>,
     /// Opens a shell of the host, if it offers any.
@@ -146,6 +149,15 @@ impl Workspace {
         let facts = Rc::new(facts);
         let first = cx.new(|cx| now::Now::new(facts.clone(), cx));
         Self::listen(&first, window, cx);
+        // The embedded review app has no observation adapter to bind.
+        cx.observe_window_visibility(window, |this, visibility, _, cx| {
+            if !visibility.is_visible() {
+                this.overlay.clear();
+                this.first.update(cx, |now, _| now.forget_requests());
+                cx.notify();
+            }
+        })
+        .detach();
         let history = cx.new(|_| history::History::new(facts.clone()));
         Self::listen(&history, window, cx);
         let map = cx.new(|cx| map::MapPage::new(facts.clone(), window, cx));
@@ -176,6 +188,7 @@ impl Workspace {
             find: Rc::new(find),
             find_focus: cx.focus_handle().tab_stop(true),
             finding: false,
+            overlay: Default::default(),
             again: None,
             opener: None,
             observe: None,
@@ -408,6 +421,13 @@ impl Workspace {
     /// Whether the window can close, which quits the app. If not, the owner is
     /// asked and the app quits when they choose it.
     pub fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // No answer to an agent is implied by asking to quit. The shell
+        // question must have the only focus trap and return to the terminal.
+        if self.reviewing() {
+            self.overlay.close();
+            self.restore_focus(window, cx);
+            cx.notify();
+        }
         !self.projects.update(cx, |projects, cx| {
             projects.asks_to_leave(shell::Leave::Quit, window, cx)
         })
@@ -425,6 +445,8 @@ impl Workspace {
         {
             return;
         }
+        self.overlay.clear();
+        self.first.update(cx, |now, _| now.forget_requests());
         let setup = cx.new(|cx| setup::Setup::new(host, self.clock, window, cx));
         cx.subscribe_in(&setup, window, |this, _, leave, window, cx| {
             this.setup = None;
@@ -552,6 +574,9 @@ impl Workspace {
         if context || identity.is_some() {
             self.identity = identity;
         }
+        if changed || !page::is_ready(&observation) {
+            self.overlay.clear();
+        }
         self.observation = observation;
         let connection = self.observation.connection();
         self.projects
@@ -650,7 +675,7 @@ impl Workspace {
     /// form that is open closes, and so does the page that connects an agent.
     pub(super) fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let page = place.page();
-        if !self.pages().contains(&page) {
+        if self.reviewing() || !self.pages().contains(&page) {
             return;
         }
         let projects = self.projects.read(cx);
@@ -858,6 +883,9 @@ impl Workspace {
     }
 
     fn answer(&mut self, ask: page::Ask, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reviewing() {
+            return;
+        }
         match ask {
             page::Ask::Go(place) => self.go(place, window, cx),
             page::Ask::Connect => self
@@ -909,7 +937,7 @@ impl Workspace {
     }
 
     pub(super) fn can_find(&self) -> bool {
-        !self.first_run()
+        !self.first_run() && !self.reviewing()
     }
 
     /// Open Find over the page. Ready goes, because Find leads on from there.
@@ -921,6 +949,7 @@ impl Workspace {
         if self.cover.is_some() {
             self.leave_ready(window, cx);
         }
+        self.overlay.find_requested = true;
         self.find.clone().opened(cx);
         cx.notify();
     }
@@ -988,13 +1017,12 @@ impl Render for Workspace {
         let facts = self.facts(cx);
         if let Some(view) = self.view() {
             view.receive(facts.clone(), cx);
-            if self.page == Page::Now {
-                // A clock jump can remove a focused row or the Review button.
-                // Let keep_focus see that change before the page is drawn.
-                self.first
-                    .update(cx, |now, cx| now.check_waiting(window, cx));
-            }
         }
+        // Deadlines apply to the sidebar on every page. A clock jump can
+        // also remove the row that had focus before a review.
+        self.first
+            .update(cx, |now, cx| now.check_waiting(self.clock, window, cx));
+        self.restore_focus(window, cx);
         self.keep_focus(window, cx);
         self.projects
             .update(cx, |projects, cx| projects.follow_question(window, cx));
@@ -1006,12 +1034,20 @@ impl Render for Workspace {
         let over = self.find.draw(window, cx);
         let over = Some(over).filter(|over| over.page.is_some());
         self.finding = over.is_some();
+        self.overlay.find_requested = false;
         let (behind, words) = (drawn.behind, drawn.said);
         let (speaks, own) = match &over {
             Some(over) => (&over.said, over.own),
             None => (&words, drawn.own),
         };
-        let said = self.voice.say(speaks, front || own);
+        let announcement =
+            (self.page != Page::Now && over.is_none() && !self.reviewing()).then(|| {
+                self.first
+                    .update(cx, |now, _| now.sidebar_announcement(speaks, self.clock))
+            });
+        let said = self
+            .voice
+            .say(announcement.as_deref().unwrap_or(speaks), front || own);
         // The page still shows what it does not announce.
         let shown = (drawn.page.is_none() && said != words).then(|| words.clone());
         let content = drawn.page.or_else(|| {
@@ -1068,7 +1104,7 @@ impl Render for Workspace {
                     )
             }
         };
-        settings::menus(div(), &cx.entity(), self)
+        let background = settings::menus(div(), &cx.entity(), self)
             .size_full()
             .flex()
             .text_color(rgb(p.text))
@@ -1138,8 +1174,18 @@ impl Render for Workspace {
             }))
             .child(sidebar)
             .child(page)
-            .children(over.and_then(|over| over.page))
-            .into_any_element()
+            .children(over.and_then(|over| over.page));
+        // The card is a sibling. Neither its keys nor actions bubble to
+        // the page, the terminal, or the workspace shortcuts.
+        match self.overlay.card() {
+            Some(card) => div()
+                .relative()
+                .size_full()
+                .child(background)
+                .child(card)
+                .into_any_element(),
+            None => background.into_any_element(),
+        }
     }
 }
 
