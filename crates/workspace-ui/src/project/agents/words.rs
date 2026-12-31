@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) const NOBODY: &str = "No agent has this project";
 pub(super) const ADD: &str = "Add an agent…";
+pub(super) const OTHERS: &str = "Your other agents don’t see this project";
 pub(super) const APPROVAL: &str = "Macus asks you for every container";
 pub(super) const MAY_USE: &str =
     "Memory and disk are what the containers may use, not what they use now.";
@@ -87,15 +88,6 @@ pub(super) fn member(member: &Member, project: &AgentProject) -> String {
             format!("{can} No normal yet.")
         }
         None => can.to_owned(),
-    }
-}
-
-/// Below **Add an agent…**. `others` have access to Macus and not to this
-/// project. None if that is not known.
-pub(super) fn others(others: Option<usize>) -> &'static str {
-    match others {
-        Some(0) => "No other agent is connected to Macus",
-        _ => "Your other agents don’t see this project",
     }
 }
 

@@ -423,7 +423,17 @@ impl Projects {
         }
         let members = project.members.iter();
         let mut offers: Vec<_> = members.map(|m| Change::RemoveAgent(m.agent)).collect();
-        offers.push(Change::AddAgent);
+        // The frame lists only current grants. A waiting membership is
+        // already in this project and must not be offered a second time.
+        if self.facts.agents_known
+            && self
+                .facts
+                .agents
+                .iter()
+                .any(|(agent, _)| !project.has(*agent))
+        {
+            offers.push(Change::AddAgent);
+        }
         offers.extend(read);
         if !project.own && !aside {
             offers.extend([Change::Repository, Change::Close]);

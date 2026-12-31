@@ -108,9 +108,40 @@ impl<'a> Page<'a> {
     fn offered(cx: &'a mut TestAppContext, known: AgentProject, instances: &[&str]) -> Self {
         let name = known.name.clone();
         let mut page = Self::new(cx, &name, instances);
+        page.grants(&Agent::ALL);
         page.offer();
         page.know(known);
         page
+    }
+
+    fn grants(&mut self, agents: &[Agent]) {
+        let grants: observation::pairing::Grants = agents
+            .iter()
+            .map(|a| {
+                let grant = observation::pairing::Grant {
+                    access: if *a == Agent::Other {
+                        Access::LookOnly
+                    } else {
+                        Access::Changes
+                    },
+                    expires: UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000),
+                    active: true,
+                    in_file: true,
+                };
+                (*a, grant)
+            })
+            .collect();
+        let host = crate::ready::Host {
+            location: Rc::new(|| crate::Location::System),
+            command: Rc::new(|_| None),
+            list: Rc::new(move || Box::pin(std::future::ready(Ok(grants.clone())))),
+            add: Rc::new(|_, _| panic!("no token requested")),
+            remove: Rc::new(|_| panic!("no removal requested")),
+        };
+        self.change(|view, w, cx| {
+            view.offer_agents(host, w, cx);
+            view.read_agents(cx);
+        });
     }
 
     fn offer(&mut self) {
@@ -895,6 +926,7 @@ fn another_installation_and_lost_access_drop_everything(cx: &mut TestAppContext)
         let shown = page.know(full());
         assert_eq!(changes(&shown), [""; 0], "{why}");
         page.offer();
+        page.grants(&Agent::ALL);
         assert_eq!(changes(&page.tree()).len(), 4, "{why}");
     }
 }
@@ -1260,6 +1292,8 @@ fn values_stay_while_macus_is_away_and_need_a_reading_after(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn older_rows_do_not_bring_a_gone_project_back(cx: &mut TestAppContext) {
     let mut page = Page::offered(cx, full(), &["postgres", "web"]);
+    // With focus back in the sidebar, Down must not open an agent's page.
+    page.grants(&[]);
     for look in ["show-tiles", "show-list"] {
         page.know(full());
         page.click(look);
@@ -1298,6 +1332,7 @@ fn older_rows_do_not_bring_a_gone_project_back(cx: &mut TestAppContext) {
         });
         assert_eq!(page.pressed(), [], "{look}");
     }
+    page.grants(&Agent::ALL);
     let shown = page.know(full());
     assert_eq!(changes(&shown).len(), 4);
 }
@@ -1506,6 +1541,51 @@ fn ring(w: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
             .reduce(|a, b| a.union(&b))
             .map(|b| b.map(|v| px(v.as_f32() / scale)))
     })
+}
+
+#[gpui_kit::test]
+fn add_needs_a_known_agent_outside_the_project(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "shop", &["web"]);
+    page.offer();
+    page.know(shop());
+    let absent = |page: &mut Page| {
+        let shown = page.tree();
+        assert!(page.area("add-agent").is_none());
+        assert!(!changes(&shown).iter().any(|label| is_add(label)));
+        assert!(!shown.contains("Your other agents"));
+        page.change(|view, _, cx| {
+            view.projects.update(cx, |projects, _| {
+                assert!(!projects.offers().contains(&Change::AddAgent));
+                projects.wish("shop", Change::AddAgent);
+            });
+        });
+        assert!(page.pressed().is_empty());
+    };
+    absent(&mut page); // Grants are unknown.
+    page.grants(&[]);
+    absent(&mut page);
+    page.grants(&[ClaudeCode]);
+    absent(&mut page);
+    page.grants(&[ClaudeCode, Codex]);
+    page.know(shop().agent(Codex, None, None));
+    absent(&mut page); // Waiting for confirmation is already a membership.
+    page.know(shop());
+    let label = changes(&page.tree())
+        .into_iter()
+        .find(|label| is_add(label))
+        .unwrap();
+    page.tab_to(&label);
+    page.grants(&[ClaudeCode]);
+    absent(&mut page);
+    assert!(!page.focused().is_empty());
+    assert_ne!(page.focused(), label);
+    page.tab_to(REMOVE);
+    assert_eq!(page.tab(), REPOSITORY);
+    page.grants(&[ClaudeCode, Codex]);
+    assert_eq!(page.focused(), REPOSITORY);
+    page.tab_to(&label);
+    page.keys("enter");
+    assert_eq!(page.pressed(), [("shop".into(), Change::AddAgent)]);
 }
 
 #[gpui_kit::test]

@@ -180,9 +180,7 @@ impl Projects {
             return None;
         }
         let p = palette(cx);
-        let agents = self.facts.agents.iter();
-        let others = agents.filter(|(agent, _)| !project.has(*agent)).count();
-        let below = words::others(self.facts.agents_known.then_some(others));
+        let below = words::OTHERS;
         let focus = &self.agents.controls.add;
         let can = self.can(Change::AddAgent);
         let title = if can { p.text } else { p.secondary };

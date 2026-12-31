@@ -108,6 +108,19 @@ On Apple Silicon macOS, 85 project and 30 waiting request tests passed offline. 
 
 On `f069af0`, `a_truncated_list_cannot_say_a_project_is_empty` failed when the first 10,000 instances belonged to another project. It now checks the title, heading, explanation and announcement, the agents and waiting request, an explicit **Gone from Incus** and a complete list with no matching rows. All 86 project and 30 waiting request tests passed offline on Apple Silicon macOS. The sample layouts were unchanged and no new frames were drawn.
 
+### When every agent already has the project
+
+On `b704c92`, the page offered **Add an agent…** even when grants were unknown. The new [test](../../../../crates/workspace-ui/src/project/agents/tests.rs) checks unknown and empty grants, every eligible agent already in the project, a membership waiting for confirmation, an old press, losing the last eligible agent while the row has focus, and a fresh key press when one returns. All 87 project and 30 waiting request tests passed offline on Apple Silicon macOS.
+
+We compared 36 offscreen frames in Light and Dark at the three review sizes. The row disappears in `ProjectTwoAgents`, `ProjectLookOnly`, `ProjectNotConfirmed` and `ProjectMayBeOld` because both agents already belong. In `ProjectLastKnown` the grants are unknown. Sixteen frames changed where the row was visible. The other 14 and all six `ProjectAdd` controls matched the earlier renders byte for byte.
+
+Samples at 1,280 × 820 with invented data
+
+| Case | Light | Dark |
+| --- | --- | --- |
+| Both agents already belong | [Light](project/ProjectTwoAgents-1280-light.png) | [Dark](project/ProjectTwoAgents-1280-dark.png) |
+| Another agent can join | [Light](project/ProjectAdd-1280-light.png) | [Dark](project/ProjectAdd-1280-dark.png) |
+
 ### Differences from the screen
 
 | Difference | Reason |

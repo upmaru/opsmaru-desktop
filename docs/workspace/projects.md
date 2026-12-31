@@ -77,6 +77,8 @@ When another project takes the same name, or Macus stops listing the project for
 
 A project can stop appearing in the list for agents while its instances remain in Incus. The ordinary instance list still applies. Only an explicit report from Macus that the project is gone from Incus hides those instances and shows the recovery command when supplied.
 
+**Add an agent…** appears only when Macus reports an agent with access who is outside this project. A membership waiting for confirmation already counts. If the app does not know who has access, it offers nobody.
+
 **Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product. What they open does not exist yet.
 
 ## An open instance
