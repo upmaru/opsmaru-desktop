@@ -80,11 +80,13 @@ A project can stop appearing in the list for agents while its instances remain i
 
 **Add an agent…** appears only when Macus reports an agent with access who is outside this project. A membership waiting for confirmation already counts. If the app does not know who has access, it offers nobody.
 
-**Remove…**, **Add an agent…**, **Change repository…** and **Close project…** only hand the wish to the product, which opens a card.
+**Remove…**, **Add an agent…**, **Change repository…** and **Close project…** open [a card](#cards-that-change-a-project). They change nothing by themselves. They show once the product has offered its cards, and are off while it has to offer them again.
 
 ## Cards that change a project
 
 **Only the review app shows these too, with invented data.** They look like [the card with a request](requests.md) and follow the same rules. A card changes nothing itself. It hands the wish of the owner to its host, and shows what the host says became of it.
+
+The + beside **Projects** in the sidebar opens the first one, over any page. It is there while Macus is ready, the product offers the cards, and it is known which agents have access. The others open from the page of the project. [Cards over a page](README.md#cards-over-a-page) says what a card has to wait for, and what closes it.
 
 | Card | What it says | Main button |
 | --- | --- | --- |
@@ -96,7 +98,17 @@ A project can stop appearing in the list for agents while its instances remain i
 
 Opening, adding and changing the repository give access, so their button has a fingerprint if macOS confirms the owner. Removing and closing take access away and need no confirmation by macOS.
 
-A card says only what it was given. It leaves out a request, a normal or containers that are not there. If a container has no limit, it says that they can go on using memory and disk, without a number. The name of a container that waits is sealed, so the card says "Its request for a container ends".
+A card says only what is known at that moment. The frame takes it from the page and the sidebar:
+
+| On the card | Known if |
+| --- | --- |
+| The repository or folder, memory and disk, the normal of an agent | The project was read since it last changed |
+| The names of the containers | The list is current and complete, and has as many as the reading says |
+| How many containers wait | Always, for the whole project |
+| How many of them one agent asks for | It is the only agent of the project, or the current requests on **Now** account for all of them |
+| The agents to choose from | They have access to Macus now. That their token ends while the card is open counts too. |
+
+It leaves out a request, a normal or containers that are not there. If a container has no limit, it says that they can go on using memory and disk, without a number. The name of a container that waits is sealed, so the card says "Its request for a container ends".
 
 ### The repository
 
@@ -121,6 +133,22 @@ Without another agent that has access, there is no field and no list. The main b
 - **Each wish names the ID of the project that the owner saw.** If another project has the name now, the card says so and offers only **Close**. Nothing goes to the new project.
 - After Macus has opened a project, its page shows. Every other card closes, and the page shows the change.
 - If macOS does not confirm the owner, nothing was sent and nothing on the card changes.
+- Before a wish goes out, the app looks once more whether the project, and the access of the chosen agent, are still what the card showed. If not, nothing goes out and the card says what changed.
+- While nobody knows what an earlier change did, no other change of that project goes out. Only a new reading ends that.
+
+### After the card is closed
+
+Escape, a hidden window and quitting do not take back what was sent. From then on nobody watches the answer, so the page of the project says "Not known if it was closed", or "changed", until a reading that began after the answer. If the wish had not left the app yet, it does not go out. A reading starts by itself only if the page shows, or when the owner opens it. After a hidden window there is **Read again**.
+
+| Answer | The card is still open | The card was closed before |
+| --- | --- | --- |
+| `Done` | The card closes, and the page follows Macus | The page reads the project again |
+| `Opened` | The page of the new project shows | Nothing opens. The project is in the sidebar once Macus names it. |
+| `Changed`, `Gone` | The card says so | The page reads the project again |
+| `Unknown` | The card says so, with **Check again**, and so does the page | The page still says so, and reads the project again |
+| `Exists`, `Refused`, `NoAccess`, `NotConfirmed`, `NotSent` | The card says so. After **Check again** the page no longer says that it is not known. | It is certain that nothing happened, so the page is as before |
+
+For the + there is no page that could say it. If Macus opened the project, it is in the sidebar. An answer that comes after another installation was chosen changes nothing, also if a project there has the same ID.
 
 ## An open instance
 
@@ -181,6 +209,8 @@ After going back, the same instance is selected. A screen reader gets each insta
 | `project/agents.rs`, `agents/view.rs`, `agents/words.rs` | The agents of a project, its facts and its buttons |
 | `project/agents/waiting.rs` | The outline for the containers that wait |
 | `project/card.rs`, `card/view.rs`, `card/words.rs`, `card/address.rs` | The cards: what they know and send, how they look, what they say, and what the field takes. Outside the crate this is `project_card`. |
+| `card.rs`, `card/picture.rs` beside `project.rs` | The measures, parts and pictures of both kinds of cards |
+| `workspace/overlay/project.rs` | When a card opens and closes, what it is told, and what the page hears of the answer |
 | `instance.rs`, `instance/agents.rs` | An open instance: facts, processes and agents |
 | `shell.rs` | The tabs, and the panel around the terminal |
 | `actions.rs` | Buttons, question and result of start, stop and restart |
@@ -188,15 +218,15 @@ After going back, the same instance is selected. A screen reader gets each insta
 
 - **One selection.** `Cursor` holds the instance, not its position, so it stays the same one when others come and go. Kit's table has a selection of its own, which follows it.
 - **One reading.** The product reads one instance at a time. The page of an instance takes over the reading of the details, so do not end it in between.
-- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_agent_projects` gives the buttons. Offer them again after another installation or lost access, which drop both. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
+- **Agents only when told.** `Workspace::receive_agent_projects` replaces all of them, and `offer_project_cards` gives the +, the buttons and the reading. Offer them again after another installation, lost access or a lost connection. The app calls neither. Scenes with invented projects are on the page Projects of the review app.
 - **Answer only the read that was asked for.** Pass the reading back once to `receive_project_read` with that project, or with `None` on failure so the owner can try again. A new catalog or read, leaving the page, hiding the window or losing the connection cancels the old reading. After reconnecting, reading one project leaves the others stale.
 - **One ID for one project.** `Workspace::agent_project` takes a name and an ID. Another project never has the same ID, also not under the same name. A press that began on one project does nothing on the next.
-- **A card belongs to its host.** Make a `project_card::Card` with a `Question`, every agent with access and a `Host`, draw it over the window, and take it away with `Left`. Give the focus back to where it was. The host sends a `Wish` once and answers with an `Outcome`. Macus has to refuse a wish whose ID is not that of the project any more, which it cannot do yet. Give the card what changes with `receive` and `receive_access`.
-- **An answer that did not come.** After `Outcome::Unknown` also call `Workspace::project_change_unknown`, so that the page says so.
+- **The frame has the card, the product has the `Host`.** `Workspace::offer_project_cards` takes a `project_card::Host` that sends a `Wish` once and answers with an `Outcome`, and a callback that starts a reading. The frame makes the card, gives it what changes, and takes it away. Macus has to refuse a wish whose ID is not that of the project any more, which it cannot do yet. After a change, send the new projects with `receive_agent_projects`, before or after the answer.
+- **An answer that did not come.** The frame calls `Workspace::project_change_unknown` itself. The host only answers `Outcome::Unknown`. If nothing can be known about an answer, it must still answer, or the card waits.
 - **No private text in a log.** `Project`, `Question`, `Wish` and `Outcome` have no `Debug`.
 - **Nothing is sent from here.** Actions, the form and the shell ask the product through callbacks that the app sets. A test can count the calls.
 
-The page **Projects** of the review app has each state of the pages and cards. There the buttons of a page open its cards too, and what you say yes to changes only that scene.
+The page **Projects** of the review app has each state of the pages and cards. There the + and the buttons open the cards in the same way as in the app, and what you say yes to changes only that scene. Only Macus is played.
 
 To write the pictures of these scenes, run this with a fresh output directory. It writes 464 PNGs: 58 scenes in Light and Dark at 1280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast too. A second argument chooses the scenes with that text in their name, such as `ProjectClose`.
 
@@ -235,7 +265,7 @@ The page and its card were compared side by side with the pictures *Project page
 
 The design document calls **Close project** a red button. The picture has the same button as the other cards, and so has the app.
 
-The + beside **Projects** in the sidebar does not open the first card yet, so only a scene does. In the product nothing opens any of them.
+In the product nothing opens any of these cards, and there is no +.
 
 ### Not tried yet
 

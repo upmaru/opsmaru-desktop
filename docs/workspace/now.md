@@ -1,6 +1,6 @@
 # Now
 
-Now is the first page of Macus. It says whether Macus works and what you can do next, and it shows your instances and the agents with access: in the picture, and in the two lists below it. It says only what the app knows, so nothing about work in an instance, about requests or about what an agent is doing.
+Now is the first page of Macus. It says whether Macus works and what you can do next, and it shows your instances and the agents with access: in the picture, and in the two lists below it. It says only what the app knows, so nothing about work in an instance or about what an agent is doing. [Requests of agents](#requests-that-wait) show only in the review app.
 
 [`now::Now`](../../crates/workspace-ui/src/now.rs) is a [page of the workspace](README.md). The [overview](../overview.md#now-on-macus) has the meaning of each heading. Now on Omacus is another page.
 
@@ -39,6 +39,27 @@ The ring is the Linux system on this Mac. Instances are inside it, and agents wi
 
 [Pictures of the workspace](../pictures.md) describes the drawing itself.
 
+## Requests that wait
+
+**Only the review app shows this, with invented data.** The product does not read requests from Macus yet.
+
+While an agent waits for the owner, the heading says who is at the gate. The sentence says what it wants and until when, and the button is **Review request**. This is about the request that ends first. **In progress** has a line for each request, in the same order. The other pages show how many there are, beside **Now** in the sidebar.
+
+- **A press opens the card, and nothing else does.** A new request is counted and announced once. It never opens a card and never takes the focus. [Cards over a page](README.md#cards-over-a-page) says when a card has to wait.
+- **What an agent wrote stays on the card.** The page has the agent, the kind of request, the project and the end. The name of a container is sealed, so it is not here.
+- **The picture** has the agent at the gate. A request for a container also has a dashed outline inside the ring, at a free place. If no place is free, or the list of instances is not complete, there is no outline.
+- **Ended requests** leave at once, also without a word from Macus.
+- **Last known requests** are gray and cannot be opened. Another installation and lost access remove them.
+
+| Where | The approved picture | The app |
+| --- | --- | --- |
+| Now, a project | A free place inside the ring | The same. Only a container gets an outline. |
+| Now, both | A mark for each agent | One icon for every agent. The app shows no logo of another company. |
+| Now, both | The heading beside the ring | Above it in a narrow window. At 800 × 540 the picture has no labels. |
+| Now, both | Tasks and links to web pages | Left out until there is data for them |
+| Sidebar, + | The + with its label below it | The label shows with the pointer over it. The focus has the ring of the whole app. |
+| Sidebar, + | Only **Now** is shown with a number | The number is there on every page |
+
 ## Lists and small panel
 
 **Instances** has every instance with its project and state, **Agents** every agent with what it may do and until when. A click or Enter on a row opens a small panel, and so does a click on a drawing or its label.
@@ -73,6 +94,7 @@ After Escape, **Close** or a press beside the panel, the focus is where it was b
 | `saying.rs` | Heading, sentence, button and announcement for each state. Nothing is drawn here. |
 | `ring.rs` | What the picture shows, whether the heading fits beside it, and the dots behind it |
 | `look.rs` | The small panel: its facts, its place and its focus |
+| `waiting.rs` | The requests that wait: their words, their order and their announcement. `Workspace::show_waiting` replaces them. |
 
 `Saying::new` decides from `Facts` alone. Add a state there, with a test for its words, and never in the drawing. Each button has a focus handle of its own, so a key that is still held cannot press another button that takes its place.
 
