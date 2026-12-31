@@ -104,6 +104,10 @@ After integrating `develop` at `f4472a1`, the [project tests](../../../../crates
 
 On Apple Silicon macOS, 85 project and 30 waiting request tests passed offline. These are sample checks only. No new frames were drawn for the change to event handling.
 
+### A project beyond the instance list limit
+
+On `f069af0`, `a_truncated_list_cannot_say_a_project_is_empty` failed when the first 10,000 instances belonged to another project. It now checks the title, heading, explanation and announcement, the agents and waiting request, an explicit **Gone from Incus** and a complete list with no matching rows. All 86 project and 30 waiting request tests passed offline on Apple Silicon macOS. The sample layouts were unchanged and no new frames were drawn.
+
 ### Differences from the screen
 
 | Difference | Reason |

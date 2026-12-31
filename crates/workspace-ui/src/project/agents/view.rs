@@ -271,8 +271,7 @@ impl Projects {
         self.with_panel(div().into_any_element(), String::new(), facts, window, cx)
     }
 
-    /// The page while there is no instance to show: the project is empty or
-    /// gone, or the list is not there.
+    /// No matching rows. Only a complete, current list can mean empty.
     fn without_rows(
         &self,
         said: String,
@@ -285,12 +284,21 @@ impl Projects {
         let command = project.command.as_deref().filter(|_| project.gone);
         let command = command.map(visible);
         let list = self.list();
+        let incomplete = list
+            .as_ref()
+            .is_some_and(|list| list.state == InstanceState::Current && list.more);
         let title = match list.filter(|list| list.state != InstanceState::Current) {
             _ if project.gone => {
                 let why = words::gone(command.as_deref());
                 parts::notice(p.denied.into(), icons::FAILED, words::GONE, why)
             }
             Some(list) => access::describe(&list, p),
+            None if incomplete => parts::notice(
+                panel::Tone::neutral(p),
+                icons::INSTANCE,
+                "Incomplete list",
+                &access::more(),
+            ),
             None => parts::notice(
                 panel::Tone::neutral(p),
                 icons::INSTANCE,
@@ -299,7 +307,7 @@ impl Projects {
             ),
         };
         // Without the command. What was announced is kept for longer.
-        let said = match project.gone {
+        let said = match project.gone || incomplete {
             true => title.words(),
             false => said,
         };

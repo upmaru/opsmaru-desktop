@@ -449,6 +449,38 @@ fn an_amount_is_exact_or_in_smaller_units() {
 }
 
 #[gpui_kit::test]
+fn a_truncated_list_cannot_say_a_project_is_empty(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    // The list ends in ci, before shop's first instance.
+    let names: Vec<_> = (0..observation::INSTANCE_LIMIT)
+        .map(|n| n.to_string())
+        .collect();
+    let rows: Vec<_> = names.iter().map(String::as_str).collect();
+    let shown = page.list(&[("ci", &rows), ("shop", &["web"])]);
+    let more = access::more();
+    assert!(!shown.contains("There are no instances in this project."));
+    assert!(!shown.contains("0 instances on"));
+    assert!(!shown.contains("No instances"));
+    assert!(labels(&shown, "Heading").contains(&"Incomplete list".into()));
+    assert!(shown.contains(&more));
+    assert!(announced(&shown).contains(&more));
+    assert_eq!(agents(&shown), [CAN_ASK]);
+    assert_eq!(waits(&shown), [WAITS]);
+    assert!(page.pressed().is_empty());
+
+    let gone = page.know(full().gone(None));
+    assert!(gone.contains(words::GONE));
+    assert!(announced(&gone).contains(words::GONE));
+    assert!(!gone.contains(&more));
+
+    page.know(empty());
+    let complete = page.list(&[("ci", &["runner"])]);
+    assert!(complete.contains("There are no instances in this project."));
+    assert!(announced(&complete).contains("No instances"));
+    assert!(!complete.contains(&more));
+}
+
+#[gpui_kit::test]
 fn an_empty_project_keeps_its_agents(cx: &mut TestAppContext) {
     let source = Source::Repository("acme/shop".into());
     let empty = Workspace::agent_project("shop", "shop")

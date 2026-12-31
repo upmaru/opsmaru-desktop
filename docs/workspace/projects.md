@@ -62,7 +62,8 @@ While no instance is selected, the facts of the project stand at the right. Sele
 - **A container without a limit.** Then the sum is not known, and there is no number.
 - **Not read yet.** A dash, never zero. If something waits, "Not known, and 1 waiting".
 - **A project that the owner made** has no repository and cannot be closed in the app.
-- **Empty.** The page says that there are no instances, and still which agents have the project.
+- **Empty.** A complete list with no instances in the project still shows which agents have it.
+- **Incomplete list.** If the list ends before any instances of the project appear, the page explains the limit and leaves the count out of the title. The agents and waiting requests stay visible.
 - **Gone from Incus.** The page shows the recovery command when Macus sends one, including when a project disappears while an instance is open. The app offers nothing else. An open instance of that project closes, including its shell. Instances that are still in the list do not show, because the list is older. An older link to one opens the project page instead. Only Macus can say that the project is there again.
 - **These limits may be old.** The project changed after they were read. Only **Read again** reads them.
 - **Last known values.** Macus is not answering. The values stay, and no button works. When Macus answers again, only **Read again** works until the project was read.

@@ -356,7 +356,7 @@ fn is_other(project: &str) -> bool {
 
 impl Projects {
     /// The open project, if agents have it.
-    fn for_agents(&self) -> Option<&AgentProject> {
+    pub(super) fn for_agents(&self) -> Option<&AgentProject> {
         self.agent_project_named(self.instances.project())
     }
 
@@ -614,10 +614,12 @@ impl Workspace {
     }
 
     /// Supply the complete catalog of agent projects, invalidating outstanding
-    /// reads. If a known project is omitted, the previous ID can no longer be
-    /// confirmed. Its selection, open instance and pending question end. The
-    /// ordinary instance list still applies. Only an explicit [`AgentProject::gone`]
-    /// overrides that list. Without this call no project has agents or limits.
+    /// reads. Each entry replaces its previous details, even for the same ID.
+    /// Omitted details are not carried over. If a known project is omitted,
+    /// the previous ID can no longer be confirmed. Its selection, open
+    /// instance and pending question end. The ordinary instance list still
+    /// applies. Only an explicit [`AgentProject::gone`] overrides that list.
+    /// Without this call no project has agents or limits.
     ///
     /// Only the names, the agents and what they can do are kept for a project
     /// whose page does not show. Another installation and lost access drop

@@ -276,6 +276,10 @@ impl PageView for Projects {
         let bar = match count {
             // No number, because the project is not there at all.
             _ if self.is_gone() => TitleBar::new(project).subtitle("Gone from Incus"),
+            // The rest of a partial list can include this agent project.
+            Some(0) if self.for_agents().is_some() && self.list().is_some_and(|list| list.more) => {
+                TitleBar::new(project)
+            }
             None => TitleBar::new(project),
             Some(1) => TitleBar::new(project).subtitle(format!("1 instance on {mac}")),
             Some(n) => TitleBar::new(project).subtitle(format!("{n} instances on {mac}")),
