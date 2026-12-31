@@ -29,10 +29,11 @@ fn shop() -> Project {
         containers: Some(vec!["web-build".into(), "postgres".into()]),
         memory: Some(3 * GIB),
         disk: Some(20 * GIB),
+        waiting: 1,
         agents: vec![Member {
             agent: ClaudeCode,
             has_normal: true,
-            waiting: 1,
+            waiting: Some(1),
         }],
     }
 }
@@ -163,7 +164,8 @@ fn a_card_says_what_happens_to_the_containers() {
 fn a_card_says_only_what_is_known() {
     let mut project = shop();
     project.memory = None;
-    project.agents[0].waiting = 0;
+    project.waiting = 0;
+    project.agents[0].waiting = Some(0);
     project.agents[0].has_normal = false;
     let closes = face(Question::Close(project.clone()));
     // One has no limit, so no number is true.
@@ -174,6 +176,15 @@ fn a_card_says_only_what_is_known() {
     assert_eq!(closes.points.len(), 3);
     let removes = face(Question::RemoveAgent(project.clone(), ClaudeCode));
     assert_eq!(removes.points.len(), 2);
+
+    // Two wait, and nobody knows whether one of them is from this agent.
+    project.waiting = 2;
+    project.agents[0].waiting = None;
+    let removes = face(Question::RemoveAgent(project.clone(), ClaudeCode));
+    assert_eq!(removes.points.len(), 2);
+    let closes = face(Question::Close(project.clone()));
+    assert_eq!(titles(&closes)[2], "The 2 requests for containers end");
+    project.waiting = 0;
 
     project.containers = None;
     let adds = face(Question::AddAgent(project.clone()));
@@ -209,10 +220,11 @@ fn many_names_and_requests_stay_short() {
     let mut project = shop();
     let names = ["a", "b", "c\u{202e}", "d", "e"].map(String::from);
     project.containers = Some(names.into());
+    project.waiting = 3;
     project.agents.push(Member {
         agent: Codex,
         has_normal: false,
-        waiting: 2,
+        waiting: Some(2),
     });
     let adds = face(Question::AddAgent(project.clone()));
     assert_eq!(
@@ -911,7 +923,7 @@ fn a_change_shows_again_and_a_quick_yes_does_not_count(cx: &mut TestAppContext) 
     assert!(announced(&app.tree()).is_empty());
     assert!(app.focused(|card| &card.main));
     let mut project = shop();
-    project.agents[0].waiting = 2;
+    project.waiting = 2;
     app.update(|card, window, cx| card.receive(Some(project), window, cx));
     let shown = app.tree();
     assert!(announced(&shown).starts_with("This changed meanwhile."));

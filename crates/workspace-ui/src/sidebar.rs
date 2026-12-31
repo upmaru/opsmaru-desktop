@@ -325,7 +325,7 @@ impl Workspace {
         let agents = self.agents_with_access(cx).into_iter();
         places
             .map(Entry::Go)
-            .chain(self.project_offer().map(Entry::OpenProject))
+            .chain(self.project_offer(cx).map(Entry::OpenProject))
             .chain(projects.map(Entry::Go))
             .chain(agents.map(|(agent, _)| Entry::Agent(agent)))
             .chain([Entry::ThisMac])
@@ -349,7 +349,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // An open question comes first.
-        if self.reviewing() || window.has_active_dialog(cx) {
+        if self.has_card() || window.has_active_dialog(cx) {
             return;
         }
         match entry {
@@ -418,7 +418,7 @@ impl Workspace {
         self.follow_access(cx);
         let entries = self.entries(cx);
         let focused = self.side.focus.is_focused(window);
-        if !focused && !self.reviewing() {
+        if !focused && !self.has_card() {
             self.side.cursor = None;
         }
         // The + is absent while hidden. Check it on the next visible drawing.

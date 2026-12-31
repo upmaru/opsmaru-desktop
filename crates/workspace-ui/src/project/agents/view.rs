@@ -45,7 +45,7 @@ impl Projects {
         let action = Action::new(id, label, self.agents.handle(change))
             .name(name)
             .disabled(!self.can(change))
-            .on_press(cx.listener(move |this, _, _, _| this.wish(&key, change)));
+            .on_press(cx.listener(move |this, _, _, cx| this.wish(&key, change, cx)));
         let button = div()
             .id(("agent-control", self.agents.turn))
             .relative()
@@ -210,7 +210,7 @@ impl Projects {
         })
         .when(can, |s| {
             s.hover(|s| s.bg(rgb(p.hover)))
-                .on_click(cx.listener(move |this, _, _, _| this.wish(&key, Change::AddAgent)))
+                .on_click(cx.listener(move |this, _, _, cx| this.wish(&key, Change::AddAgent, cx)))
         })
         .a11y_disabled(!can);
         Some(row.into_any_element())

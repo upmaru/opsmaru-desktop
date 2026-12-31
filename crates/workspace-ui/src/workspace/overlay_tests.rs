@@ -12,6 +12,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+pub(crate) use super::project::tests::Played;
+
 fn clock() -> SystemTime {
     at(1_799_000_000)
 }
@@ -76,6 +78,26 @@ pub(crate) fn open(
     view.review_request(request, host, w, cx)
 }
 
+/// The + opens a card. Nobody says yes to it here.
+fn offer(view: &mut Workspace, cx: &mut Context<Workspace>) {
+    let host = project_card::Host {
+        send: Rc::new(|_| unreachable!()),
+        check: Rc::new(|_| unreachable!()),
+        confirms: false,
+    };
+    view.offer_project_cards(host, |_, _, _| unreachable!(), cx);
+}
+
+fn offer_it(view: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>) {
+    offer(view, cx);
+}
+
+fn is_form(app: &mut Frame) -> bool {
+    let open = app.find("project-card").is_some();
+    assert_eq!(open, app.view.read_with(app.w, |v, _| v.has_card()));
+    open
+}
+
 #[gpui_kit::test]
 fn review_stays_on_one_request_and_restores_focus(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[("shop", "web")]);
@@ -115,18 +137,11 @@ fn review_stays_on_one_request_and_restores_focus(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn requests_and_the_plus_have_independent_sources(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[("shop", "web")]);
-    let pressed = Rc::new(Cell::new(0));
-    let offer = |app: &mut Frame, enabled| {
-        let pressed = pressed.clone();
-        app.act(|v, _, cx| {
-            v.offer_open_project(enabled, move |_, _| pressed.set(pressed.get() + 1), cx)
-        });
-        app.tree()
-    };
-    assert!(!offer(&mut app, false).contains("Open a project"));
+    assert!(!app.tree().contains("Open a project"));
     assert!(app.find("waiting-count").is_none());
     assert!(app.find("open-project").is_none());
-    assert!(labels(&offer(&mut app, true), "Button").contains(&"Open a project".to_string()));
+    app.act(offer_it);
+    assert!(labels(&app.tree(), "Button").contains(&"Open a project".to_string()));
     assert_eq!(app.area("open-project").size, size(px(24.), px(24.)));
     app.focus_sidebar();
     app.keys("home down down");
@@ -136,12 +151,12 @@ fn requests_and_the_plus_have_independent_sources(cx: &mut TestAppContext) {
     app.keys("down");
     assert_eq!(app.focused(), "default");
     app.keys("up enter");
-    assert_eq!(pressed.get(), 1);
+    assert!(is_form(&mut app));
+    app.keys("escape");
+    assert_eq!(app.focused(), "Open a project");
     app.click("open-project");
-    assert_eq!(pressed.get(), 2);
+    assert!(is_form(&mut app));
     assert_eq!(app.place(), Place::Now);
-    offer(&mut app, false);
-    assert!(app.find("open-project").is_none());
 }
 
 #[gpui_kit::test]
@@ -170,7 +185,7 @@ fn replaced_denied_or_stale_cannot_answer(cx: &mut TestAppContext) {
         app.act(|v, w, cx| {
             assert!(!open(v, "first", answers.clone(), w, cx));
             install(v, cx, answers.clone());
-            v.offer_open_project(true, |_, _| unreachable!(), cx);
+            offer(v, cx);
         });
         app.tree();
         app.click("review-request");
@@ -197,24 +212,23 @@ fn replaced_denied_or_stale_cannot_answer(cx: &mut TestAppContext) {
 fn releasing_the_plus_cannot_call_a_different_installation(cx: &mut TestAppContext) {
     use gpui_kit::MouseButton;
     let mut app = Frame::new(cx, &[("shop", "web")]);
-    let called = Rc::new(Cell::new(false));
-    app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));
+    app.act(offer_it);
     app.tree();
     let point = app.area("open-project").center();
     app.w
         .simulate_mouse_down(point, MouseButton::Left, Default::default());
     app.act(|v, _, cx| {
         v.replace(observe(Event::Authenticated(snapshot("different"))), cx);
-        let called = called.clone();
-        v.offer_open_project(true, move |_, _| called.set(true), cx);
+        offer(v, cx);
     });
+    app.read_access();
     app.tree();
     app.w
         .simulate_mouse_up(point, MouseButton::Left, Default::default());
     app.tree();
-    assert!(!called.get());
+    assert!(!is_form(&mut app));
     app.click("open-project");
-    assert!(called.get());
+    assert!(is_form(&mut app));
 }
 
 #[gpui_kit::test]
@@ -243,7 +257,7 @@ fn another_product_gets_neither_offer_even_with_matching_names(cx: &mut TestAppC
     );
     app.act(|v, w, cx| {
         install(v, cx, Rc::default());
-        v.offer_open_project(true, |_, _| unreachable!(), cx);
+        offer(v, cx);
         assert!(!open(v, "first", Rc::default(), w, cx));
     });
     app.tree();
@@ -263,12 +277,11 @@ fn hiding_forgets_the_preview_but_keeps_the_offer_and_unread_notices(cx: &mut Te
     let mut app = Frame::new(cx, &[]);
     let reads = Rc::new(Cell::new(0));
     let answers = Rc::new(Cell::new(0));
-    let presses = Rc::new(Cell::new(0));
     app.act(|v, _, cx| {
         v.use_clock(clock);
         let weak = cx.weak_entity();
-        let (count, sent, plus) = (reads.clone(), answers.clone(), presses.clone());
-        v.offer_open_project(true, move |_, _| plus.set(plus.get() + 1), cx);
+        let (count, sent) = (reads.clone(), answers.clone());
+        offer(v, cx);
         v.show_waiting(
             vec![notice("first")],
             true,
@@ -290,7 +303,8 @@ fn hiding_forgets_the_preview_but_keeps_the_offer_and_unread_notices(cx: &mut Te
     assert!(app.find("waiting-count").is_some());
     assert!(!announced(&shown).contains("Claude Code is at the gate"));
     app.click("open-project");
-    assert_eq!(presses.get(), 1);
+    assert!(is_form(&mut app));
+    app.keys("escape");
     assert_eq!(reads.get(), 1);
     assert!(app.click("review-request").contains("sample/orders"));
     assert_eq!(reads.get(), 2);
@@ -446,7 +460,9 @@ fn a_press_on_the_previous_frame_cannot_answer_a_removed_notice(cx: &mut TestApp
     app.click("review-request");
     let point = app.area("request-deny").center();
     // Keep the old card alive until the already-drawn button has fired.
-    let previous = app.view.read_with(app.w, |v, _| v.overlay.card().unwrap());
+    let previous = app
+        .view
+        .read_with(app.w, |v, _| v.overlay.shown.as_ref().unwrap().view());
     app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx));
     app.w.simulate_click(point, Default::default());
     drop(previous);
@@ -530,46 +546,40 @@ fn showing_the_window_keeps_the_plus_cursor_but_rejects_a_press_from_before_hidi
     cx: &mut TestAppContext,
 ) {
     let mut app = Frame::new(cx, &[]);
-    let pressed = Rc::new(Cell::new(0));
-    app.act(|v, _, cx| {
-        let calls = pressed.clone();
-        v.offer_open_project(true, move |_, _| calls.set(calls.get() + 1), cx);
-    });
+    app.act(offer_it);
     app.tree();
     app.focus_sidebar();
     app.keys("home down down down");
     assert_eq!(app.focused(), "Open a project");
-    let old = app.view.read_with(app.w, |v, _| v.project_offer().unwrap());
+    let old = app.view.read_with(app.w, |v, _| v.overlay.offer);
     app.w.simulate_visibility_change(WindowVisibility::Hidden);
     app.tree();
     app.w.simulate_visibility_change(WindowVisibility::Visible);
     app.tree();
     assert_eq!(app.focused(), "Open a project");
     app.act(|v, w, cx| v.open_project(old, w, cx));
-    assert_eq!(pressed.get(), 0);
+    app.tree();
+    assert!(!is_form(&mut app));
     app.keys("enter");
-    assert_eq!(pressed.get(), 1);
+    assert!(is_form(&mut app));
 }
 
 #[gpui_kit::test]
 fn refreshing_a_project_offer_while_hidden_requires_a_visible_press(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[]);
-    app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));
+    app.act(offer_it);
     app.tree();
     app.w.simulate_visibility_change(WindowVisibility::Hidden);
-    let pressed = Rc::new(Cell::new(0));
     app.act(|v, w, cx| {
-        let calls = pressed.clone();
-        v.offer_open_project(true, move |_, _| calls.set(calls.get() + 1), cx);
-        assert!(v.project_offer().is_none());
+        offer(v, cx);
+        assert!(v.project_offer(cx).is_none());
         v.open_project(v.overlay.offer, w, cx);
     });
-    assert_eq!(pressed.get(), 0);
     app.w.simulate_visibility_change(WindowVisibility::Visible);
     app.tree();
-    assert_eq!(pressed.get(), 0);
+    assert!(!is_form(&mut app));
     app.click("open-project");
-    assert_eq!(pressed.get(), 1);
+    assert!(is_form(&mut app));
 }
 
 #[gpui_kit::test]
@@ -666,21 +676,21 @@ fn settings_does_not_consume_an_arrival_or_replay_the_old_one(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn a_refreshed_plus_keeps_its_cursor_but_invalidates_the_previous_press(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[]);
-    app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));
+    app.act(offer_it);
     app.tree();
     app.focus_sidebar();
     app.keys("home down down down");
     assert_eq!(app.focused(), "Open a project");
-    let calls = Rc::new(Cell::new(0));
     app.act(|v, w, cx| {
-        let count = calls.clone();
-        v.open_project(v.project_offer().unwrap(), w, cx);
-        v.offer_open_project(true, move |_, _| count.set(count.get() + 1), cx);
+        let old = v.project_offer(cx).unwrap();
+        offer(v, cx);
+        v.open_project(old, w, cx);
     });
     assert_eq!(app.focused(), "Open a project");
-    assert_eq!(calls.get(), 0);
+    assert!(!is_form(&mut app));
     app.keys("enter");
-    assert_eq!(calls.get(), 1);
-    app.act(|v, _, cx| v.offer_open_project(false, |_, _| unreachable!(), cx));
+    assert!(is_form(&mut app));
+    app.keys("escape");
+    app.act(|v, _, cx| v.withdraw_cards(cx));
     assert_eq!(app.focused(), "Now");
 }

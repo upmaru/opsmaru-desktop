@@ -34,8 +34,9 @@ const SETTLE: Duration = Duration::from_secs(1);
 pub struct Member {
     pub agent: Agent,
     pub has_normal: bool,
-    /// How many containers it asks for. Their names are sealed.
-    pub waiting: u64,
+    /// How many containers it asks for. Their names are sealed. None if some
+    /// wait in the project and it is not known which of them are its own.
+    pub waiting: Option<u64>,
 }
 
 /// A project as Macus has it now. It has no `Debug`, so that its repository
@@ -52,6 +53,8 @@ pub struct Project {
     /// no limit, or if it is not known.
     pub memory: Option<u64>,
     pub disk: Option<u64>,
+    /// How many containers all its agents ask for.
+    pub waiting: u64,
     pub agents: Vec<Member>,
 }
 
@@ -230,7 +233,7 @@ enum Part {
     Agents,
 }
 
-/// One card. Draw it over the window, and drop it with [`Left`].
+/// One card. The frame draws it over the window, and drops it with [`Left`].
 pub struct Card {
     question: Question,
     /// Every agent with access to Macus, and what it can do there.
@@ -258,6 +261,8 @@ pub struct Card {
     choices: [FocusHandle; 3],
     /// Around the list of agents.
     agents: FocusHandle,
+    /// The question before the app quits lies in its place and has the focus.
+    pub(crate) under_question: bool,
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
@@ -301,6 +306,7 @@ impl Card {
             close: handle(),
             choices: [handle(), handle(), handle()],
             agents,
+            under_question: false,
             scroll: ScrollHandle::new(),
             scrolls: false,
             reveal: None,
@@ -350,6 +356,23 @@ impl Card {
             visited: false,
             _events: events,
         }
+    }
+
+    // What the window around it has to know
+
+    /// Nothing was sent, or nothing came of it. The card can go without a word.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.stage == Stage::Asking
+    }
+
+    /// The first answer of Macus is still to come.
+    pub(crate) fn is_sending(&self) -> bool {
+        self.stage == Stage::Sending
+    }
+
+    pub(crate) fn return_from_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.under_question = false;
+        self.focus_first(window, cx);
     }
 
     // What the owner can choose
@@ -523,8 +546,10 @@ impl Card {
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll.set_offset(Default::default());
         self.reveal = None;
-        let first = self.first().clone();
-        window.focus(&first, cx);
+        if !self.under_question {
+            let first = self.first().clone();
+            window.focus(&first, cx);
+        }
         cx.notify();
     }
 
@@ -755,7 +780,7 @@ impl Card {
         };
         let refused = note == Note::Refused;
         field.note = Some(note);
-        if refused {
+        if refused && !self.under_question {
             // To correct it.
             let input = field.input.clone();
             input.update(cx, |input, cx| input.focus(window, cx));

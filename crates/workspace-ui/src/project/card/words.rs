@@ -288,7 +288,7 @@ fn removing(project: &Project, agent: Agent, name: &str) -> Vec<Point> {
     let member = project.agents.iter().find(|member| member.agent == agent);
     points.extend(
         member
-            .and_then(|member| match member.waiting {
+            .and_then(|member| match member.waiting? {
                 0 => None,
                 1 => Some("Its request for a container ends".to_owned()),
                 count => Some(format!("Its {count} requests for containers end")),
@@ -347,8 +347,7 @@ fn closing(project: &Project, name: &str) -> Vec<Point> {
             "Agents can’t delete them either. Only you can.",
         ),
     });
-    let waiting = project.agents.iter().map(|member| member.waiting);
-    points.extend(match waiting.fold(0, u64::saturating_add) {
+    points.extend(match project.waiting {
         0 => None,
         1 => Some(ends("The request for a container ends".into())),
         count => Some(ends(format!("The {count} requests for containers end"))),

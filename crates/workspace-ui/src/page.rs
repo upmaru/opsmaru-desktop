@@ -59,6 +59,8 @@ pub(crate) struct Can {
     pub(crate) create: bool,
     /// [`Ask::ConnectAgent`] and [`Ask::Agent`]
     pub(crate) connect_agent: bool,
+    /// The card for a project of agents can open.
+    pub(crate) change_projects: bool,
     /// [`Ask::TryAgain`]
     pub(crate) try_again: bool,
     /// [`Ask::Settings`]

@@ -100,7 +100,7 @@ pub struct Workspace {
     find_focus: FocusHandle,
     /// Find is open, so the keys are not for the page.
     finding: bool,
-    overlay: overlay::Overlay,
+    pub(super) overlay: overlay::Overlay,
     /// Tells the adapter to try the connection now.
     pub(super) again: Option<Box<dyn Fn()>>,
     /// Opens a shell of the host, if it offers any.
@@ -151,8 +151,9 @@ impl Workspace {
         Self::listen(&first, window, cx);
         // The embedded review app has no observation adapter to bind.
         cx.observe_window_visibility(window, |this, visibility, _, cx| {
-            if !visibility.is_visible() {
-                this.overlay.hide(&mut this.side);
+            this.visible = visibility.is_visible();
+            if !this.visible {
+                this.hide_cards(cx);
                 this.first.update(cx, |now, _| now.hide_requests());
                 cx.notify();
             }
@@ -170,6 +171,7 @@ impl Workspace {
             project::Ask::Inside => this.show_inside(cx),
             project::Ask::Shell(user) => this.start_shell(user.clone(), window, cx),
             project::Ask::QuitAnswered(quit) => this.after_quit_question(*quit, window, cx),
+            project::Ask::Change(id, change) => this.change_project(id, *change, window, cx),
         })
         .detach();
         Self {
@@ -229,8 +231,7 @@ impl Workspace {
     ) {
         self.observe = Some((self.observation.product(), Box::new(observe)));
         self.interest();
-        cx.observe_window_visibility(window, |this, v, window, cx| {
-            this.visible = v.is_visible();
+        cx.observe_window_visibility(window, |this, _, window, cx| {
             this.interest();
             if !this.visible {
                 for view in this.views() {
@@ -429,7 +430,7 @@ impl Workspace {
             projects.asks_to_leave(shell::Leave::Quit, window, cx)
         });
         if !asked {
-            self.overlay.close();
+            self.close_card(cx);
         }
         !asked
     }
@@ -446,7 +447,7 @@ impl Workspace {
         {
             return;
         }
-        self.overlay.clear();
+        self.withdraw_cards(cx);
         self.first.update(cx, |now, _| now.forget_requests());
         let setup = cx.new(|cx| setup::Setup::new(host, self.clock, window, cx));
         cx.subscribe_in(&setup, window, |this, _, leave, window, cx| {
@@ -575,9 +576,6 @@ impl Workspace {
         if context || identity.is_some() {
             self.identity = identity;
         }
-        if changed || !page::is_ready(&observation) {
-            self.overlay.clear();
-        }
         self.observation = observation;
         let connection = self.observation.connection();
         self.projects
@@ -600,7 +598,13 @@ impl Workspace {
             self.projects.update(cx, |projects, _| projects.clear());
             self.removed = None;
         }
+        // After the projects of another installation are gone, so that nothing
+        // is read of them.
+        if changed || !self.is_ready() {
+            self.withdraw_cards(cx);
+        }
         if changed {
+            self.overlay.source += 1;
             self.projects
                 .update(cx, |projects, _| projects.creation.drop_form());
             if let Some(ready) = &self.ready {
@@ -629,12 +633,22 @@ impl Workspace {
     /// The page of a project stays only while the app has access to workloads
     /// and Macus can answer. Now says why it is gone.
     fn give_way(&mut self, cx: &mut Context<Self>) {
-        if !self.is_macus() || self.page != Page::Instances {
+        if !self.is_macus() || !self.has_lost_workloads(cx) {
             return;
         }
+        self.close_project_card(cx);
+        if self.page == Page::Instances {
+            self.projects.update(cx, |projects, _| projects.leave());
+            self.arrive(Page::Now, cx);
+            cx.notify();
+        }
+    }
+
+    /// The app may not see what runs in Macus, or not yet.
+    pub(crate) fn has_lost_workloads(&self, cx: &App) -> bool {
         let list = &self.projects.read(cx).instances;
         let state = list.data.as_ref().map(|data| data.state);
-        let ended = matches!(
+        matches!(
             self.observation.connection(),
             Connection::Denied
                 | Connection::Incompatible
@@ -649,12 +663,7 @@ impl Workspace {
                     | InstanceState::Failed(_)
                     | InstanceState::Removed
             )
-        );
-        if ended {
-            self.projects.update(cx, |projects, _| projects.leave());
-            self.arrive(Page::Now, cx);
-            cx.notify();
-        }
+        )
     }
 
     /// Go to this page. That of the instances shows the project that was open
@@ -675,7 +684,7 @@ impl Workspace {
     /// form that is open closes, and so does the page that connects an agent.
     pub(super) fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let page = place.page();
-        if self.reviewing() || !self.pages().contains(&page) {
+        if self.has_card() || !self.pages().contains(&page) {
             return;
         }
         let projects = self.projects.read(cx);
@@ -892,7 +901,7 @@ impl Workspace {
     }
 
     fn answer(&mut self, ask: page::Ask, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reviewing() {
+        if self.has_card() {
             return;
         }
         match ask {
@@ -937,6 +946,7 @@ impl Workspace {
                 connect_agent: self.can_connect_agent(),
                 try_again: self.again.is_some(),
                 settings: self.can_open_settings(),
+                change_projects: self.can_change_projects(cx),
             },
             pages: self.pages(),
             removal: self.removal(),
@@ -946,7 +956,7 @@ impl Workspace {
     }
 
     pub(super) fn can_find(&self) -> bool {
-        !self.first_run() && !self.reviewing()
+        !self.first_run() && !self.has_card()
     }
 
     /// Open Find over the page. Ready goes, because Find leads on from there.
@@ -1034,6 +1044,7 @@ impl Render for Workspace {
         // also remove the row that had focus before a review.
         self.first
             .update(cx, |now, cx| now.check_waiting(self.clock, window, cx));
+        self.follow_project_card(window, cx);
         self.restore_focus(window, cx);
         self.keep_focus(window, cx);
         self.projects
@@ -1055,7 +1066,7 @@ impl Render for Workspace {
         // Only the visible live region counts as an announcement. The page
         // under a card still draws, but the card has its own region.
         let announcement = self.first.update(cx, |now, _| {
-            let silent = self.reviewing() || !window.is_visible();
+            let silent = self.has_card() || !window.is_visible();
             if silent || over.is_some() || !(front || own) {
                 let unheard = now.interrupt_arrivals();
                 // Voice remembers muted words to avoid repeating Settings.
@@ -1199,11 +1210,7 @@ impl Render for Workspace {
             .children(over.and_then(|over| over.page));
         // The card is a sibling. Neither its keys nor actions bubble to
         // the page, the terminal, or the workspace shortcuts.
-        match self
-            .overlay
-            .card()
-            .filter(|card| !card.read(cx).under_question)
-        {
+        match self.overlay.view(cx) {
             Some(card) => div()
                 .relative()
                 .size_full()
