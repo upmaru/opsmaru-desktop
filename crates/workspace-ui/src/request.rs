@@ -472,6 +472,8 @@ pub struct Card {
     progress: Option<Opening>,
     /// The last stop the owner retried on this approval.
     retried: Option<(Step, SystemTime)>,
+    /// A new step or stop time needs a new pointer target, even if Try again stays visible.
+    retry_key: usize,
     news: Option<News>,
     /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
@@ -558,6 +560,7 @@ impl Card {
             ended: None,
             progress: None,
             retried: None,
+            retry_key: 0,
             news: None,
             settled: None,
             answer_after: None,
@@ -710,6 +713,10 @@ impl Card {
                 // Either button can move under the pointer when Try again
                 // appears or disappears, regardless of keyboard focus.
                 let moved = now.stopped.is_some() != opening.stopped.is_some();
+                // advances already compared both the step and the stop time.
+                if opening.stopped.is_some() {
+                    self.retry_key += 1;
+                }
                 let lost = (opening.stopped.is_none() && self.again.is_focused(window))
                     || (opening.step() == Step::Ready && self.cancel.is_focused(window));
                 *now = opening;
@@ -927,13 +934,12 @@ impl Card {
         }
         // A checked container decision is final for both approval choices.
         // A project approval notice alone, unlike an Opening result, cannot
-        // supersede a negative end. It may arrive on either side of progress.
+        // supersede a negative end. The check can find approval elsewhere
+        // after an uncertain denial, on either side of matching progress.
         let mut ended = self.ended.take();
         let own = match outcome {
             Outcome::Ended(end @ End::Answered { approved: true })
-                if checking
-                    && self.request.opening_project().is_some()
-                    && matches!(self.given, Some((Answer::Approve, _))) =>
+                if checking && self.request.opening_project().is_some() =>
             {
                 ended.get_or_insert(end);
                 false

@@ -219,7 +219,13 @@ impl Card {
                     .children(parts.middle),
             )
             .children(above)
-            .child(below.pb(px(22.)).child(parts.foot))
+            // GPUI keeps a pending mouse down by element ID across renders.
+            .child(
+                below
+                    .id(("request-actions", self.retry_key))
+                    .pb(px(22.))
+                    .child(parts.foot),
+            )
             .child(self.measure(cx))
             .focus_trap("request-card", &self.panel);
         let place = div()

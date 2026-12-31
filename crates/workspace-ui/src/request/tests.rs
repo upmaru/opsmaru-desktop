@@ -1985,17 +1985,65 @@ fn a_checked_approval_follows_project_progress_in_either_order(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn a_direct_refusal_because_someone_else_approved_is_final(cx: &mut TestAppContext) {
+fn a_checked_approval_after_an_uncertain_denial_keeps_progress(cx: &mut TestAppContext) {
     for before in [false, true] {
-        let mut app = App::new(cx, open());
-        app.click("request-approve");
-        if before {
-            app.update(|card, window, cx| card.follow(opening(), window, cx));
+        for end in [
+            None,
+            Some(APPROVED),
+            Some(DENIED),
+            Some(NO_ACCESS),
+            Some(End::Time),
+        ] {
+            let mut app = App::new(cx, open());
+            app.click("request-deny");
+            app.reply(Outcome::Unknown);
+            app.click("request-check");
+            if before {
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+            }
+            if let Some(end) = end {
+                app.ends(end);
+            }
+            app.reply(Outcome::Ended(APPROVED));
+            let approved = matches!(end, None | Some(End::Answered { approved: true }));
+            if !before {
+                assert_eq!(app.buttons(), ["Close"]);
+                if approved {
+                    assert!(app.tree().contains("This was approved in another place"));
+                }
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+            }
+            if approved {
+                assert_eq!(app.question(), "Opening billing");
+                assert_eq!(app.buttons(), ["Cancel"]);
+            } else {
+                assert_eq!(app.buttons(), ["Close"]);
+                app.update(|card, _, _| {
+                    assert!(matches!(card.stage, Stage::Over(Over::Ended(why)) if Some(why) == end))
+                });
+            }
+            assert_eq!(app.calls(), [Call::Answer(Answer::Deny), Call::Check]);
         }
-        app.reply(Outcome::Ended(APPROVED));
-        app.update(|card, window, cx| card.follow(opening(), window, cx));
-        assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
-        app.is_over("This was approved in another place");
+    }
+}
+
+#[gpui_kit::test]
+fn a_direct_refusal_because_someone_else_approved_is_final(cx: &mut TestAppContext) {
+    for (button, answer) in [
+        ("request-approve", Answer::Approve),
+        ("request-deny", Answer::Deny),
+    ] {
+        for before in [false, true] {
+            let mut app = App::new(cx, open());
+            app.click(button);
+            if before {
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+            }
+            app.reply(Outcome::Ended(APPROVED));
+            app.update(|card, window, cx| card.follow(opening(), window, cx));
+            assert_eq!(app.calls(), [Call::Answer(answer.clone())]);
+            app.is_over("This was approved in another place");
+        }
     }
 }
 
@@ -2774,6 +2822,43 @@ fn a_press_across_new_progress_cannot_cancel_or_retry(cx: &mut TestAppContext) {
             app.click("request-cancel");
             assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Cancel]);
             assert_eq!(*app.left.borrow(), [Left::Closed]);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_held_retry_cannot_act_on_another_failure(cx: &mut TestAppContext) {
+    let first = Opening {
+        made: None,
+        stopped: Some(at(ASKED + 42)),
+        ..opening()
+    };
+    // The same step can stop again, or a later step can stop at the same time.
+    for newer in [
+        Opening {
+            stopped: Some(at(ASKED + 43)),
+            ..first.clone()
+        },
+        Opening {
+            made: Some(at(ASKED + 42)),
+            ..first.clone()
+        },
+    ] {
+        for held in [2, 0] {
+            let mut app = App::new(cx, open());
+            app.click("request-approve");
+            app.reply(Outcome::Opening(first.clone()));
+            app.pass(1);
+            let here = app.bounds("request-again").unwrap().center();
+            let left = gpui_kit::MouseButton::Left;
+            app.w.simulate_mouse_down(here, left, Modifiers::default());
+            app.update(|card, window, cx| card.follow(newer.clone(), window, cx));
+            app.pass(held);
+            assert!(app.bounds("request-again").unwrap().contains(&here));
+            app.w.simulate_mouse_up(here, left, Modifiers::default());
+            assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+            app.click("request-again");
+            assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
         }
     }
 }

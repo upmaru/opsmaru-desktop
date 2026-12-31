@@ -249,6 +249,12 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** the owner presses **Try again** and Macus repeats the same or an older stop for that step
 - **THEN** the card ignores it and shows a failure only for a newer stop on that step or a stop on a later step
 
+#### Scenario: A different failure arrives during a retry press
+
+- **WHEN** the owner holds **Try again** and the same step stops at a later time or another step fails
+- **THEN** releasing the button MUST NOT retry the new failure, even after one second
+- **AND** a fresh press can retry the failure now shown
+
 #### Scenario: Progress arrives during a press
 
 - **WHEN** the owner presses **Close** or **Check again** just as progress replaces those buttons
@@ -317,6 +323,12 @@ Matching project progress SHALL be kept while the answer is sent or checked. If 
 
 - **WHEN** a project approval has an unknown result and Macus reports approval and matching progress in either order, including approval found by **Check again**
 - **THEN** the card never offers another answer and shows the steps unless a denial, expiry or loss of access already ended the request
+
+#### Scenario: Check again finds an approval after an uncertain denial
+
+- **WHEN** the owner pressed **Deny**, its result is unknown and **Check again** reports that the project request was approved
+- **THEN** the card keeps matching progress received before or after the check, unless a known denial, expiry or loss of access ended the request
+- **AND** the check sends no answer
 
 #### Scenario: The answer lost to an earlier approval
 
