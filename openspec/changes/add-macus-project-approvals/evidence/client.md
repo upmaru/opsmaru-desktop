@@ -79,6 +79,12 @@ The [project scene tests](../../../../crates/design-review/src/projects.rs) foll
 
 On Apple Silicon macOS, all 717 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting, all-target Clippy with warnings denied and 18 strict OpenSpec checks passed. All 156 offscreen project renders matched the previous samples byte for byte in both themes at all three sizes. This check used only sample data.
 
+### Leaving a project during a read
+
+Three [project page tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) failed on `dfd8f0d`. A replacement client now offers **Read again** and ignores the old reply even while the new read is pending. First-run setup drops project details. A project gone from Incus closes an open instance and an older link to the instance leads to the gone project. Another test covers leaving Ready and reading details once.
+
+All 721 `workspace-ui` library tests and 37 `design-review` tests passed offline on Apple Silicon macOS, along with formatting and all-target Clippy with warnings denied. These checks used sample data.
+
 ### Differences from the screen
 
 | Difference | Reason |

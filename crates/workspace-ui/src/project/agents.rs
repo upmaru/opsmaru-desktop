@@ -347,7 +347,10 @@ fn is_other(project: &str) -> bool {
 impl Projects {
     /// The open project, if agents have it.
     fn for_agents(&self) -> Option<&AgentProject> {
-        let name = self.instances.project();
+        self.agent_project_named(self.instances.project())
+    }
+
+    fn agent_project_named(&self, name: &str) -> Option<&AgentProject> {
         let projects = self.agents.projects.iter();
         let named = projects.filter(|p| p.name == name && !is_other(name));
         // One that is there comes before one that had the name.
@@ -375,7 +378,11 @@ impl Projects {
     /// Macus says that the open project is gone. Rows of it are older than
     /// that, so they change nothing.
     pub(super) fn is_gone(&self) -> bool {
-        self.for_agents().is_some_and(|p| p.gone)
+        self.gone_from_incus(self.instances.project())
+    }
+
+    pub(crate) fn gone_from_incus(&self, name: &str) -> bool {
+        self.agent_project_named(name).is_some_and(|p| p.gone)
     }
 
     fn age(&self, project: &AgentProject) -> Age {
@@ -519,7 +526,14 @@ impl Projects {
     }
 
     fn after_update(&mut self, cx: &mut Context<Self>) {
-        if self.is_gone() && !self.is_inside() {
+        if self.is_gone() {
+            if self.has_open() {
+                // Stop following the instance, including any shell or question.
+                // The owner did not ask to open the project again.
+                self.instances.leave();
+                self.withdraw_action();
+                self.agents.hide();
+            }
             self.put_rows_away();
         }
         cx.notify();
@@ -545,7 +559,7 @@ impl Workspace {
         answer: Option<AgentProject>,
         cx: &mut Context<Self>,
     ) {
-        if self.page != Page::Instances || !self.visible || self.cover.is_some() {
+        if !self.shows_project_page() {
             return;
         }
         self.projects.update(cx, |projects, cx| {
@@ -582,12 +596,16 @@ impl Workspace {
     /// whose page does not show. Another installation and lost access drop
     /// everything, also what [`Self::offer_agent_projects`] gave.
     pub fn receive_agent_projects(&mut self, all: Vec<AgentProject>, cx: &mut Context<Self>) {
-        let shows = self.page == Page::Instances && self.visible && self.cover.is_none();
+        let shows = self.shows_project_page();
         self.projects.update(cx, |projects, cx| {
             let shows = shows && !projects.is_inside();
             projects.receive_agents(all, shows, cx);
         });
         cx.notify();
+    }
+
+    fn shows_project_page(&self) -> bool {
+        self.page == Page::Instances && self.visible && self.cover.is_none() && self.setup.is_none()
     }
 
     /// Offer to change the projects of agents. Do that again after another
@@ -602,8 +620,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.projects.update(cx, |projects, cx| {
-            projects.agents.pending = None;
-            projects.agents.client = Some(Client {
+            let board = &mut projects.agents;
+            board.pending = None;
+            if board.visit == Visit::Asked {
+                // Replacing the client is not an owner request. Offer Read again.
+                board.visit = Visit::Over;
+            }
+            board.client = Some(Client {
                 press: Box::new(press),
                 read: Box::new(read),
             });

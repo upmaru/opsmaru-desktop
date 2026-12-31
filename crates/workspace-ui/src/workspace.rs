@@ -649,6 +649,15 @@ impl Workspace {
             return;
         }
         let projects = self.projects.read(cx);
+        // A link from Find or Map can still name an older instance.
+        let place = match place {
+            Place::Instance(row) | Place::Details(row)
+                if projects.gone_from_incus(&row.project) =>
+            {
+                Place::Project(row.project.clone())
+            }
+            other => other,
+        };
         let inside = projects.is_inside();
         let shown = match &place {
             Place::Instance(instance) => projects.shows(instance),
@@ -951,6 +960,9 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        if self.setup.is_some() || self.cover.is_some() {
+            self.projects.update(cx, |projects, _| projects.covered());
+        }
         if let Some(setup) = &self.setup {
             return div()
                 .size_full()
@@ -966,7 +978,6 @@ impl Render for Workspace {
             if self.first_run() {
                 return root.child(cover).into_any_element();
             }
-            self.projects.update(cx, |projects, _| projects.covered());
             let sidebar = self.sidebar(window, cx);
             let page = div().flex_1().min_w_0().h_full().bg(rgb(p.canvas));
             return root

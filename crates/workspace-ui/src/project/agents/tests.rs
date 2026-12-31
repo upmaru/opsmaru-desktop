@@ -1460,3 +1460,96 @@ fn add_an_agent_works_with_the_keyboard(cx: &mut TestAppContext) {
     page.keys("enter space");
     assert_eq!(page.pressed(), []);
 }
+
+#[gpui_kit::test]
+fn replacing_a_client_during_a_read_offers_an_owner_retry(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    page.click("go-now");
+    page.enter("shop");
+    let first = page.reading();
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    page.offer();
+    let shown = page.tree();
+    assert!(shown.contains(words::UNREAD[0]));
+    assert!(page.pressed().is_empty());
+    page.click("read-project");
+    let next = page.reading();
+    assert!(!page.answer(first, full()).contains("acme/shop"));
+    assert!(page.answer(next, full()).contains("acme/shop"));
+}
+
+#[gpui_kit::test]
+fn an_open_instance_goes_with_its_project(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let opens = calls.clone();
+    page.change(|view, _, cx| {
+        view.offer_instances(|| {}, move |key| opens.borrow_mut().push(key), cx);
+    });
+    let web = page.view.read_with(page.w, |v, cx| {
+        v.projects.read(cx).list().unwrap().rows[0].clone()
+    });
+    page.click("tile-shop/web");
+    page.keys("enter");
+    assert_eq!(*calls.borrow(), [Some(web.key())]);
+    let shown = page.know(full().gone(Some("make it".into())));
+    assert!(shown.contains(words::GONE));
+    assert!(!shown.contains("Back to shop"));
+    assert_eq!(*calls.borrow(), [Some(web.key()), None]);
+    assert!(page.pressed().is_empty());
+    // A search result can still name the old instance.
+    for old in [Place::Instance(web.clone()), Place::Details(web.clone())] {
+        page.click("go-now");
+        page.change(|view, w, cx| view.go(old, w, cx));
+        let shown = page.tree();
+        assert!(shown.contains(words::GONE));
+        assert_eq!(fact(&shown, "Type"), None);
+        assert_eq!(*calls.borrow(), [Some(web.key()), None]);
+    }
+}
+
+#[gpui_kit::test]
+fn setup_covers_a_project_without_keeping_its_details(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let host = crate::setup::Host {
+        location: crate::Location::System,
+        standing: Default::default(),
+        follow: Rc::new(|| Box::pin(std::future::pending())),
+        check: Rc::new(|| Box::pin(std::future::pending())),
+        start: Rc::new(|_| panic!("no setup requested")),
+        diagnostics: Rc::new(|| panic!("no diagnostics requested")),
+        enrolled: Rc::new(|| false),
+    };
+    assert!(!is_bare(&page.kept()[0]));
+    page.change(|view, w, cx| view.offer_setup(host, w, cx));
+    assert!(page.area("setup").is_some());
+    assert!(is_bare(&page.kept()[0]));
+    page.know(full());
+    assert!(is_bare(&page.kept()[0]));
+    assert!(page.pressed().is_empty());
+}
+
+#[gpui_kit::test]
+fn ready_drops_details_and_returning_reads_once(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, full(), &["web"]);
+    let host = crate::ready::Host {
+        location: Rc::new(|| crate::Location::System),
+        command: Rc::new(|_| None),
+        list: Rc::new(|| Box::pin(std::future::pending())),
+        add: Rc::new(|_, _| panic!("no token requested")),
+        remove: Rc::new(|_| panic!("no removal requested")),
+    };
+    page.change(|view, w, cx| {
+        view.offer_agents(host, w, cx);
+        view.connect_agent(w, cx);
+    });
+    assert!(is_bare(&page.kept()[0]));
+    page.know(full());
+    assert!(is_bare(&page.kept()[0]));
+    assert!(page.pressed().is_empty());
+    let shown = page.keys("escape");
+    assert_eq!(facts(&shown), UNREAD);
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    let next = page.reading();
+    assert!(page.answer(next, full()).contains("acme/shop"));
+}
