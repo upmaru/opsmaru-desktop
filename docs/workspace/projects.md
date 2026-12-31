@@ -235,7 +235,7 @@ The page and its card were compared side by side with the pictures *Project page
 
 The design document calls **Close project** a red button. The picture has the same button as the other cards, and so has the app.
 
-There is no + beside **Projects** in the sidebar yet, so only a scene opens the first card. In the product nothing opens any of them.
+The + beside **Projects** in the sidebar does not open the first card yet, so only a scene does. In the product nothing opens any of them.
 
 ### Not tried yet
 

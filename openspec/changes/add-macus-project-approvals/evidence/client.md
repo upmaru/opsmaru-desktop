@@ -180,6 +180,8 @@ Twelve rules were taken out of the code one at a time, among them the ID of the 
 
 Every scene of a card was drawn offscreen in Light and Dark at 1,280 × 820, 960 × 640 and 800 × 540, and at the first size with increased contrast. The 208 pictures of the 26 earlier scenes matched those of `6550912` byte for byte.
 
+After merging `develop` at `b36d92b`, format, the locked build, isolation, Clippy, 830 `workspace-ui` tests and the `design-review` tests passed again. The pictures of the cards did not change.
+
 Samples with invented data
 
 | Card | Light | Dark |
@@ -196,7 +198,7 @@ Samples with invented data
 
 ### Not done
 
-- Nothing in the product opens a card. The + is task 6.2, and reading and changing projects is task 8.4.
+- Nothing in the product opens a card. The + from [6.2](#62-request-cards-and-the-sidebar) does not open the first one yet, and reading and changing projects is task 8.4.
 - Macus does not yet refuse a change for a project that was replaced under the same name. The card names the ID that the owner saw, so that Macus can. See [the open issue](https://github.com/upmaru/macus/issues/199).
 - The cards were not tried in a real window, with Touch ID or with VoiceOver.
 - The measures of a card are a copy of those in `request/view.rs`, which other work was changing at the time.
