@@ -196,6 +196,16 @@ Samples with invented data
 | Not known if it closed | [Light](project/ProjectCloseUnknown-1280-light.png) | |
 | Another project has the name | [Light](project/ProjectCloseReplaced-1280-light.png) | |
 
+### A reading of another project
+
+Up to `5f5650e` the page kept one unconfirmed change for all projects. Reading another project dropped it, and so did a second one, so the first project looked current again. `0064526` keeps them by the ID of the project. Three tests in `project/agents/tests.rs` check it:
+
+- `reading_another_project_keeps_what_is_not_known`, also when the next reading of the first project fails
+- `two_changes_can_be_unknown_at_once`, also when a list leaves one project out, one is gone, and the installation changes
+- `an_older_reading_does_not_say_what_became_of_a_change`, for the page itself, another page, a hidden window, an open instance and a lost connection
+
+Each of the six rules behind this was taken out once, and at least one test failed each time. Format, the locked build, isolation, Clippy with warnings denied, 833 `workspace-ui` tests, 43 `design-review` tests and 18 strict OpenSpec checks passed on Apple Silicon macOS.
+
 ### Not done
 
 - Nothing in the product opens a card. The + from [6.2](#62-request-cards-and-the-sidebar) does not open the first one yet, and reading and changing projects is task 8.4.
