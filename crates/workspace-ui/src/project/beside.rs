@@ -256,7 +256,8 @@ impl Projects {
         terminal.into_iter().chain([open.clone()]).collect()
     }
 
-    /// The page with the details at its right, and what the live region says.
+    /// The page with the details of the instance or of the project at its
+    /// right, and what the live region says.
     pub(crate) fn with_panel(
         &mut self,
         page: AnyElement,
@@ -265,7 +266,9 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, String) {
-        let (panel, step) = match self.panel(facts, window, cx) {
+        let (page, said) = self.with_agents(page, said, facts, window, cx);
+        let panel = self.panel(facts, window, cx);
+        let (panel, step) = match panel.or_else(|| self.project_details(window, cx)) {
             Some((panel, step)) => (Some(panel), step),
             None => (None, None),
         };

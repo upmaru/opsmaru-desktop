@@ -44,7 +44,7 @@ After 1.1, sections 2 to 7 can be built at the same time. Each changes only [its
 
 ## 3. Project page, with sample data
 
-- [ ] 3.1 Add the agents below the instances and the facts of the project beside them. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, one that the owner made, one that is gone from Incus, last known values, a project without agents, and selecting an instance and going back.
+- [x] 3.1 Add the agents below the instances and the facts of the project beside them. [Project, the frame and Ready](design.md#build-order-and-files) each contribute their own files to this task. Screen: *Project page*. Test one, two and no agents, an agent that can only look, access that is not confirmed, no normal, a total that is exceeded, a container without a limit, an empty project, one that the owner made, one that is gone from Incus, last known values, a project without agents, and selecting an instance and going back.
 - [ ] 3.2 Add the cards to open a project, add or remove an agent, change the repository and close the project. Screens: *Open by hand*, *Add, remove, repository* and *Close a project*. Needs 2.1. Test a link with a token, an address with a host, one that is refused, a repository that has a project, no agent with access, a waiting request that would end, an answer that is not confirmed, and the first focus on **Cancel**.
 - [ ] 3.3 Extend the guide for projects and list every difference.
 
