@@ -1574,6 +1574,44 @@ fn a_denial_must_be_resolved_before_following_a_project(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn checking_an_unknown_denial_can_find_another_approval(cx: &mut TestAppContext) {
+    for end in [
+        None,
+        Some(APPROVED),
+        Some(DENIED),
+        Some(NO_ACCESS),
+        Some(End::Time),
+    ] {
+        let mut app = App::new(cx, open());
+        app.click("request-deny");
+        app.reply(Outcome::Unknown);
+        assert_eq!(app.buttons(), ["Check again", "Close"]);
+        app.click("request-check");
+        app.reply(Outcome::Opening(Opening {
+            request_id: "another".into(),
+            ..opening()
+        }));
+        assert_eq!(app.buttons(), ["Check again", "Close"]);
+        app.click("request-check");
+        if let Some(end) = end {
+            app.ends(end);
+        }
+        app.reply(Outcome::Opening(opening()));
+        if matches!(end, None | Some(End::Answered { approved: true })) {
+            assert_eq!(app.question(), "Opening billing");
+            assert_eq!(app.buttons(), ["Cancel"]);
+        } else {
+            app.update(|card, window, cx| card.follow(opening(), window, cx));
+            assert_eq!(app.buttons(), ["Close"]);
+        }
+        assert_eq!(
+            app.calls(),
+            [Call::Answer(Answer::Deny), Call::Check, Call::Check]
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn an_earlier_snapshot_does_not_undo_progress_for_the_same_approval(cx: &mut TestAppContext) {
     let making = Opening {
         made: None,

@@ -858,13 +858,18 @@ impl Card {
         if attempt != self.attempt || !self.expects_result() {
             return;
         }
+        // A denial cannot open a project. A check reads the request itself
+        // and can find an approval elsewhere unless a negative end is known.
+        let checked_denial = matches!(self.stage, Stage::Over(Over::Unknown { checking: true }))
+            && matches!(self.given, Some((Answer::Deny, _)))
+            && matches!(self.ended, None | Some(End::Answered { approved: true }));
         // A reply for another request cannot establish what became of ours.
         // In particular it cannot override an end that arrived meanwhile.
         let outcome = match &outcome {
             Outcome::Changed(request) if request.id != self.request.id => Outcome::Unknown,
             Outcome::Opening(opening)
                 if !self.request.owns(opening)
-                    || !matches!(self.given, Some((Answer::Approve, _))) =>
+                    || !(matches!(self.given, Some((Answer::Approve, _))) || checked_denial) =>
             {
                 Outcome::Unknown
             }
