@@ -5,7 +5,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
-| 4.1 | 31 December 2026 | On Apple Silicon macOS at `b09dcf6`, 42 History tests and two design review tests passed. All six offscreen renders matched the earlier local images byte for byte. Both Linux targets passed the test step in CI. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
+| 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
 
 ## 4.1 Actions in History
 
@@ -13,7 +13,9 @@ The [action tests](../../../../crates/workspace-ui/src/history/actions/tests.rs)
 
 The tests cover a change of day and separate filters and selections. **Read again** keeps the latest 50,000 actions. When a search hides a gap, the page still warns that earlier actions are missing. A late search cannot replace a newer one. Closing or hiding History, changing installation or losing access cancels searches and drops the details. Gateway requests alone have no switch.
 
-With no selection, **Read again** keeps the first visible action and its position within the row or day heading. The tests cover a new entry on the same day, a new day, an entry hidden by the filter and the oldest entry leaving a full list. A new search starts at the top. A selection that survives the refresh remains in view.
+**Read again** and time zone changes keep the first visible action and its position within the row or day heading, even when the selected action is elsewhere. The tests cover visible and offscreen selections, a new entry on the same day, a new day, an entry hidden by the filter and the oldest entry leaving a full list. A new search starts at the top and reveals a surviving selection.
+
+The accessibility tree reports the count after typing pauses, including an empty result and any gap hidden by the search. Moving the selection announces its position. Each step has a label with the event and local time. A request that crosses local midnight shows both dates.
 
 ### Comparison with *History, refused*
 
@@ -22,8 +24,10 @@ All five [sample scenes](../../../../crates/design-review/src/history.rs) opened
 - The list shows only project and container requests, as agreed in [choice 6](../proposal.md#owners-choices). The subtitle and the note below the list describe that scope. The note stays visible while scrolling.
 - The existing sidebar, Find button, agent icon and status labels keep the shared workspace appearance. In the smallest window, the time sits above the status to make room for the action. Long lines shorten with an ellipsis. The panel keeps the details.
 - The operator sees wanted and remaining memory together only when both were supplied. The sample has no overall allowance or memory settings destination, so it shows neither a calculated total nor a settings button.
+- The completed line ends with **You approved.** and fits at 960 px with details open. In **ActionsMissing**, the two dates sit below their steps so they fit at 800 px. Same-day steps keep the time beside the text.
 
 ### Checks by revision
 
 - At `4d2efa7` the full local macOS workspace run included 41 History tests and 33 design review tests. The build, binary isolation, formatting, Clippy and OpenSpec checks passed. The [Desktop run for `4d2efa7`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52804157473) passed on macOS arm64 and Linux x86-64 and arm64.
-- At `b09dcf6` the focused local run covered the refresh fix, both lists and the review scenes. Formatting, Clippy for the two affected crates and strict OpenSpec validation passed. In the [Desktop run for `b09dcf6`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52813284817), the **Test without product services** step passed on Linux x86-64 and arm64.
+- At `b09dcf6`, 42 History tests and two design review tests passed. All six offscreen renders matched the earlier local images byte for byte. Formatting, Clippy for the two affected crates and strict OpenSpec validation passed. In the [Desktop run for `b09dcf6`](https://github.com/upmaru/opsmaru-desktop/actions/runs/52813284817), the **Test without product services** step passed on Linux x86-64 and arm64.
+- Five additional regression tests failed on `fb95b3b` and passed at `e216d4d`. The 47 History tests include both lists and the same request observed in two time zones. All 33 design review tests, formatting, workspace Clippy and strict OpenSpec validation passed.
