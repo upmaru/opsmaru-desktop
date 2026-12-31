@@ -166,11 +166,19 @@ impl Card {
             .line_height(px(20.))
             .occlude()
             // The press that opened the card, or that is held, presses nothing.
-            .capture_key_down(|event, _, cx| {
-                if event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    cx.stop_propagation();
-                }
-            })
+            .capture_key_down(
+                cx.listener(|card, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    let just_returned = card.deny.is_focused(window)
+                        && card
+                            .deny_after
+                            .is_some_and(|until| cx.background_executor().now() < until);
+                    if (event.is_held || just_returned)
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             // A field takes the key as an action.
             .capture_action(cx.listener(|card, _: &Escape, _, cx| {
                 cx.stop_propagation();

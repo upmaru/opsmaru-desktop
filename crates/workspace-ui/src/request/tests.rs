@@ -1549,6 +1549,46 @@ fn matching_progress_prevents_another_answer_in_any_order(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn a_checked_answer_does_not_guess_where_it_was_given(cx: &mut TestAppContext) {
+    for (action, own, other) in [
+        ("request-deny", DENIED, APPROVED),
+        ("request-approve", APPROVED, DENIED),
+    ] {
+        for (checked, end, elsewhere) in
+            [(true, own, false), (true, other, true), (false, own, true)]
+        {
+            let mut app = App::new(cx, create(container()));
+            app.click(action);
+            if checked {
+                app.reply(Outcome::Unknown);
+                app.click("request-check");
+            }
+            app.reply(Outcome::Ended(end));
+            let decision = if end == APPROVED {
+                "This was approved"
+            } else {
+                "This was denied"
+            };
+            assert!(announced(&app.tree()).contains(decision));
+            assert_eq!(app.tree().contains("in another place"), elsewhere);
+            assert_eq!(
+                announced(&app.tree()).contains("in another place"),
+                elsewhere
+            );
+            assert_eq!(app.buttons(), ["Close"]);
+        }
+    }
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.click("request-approve");
+    app.reply(Outcome::Unknown);
+    app.click("request-check");
+    app.reply(Outcome::Ended(APPROVED));
+    assert!(!app.tree().contains("in another place"));
+    app.is_over("This was approved");
+}
+
+#[gpui_kit::test]
 fn a_denial_must_be_resolved_before_following_a_project(cx: &mut TestAppContext) {
     for before in [false, true] {
         for result in [Outcome::Done, Outcome::NotSent, Outcome::Ended(DENIED)] {
@@ -2322,6 +2362,7 @@ fn a_project_opens_step_by_step(cx: &mut TestAppContext) {
     assert_eq!(app.question(), "billing isn’t open yet");
     let said = announced(&app.tree());
     assert!(said.contains("Your approval is kept."), "{said}");
+    app.pass(1);
     app.press("tab");
     app.press("enter");
     assert_eq!(app.calls()[1..], [Call::Again]);
@@ -2357,6 +2398,7 @@ fn a_retried_step_ignores_repeated_stops_but_can_fail_again(cx: &mut TestAppCont
     app.reply(Outcome::Opening(stopped(None, 40)));
     for when in [40, 44] {
         assert_eq!(app.buttons(), ["Cancel", "Try again"]);
+        app.pass(1);
         app.click("request-again");
         let said = announced(&app.tree());
         for old in [when, when - 1] {
@@ -2550,6 +2592,69 @@ fn a_held_check_cannot_retry_a_failed_step(cx: &mut TestAppContext) {
     app.press("escape");
     assert_eq!(*app.left.borrow(), [Left::Closed]);
     assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
+}
+
+#[gpui_kit::test]
+fn a_double_return_on_approval_does_not_cancel_the_project(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, open());
+    app.press("tab");
+    app.press("enter");
+    app.reply(Outcome::Opening(opening()));
+    app.press("enter");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+    assert!(app.focused(|card| &card.cancel));
+    app.pass(1);
+    app.press("enter");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Cancel]);
+}
+
+#[gpui_kit::test]
+fn a_double_return_on_retry_does_not_cancel_the_project(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.reply(Outcome::Opening(Opening {
+        stopped: Some(at(ASKED + 42)),
+        ..opening()
+    }));
+    app.pass(1);
+    app.press("tab");
+    app.press("enter");
+    app.press("enter");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
+    assert!(app.focused(|card| &card.cancel));
+    app.press("escape");
+    assert_eq!(*app.left.borrow(), [Left::Closed]);
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve), Call::Again]);
+}
+
+#[gpui_kit::test]
+fn a_second_return_cannot_deny_what_the_owner_tried_to_approve(cx: &mut TestAppContext) {
+    for outcome in [
+        Outcome::NotConfirmed,
+        Outcome::NotSent,
+        Outcome::Changed(Box::new(create(first()))),
+    ] {
+        let mut app = App::new(cx, create(container()));
+        app.press("tab");
+        app.press("enter");
+        app.reply(outcome);
+        assert!(app.focused(|card| &card.deny));
+        app.press("enter");
+        assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+        app.pass(1);
+        app.press("enter");
+        assert_eq!(
+            app.calls(),
+            [Call::Answer(Answer::Approve), Call::Answer(Answer::Deny)]
+        );
+    }
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.press("enter");
+    app.press("enter");
+    assert!(app.calls().is_empty());
+    app.click("request-deny");
+    assert_eq!(app.calls(), [Call::Answer(Answer::Deny)]);
 }
 
 #[gpui_kit::test]

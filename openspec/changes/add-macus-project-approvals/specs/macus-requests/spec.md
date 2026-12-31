@@ -237,6 +237,11 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 - **WHEN** the owner presses **Close** or **Check again** just as progress replaces those buttons
 - **THEN** the press MUST NOT cancel the project or retry a step, and Escape SHALL still dismiss the card without stopping the work
 
+#### Scenario: A second Return after a change of focus
+
+- **WHEN** a reply, a retry or **Back** moves focus to **Cancel** or back to **Deny**
+- **THEN** a second Return within one second MUST NOT cancel the opening or send a denial
+
 #### Scenario: Container approved
 
 - **WHEN** Macus confirms the approval of a container

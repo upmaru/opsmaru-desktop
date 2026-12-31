@@ -273,7 +273,7 @@ pub enum Outcome {
     Changed(Box<Request>),
     /// Nothing was approved, because this cannot become the normal.
     NotNormal,
-    /// Nothing was approved here, because the request had ended.
+    /// A direct answer lost to an earlier end. A check reports the end it read.
     Ended(End),
     /// The owner did not confirm it with Touch ID or the password. Nothing was
     /// sent.
@@ -284,14 +284,14 @@ pub enum Outcome {
     Unknown,
 }
 
-/// How a request ended without an answer from this card.
+/// How a request ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     /// Its time ran out.
     Time,
     /// The agent lost its access at this moment.
     NoAccess(SystemTime),
-    /// The owner answered in another place.
+    /// A check can see which answer counted without knowing where it was given.
     Answered { approved: bool },
 }
 
@@ -470,6 +470,8 @@ pub struct Card {
     news: Option<News>,
     /// A press before this moment may be for what stood here before.
     settled: Option<Instant>,
+    /// Return can land on Deny after another button disappears.
+    deny_after: Option<Instant>,
     /// What the owner answered, and when, unless it is certain that it does not
     /// count.
     given: Option<(Answer, SystemTime)>,
@@ -549,6 +551,7 @@ impl Card {
             retried: None,
             news: None,
             settled: None,
+            deny_after: None,
             given: None,
             form: None,
             second: false,
@@ -636,6 +639,11 @@ impl Card {
         cx.notify();
     }
 
+    fn return_to_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.deny_after = Some(cx.background_executor().now() + SETTLE);
+        self.focus_first(window, cx);
+    }
+
     /// The product has a newer version of this request.
     pub fn receive(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         if request.id != self.request.id {
@@ -670,7 +678,7 @@ impl Card {
             let ending = words::unreadable(&self.request, &self.moment());
             self.said = format!("{}. {}", ending.question, ending.reason.said());
         }
-        self.focus_first(window, cx);
+        self.return_to_form(window, cx);
         self.follow_time(window, cx);
     }
 
@@ -722,9 +730,8 @@ impl Card {
     }
 
     fn open(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
-        // Progress can replace Close while a press is on its way.
-        self.settled = matches!(self.stage, Stage::Waiting | Stage::Over(_))
-            .then(|| cx.background_executor().now() + SETTLE);
+        // A second press on Approve, Check again or Close can land on Cancel.
+        self.settled = Some(cx.background_executor().now() + SETTLE);
         self.time = None;
         self.newer = None;
         self.given = None;
@@ -735,8 +742,8 @@ impl Card {
         self.focus_first(window, cx);
     }
 
-    /// The request with this id ended without an answer from this card. That is
-    /// final. It counts once, and the first time.
+    /// This request ended. The first notice counts, even if the answer
+    /// from this card still has no known result.
     pub fn end(&mut self, id: &str, end: End, window: &mut Window, cx: &mut Context<Self>) {
         if id != self.request.id {
             return;
@@ -873,7 +880,8 @@ impl Card {
         }
         // A denial cannot open a project. A check reads the request itself
         // and can find an approval elsewhere unless a negative end is known.
-        let checked_denial = matches!(self.stage, Stage::Over(Over::Unknown { checking: true }))
+        let checking = matches!(self.stage, Stage::Over(Over::Unknown { checking: true }));
+        let checked_denial = checking
             && matches!(self.given, Some((Answer::Deny, _)))
             && matches!(self.ended, None | Some(End::Answered { approved: true }));
         // A reply for another request cannot establish what became of ours.
@@ -888,7 +896,14 @@ impl Card {
             }
             _ => outcome,
         };
-        if !matches!(outcome, Outcome::Unknown) {
+        // The check reads the request, without an identifier for the answer.
+        // A matching decision could have come from here.
+        let may_be_ours = checking
+            && matches!((&outcome, &self.given),
+                (Outcome::Ended(End::Answered { approved }), Some((answer, _)))
+                    if *approved == matches!(answer, Answer::Approve | Answer::ApproveAsNormal(_))
+            );
+        if !matches!(outcome, Outcome::Unknown) && !may_be_ours {
             self.given = None;
         }
         let ended = self.ended.take();
@@ -953,7 +968,7 @@ impl Card {
 
     fn wait_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage = Stage::Waiting;
-        self.focus_first(window, cx);
+        self.return_to_form(window, cx);
         self.follow_time(window, cx);
         if let Some(newer) = self.newer.take() {
             self.receive(newer, window, cx);
@@ -1081,7 +1096,7 @@ impl Card {
         if matches!(self.stage, Stage::Waiting) {
             self.second = false;
             self.said.clear();
-            self.focus_first(window, cx);
+            self.return_to_form(window, cx);
         }
     }
 
@@ -1094,6 +1109,7 @@ impl Card {
         {
             opening.stopped = None;
             self.retried = Some(stop);
+            self.settled = Some(cx.background_executor().now() + SETTLE);
             (self.host.again)(&self.request);
             self.say_course();
             self.focus_first(window, cx);
