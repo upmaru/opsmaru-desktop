@@ -1372,6 +1372,112 @@ fn an_opening_belongs_to_its_request(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn progress_can_confirm_a_project_approval_whose_result_was_lost(cx: &mut TestAppContext) {
+    for wants in [
+        open().wants,
+        Wants::ReopenProject {
+            claim: claim("billing"),
+            closed: at(ASKED - 1),
+            containers: 1,
+        },
+        Wants::JoinProject {
+            project: "billing".into(),
+            repository: "acme/billing".into(),
+            owner: "Owner".into(),
+            containers: vec![],
+        },
+    ] {
+        for buffered in [false, true] {
+            let mut app = App::new(
+                cx,
+                Request {
+                    wants: wants.clone(),
+                    ..open()
+                },
+            );
+            app.click("request-approve");
+            if buffered {
+                app.ends(APPROVED);
+                app.reply(Outcome::Unknown);
+            } else {
+                app.reply(Outcome::Unknown);
+                app.ends(APPROVED);
+            }
+            app.update(|card, window, cx| {
+                card.follow(
+                    Opening {
+                        agent: "Another".into(),
+                        ..opening()
+                    },
+                    window,
+                    cx,
+                )
+            });
+            assert_eq!(app.buttons(), ["Close"]);
+            app.update(|card, window, cx| card.follow(opening(), window, cx));
+            assert_eq!(app.question(), "Opening billing");
+            assert_eq!(app.buttons(), ["Cancel"]);
+            app.update(|card, window, cx| {
+                card.follow(
+                    Opening {
+                        stopped: Some(at(ASKED + 42)),
+                        ..opening()
+                    },
+                    window,
+                    cx,
+                )
+            });
+            assert_eq!(app.buttons(), ["Cancel", "Try again"]);
+            assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn progress_cannot_reverse_a_known_end_or_a_denial(cx: &mut TestAppContext) {
+    for (action, result, end) in [
+        ("request-approve", Outcome::Ended(APPROVED), APPROVED),
+        ("request-deny", Outcome::Unknown, APPROVED),
+        ("request-approve", Outcome::Unknown, DENIED),
+        ("request-approve", Outcome::Unknown, NO_ACCESS),
+    ] {
+        let mut app = App::new(cx, open());
+        app.click(action);
+        app.reply(result);
+        app.ends(end);
+        app.update(|card, window, cx| card.follow(opening(), window, cx));
+        assert_eq!(app.buttons(), ["Close"]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_refresh_after_a_refusal_cannot_restore_that_suggestion(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, create(container()));
+    app.click("request-third");
+    app.click("request-approve");
+    app.reply(Outcome::NotNormal);
+    app.update(|card, window, cx| card.receive(create(container()), window, cx));
+    assert_eq!(app.buttons(), ["Approve once", "Deny"]);
+    assert!(announced(&app.tree()).starts_with("This can’t become your normal."));
+    let mut changed = container();
+    changed.suggested.as_mut().unwrap().totals.containers += 1;
+    app.update(|card, window, cx| card.receive(create(changed), window, cx));
+    assert!(app.bounds("request-third").is_some());
+}
+
+#[gpui_kit::test]
+fn identical_unreadable_refreshes_do_not_announce_a_change(cx: &mut TestAppContext) {
+    let mut app = App::new(cx, unreadable());
+    app.update(|card, window, cx| {
+        let before = card.said.clone();
+        card.receive(unreadable(), window, cx);
+        assert!(card.request.exact.is_none());
+        assert!(card.settled.is_none());
+        assert_eq!(card.said, before);
+    });
+}
+
+#[gpui_kit::test]
 fn a_queued_refresh_cannot_restore_a_refused_normal(cx: &mut TestAppContext) {
     let mut app = App::new(cx, create(container()));
     app.click("request-third");
@@ -1868,6 +1974,12 @@ fn a_project_opens_step_by_step(cx: &mut TestAppContext) {
         stopped: Some(at(ASKED + 43)),
         ..opening()
     };
+    let different = Opening {
+        approved: failed.approved + Duration::from_nanos(1),
+        ..failed.clone()
+    };
+    app.update(|card, window, cx| card.follow(different, window, cx));
+    assert_eq!(app.buttons(), ["Cancel"]);
     app.update(|card, window, cx| card.follow(failed.clone(), window, cx));
     assert_eq!(app.question(), "billing isn’t open yet");
     let said = announced(&app.tree());

@@ -234,9 +234,16 @@ impl Request {
     }
 
     /// Even a mistaken extra field must not survive a refused preview.
-    fn for_display(mut self) -> Self {
+    fn for_display(mut self, refused: &[Normal]) -> Self {
         if !self.is_readable() {
             self.exact = None;
+        } else if let Wants::CreateContainer(container) = &mut self.wants
+            && container
+                .suggested
+                .as_ref()
+                .is_some_and(|normal| refused.contains(normal))
+        {
+            container.suggested = None;
         }
         self
     }
@@ -441,6 +448,8 @@ pub struct Card {
     attempt: u64,
     /// A newer version that came before the result of an answer.
     newer: Option<Request>,
+    /// Suggestions refused for this request must stay gone on a stale refresh.
+    refused: Vec<Normal>,
     /// The end of the request, if it came before the result of an answer.
     ended: Option<End>,
     news: Option<News>,
@@ -511,13 +520,14 @@ impl Card {
     ) -> Self {
         let handle = || cx.focus_handle().tab_stop(true);
         let mut card = Self {
-            request: request.for_display(),
+            request: request.for_display(&[]),
             host,
             zone: TimeZone::system(),
             place,
             stage,
             attempt: 0,
             newer: None,
+            refused: Vec::new(),
             ended: None,
             news: None,
             settled: None,
@@ -610,11 +620,12 @@ impl Card {
         if request.id != self.request.id {
             return;
         }
+        let request = request.for_display(&self.refused);
         match self.stage {
             Stage::Waiting if request != self.request => self.change(request, window, cx),
             // What was sent gets its own result first.
             Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => {
-                self.newer = Some(request.for_display());
+                self.newer = Some(request);
             }
             _ => {}
         }
@@ -623,7 +634,7 @@ impl Card {
     fn change(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         let normal = |request: &Request| request.container()?.normal().cloned();
         let (before, now) = (normal(&self.request), normal(&request));
-        self.request = request.for_display();
+        self.request = request;
         // What came before this is older.
         self.newer = None;
         self.stage = Stage::Waiting;
@@ -663,6 +674,13 @@ impl Card {
                     window.focus(&first, cx);
                 }
                 cx.notify();
+            }
+            // The approval may be ours if the answer was lost. Matching progress
+            // confirms the opening, without ever offering a second answer.
+            Stage::Over(Over::Ended(End::Answered { approved: true }))
+                if matches!(self.given, Some((Answer::Approve, _))) =>
+            {
+                self.open(opening, window, cx);
             }
             Stage::Waiting => self.open(opening, window, cx),
             _ => {}
@@ -828,7 +846,7 @@ impl Card {
             Outcome::Done => self.leave(cx),
             Outcome::Opening(opening) => self.open(opening, window, cx),
             Outcome::Changed(request) => {
-                self.change(*request, window, cx);
+                self.change(request.for_display(&self.refused), window, cx);
             }
             Outcome::Ended(end) => self.finish(Over::Ended(end), window, cx),
             Outcome::Unknown => {
@@ -840,11 +858,11 @@ impl Card {
                 self.wait_again(window, cx);
             }
             Outcome::NotNormal => {
-                // A refresh queued before this refusal cannot restore the choice.
-                for request in std::iter::once(&mut self.request).chain(self.newer.as_mut()) {
-                    if let Wants::CreateContainer(container) = &mut request.wants {
-                        container.suggested = None;
-                    }
+                // Queued and later refreshes both go through receive.
+                if let Wants::CreateContainer(container) = &mut self.request.wants
+                    && let Some(suggestion) = container.suggested.take()
+                {
+                    self.refused.push(suggestion);
                 }
                 self.form = None;
                 self.wait_after(News::NotNormal, window, cx);
