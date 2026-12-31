@@ -522,7 +522,7 @@ impl Projects {
         let mut projects = self.agents.projects.iter();
         let same = projects.find(|p| p.id == key.id && !p.gone);
         let project = same.or_else(|| self.agent_project_named(&key.name).filter(|p| !p.gone))?;
-        let read = project.age == Age::Current && !project.stripped;
+        let read = project.age == Age::Current;
         let uses = project.uses.filter(|_| read);
         let list = self
             .list()
