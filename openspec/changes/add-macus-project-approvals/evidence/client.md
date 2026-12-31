@@ -133,11 +133,14 @@ The visual comparisons and local test counts cover macOS. Linux coverage comes f
 
 ## 6.2 Request cards and the sidebar
 
-The [frame tests](../../../../crates/workspace-ui/src/workspace/overlay_tests.rs) and [terminal fixture](../../../../crates/workspace-ui/src/shell_tests.rs) use invented data. All 716 workspace UI library tests and all 36 design review tests passed locally. The terminal counts keys and runs no commands.
+The [frame tests](../../../../crates/workspace-ui/src/workspace/overlay_tests.rs) and [terminal fixture](../../../../crates/workspace-ui/src/shell_tests.rs) use invented data. At `31e58f5`, all 716 workspace UI library tests and all 36 design review tests passed locally. The terminal counts keys and runs no commands.
+
+The follow-up passed 94 focused workspace UI tests and both waiting sample tests locally. The frame keeps a pending answer, **Check again**, opening progress and ended results when a refreshed list omits the request. A failed send cannot reactivate the old card, even if the ID returns. A press on the previous drawing cannot answer a removed request.
 
 - A new request updates the number beside Now and is announced once, including while the owner types in a terminal. Its preview stays out of the list. Last known requests have a muted count and no action.
 - The card takes focus on **Deny**. Its keys stay out of the page and the terminal. Escape restores focus. Find and a card cannot open over one another. A question about quitting takes precedence and leaves the request unanswered.
-- A different installation or owner, loss of access and hiding the window dismiss the card. A press on **+** cannot move to another installation between press and release. Omacus and a workspace without a source offer none of these controls.
+- Returning to Map from Find or a card does not repeat an arrival. Hiding the window drops the card and preview. On return, the remaining notices and the offered **+** are still there. Reading a preview requires a new press.
+- A different installation or owner and loss of access dismiss the card. A press on **+** cannot move to another installation between press and release. Omacus and a workspace without a source offer none of these controls.
 - In **WaitingSidebar**, the 24 px **+** follows History and precedes the first project. Its label is **Open a project**. Only a capable source with an action offers it. This sample records presses. Task 3.2 supplies the form and task 9.4 connects it to Macus. The [other samples](../../../../crates/design-review/src/waiting.rs) can remove an answered notice in memory without changing a project or starting a container.
 
 ### Comparison with *Sidebar, +* and Now

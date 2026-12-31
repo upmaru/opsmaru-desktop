@@ -152,8 +152,8 @@ impl Workspace {
         // The embedded review app has no observation adapter to bind.
         cx.observe_window_visibility(window, |this, visibility, _, cx| {
             if !visibility.is_visible() {
-                this.overlay.clear();
-                this.first.update(cx, |now, _| now.forget_requests());
+                this.overlay.hide();
+                this.first.update(cx, |now, _| now.hide_requests());
                 cx.notify();
             }
         })
@@ -1040,11 +1040,17 @@ impl Render for Workspace {
             Some(over) => (&over.said, over.own),
             None => (&words, drawn.own),
         };
-        let announcement =
-            (self.page != Page::Now && over.is_none() && !self.reviewing()).then(|| {
+        let announcement = if over.is_some() || self.reviewing() {
+            self.first.update(cx, |now, _| now.interrupt_arrivals());
+            None
+        } else if self.page != Page::Now {
+            Some(
                 self.first
-                    .update(cx, |now, _| now.sidebar_announcement(speaks, self.clock))
-            });
+                    .update(cx, |now, _| now.sidebar_announcement(speaks, self.clock)),
+            )
+        } else {
+            None
+        };
         let said = self
             .voice
             .say(announcement.as_deref().unwrap_or(speaks), front || own);

@@ -162,10 +162,10 @@ fn another_page_shows_the_count_without_repeating_arrivals_on_now(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn hidden_replaced_denied_or_stale_cannot_answer(cx: &mut TestAppContext) {
+fn replaced_denied_or_stale_cannot_answer(cx: &mut TestAppContext) {
     let mut app = Frame::new(cx, &[("shop", "web")]);
     let answers = Rc::new(Cell::new(0));
-    for event in ["hidden", "stale", "replacement", "denied"] {
+    for event in ["stale", "replacement", "denied"] {
         app.show();
         app.act(|v, w, cx| {
             assert!(!open(v, "first", answers.clone(), w, cx));
@@ -176,10 +176,6 @@ fn hidden_replaced_denied_or_stale_cannot_answer(cx: &mut TestAppContext) {
         app.click("review-request");
         assert!(app.find("request-card").is_some());
         match event {
-            "hidden" => {
-                app.w.simulate_visibility_change(WindowVisibility::Hidden);
-                app.w.simulate_visibility_change(WindowVisibility::Visible);
-            }
             "replacement" => app.act(|v, _, cx| {
                 v.replace(observe(Event::Authenticated(snapshot("different"))), cx)
             }),
@@ -259,5 +255,207 @@ fn another_product_gets_neither_offer_even_with_matching_names(cx: &mut TestAppC
         "request-card",
     ] {
         assert!(app.find(name).is_none());
+    }
+}
+
+#[gpui_kit::test]
+fn hiding_forgets_the_preview_but_keeps_the_offer_and_unread_notices(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    let reads = Rc::new(Cell::new(0));
+    let answers = Rc::new(Cell::new(0));
+    let presses = Rc::new(Cell::new(0));
+    app.act(|v, _, cx| {
+        v.use_clock(clock);
+        let weak = cx.weak_entity();
+        let (count, sent, plus) = (reads.clone(), answers.clone(), presses.clone());
+        v.offer_open_project(true, move |_, _| plus.set(plus.get() + 1), cx);
+        v.show_waiting(
+            vec![notice("first")],
+            true,
+            move |id, w, cx| {
+                count.set(count.get() + 1);
+                weak.update(cx, |v, cx| assert!(open(v, id, sent.clone(), w, cx)))
+                    .unwrap();
+            },
+            cx,
+        );
+    });
+    app.tree();
+    assert!(app.click("review-request").contains("sample/orders"));
+    app.w.simulate_visibility_change(WindowVisibility::Hidden);
+    app.w.simulate_visibility_change(WindowVisibility::Visible);
+    let shown = app.tree();
+    assert!(!shown.contains("sample/orders"));
+    assert!(app.find("request-card").is_none());
+    assert!(app.find("waiting-count").is_some());
+    assert!(!announced(&shown).contains("Claude Code is at the gate"));
+    app.click("open-project");
+    assert_eq!(presses.get(), 1);
+    assert_eq!(reads.get(), 1);
+    assert!(app.click("review-request").contains("sample/orders"));
+    assert_eq!(reads.get(), 2);
+    app.w.simulate_visibility_change(WindowVisibility::Hidden);
+    app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx));
+    app.w.simulate_visibility_change(WindowVisibility::Visible);
+    app.tree();
+    assert!(app.find("waiting-count").is_none());
+    assert_eq!(answers.get(), 0);
+}
+
+#[gpui_kit::test]
+fn returning_to_map_does_not_reannounce_a_waiting_request(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    app.click("go-map");
+    for find in [true, false] {
+        app.act(|v, _, cx| install(v, cx, Rc::default()));
+        assert!(announced(&app.tree()).contains("1 waiting request"));
+        app.act(|v, w, cx| {
+            if find {
+                v.open_find(w, cx);
+            } else {
+                assert!(open(v, "first", Rc::default(), w, cx));
+            }
+        });
+        assert_eq!(labels(&app.tree(), "Dialog").len(), 1);
+        let returned = announced(&app.keys("escape"));
+        assert!(!returned.contains("waiting request"), "{returned}");
+        assert!(
+            !returned.contains("Claude Code is at the gate"),
+            "{returned}"
+        );
+        app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| {}, cx));
+        app.tree();
+    }
+}
+
+// The list can update before the answer, even when only one row was waiting.
+fn delayed_answer(app: &mut Frame, outcome: Option<Outcome>) -> Rc<Cell<usize>> {
+    let sent = Rc::new(Cell::new(0));
+    app.act(|v, w, cx| {
+        let (mut request, mut opening) = request::tests::approval();
+        request.asked = clock() - Duration::from_secs(60);
+        request.ends = notice(&request.id).ends;
+        opening.approved = clock() - Duration::from_secs(29);
+        opening.made = Some(clock() - Duration::from_secs(27));
+        let result = outcome.unwrap_or(Outcome::Opening(opening));
+        let count = sent.clone();
+        let executor = cx.background_executor().clone();
+        let host = Host {
+            clock,
+            confirms: false,
+            answer: Rc::new(move |_, answer| {
+                assert_eq!(answer, Answer::Approve);
+                count.set(count.get() + 1);
+                let delay = executor.timer(Duration::from_secs(1));
+                let result = result.clone();
+                Box::pin(async move {
+                    delay.await;
+                    result
+                })
+            }),
+            check: Rc::new(|_| Box::pin(ready(Outcome::Ended(request::End::Time)))),
+            again: Rc::new(|_| unreachable!()),
+            cancel: Rc::new(|_| unreachable!()),
+        };
+        v.use_clock(clock);
+        v.show_waiting(
+            vec![notice(&request.id)],
+            true,
+            |_, _, _| unreachable!(),
+            cx,
+        );
+        assert!(v.review_request(request, host, w, cx));
+    });
+    app.tree();
+    app.click("request-approve");
+    assert_eq!(sent.get(), 1);
+    app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx));
+    app.tree();
+    assert!(app.find("request-card").is_some());
+    assert!(app.find("waiting-count").is_none());
+    sent
+}
+
+#[gpui_kit::test]
+fn a_replaced_list_keeps_progress_and_uncertain_and_ended_results(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    for outcome in [
+        None,
+        Some(Outcome::Unknown),
+        Some(Outcome::Ended(request::End::Time)),
+    ] {
+        let sent = delayed_answer(&mut app, outcome.clone());
+        app.w.executor().advance_clock(Duration::from_secs(1));
+        app.tree();
+        app.act(|v, _, cx| {
+            v.show_waiting(vec![notice("another")], true, |_, _, _| unreachable!(), cx)
+        });
+        let shown = app.tree();
+        match outcome {
+            None => assert!(shown.contains("Opening billing")),
+            Some(Outcome::Unknown) => {
+                app.click("request-check");
+                assert!(app.find("request-check").is_none());
+                assert!(app.find("request-close").is_some());
+            }
+            _ => assert!(app.find("request-close").is_some()),
+        }
+        assert!(app.find("request-approve").is_none());
+        app.keys("escape");
+        assert!(app.find("request-card").is_none());
+        assert_eq!(sent.get(), 1);
+    }
+}
+
+#[gpui_kit::test]
+fn a_retired_request_cannot_offer_a_retry_even_if_the_id_returns(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    let sent = delayed_answer(&mut app, Some(Outcome::NotSent));
+    let id = request::tests::approval().0.id;
+    app.act(|v, _, cx| v.show_waiting(vec![notice(&id)], true, |_, _, _| unreachable!(), cx));
+    app.w.executor().advance_clock(Duration::from_secs(1));
+    app.tree();
+    assert!(app.find("request-card").is_none());
+    assert_eq!(sent.get(), 1);
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_previous_frame_cannot_answer_a_removed_notice(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    let answers = Rc::new(Cell::new(0));
+    app.act(|v, _, cx| install(v, cx, answers.clone()));
+    app.tree();
+    app.click("review-request");
+    let point = app.area("request-deny").center();
+    // Keep the old card alive until the already-drawn button has fired.
+    let previous = app.view.read_with(app.w, |v, _| v.overlay.card().unwrap());
+    app.act(|v, _, cx| v.show_waiting(vec![], true, |_, _, _| unreachable!(), cx));
+    app.w.simulate_click(point, Default::default());
+    drop(previous);
+    app.tree();
+    assert!(app.find("request-card").is_none());
+    assert_eq!(answers.get(), 0);
+}
+
+#[gpui_kit::test]
+fn hiding_or_losing_access_drops_a_pending_result(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    for event in ["hidden", "replacement", "denied"] {
+        app.show();
+        let sent = delayed_answer(&mut app, Some(Outcome::Unknown));
+        match event {
+            "hidden" => {
+                app.w.simulate_visibility_change(WindowVisibility::Hidden);
+                app.w.simulate_visibility_change(WindowVisibility::Visible);
+            }
+            "replacement" => app.act(|v, _, cx| {
+                v.replace(observe(Event::Authenticated(snapshot("different"))), cx)
+            }),
+            _ => app.act(|v, _, cx| v.replace(observe(Event::Denied), cx)),
+        }
+        app.w.executor().advance_clock(Duration::from_secs(1));
+        app.tree();
+        assert!(app.find("request-card").is_none(), "{event}");
+        assert_eq!(sent.get(), 1);
     }
 }

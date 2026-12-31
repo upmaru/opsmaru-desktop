@@ -346,6 +346,10 @@ fn answering_in_the_sample_only_removes_the_selected_notice(cx: &mut gpui_kit::T
         shown = draw(window);
         assert!(!shown.contains(preview));
         assert!(window.debug_bounds("request-card").is_none());
+        window.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
+        window.simulate_visibility_change(gpui_kit::WindowVisibility::Visible);
+        shown = draw(window);
+        assert!(!shown.contains(preview));
     }
     assert!(window.debug_bounds("review-request").is_none());
     assert!(window.debug_bounds("waiting-count").is_none());

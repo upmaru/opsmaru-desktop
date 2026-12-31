@@ -480,6 +480,12 @@ impl Card {
         (self.host.clock)() >= self.request.ends
     }
 
+    /// Pending answers and their results outlive the waiting list entry.
+    /// Once time has run out the card itself shows the end.
+    pub(crate) fn needs_notice(&self) -> bool {
+        matches!(self.stage, Stage::Waiting) && !self.has_ended()
+    }
+
     fn moment(&self) -> words::Moment {
         words::Moment {
             now: (self.host.clock)(),
@@ -873,4 +879,4 @@ impl Render for Card {
 
 #[cfg(test)]
 #[path = "request/tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -5,9 +5,11 @@ use crate::{
     access::agent_name,
     request::{Card, Host, Left, Request, Wants},
 };
+use std::cell::Cell;
 
 struct Review {
     notice: WaitingRequest,
+    retired: Rc<Cell<bool>>,
     card: Entity<Card>,
     before: FocusHandle,
 }
@@ -31,8 +33,15 @@ impl Overlay {
 
     pub(super) fn close(&mut self) {
         if let Some(review) = self.review.take() {
+            review.retired.set(true);
             self.restore = Some(review.before);
         }
+    }
+
+    pub(super) fn hide(&mut self) {
+        self.close();
+        // Invalidate a press from before hiding, without losing the offer.
+        self.offer += 1;
     }
 
     pub(super) fn clear(&mut self) {
@@ -101,7 +110,30 @@ impl Workspace {
             .focused(cx)
             .unwrap_or_else(|| self.side.focus.clone());
         host.clock = self.clock;
+        // An answer already sent gets its result. If sending failed, a
+        // queued press must not answer a retired notice before we redraw.
+        let retired = Rc::new(Cell::new(false));
+        let guard = retired.clone();
+        let answer = host.answer;
+        host.answer = Rc::new(move |request, choice| {
+            if guard.get() {
+                Box::pin(std::future::ready(request::Outcome::NotSent))
+            } else {
+                answer(request, choice)
+            }
+        });
         let card = cx.new(|cx| Card::new(request, host, request::Place::Window, window, cx));
+        cx.observe(&card, |this, sender, cx| {
+            if let Some(review) = &this.overlay.review
+                && review.card == sender
+                && review.retired.get()
+                && sender.read(cx).needs_notice()
+            {
+                this.overlay.close();
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe_in(&card, window, |this, sender, _: &Left, window, cx| {
             if this.overlay.card().as_ref() == Some(sender) {
                 this.overlay.close();
@@ -112,6 +144,7 @@ impl Workspace {
         .detach();
         self.overlay.review = Some(Review {
             notice,
+            retired,
             card,
             before,
         });
@@ -119,11 +152,17 @@ impl Workspace {
         true
     }
 
-    pub(crate) fn check_review(&mut self, cx: &App) {
-        if let Some(review) = &self.overlay.review
+    pub(crate) fn check_review(&mut self, current: bool, cx: &App) {
+        if !current {
+            self.overlay.close();
+        } else if let Some(review) = &self.overlay.review
             && self.first.read(cx).current_request(&review.notice.id) != Some(&review.notice)
         {
-            self.overlay.close();
+            // A later list with the same ID cannot unretire this card.
+            review.retired.set(true);
+            if review.card.read(cx).needs_notice() {
+                self.overlay.close();
+            }
         }
     }
 
@@ -173,7 +212,8 @@ impl Workspace {
         window.defer(cx, move |window, cx| {
             let Some(view) = view.upgrade() else { return };
             let this = view.read(cx);
-            if this.project_offer() == Some(offer)
+            if window.is_visible()
+                && this.project_offer() == Some(offer)
                 && !this.reviewing()
                 && !this.finding
                 && !this.overlay.find_requested

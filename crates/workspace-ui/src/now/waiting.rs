@@ -124,6 +124,10 @@ impl Waiting {
 
     pub(super) fn silence(&mut self) {
         self.source += 1;
+        self.interrupt();
+    }
+
+    fn interrupt(&mut self) {
         self.status = None;
         self.said.clear();
     }
@@ -132,6 +136,8 @@ impl Waiting {
 impl Workspace {
     /// Replace the list for this installation. An empty list removes it.
     /// A last known list has no actions. Only a fresh list enables them again.
+    /// The callback survives a hidden window. Keep only notice metadata
+    /// there and obtain a preview only on a new, explicit press.
     pub fn show_waiting(
         &mut self,
         rows: Vec<WaitingRequest>,
@@ -139,8 +145,8 @@ impl Workspace {
         review: impl Fn(&str, &mut Window, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        if !self.visible
-            || !self.is_macus()
+        // A removal already on its way can land while the window is hidden.
+        if !self.is_macus()
             || matches!(
                 self.observation.connection(),
                 Connection::Denied | Connection::Incompatible
@@ -151,7 +157,7 @@ impl Workspace {
         let review = (current && self.is_ready()).then(|| Rc::new(review) as Review);
         self.first
             .update(cx, |now, cx| now.set_waiting(rows, review, self.clock, cx));
-        self.check_review(cx);
+        self.check_review(current, cx);
         cx.notify();
     }
 }
@@ -180,6 +186,16 @@ impl Now {
             .ok()
             .map(|t| t.to_zoned_datetime(TimeZone::system()));
         self.arrivals(status.to_owned(), now.as_ref(), true)
+    }
+
+    pub(crate) fn hide_requests(&mut self) {
+        self.waiting.silence();
+    }
+
+    /// Another live region has taken over. Keep the IDs already announced
+    /// but never replay the previous status on return.
+    pub(crate) fn interrupt_arrivals(&mut self) {
+        self.waiting.interrupt();
     }
 
     pub(crate) fn forget_requests(&mut self) {
@@ -417,7 +433,8 @@ impl Now {
                 return;
             };
             let now = view.read(cx);
-            if now.review_at(&target).is_some()
+            if window.is_visible()
+                && now.review_at(&target).is_some()
                 && let Some(review) = now.waiting.review.clone()
             {
                 review(&target.id, window, cx);
