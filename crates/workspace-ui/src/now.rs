@@ -420,7 +420,14 @@ impl Now {
         let said = self.announcement(&saying, news, now.as_ref());
         let main = saying.main.map(|main| {
             let button = self.main_button(main, cx);
-            self.seen(button, self.main_focus(main), follow, window)
+            let button = self.seen(button, self.main_focus(main), follow, window);
+            if main == Main::Review {
+                button
+                    .id(("review", self.waiting.source))
+                    .into_any_element()
+            } else {
+                button.into_any_element()
+            }
         });
         let width = window.viewport_size().width - px(sidebar::WIDTH);
         // A card or a long sentence needs the place of the ring.
@@ -430,7 +437,13 @@ impl Now {
         if saying.main == Some(Main::Review)
             && let Some(first) = self.waiting.rows.first()
         {
+            let connected = self
+                .facts
+                .agents
+                .iter()
+                .position(|(agent, _)| *agent == first.agent);
             scene = scene.waiting(
+                connected,
                 agent_name(first.agent),
                 matches!(first.asking, Asking::Container(_)),
                 waiting::tone(cx),

@@ -75,8 +75,9 @@ type Review = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// A click belongs to the page on which the owner pressed. Another host
 /// can use the same ID, and an event can arrive before the next drawing.
+#[derive(Clone)]
 pub(super) struct Target {
-    source: Rc<()>,
+    source: usize,
     id: String,
 }
 
@@ -85,7 +86,10 @@ pub(super) struct Waiting {
     pub(super) rows: Vec<WaitingRequest>,
     pub(super) at: usize,
     review: Option<Review>,
-    source: Rc<()>,
+    // GPUI remembers pending presses by element ID. Change this number
+    // when the targets change, keeping request IDs out of the element tree.
+    pub(super) source: usize,
+    deadline: Option<gpui_kit::Task<()>>,
     /// Only active IDs already announced from a current reading.
     spoken: HashSet<String>,
     /// The previous status without and with the most recent arrivals.
@@ -96,13 +100,13 @@ pub(super) struct Waiting {
 impl Waiting {
     pub(super) fn target(&self, row: &WaitingRequest) -> Target {
         Target {
-            source: self.source.clone(),
+            source: self.source,
             id: row.id.clone(),
         }
     }
 
     pub(super) fn silence(&mut self) {
-        self.source = Rc::new(());
+        self.source += 1;
         self.status = None;
         self.said.clear();
     }
@@ -128,14 +132,17 @@ impl Workspace {
         }
         let review = (current && self.is_ready()).then(|| Rc::new(review) as Review);
         self.first
-            .update(cx, |now, cx| now.set_waiting(rows, review, cx));
+            .update(cx, |now, cx| now.set_waiting(rows, review, self.clock, cx));
         cx.notify();
     }
 }
 
 impl Now {
     pub(crate) fn forget_requests(&mut self) {
-        self.waiting = Waiting::default();
+        self.waiting = Waiting {
+            source: self.waiting.source + 1,
+            ..Waiting::default()
+        };
     }
 
     pub(crate) fn requests_last_known(&mut self) {
@@ -147,12 +154,14 @@ impl Now {
         &mut self,
         mut rows: Vec<WaitingRequest>,
         review: Option<Review>,
+        clock: fn() -> SystemTime,
         cx: &mut Context<Self>,
     ) {
         let waiting = &mut self.waiting;
         rows.sort_by(|a, b| a.ends.cmp(&b.ends).then_with(|| a.id.cmp(&b.id)));
         let mut ids = HashSet::new();
-        rows.retain(|row| !row.id.is_empty() && ids.insert(row.id.clone()));
+        let now = clock();
+        rows.retain(|row| row.ends > now && !row.id.is_empty() && ids.insert(row.id.clone()));
         if rows.is_empty() {
             self.forget_requests();
             return;
@@ -164,8 +173,8 @@ impl Now {
         if at.is_none() {
             self.requests = cx.focus_handle().tab_stop(true);
         }
-        if waiting.rows.first().map(|row| &row.id) != rows.first().map(|row| &row.id) {
-            self.review = cx.focus_handle().tab_stop(true);
+        if waiting.rows != rows {
+            waiting.source += 1;
         }
         if !waiting.spoken.is_subset(&ids) {
             waiting.spoken.retain(|id| ids.contains(id));
@@ -177,6 +186,18 @@ impl Now {
         waiting.at = at.unwrap_or(0);
         waiting.rows = rows;
         waiting.review = review;
+
+        // A late or disconnected source may never deliver an end event.
+        let delay = waiting.rows[0].ends.duration_since(now).unwrap_or_default();
+        let timer = cx.background_executor().timer(delay);
+        waiting.deadline = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |this, cx| {
+                let rows = this.waiting.rows.clone();
+                this.set_waiting(rows, this.waiting.review.clone(), clock, cx);
+                cx.notify();
+            });
+        }));
     }
 
     pub(super) fn can_review(&self) -> bool {
@@ -255,15 +276,42 @@ impl Now {
         waiting.said.clone()
     }
 
-    pub(super) fn review_press(&mut self, target: &Target, window: &mut Window, cx: &mut App) {
-        if Rc::ptr_eq(&self.waiting.source, &target.source)
-            && let Some(review) = &self.waiting.review
-            && self.can_review()
-            && let Some(at) = self.waiting.rows.iter().position(|row| row.id == target.id)
-        {
-            self.waiting.at = at;
-            review(&target.id, window, cx);
+    fn review_at(&self, target: &Target) -> Option<usize> {
+        if target.source != self.waiting.source || !self.can_review() {
+            return None;
         }
+        let now = (self.facts.clock)();
+        self.waiting
+            .rows
+            .iter()
+            .position(|row| row.id == target.id && row.ends > now)
+    }
+
+    pub(super) fn review_press(
+        &mut self,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.review_at(target) else {
+            return;
+        };
+        self.waiting.at = at;
+        // The caller may immediately replace the list. Release Now first and
+        // check again in case the page or installation changed in between.
+        let view = cx.weak_entity();
+        let target = target.clone();
+        window.defer(cx, move |window, cx| {
+            let Some(view) = view.upgrade() else {
+                return;
+            };
+            let now = view.read(cx);
+            if now.review_at(&target).is_some()
+                && let Some(review) = now.waiting.review.clone()
+            {
+                review(&target.id, window, cx);
+            }
+        });
     }
 
     pub(super) fn request_list(
@@ -294,7 +342,7 @@ impl Now {
             let line = style
                 .row(
                     index,
-                    SharedString::from(selector.clone()),
+                    SharedString::from(format!("{selector}-{}", self.waiting.source)),
                     icons::AGENT,
                     title.into(),
                     small.into(),

@@ -399,11 +399,15 @@ impl Scene {
     }
 
     /// The asking agent may be new. Its presence does not imply access.
-    pub(crate) fn waiting(mut self, name: &'static str, container: bool, tone: Pair) -> Self {
-        let agent = self
-            .agents
-            .iter()
-            .position(|a| &*a.name == name)
+    pub(crate) fn waiting(
+        mut self,
+        connected: Option<usize>,
+        name: &'static str,
+        container: bool,
+        tone: Pair,
+    ) -> Self {
+        let agent = connected
+            .filter(|&index| index < self.agents.len())
             .unwrap_or(self.agents.len());
         let taken = self.taken();
         let slot = Slot::ALL.into_iter().rev().find(|slot| {

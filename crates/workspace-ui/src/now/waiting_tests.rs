@@ -386,3 +386,170 @@ fn deadlines_use_the_local_calendar_across_midnight_and_new_year() {
     assert_eq!(request.deadline(Some(&local(7))), "00:01 on 2 January 2027");
     assert_eq!(request.deadline(None), "an unknown time");
 }
+
+#[gpui_kit::test]
+fn releasing_a_pointer_after_reordering_cannot_review_a_different_request(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    for id in ["waiting-0", "review-request"] {
+        show(&mut app, vec![notice(2)], true, &presses);
+        let point = app.area(id).center();
+        app.w
+            .simulate_mouse_down(point, MouseButton::Left, Default::default());
+        show(&mut app, vec![notice(2), notice(1)], true, &presses);
+        assert!(app.area(id).contains(&point));
+        app.w
+            .simulate_mouse_up(point, MouseButton::Left, Default::default());
+        app.tree();
+        assert!(presses.borrow().is_empty(), "{id} opened the replacement");
+        app.click(id);
+        assert_eq!(presses.take(), ["private-id-1"]);
+    }
+}
+
+#[gpui_kit::test]
+fn releasing_a_pointer_on_a_redrawn_host_cannot_review_a_reused_id(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    for (id, host) in [("waiting-0", "Host B"), ("review-request", "Host C")] {
+        show(&mut app, vec![notice(1)], true, &presses);
+        let point = app.area(id).center();
+        app.w
+            .simulate_mouse_down(point, MouseButton::Left, Default::default());
+        app.act(|view, _, cx| {
+            view.replace(observe(Event::Authenticated(snapshot(host))), cx);
+            let presses = presses.clone();
+            view.show_waiting(
+                vec![notice(1)],
+                true,
+                move |id, _, _| presses.borrow_mut().push(id.into()),
+                cx,
+            );
+        });
+        app.tree();
+        assert!(app.area(id).contains(&point));
+        app.w
+            .simulate_mouse_up(point, MouseButton::Left, Default::default());
+        app.tree();
+        assert!(presses.borrow().is_empty(), "{id} opened the replacement");
+        app.click(id);
+        assert_eq!(presses.take(), ["private-id-1"]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_review_callback_can_replace_the_waiting_list(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    for id in ["review-request", "waiting-0"] {
+        app.act(|view, _, cx| {
+            let owner = cx.weak_entity();
+            view.show_waiting(
+                vec![notice(1)],
+                true,
+                move |id, _, cx| {
+                    assert_eq!(id, "private-id-1");
+                    owner
+                        .update(cx, |view, cx| {
+                            view.show_waiting(vec![], true, |_, _, _| {}, cx)
+                        })
+                        .unwrap();
+                },
+                cx,
+            );
+        });
+        app.tree();
+        assert!(!app.click(id).contains("Review request"));
+    }
+}
+
+#[gpui_kit::test]
+fn an_earlier_arrival_keeps_button_focus_but_cancels_a_held_key(cx: &mut TestAppContext) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    show(&mut app, vec![notice(2)], true, &presses);
+    app.focus_sidebar();
+    app.keys("tab tab tab");
+    assert_eq!(app.focused(), "Review request");
+    let key = Keystroke::parse("enter").unwrap();
+    app.w.simulate_event(KeyDownEvent {
+        keystroke: key.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    show(&mut app, vec![notice(2), notice(1)], true, &presses);
+    assert_eq!(app.focused(), "Review request");
+    app.w.simulate_event(KeyUpEvent { keystroke: key });
+    app.tree();
+    assert!(presses.borrow().is_empty());
+    app.keys("enter");
+    assert_eq!(presses.take(), ["private-id-1"]);
+}
+
+#[gpui_kit::test]
+fn deadlines_remove_current_and_last_known_rows_without_another_read(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let presses = Presses::default();
+    show(&mut app, vec![notice(0), notice(1)], true, &presses);
+    let first = app.wait_until(60);
+    assert!(!first.contains("shop-0"));
+    assert!(first.contains("shop-1"));
+    app.click("review-request");
+    assert_eq!(presses.take(), ["private-id-1"]);
+    let last = show(&mut app, vec![notice(0), notice(1)], false, &presses);
+    assert!(!last.contains("shop-0"));
+    assert!(last.contains("shop-1"));
+    assert!(!app.wait_until(120).contains("In progress"));
+    assert!(!show(&mut app, vec![notice(1)], true, &presses).contains("Review request"));
+}
+
+#[gpui_kit::test]
+fn an_other_client_uses_the_single_shared_access_when_every_agent_is_connected(
+    cx: &mut TestAppContext,
+) {
+    let mut app = Frame::with(cx, &SOME, &Agent::ALL);
+    let mut other = notice(1);
+    other.agent = Agent::Other;
+    let shown = show(&mut app, vec![other], true, &Presses::default());
+    assert!(shown.contains("3 agents with access"));
+    assert!(shown.contains("Other MCP client is at the gate."));
+    assert!(app.find("spot-agent-2").is_some());
+    assert!(app.find("spot-agent-3").is_none());
+}
+
+#[gpui_kit::test]
+fn a_queued_review_rechecks_the_host_and_clock_after_the_press(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    thread_local! { static SECOND: Cell<u64> = const { Cell::new(1_799_000_000) }; }
+    fn clock() -> SystemTime {
+        at(SECOND.get())
+    }
+    let mut app = Frame::new(cx, &SOME);
+    app.act(|view, _, _| view.use_clock(clock));
+    let presses = Presses::default();
+    for switch in [true, false] {
+        show(&mut app, vec![notice(1)], true, &presses);
+        app.act(|view, window, cx| {
+            view.first.update(cx, |now, cx| {
+                let target = now.waiting.target(&now.waiting.rows[0]);
+                now.review_press(&target, window, cx);
+            });
+            if switch {
+                view.replace(observe(Event::Authenticated(snapshot("Host B"))), cx);
+                let presses = presses.clone();
+                view.show_waiting(
+                    vec![notice(1)],
+                    true,
+                    move |id, _, _| presses.borrow_mut().push(id.into()),
+                    cx,
+                );
+            } else {
+                SECOND.set(1_799_000_120);
+            }
+        });
+        app.tree();
+        assert!(presses.borrow().is_empty());
+    }
+}

@@ -6,7 +6,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 | --- | --- | --- | --- |
 | 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `e216d4d`, 47 History tests passed. Checked [Actions in History](#41-actions-in-history) in 30 offscreen renders. | Hosted checks at this revision, VoiceOver, a window on a screen, product integration, hardware qualification and release |
-| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | VoiceOver, a window on a screen |
+| 6.1 | 31 December 2026 | [Waiting requests on Now](#61-waiting-requests-on-now) on Apple Silicon macOS. Six scenes drawn offscreen in Light and Dark at three sizes. Hosted checks passed for `8214b8e` on Apple Silicon macOS and both Linux targets. | Hosted checks for the latest review fixes, VoiceOver, a window on a screen |
 
 ## 4.1 Actions in History
 
@@ -41,8 +41,9 @@ The [Now tests](../../../../crates/workspace-ui/src/now/waiting_tests.rs) cover 
 
 - The earliest deadline comes first. Equal deadlines use the request ID to keep the order stable. The sentence, row and announcement distinguish tomorrow from today. Fixed UTC and UTC+07 clocks cover a two-minute wait across local midnight and New Year.
 - Each new ID contributes one announcement, even when two requests have identical words. Repeating a list or changing an unrelated notice does not repeat the announcement. A request first seen as last known gets its first announcement when it becomes current.
-- Arrival leaves focus alone. **Review request** and the rows identify the intended request by pointer or keyboard. Reordering keeps the selected ID. A held key or a delayed click cannot open a request on a new host that reused the same ID.
-- A full ring keeps all its places. An agent at the gate does not acquire access. Once the last request ends, the ordinary page returns.
+- Arrival leaves focus alone. **Review request** and the rows identify the intended request by pointer or keyboard. Reordering keeps the selected ID. An earlier arrival keeps focus on **Review request**. A press held across a redraw cannot open a replacement row or a request on another host that reused the ID.
+- The review callback can immediately replace the list. The page checks the host and deadline again before calling it. Expired rows leave both current and last known lists without another read.
+- A full ring keeps all its places. An agent at the gate does not acquire access. With all three agents connected, other MCP clients use [one shared access](../../../../crates/observation/src/pairing.rs) and one place on the ring. Once the last request ends, the ordinary page returns.
 - Last known requests stay gray and have no action. Changing the host or losing access clears them. Omacus shows none.
 
 ### Comparison with *Now, a project* and *Now, a container*
@@ -59,10 +60,12 @@ We compared offscreen renders in Light and Dark at 1,280 × 820, 960 × 640 and 
 
 For `8214b8e`, [Desktop](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816439995) passed on Apple Silicon macOS and Ubuntu 24.04 on arm64 and x86_64. Each job built from a clean checkout, ran the tests without product services, verified its native candidate and retained it for review. [OpenSpec](https://github.com/upmaru/opsmaru-desktop/actions/runs/52816500868) passed on the same revision.
 
-The offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
+The initial offline workspace build, formatting, all-target Clippy with warnings denied, all 18 strict OpenSpec checks and all 17 Python fixture tests passed. The binary isolation check found all six scene names in the review app and none in the desktop product. All six opened by name.
 
-The 13 waiting-request tests passed with both UTC and Asia/Bangkok as the local zone. The sample test checked all nine request lifetimes and verified that no requester uses the existing grant.
+The initial run passed in both UTC and Asia/Bangkok. Its 13 tests comprised 12 in `waiting_tests.rs` and the ring outline test in `scene/view.rs`. The sample test checked all nine request lifetimes and verified that no requester uses the existing grant.
 
-The workspace test command passed, including the separate native checks for focus, fonts, layout and drawing. The Rust test harness reported 1,186 passes, including 72 Now and ring tests and 34 design review tests. Four tests are marked ignored. Two run through parent tests. The disk image check and ten-minute load test did not run.
+The initial workspace test command passed, including the separate native checks for focus, fonts, layout and drawing. The Rust test harness reported 1,186 passes, including 72 Now and ring tests and 34 design review tests. Four tests are marked ignored. Two run through parent tests. The disk image check and ten-minute load test did not run.
+
+After `8214b8e`, two tests covered returning to Now. The review fixes after `3084552` added seven more. All 21 tests in `waiting_tests.rs` passed locally in both UTC and Asia/Bangkok. The local runs passed all 659 workspace UI library tests and 34 design review tests. All 36 offscreen renders matched the earlier images byte for byte.
 
 The visual comparisons and local test counts cover macOS. Linux coverage comes from the hosted checks. VoiceOver, live product integration, hardware qualification and release remain separate.
