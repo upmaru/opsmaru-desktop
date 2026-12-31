@@ -201,8 +201,10 @@ impl Now {
 
     /// Another live region has taken over. Keep the IDs already announced
     /// but never replay the previous status on return.
-    pub(crate) fn interrupt_arrivals(&mut self) {
+    pub(crate) fn interrupt_arrivals(&mut self) -> bool {
+        let pending = !self.waiting.pending.is_empty();
         self.waiting.interrupt();
+        pending
     }
 
     pub(crate) fn forget_requests(&mut self) {

@@ -418,6 +418,8 @@ pub struct Card {
     second: bool,
     /// Tab stays inside.
     panel: FocusHandle,
+    /// While deciding whether to quit, the shell question owns all keys.
+    pub(crate) under_question: bool,
     deny: FocusHandle,
     main: FocusHandle,
     third: FocusHandle,
@@ -465,6 +467,7 @@ impl Card {
             back: handle(),
             close: handle(),
             panel: cx.focus_handle(),
+            under_question: false,
             scroll: ScrollHandle::new(),
             scrolls: false,
             reveal: false,
@@ -484,6 +487,12 @@ impl Card {
     /// Once time has run out the card itself shows the end.
     pub(crate) fn needs_notice(&self) -> bool {
         matches!(self.stage, Stage::Waiting) && !self.has_ended()
+    }
+
+    pub(crate) fn return_from_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.under_question = false;
+        window.focus(self.first(), cx);
+        cx.notify();
     }
 
     fn moment(&self) -> words::Moment {
@@ -535,8 +544,9 @@ impl Card {
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll.set_offset(Default::default());
         self.reveal = false;
-        let first = self.first().clone();
-        window.focus(&first, cx);
+        if !self.under_question {
+            window.focus(self.first(), cx);
+        }
         cx.notify();
     }
 

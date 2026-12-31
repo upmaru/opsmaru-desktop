@@ -169,6 +169,7 @@ impl Workspace {
         cx.subscribe_in(&projects, window, |this, _, ask, window, cx| match ask {
             project::Ask::Inside => this.show_inside(cx),
             project::Ask::Shell(user) => this.start_shell(user.clone(), window, cx),
+            project::Ask::QuitAnswered(quit) => this.after_quit_question(*quit, window, cx),
         })
         .detach();
         Self {
@@ -423,14 +424,14 @@ impl Workspace {
     pub fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // No answer to an agent is implied by asking to quit. The shell
         // question must have the only focus trap and return to the terminal.
-        if self.reviewing() {
-            self.overlay.close();
-            self.restore_focus(window, cx);
-            cx.notify();
-        }
-        !self.projects.update(cx, |projects, cx| {
+        self.before_quit(window, cx);
+        let asked = self.projects.update(cx, |projects, cx| {
             projects.asks_to_leave(shell::Leave::Quit, window, cx)
-        })
+        });
+        if !asked {
+            self.overlay.close();
+        }
+        !asked
     }
 
     /// Show the first run if there is something to set up or to know about a
@@ -1044,9 +1045,11 @@ impl Render for Workspace {
         // under a card still draws, but the card has its own region.
         let announcement = self.first.update(cx, |now, _| {
             let silent = self.reviewing() || !window.is_visible();
-            if silent || over.is_some() {
-                now.interrupt_arrivals();
-                return silent.then(String::new);
+            if silent || over.is_some() || !(front || own) {
+                let unheard = now.interrupt_arrivals();
+                // Voice remembers muted words to avoid repeating Settings.
+                // Keep deferred arrivals out of its cache until we can speak.
+                return (silent || (over.is_none() && unheard)).then(String::new);
             }
             let sidebar =
                 (self.page != Page::Now).then(|| now.sidebar_announcement(speaks, self.clock));
@@ -1185,7 +1188,11 @@ impl Render for Workspace {
             .children(over.and_then(|over| over.page));
         // The card is a sibling. Neither its keys nor actions bubble to
         // the page, the terminal, or the workspace shortcuts.
-        match self.overlay.card() {
+        match self
+            .overlay
+            .card()
+            .filter(|card| !card.read(cx).under_question)
+        {
             Some(card) => div()
                 .relative()
                 .size_full()

@@ -22,6 +22,8 @@ pub(super) enum Ask {
     Inside,
     /// Open a shell for this user in the open instance.
     Shell(ShellUser),
+    /// Whether the owner confirmed quitting at the shell question.
+    QuitAnswered(bool),
 }
 
 /// The keys that go up one level.

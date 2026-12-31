@@ -112,6 +112,14 @@ impl Side {
         }
     }
 
+    /// A fresh callback from the same source keeps the keyboard position.
+    /// Button events use the offer ID captured at the time of the press.
+    pub(super) fn refresh_plus(&mut self, offer: usize) {
+        if let Some(Entry::OpenProject(previous)) = &mut self.cursor {
+            *previous = offer;
+        }
+    }
+
     /// The owner went to another place. Its entry is the one to show.
     pub(super) fn moved(&mut self) {
         self.cursor = None;

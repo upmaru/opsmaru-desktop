@@ -849,6 +849,81 @@ fn a_review_takes_keys_from_a_used_terminal_and_yields_to_quit(cx: &mut TestAppC
     assert_eq!(page.host.keys.get(), 2);
 }
 
+#[gpui_kit::test]
+fn keeping_a_used_shell_returns_to_the_answer_without_a_second_focus_trap(cx: &mut TestAppContext) {
+    use crate::{request::Outcome, workspace::overlay::tests::start_answer};
+    let mut page = Fixture::open(cx);
+    page.host.used.set(true);
+    for answer in [Some(Outcome::Unknown), None] {
+        let sent = Rc::new(Cell::new(0));
+        page.act(|v, w, cx| start_answer(v, w, cx, sent.clone(), answer.clone()));
+        page.settle();
+        page.click("request-approve");
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        assert!(page.w.debug_bounds("request-card").is_none());
+        page.w.executor().advance_clock(Duration::from_secs(2));
+        assert!(asked(&page.settle()));
+        assert_eq!(focused(&mut page), "Keep shell");
+        page.key("tab");
+        assert_eq!(focused(&mut page), "End shell");
+        page.key("shift-tab");
+        page.key("enter");
+        assert!(page.w.debug_bounds("request-card").is_some());
+        assert_eq!(
+            focused(&mut page),
+            if answer.is_some() { "Close" } else { "Cancel" }
+        );
+        assert!(!may_quit(&mut page));
+        page.settle();
+        page.click("shell-keep");
+        assert!(page.w.debug_bounds("request-card").is_some());
+        page.key("escape");
+        assert!(page.terminal_focused());
+        assert_eq!(sent.get(), 1);
+    }
+}
+
+#[gpui_kit::test]
+fn a_quit_question_cannot_restore_a_dismissed_answer(cx: &mut TestAppContext) {
+    use crate::{request::Outcome, workspace::overlay::tests::start_answer};
+    use gpui_kit::WindowVisibility;
+    for event in ["hide", "denied", "unsent", "quit"] {
+        let mut page = Fixture::open(cx);
+        page.host.used.set(true);
+        let sent = Rc::new(Cell::new(0));
+        let outcome = if event == "unsent" {
+            Outcome::NotSent
+        } else {
+            Outcome::Unknown
+        };
+        page.act(|v, w, cx| start_answer(v, w, cx, sent.clone(), Some(outcome)));
+        page.settle();
+        page.click("request-approve");
+        assert!(!may_quit(&mut page));
+        assert!(asked(&page.settle()));
+        match event {
+            "hide" => {
+                page.w.simulate_visibility_change(WindowVisibility::Hidden);
+                page.w.simulate_visibility_change(WindowVisibility::Visible);
+            }
+            "denied" => page.act(|v, _, cx| v.replace(observe(Event::Denied), cx)),
+            _ => {}
+        }
+        page.w.executor().advance_clock(Duration::from_secs(2));
+        page.settle();
+        if event == "quit" {
+            page.click("shell-end");
+            assert_eq!(page.host.alive.get(), 0);
+        } else if page.w.debug_bounds("shell-keep").is_some() {
+            page.click("shell-keep");
+        }
+        assert!(page.w.debug_bounds("request-card").is_none(), "{event}");
+        page.act(|v, _, _| assert!(!v.reviewing(), "{event}"));
+        assert_eq!(sent.get(), 1);
+    }
+}
+
 /// Each way out of the page.
 type Way = (&'static str, fn(&mut Fixture), (Page, bool));
 

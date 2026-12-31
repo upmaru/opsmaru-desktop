@@ -328,44 +328,51 @@ fn returning_to_map_does_not_reannounce_a_waiting_request(cx: &mut TestAppContex
     }
 }
 
+pub(crate) fn start_answer(
+    v: &mut Workspace,
+    w: &mut Window,
+    cx: &mut Context<Workspace>,
+    sent: Rc<Cell<usize>>,
+    outcome: Option<Outcome>,
+) {
+    let (mut request, mut opening) = request::tests::approval();
+    request.asked = clock() - Duration::from_secs(60);
+    request.ends = notice(&request.id).ends;
+    opening.approved = clock() - Duration::from_secs(29);
+    opening.made = Some(clock() - Duration::from_secs(27));
+    let result = outcome.unwrap_or(Outcome::Opening(opening));
+    let executor = cx.background_executor().clone();
+    let host = Host {
+        clock,
+        confirms: false,
+        answer: Rc::new(move |_, answer| {
+            assert_eq!(answer, Answer::Approve);
+            sent.set(sent.get() + 1);
+            let delay = executor.timer(Duration::from_secs(1));
+            let result = result.clone();
+            Box::pin(async move {
+                delay.await;
+                result
+            })
+        }),
+        check: Rc::new(|_| Box::pin(ready(Outcome::Ended(request::End::Time)))),
+        again: Rc::new(|_| unreachable!()),
+        cancel: Rc::new(|_| unreachable!()),
+    };
+    v.use_clock(clock);
+    v.show_waiting(
+        vec![notice(&request.id)],
+        true,
+        |_, _, _| unreachable!(),
+        cx,
+    );
+    assert!(v.review_request(request, host, w, cx));
+}
+
 // The list can update before the answer, even when only one row was waiting.
 fn delayed_answer(app: &mut Frame, outcome: Option<Outcome>, last_known: bool) -> Rc<Cell<usize>> {
     let sent = Rc::new(Cell::new(0));
-    app.act(|v, w, cx| {
-        let (mut request, mut opening) = request::tests::approval();
-        request.asked = clock() - Duration::from_secs(60);
-        request.ends = notice(&request.id).ends;
-        opening.approved = clock() - Duration::from_secs(29);
-        opening.made = Some(clock() - Duration::from_secs(27));
-        let result = outcome.unwrap_or(Outcome::Opening(opening));
-        let count = sent.clone();
-        let executor = cx.background_executor().clone();
-        let host = Host {
-            clock,
-            confirms: false,
-            answer: Rc::new(move |_, answer| {
-                assert_eq!(answer, Answer::Approve);
-                count.set(count.get() + 1);
-                let delay = executor.timer(Duration::from_secs(1));
-                let result = result.clone();
-                Box::pin(async move {
-                    delay.await;
-                    result
-                })
-            }),
-            check: Rc::new(|_| Box::pin(ready(Outcome::Ended(request::End::Time)))),
-            again: Rc::new(|_| unreachable!()),
-            cancel: Rc::new(|_| unreachable!()),
-        };
-        v.use_clock(clock);
-        v.show_waiting(
-            vec![notice(&request.id)],
-            true,
-            |_, _, _| unreachable!(),
-            cx,
-        );
-        assert!(v.review_request(request, host, w, cx));
-    });
+    app.act(|v, w, cx| start_answer(v, w, cx, sent.clone(), outcome));
     app.tree();
     app.click("request-approve");
     assert_eq!(sent.get(), 1);
@@ -568,4 +575,86 @@ fn last_known_cannot_cancel_a_result_or_reenable_an_unsent_answer(cx: &mut TestA
         app.keys("escape");
         assert_eq!(sent.get(), 1);
     }
+}
+
+#[gpui_kit::test]
+fn replacing_a_card_before_redraw_restores_the_original_focus_once(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    app.act(|v, _, cx| install(v, cx, Rc::default()));
+    app.tree();
+    app.focus_sidebar();
+    app.keys("home down");
+    assert_eq!(app.focused(), "Map");
+    app.act(|v, w, cx| assert!(open(v, "first", Rc::default(), w, cx)));
+    assert_eq!(app.focused(), "Deny");
+    app.act(|v, w, cx| {
+        v.show_waiting(vec![notice("second")], true, |_, _, _| unreachable!(), cx);
+        assert!(open(v, "second", Rc::default(), w, cx));
+    });
+    assert_eq!(app.focused(), "Deny");
+    app.keys("escape");
+    assert_eq!(app.focused(), "Map");
+}
+
+#[gpui_kit::test]
+fn settings_does_not_consume_an_arrival_or_replay_the_old_one(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    app.act(|v, _, cx| install(v, cx, Rc::default()));
+    assert!(announced(&app.tree()).contains("Claude Code is at the gate"));
+    let main = app.w.update(|w, _| w.window_handle());
+    app.act(|v, _, cx| v.open_settings(None, cx));
+    let settings = app.w.windows().into_iter().find(|w| *w != main).unwrap();
+    settings
+        .update(&mut **app.w, |_, w, _| w.activate_window())
+        .unwrap();
+    app.act(|v, _, cx| {
+        assert!(v.settings_in_front(cx));
+        let second = WaitingRequest {
+            agent: Agent::Codex,
+            ..notice("second")
+        };
+        v.show_waiting(
+            vec![notice("first"), second],
+            true,
+            |_, _, _| unreachable!(),
+            cx,
+        );
+    });
+    assert!(
+        !labels(&app.tree(), "Status")
+            .iter()
+            .any(|s| s.contains("at the gate"))
+    );
+    app.w.update(|w, _| w.activate_window());
+    let back = announced(&app.tree());
+    assert!(back.contains("Codex is at the gate"), "{back}");
+    assert!(!back.contains("Claude Code is at the gate"));
+    settings
+        .update(&mut **app.w, |_, w, _| w.activate_window())
+        .unwrap();
+    app.tree();
+    app.w.update(|w, _| w.activate_window());
+    assert!(!announced(&app.tree()).contains("at the gate"));
+}
+
+#[gpui_kit::test]
+fn a_refreshed_plus_keeps_its_cursor_but_invalidates_the_previous_press(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &[]);
+    app.act(|v, _, cx| v.offer_open_project(true, |_, _| unreachable!(), cx));
+    app.tree();
+    app.focus_sidebar();
+    app.keys("home down down down");
+    assert_eq!(app.focused(), "Open a project");
+    let calls = Rc::new(Cell::new(0));
+    app.act(|v, w, cx| {
+        let count = calls.clone();
+        v.open_project(v.project_offer().unwrap(), w, cx);
+        v.offer_open_project(true, move |_, _| count.set(count.get() + 1), cx);
+    });
+    assert_eq!(app.focused(), "Open a project");
+    assert_eq!(calls.get(), 0);
+    app.keys("enter");
+    assert_eq!(calls.get(), 1);
+    app.act(|v, _, cx| v.offer_open_project(false, |_, _| unreachable!(), cx));
+    assert_eq!(app.focused(), "Now");
 }

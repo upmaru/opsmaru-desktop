@@ -106,8 +106,13 @@ impl Workspace {
         else {
             return false;
         };
-        let before = window
-            .focused(cx)
+        // A list update can retire a card and immediately open another.
+        // Carry forward the original return target across both cards.
+        let before = self
+            .overlay
+            .restore
+            .take()
+            .or_else(|| window.focused(cx))
             .unwrap_or_else(|| self.side.focus.clone());
         host.clock = self.clock;
         // An answer already sent gets its result. If sending failed, a
@@ -126,7 +131,7 @@ impl Workspace {
         cx.observe(&card, |this, sender, cx| {
             if let Some(review) = &this.overlay.review
                 && review.card == sender
-                && review.retired.get()
+                && (review.retired.get() || sender.read(cx).under_question)
                 && sender.read(cx).needs_notice()
             {
                 this.overlay.close();
@@ -166,6 +171,48 @@ impl Workspace {
         }
     }
 
+    pub(super) fn before_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(review) = &mut self.overlay.review else {
+            return;
+        };
+        if review.card.read(cx).under_question {
+            return;
+        }
+        if review.card.read(cx).needs_notice() {
+            self.overlay.close();
+        } else {
+            review.card.update(cx, |card, _| card.under_question = true);
+            self.overlay.restore = Some(review.before.clone());
+        }
+        self.restore_focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn after_quit_question(
+        &mut self,
+        quit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(review) = self
+            .overlay
+            .review
+            .as_mut()
+            .filter(|r| r.card.read(cx).under_question)
+        else {
+            return;
+        };
+        // Visibility, access or owner changes already discarded the entity.
+        if quit || !window.is_visible() || review.card.read(cx).needs_notice() {
+            self.overlay.close();
+        } else {
+            review
+                .card
+                .update(cx, |card, cx| card.return_from_question(window, cx));
+        }
+        cx.notify();
+    }
+
     pub(super) fn restore_focus(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(before) = self.overlay.restore.take()
             && !window.has_active_dialog(cx)
@@ -190,6 +237,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.overlay.offer += 1;
+        if self.overlay.open.is_some() && permitted {
+            self.side.refresh_plus(self.overlay.offer);
+        }
         self.overlay.open =
             (permitted && self.is_macus() && self.is_ready()).then(|| Rc::new(open) as Open);
         cx.notify();
