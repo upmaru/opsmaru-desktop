@@ -1,5 +1,5 @@
 use crate::{
-    Client,
+    Client, Driver,
     channels::{Channels, Event, Topic},
     instance,
     instances_tests::{Home, admit, answer, bounded, fixture as lists, home, live},
@@ -11,8 +11,11 @@ use observation::{
     Report, Update,
 };
 use serde_json::{Value, json};
-use std::time::Duration;
-use tokio::time::Instant;
+use std::{
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+use tokio::time::{Instant, advance};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../tests/fixtures/instance-messages.json")).unwrap()
@@ -409,6 +412,78 @@ async fn session() -> Session {
     }
 }
 
+const MOMENT: Duration = Duration::from_millis(1);
+/// How long a selection has to rest before the client asks for it.
+const REST: Duration = Duration::from_millis(300);
+
+/// Like `session`, but nothing is opened, and the time of the test and the
+/// client stands still. Only `advance` moves it, so a pause of the machine
+/// takes no time for either of them.
+async fn stopped_clock(test: impl AsyncFnOnce(Session)) {
+    let (home, peer) = home().await;
+    assert!(home.account.store.load_or_create().is_ok());
+    let (tx, rx) = tokio::sync::watch::channel(Default::default());
+    let (out, updates) = async_channel::bounded(1);
+    let (acted, actions) = async_channel::bounded(1);
+    let (made, creations) = async_channel::bounded(1);
+    let mut driver = Driver::new(
+        home.state.clone(),
+        out,
+        (acted, made),
+        home.account.store.clone(),
+        crate::enrollment::tests::unused(),
+    );
+    let selected = Some(home.state.clone());
+    let client = Client(tx, selected, actions, Arc::default(), creations);
+
+    // Tokio moves a stopped clock by itself when all tasks wait, unless a
+    // blocking task runs. This one runs until the test ends, or hangs.
+    let (_running, ended) = mpsc::channel::<()>();
+    let hangs = tokio::task::spawn_blocking(move || ended.recv_timeout(Duration::from_secs(30)));
+    tokio::time::pause();
+    let run = async {
+        client.window(true, Page::Instances);
+        // It connects at once, but timers can be a millisecond late.
+        updates.recv().await.unwrap();
+        advance(2 * MOMENT).await;
+        let mut ws = admit(&peer).await;
+        answer(&mut ws, "list").await;
+        live(&updates, InstanceState::Current).await;
+        test(Session {
+            home,
+            peer,
+            client,
+            updates,
+            ws,
+        })
+        .await;
+    };
+    tokio::select! {
+        () = driver.run(rx) => panic!("the client ended"),
+        _ = hangs => panic!("gateway event timed out"),
+        () = run => {}
+    }
+}
+
+/// The client has seen what the owner did and what time it is, and has sent
+/// nothing since the last frame. The access history is only a marker: what
+/// the client sent before it would arrive first.
+async fn quiet(client: &Client, ws: &mut Served) {
+    for (page, event) in [(Page::History, "phx_join"), (Page::Instances, "phx_leave")] {
+        client.window(true, page);
+        let frame = ws.frame().await;
+        assert_eq!((&frame[2], &frame[3]), (&json!("access"), &json!(event)));
+    }
+}
+
+/// The client sends nothing before this time has passed.
+async fn quiet_for(time: Duration, client: &Client, ws: &mut Served) {
+    quiet(client, ws).await;
+    advance(time - MOMENT).await;
+    quiet(client, ws).await;
+    advance(2 * MOMENT).await;
+}
+
 const LIVE: ReadingState = ReadingState::Live;
 const WAITING: ReadingState = ReadingState::Waiting;
 const INTERRUPTED: ReadingState = ReadingState::NotCurrent(Missing::Interrupted);
@@ -551,9 +626,7 @@ async fn a_connection_that_ends_out_of_sight_interrupts_nothing() {
 /// The owner holds an arrow key and moves through twenty tiles.
 #[tokio::test]
 async fn moving_through_a_list_asks_only_for_the_last() {
-    bounded(async {
-        let mut s = session().await;
-        s.client.open(None);
+    stopped_clock(async |mut s| {
         let names: Vec<_> = (1..20).map(|n| format!("tile-{n}")).collect();
         let tile = |name: &String| {
             json!({"project": "default", "name": name, "type": "container",
@@ -565,19 +638,16 @@ async fn moving_through_a_list_asks_only_for_the_last() {
             .await;
         let listed = |u: &Update| u.instances.as_ref().is_some_and(|i| i.rows.len() == 21);
         until(&s.updates, listed).await;
-        // The first may have been asked for before it closed.
-        while s.updates.try_recv().is_ok() {}
-        let mut ws = drain(s.ws).await;
 
         for name in &names {
             s.client.select(Some(key("default", name)));
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            quiet(&s.client, &mut s.ws).await;
+            advance(Duration::from_millis(10)).await;
         }
-        let rested = Instant::now();
         s.client.select(Some(key("default", "c1")));
-        let join = respond(&mut ws, "pending").await;
-        assert!(rested.elapsed() >= Duration::from_millis(290));
-        snapshot(&mut ws, &join).await;
+        quiet_for(REST, &s.client, &mut s.ws).await;
+        let join = respond(&mut s.ws, "pending").await;
+        snapshot(&mut s.ws, &join).await;
         // What shows meanwhile is empty, and never of another instance.
         loop {
             let shown = until(&s.updates, |u| u.opened.is_some()).await.opened;
@@ -588,60 +658,50 @@ async fn moving_through_a_list_asks_only_for_the_last() {
             }
             assert!(shown.state == WAITING && shown.reading.is_none());
         }
-        ws.silent().await;
+        quiet_for(REST, &s.client, &mut s.ws).await;
         // Closing the details leaves, and so does a hidden window.
         s.client.select(None);
-        frame(&mut ws, "phx_leave").await;
+        frame(&mut s.ws, "phx_leave").await;
         s.client.select(Some(key("default", "c1")));
-        respond(&mut ws, "snapshot").await;
+        quiet_for(REST, &s.client, &mut s.ws).await;
+        respond(&mut s.ws, "snapshot").await;
         s.client.menu(true);
         s.client.window(false, Page::Instances);
-        let left = [ws.frame().await, ws.frame().await];
+        let left = [s.ws.frame().await, s.ws.frame().await];
         assert!(left.iter().all(|frame| frame[3] == "phx_leave"));
-        ws.silent().await;
+        tokio::time::resume();
+        s.ws.silent().await;
     })
     .await;
 }
 
-/// Read what the client had sent until now.
-async fn drain(mut ws: Served) -> Served {
-    while tokio::time::timeout(Duration::from_millis(200), ws.frame())
-        .await
-        .is_ok()
-    {}
-    ws
-}
-
 #[tokio::test]
 async fn the_reading_goes_on_from_the_details_to_the_page() {
-    bounded(async {
-        let (home, peer) = home().await;
-        assert!(home.account.store.load_or_create().is_ok());
-        let (client, updates) = home.launch_with(crate::enrollment::tests::unused());
-        client.window(true, Page::Instances);
-        let mut ws = admit(&peer).await;
-        answer(&mut ws, "list").await;
-        live(&updates, InstanceState::Current).await;
+    stopped_clock(async |mut s| {
         let c1 = || Some(key("default", "c1"));
-        client.select(c1());
-        respond(&mut ws, "snapshot").await;
-        assert_eq!(pids(&opened(&updates, LIVE).await), [1, 210, 211]);
-        client.open(c1());
-        ws.silent().await;
-        client.window(true, Page::Now);
-        client.window(true, Page::History);
-        assert_eq!(ws.frame().await[2], "access");
-        let update = until(&updates, |u| u.opened.is_some()).await;
+        s.client.select(c1());
+        quiet_for(REST, &s.client, &mut s.ws).await;
+        respond(&mut s.ws, "snapshot").await;
+        assert_eq!(pids(&opened(&s.updates, LIVE).await), [1, 210, 211]);
+        s.client.open(c1());
+        quiet_for(REST, &s.client, &mut s.ws).await;
+        s.client.window(true, Page::Now);
+        s.client.window(true, Page::History);
+        assert_eq!(s.ws.frame().await[2], "access");
+        let update = until(&s.updates, |u| u.opened.is_some()).await;
         assert_eq!(pids(&update.opened.unwrap()), [1, 210, 211]);
 
-        // The page does not wait for the selection to rest.
-        client.select(Some(key("macus-containers", "docker-engine")));
-        frame(&mut ws, "phx_leave").await;
-        client.select(c1());
-        client.open(c1());
-        let opened = Instant::now();
-        frame(&mut ws, "phx_join").await;
-        assert!(opened.elapsed() < Duration::from_millis(250));
+        s.client.window(true, Page::Instances);
+        assert_eq!(s.ws.frame().await[3], "phx_leave");
+
+        // The page does not wait for the selection to rest. No time passes.
+        s.client
+            .select(Some(key("macus-containers", "docker-engine")));
+        frame(&mut s.ws, "phx_leave").await;
+        s.client.select(c1());
+        quiet(&s.client, &mut s.ws).await;
+        s.client.open(c1());
+        frame(&mut s.ws, "phx_join").await;
     })
     .await;
 }
@@ -796,14 +856,13 @@ async fn a_complete_list_without_the_instance_removes_it_too() {
 
 #[tokio::test]
 async fn a_lost_topic_rejoins_alone_with_backoff() {
-    bounded(async {
-        let mut s = session().await;
+    stopped_clock(async |mut s| {
+        s.client.open(Some(key("default", "c1")));
         let mut join = respond(&mut s.ws, "snapshot").await;
         opened(&s.updates, LIVE).await;
         // A current reading resets the wait, so both times it is a second.
         for _ in 0..2 {
             s.ws.push(json!([join, join, C1, "phx_error", {}])).await;
-            let lost = Instant::now();
             let update = until(&s.updates, |u| {
                 u.opened.as_ref().is_some_and(|o| o.state == INTERRUPTED)
             })
@@ -812,14 +871,12 @@ async fn a_lost_topic_rejoins_alone_with_backoff() {
             assert!(!pids(&shown).is_empty() && shown.since.is_some());
             assert_eq!(update.instances.unwrap().state, InstanceState::Current);
             assert_eq!(update.observation.connection(), Connection::Live);
+            quiet_for(Duration::from_secs(1), &s.client, &mut s.ws).await;
             let again = respond(&mut s.ws, "watch_limit").await;
-            assert!(lost.elapsed() >= Duration::from_millis(900));
-            assert!(lost.elapsed() < Duration::from_millis(1900));
             let busy = ReadingState::NotCurrent(Missing::Busy);
             assert!(opened(&s.updates, busy).await.reading.is_some());
-            let refused = Instant::now();
+            quiet_for(Duration::from_secs(2), &s.client, &mut s.ws).await;
             join = respond(&mut s.ws, "pending").await;
-            assert!(refused.elapsed() >= Duration::from_millis(1900));
             assert_ne!(join, again);
             // Pending keeps the last reading as the last known, and Macus is
             // no longer busy.
