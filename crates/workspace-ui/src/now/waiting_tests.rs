@@ -719,3 +719,67 @@ fn a_changed_deadline_for_a_spoken_id_retires_the_old_announcement(cx: &mut Test
     assert!(!latest.contains("shop-3"));
     assert_eq!(announced(&latest), "Review request available.");
 }
+
+#[gpui_kit::test]
+fn only_a_changed_notice_accompanies_a_new_arrival(cx: &mut TestAppContext) {
+    let mut app = Frame::new(cx, &SOME);
+    let mut update = |detail: &str, count: usize| {
+        app.act(|view, _, cx| {
+            view.restricted = true;
+            view.detail = detail.into();
+            view.show_waiting((1..=count).map(notice).collect(), true, |_, _, _| {}, cx);
+        });
+        app.tree()
+    };
+    assert!(announced(&update("First restriction.", 0)).contains("First restriction."));
+    let first = announced(&update("First restriction.", 1));
+    assert!(!first.contains("First restriction.") && first.contains("shop-1"));
+    let next = update("First restriction.", 2);
+    assert!(next.contains("First restriction."));
+    let new = announced(&next);
+    assert!(new.contains("shop-2") && !new.contains("shop-1"));
+    assert!(!new.contains("First restriction."), "{new}");
+    assert_eq!(announced(&update("First restriction.", 2)), new);
+    let both = announced(&update("New restriction.", 3));
+    assert!(
+        both.contains("New restriction.") && both.contains("shop-3"),
+        "{both}"
+    );
+    assert!(!both.contains("shop-1") && !both.contains("shop-2"));
+}
+
+#[gpui_kit::test]
+fn an_idle_page_rechecks_the_wall_clock_while_requests_wait(cx: &mut TestAppContext) {
+    use std::{cell::Cell, time::Duration};
+    thread_local! { static CLOCK: Cell<SystemTime> = const { Cell::new(SystemTime::UNIX_EPOCH) }; }
+    fn clock() -> SystemTime {
+        CLOCK.get()
+    }
+    let mut app = Frame::new(cx, &SOME);
+    let noon = jiff::civil::date(2027, 1, 3)
+        .at(12, 0, 0, 0)
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap();
+    CLOCK.set(noon.timestamp().try_into().unwrap());
+    app.act(|view, _, _| view.use_clock(clock));
+    let mut project = notice(1);
+    project.asking = Asking::OpenProject;
+    project.ends = clock() + Duration::from_secs(3600);
+    let end = project.ends;
+    show(&mut app, vec![project], true, &Presses::default());
+    // With the wall clock held still, the timer parks again.
+    app.w.executor().advance_clock(Duration::from_secs(60));
+    app.w.run_until_parked();
+    app.view.read_with(app.w, |view, cx| {
+        assert_eq!(view.first.read(cx).waiting.rows.len(), 1)
+    });
+    CLOCK.set(end);
+    // No activation, forced drawing or other update. Inspect the model itself.
+    app.w.executor().advance_clock(Duration::from_secs(60));
+    app.w.run_until_parked();
+    app.view.read_with(app.w, |view, cx| {
+        let waiting = &view.first.read(cx).waiting;
+        assert!(waiting.rows.is_empty());
+        assert!(waiting.deadline.is_none());
+    });
+}

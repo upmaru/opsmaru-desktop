@@ -2,7 +2,10 @@
 use super::*;
 use gpui_kit::component::Theme;
 use jiff::{ToSpan, ZonedDateTime};
-use std::{collections::HashSet, time::SystemTime};
+use std::{
+    collections::HashSet,
+    time::{Duration, SystemTime},
+};
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Asking {
@@ -95,6 +98,7 @@ pub(super) struct Waiting {
     spoken: HashSet<String>,
     /// The previous status without and with the most recent arrivals.
     status: Option<String>,
+    rows_changed: bool,
     calendar: Option<(jiff::civil::Date, TimeZone)>,
     said: String,
 }
@@ -190,7 +194,7 @@ impl Now {
             // The same ID can have new details. Retire the old words
             // without treating that request as a new arrival.
             waiting.spoken.retain(|id| ids.contains(id));
-            waiting.status = None;
+            waiting.rows_changed = true;
         }
         if review.is_none() {
             waiting.silence();
@@ -200,10 +204,28 @@ impl Now {
         waiting.review = review;
 
         // A late or disconnected source may never deliver an end event.
-        let delay = next_delay(now, waiting.rows[0].ends, TimeZone::system());
-        let timer = cx.background_executor().timer(delay);
+        let zone = TimeZone::system();
+        let mut delay = next_delay(now, waiting.rows[0].ends, zone.clone());
+        let due = now + delay;
         waiting.deadline = Some(cx.spawn(async move |this, cx| {
-            timer.await;
+            // Wall time can jump even in a window that stays active. Check
+            // once a minute without rebuilding the list or redrawing it.
+            let mut previous = now;
+            loop {
+                cx.background_executor()
+                    .timer(delay.min(Duration::from_secs(60)))
+                    .await;
+                let at = clock();
+                if at >= due || at < previous || TimeZone::system() != zone {
+                    break;
+                }
+                // A paused clock must not turn a short wait into a busy loop.
+                delay = due.duration_since(at).unwrap_or_default();
+                if at == previous {
+                    delay = delay.max(Duration::from_secs(1));
+                }
+                previous = at;
+            }
             let _ = this.update(cx, |this, cx| {
                 this.refresh_waiting(clock, cx);
                 cx.notify();
@@ -269,6 +291,7 @@ impl Now {
         now: Option<&ZonedDateTime>,
     ) -> String {
         if self.waiting.rows.is_empty() {
+            self.waiting.status = Some(notices.join(" "));
             return saying.said(notices);
         }
         if !self.can_review() {
@@ -290,8 +313,9 @@ impl Now {
         }
         // Keep the live region stable across redraws. When some other
         // notice changes, announce only that change.
+        let status_changed = waiting.status.as_ref() != Some(&status);
         if !arrivals.is_empty() {
-            if !status.is_empty() {
+            if status_changed && !status.is_empty() {
                 arrivals.insert(0, status.clone());
             }
             let words = arrivals.join(" ");
@@ -300,7 +324,7 @@ impl Now {
             } else {
                 words
             };
-        } else if waiting.calendar != calendar || waiting.status.as_ref() != Some(&status) {
+        } else if waiting.rows_changed || waiting.calendar != calendar || status_changed {
             // On return, or after the last notice goes, the Review button
             // is still available. Leave the details to the first announcement.
             if status.is_empty() {
@@ -309,6 +333,7 @@ impl Now {
                 waiting.said.clone_from(&status);
             }
         }
+        waiting.rows_changed = false;
         waiting.calendar = calendar;
         waiting.status = Some(status);
         waiting.said.clone()
