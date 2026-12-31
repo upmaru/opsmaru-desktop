@@ -107,11 +107,11 @@ History lists the requests that the gateway recorded on this Mac. [The Mac app](
 | Page Up, Page Down, Home, End | The same in the list, by a page or to an end |
 | Escape | Close the details, then clear the filter, then go to Now |
 
-A screen reader hears each selection with its place, such as "Selected request 1 of 12". The first is the one at the top.
+The app exposes the selection and its position to a screen reader, such as “Selected request 1 of 12”. The first is the one at the top.
 
 ### Actions in the review app
 
-In the [offline design review](../../README.md#offline-design-review), choose **Actions** in the toolbar. History opens with the focus in **Search history**. Switch between **Actions** and **Gateway requests** in the title bar. Each list keeps its own filter and selection. The focus stays on the button you chose. From **Gateway requests**, Tab goes to **Filter requests**.
+In the [offline design review](../../README.md#offline-design-review), choose **Actions** in the toolbar. History opens with the focus in **Search history**. Each list keeps its own filter and selection. Choose **Gateway requests** in the title bar, then press Tab to reach **Filter requests**. Choose **Actions** to return to your earlier search and selection.
 
 The newest action comes first. The day and time are local to this computer and refer to the end of the request. Some requests have no project name. Select a row to see when the agent asked and what happened next. **Copy record** copies the details and record ID as text.
 
@@ -131,7 +131,7 @@ Use **Next scenario** to cycle through the [five examples](../../crates/design-r
 
 Further down the list, **Read again** and a change of time zone keep the first visible action in place, even when you selected a different one. At the top you see the newest matching action. The list keeps up to 50,000 entries. Leaving or hiding History, switching to another installation or losing access cancels the search and clears the details.
 
-After you pause typing, a screen reader gets the result count, including zero, and a warning about any hidden gap. With the focus in the filter or list, moving the selection gives its position. Each step in the details has a label with the event and its local time.
+After you pause typing, the app exposes the result count, including zero, and any hidden gap to a screen reader. When you move the selection from the filter or list, the app gives its position, such as “Selected action 1 of 3”. Each step in the details has an accessible label with the event and its local time.
 
 #### Differences from the approved picture
 
