@@ -319,7 +319,7 @@ pub fn host(scene: Scene) -> Host {
 
 /// Only this rehearsal remembers changes. Copy reads the list again, and
 /// must not bring back a token just removed from the same scene.
-fn project_host(scene: Scene) -> Host {
+pub(crate) fn project_host(scene: Scene) -> Host {
     let current = Rc::new(std::cell::RefCell::new(
         grants(scene).expect("sample grants"),
     ));

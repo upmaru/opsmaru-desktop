@@ -15,6 +15,7 @@ use std::{
 };
 use workspace_ui::{
     Workspace,
+    ready::{ProjectAccess, Projects},
     request::{Image, Limits, Normal, Source, Totals},
 };
 
@@ -183,6 +184,25 @@ fn members(scene: &str) -> Vec<(Agent, Option<Access>, Option<Normal>)> {
     }
 }
 
+/// Use the same memberships in Ready and on the map and Now. An agent's
+/// token alone does not confirm access to any of these projects.
+fn ready_projects(scene: &str) -> [Projects; 3] {
+    let mut all = Agent::ALL.map(|_| Projects::Known(Vec::new()));
+    if matches!(scene, "ProjectGone" | "ProjectGoneRows") {
+        return all;
+    }
+    for (agent, access, _) in members(scene) {
+        let name = project(scene);
+        let permission = match (scene, access) {
+            ("ProjectLastKnown" | "ProjectReturned", _) | (_, None) => ProjectAccess::Waiting(name),
+            (_, Some(Access::Changes)) => ProjectAccess::Ask(name),
+            (_, Some(Access::LookOnly)) => ProjectAccess::Look(name),
+        };
+        all[agent as usize] = Projects::Known(vec![permission]);
+    }
+    all
+}
+
 pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
     let (scene, _) = scene(index).expect("a scene");
     // Build the sample when the answer arrives. The callback keeps no details.
@@ -236,7 +256,8 @@ pub fn show(index: usize, window: &mut Window, cx: &mut App) -> AnyView {
         view.offer_instances(|| {}, |_| {}, cx);
         view.offer_actions(|_, _| 1, |_| {}, || {}, cx);
         view.offer_shell(|_, _, _| None, cx);
-        view.offer_agents(agents::host(access(scene)), window, cx);
+        view.offer_agents(agents::project_host(access(scene)), window, cx);
+        view.rehearse_agent_projects(ready_projects(scene), None, cx);
         view.receive(first, cx);
         // The page asks for its details when it opens, and gets them after
         // that, as from Macus.
@@ -270,6 +291,33 @@ mod tests {
     use super::*;
     use observation::pairing::Standing;
 
+    #[test]
+    fn ready_distinguishes_access_to_the_project_from_a_token() {
+        use ProjectAccess::{Ask, Look, Waiting};
+        let none = Projects::Known(Vec::new());
+        let ask = Projects::Known(vec![Ask("shop".into())]);
+        let look = Projects::Known(vec![Look("shop".into())]);
+        let waiting = Projects::Known(vec![Waiting("shop".into())]);
+        for (scene, claude, codex) in [
+            ("ProjectOneAgent", &ask, &none),
+            ("ProjectTwoAgents", &ask, &ask),
+            ("ProjectLookOnly", &ask, &look),
+            ("ProjectMayBeOld", &ask, &look),
+            ("ProjectNotConfirmed", &ask, &waiting),
+            ("ProjectLastKnown", &waiting, &none),
+            ("ProjectReturned", &waiting, &none),
+            ("ProjectGone", &none, &none),
+            ("ProjectGoneRows", &none, &none),
+            ("ProjectNoAgents", &none, &none),
+            ("ProjectOther", &none, &none),
+        ] {
+            let all = ready_projects(scene);
+            assert_eq!(&all[CLAUDE as usize], claude, "{scene}");
+            assert_eq!(&all[CODEX as usize], codex, "{scene}");
+            assert_eq!(all[Agent::Other as usize], none, "{scene}");
+        }
+    }
+
     /// An agent can do in a project what its token allows, and the page beside
     /// it, which shows the access to Macus, says the same.
     #[test]
@@ -297,5 +345,66 @@ mod tests {
             }
         }
         assert_eq!(both, [true; 2]);
+    }
+
+    #[gpui_kit::test]
+    fn codex_has_the_same_project_access_on_ready_now_and_map(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{VisualTestContext, base::Root, px, size};
+
+        fn tree(window: &mut VisualTestContext) -> String {
+            window.run_until_parked();
+            window.update(|w, cx| {
+                w.draw(cx).clear(cx);
+                w.debug_a11y_tree_json().unwrap()
+            })
+        }
+        fn click(window: &mut VisualTestContext, id: &'static str) -> String {
+            let center = window.debug_bounds(id).expect(id).center();
+            window.simulate_click(center, Default::default());
+            tree(window)
+        }
+        cx.update(workspace_ui::initialize);
+        for (name, expected) in [
+            ("ProjectNotConfirmed", "Access isn’t confirmed for shop."),
+            ("ProjectLookOnly", "Can look in shop."),
+            (
+                "ProjectTwoAgents",
+                "Can look and ask for containers in shop.",
+            ),
+        ] {
+            let index = SCENES.iter().position(|(scene, _)| *scene == name).unwrap();
+            for (page, control) in [
+                (None, "agent-1"),
+                (Some("go-now"), "row-agent-1"),
+                (Some("go-map"), "map-item Codex"),
+            ] {
+                let (_, window) = cx.add_window_view(|w, cx| {
+                    let project = show(index, w, cx);
+                    Root::new(project, w, cx)
+                });
+                window.simulate_accessibility_activation();
+                window.update(|w, _| w.activate_window());
+                window.simulate_resize(size(px(1280.), px(1100.)));
+                tree(window);
+                if let Some(page) = page {
+                    click(window, page);
+                }
+                let shown = click(window, control);
+                assert!(shown.contains(expected), "{name} on {control}: {expected}");
+                if name == "ProjectNotConfirmed" {
+                    assert!(!shown.contains("Can look in shop."));
+                    // The map also describes Claude Code, which really can ask.
+                    let pending = match control {
+                        "map-item Codex" => {
+                            "Codex. Not confirmed. Access isn’t confirmed for shop."
+                        }
+                        "row-agent-1" => "Codex, Not confirmed. Current token ends",
+                        _ => "Not confirmed",
+                    };
+                    assert!(shown.contains(pending), "{control}: {pending}");
+                    assert!(!shown.contains("List my Macus instances in shop"));
+                }
+            }
+        }
     }
 }

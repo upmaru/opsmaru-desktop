@@ -71,6 +71,14 @@ We compared 12 offscreen renders of `ProjectList` and `ProjectManyWaitingList` i
 
 All 659 `workspace-ui` library tests passed, including the 70 above. Formatting, the locked workspace build, isolation and all-target Clippy with warnings denied passed. The full workspace test count above belongs to `4d5a80b`.
 
+### Project access across pages
+
+After merging `develop` at `0401d6d`, the project samples use the same invented memberships on Ready, Now and Map. Last known access and access after a connection returns stay unconfirmed. A missing Incus project gives no working access. Older or unread limits leave current memberships intact.
+
+The [project scene tests](../../../../crates/design-review/src/projects.rs) follow Codex through all three views with unconfirmed, look-only and container-request access. A separate grant to Claude Code gives Codex no access.
+
+On Apple Silicon macOS, all 717 `workspace-ui` library tests and 37 `design-review` tests passed offline. Formatting, all-target Clippy with warnings denied and 18 strict OpenSpec checks passed. All 156 offscreen project renders matched the previous samples byte for byte in both themes at all three sizes. This check used only sample data.
+
 ### Differences from the screen
 
 | Difference | Reason |
