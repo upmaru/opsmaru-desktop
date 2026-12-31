@@ -1046,6 +1046,7 @@ pub(super) fn over(
     let warning = |icon, title: String, text: &str| Reason::new(Tone::Warning, icon, title, text);
     let end = match why {
         Over::Ended(end) => end,
+        Over::Approved => End::Answered { approved: true },
         Over::Unknown { .. } => {
             let about = given.map_or(asked, |(answer, when)| {
                 let when = at.past(*when);

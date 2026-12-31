@@ -280,7 +280,7 @@ impl Card {
             let ending = words::over(&self.request, why, self.given.as_ref(), &at);
             let checking = match why {
                 Over::Unknown { checking } => Some(checking),
-                Over::Ended(_) => None,
+                Over::Ended(_) | Over::Approved => None,
             };
             return self.over(ending, checking, c, cx);
         }

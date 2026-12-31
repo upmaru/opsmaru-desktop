@@ -1481,6 +1481,169 @@ fn stopped_progress_can_arrive_before_the_result_or_the_end(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn matching_progress_prevents_another_answer_in_any_order(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug)]
+    enum Event {
+        Progress,
+        Approved,
+        Reply,
+    }
+    use Event::*;
+
+    let orders: &[&[_]] = &[
+        &[Progress, Reply],
+        &[Reply, Progress],
+        &[Approved, Progress, Reply],
+        &[Approved, Reply, Progress],
+        &[Progress, Approved, Reply],
+        &[Progress, Reply, Approved],
+        &[Reply, Approved, Progress],
+        &[Reply, Progress, Approved],
+    ];
+    for (action, check, result) in [
+        ("request-approve", false, Outcome::NotConfirmed),
+        ("request-approve", false, Outcome::NotSent),
+        ("request-deny", false, Outcome::NotSent),
+        ("request-deny", true, Outcome::NotSent),
+        ("request-approve", false, Outcome::NotNormal),
+        ("request-approve", true, Outcome::Changed(Box::new(open()))),
+        ("request-approve", false, Outcome::Unknown),
+        ("request-approve", true, Outcome::Unknown),
+    ] {
+        for order in orders {
+            let mut app = App::new(cx, open());
+            app.click(action);
+            if check {
+                app.reply(Outcome::Unknown);
+                app.click("request-check");
+            }
+            for event in *order {
+                match event {
+                    Progress => app.update(|card, window, cx| card.follow(opening(), window, cx)),
+                    Approved => app.ends(APPROVED),
+                    Reply => app.reply(result.clone()),
+                }
+            }
+            assert_eq!(
+                app.buttons(),
+                ["Cancel"],
+                "{:?} {action} {check} {order:?}",
+                std::mem::discriminant(&result)
+            );
+            assert_eq!(app.calls().len(), if check { 2 } else { 1 });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_denial_must_be_resolved_before_following_a_project(cx: &mut TestAppContext) {
+    for before in [false, true] {
+        for result in [Outcome::Done, Outcome::NotSent, Outcome::Ended(DENIED)] {
+            let mut app = App::new(cx, open());
+            app.click("request-deny");
+            if before {
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+            }
+            app.reply(Outcome::Unknown);
+            if !before {
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+            }
+            assert_eq!(app.buttons(), ["Check again", "Close"]);
+            app.click("request-check");
+            app.reply(result.clone());
+            match result {
+                Outcome::Done => assert_eq!(*app.left.borrow(), [Left::Closed]),
+                Outcome::NotSent => assert_eq!(app.buttons(), ["Cancel"]),
+                _ => assert_eq!(app.buttons(), ["Close"]),
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn an_earlier_snapshot_does_not_undo_progress_for_the_same_approval(cx: &mut TestAppContext) {
+    let making = Opening {
+        made: None,
+        ..opening()
+    };
+    let stopped = Opening {
+        stopped: Some(at(ASKED + 42)),
+        ..opening()
+    };
+    let ready = Opening {
+        access: Some(at(ASKED + 51)),
+        ..opening()
+    };
+    for (earlier, later) in [
+        (making, opening()),
+        (opening(), stopped.clone()),
+        (opening(), ready.clone()),
+        (stopped, ready),
+    ] {
+        for check in [false, true] {
+            for ended in [false, true] {
+                for (reply, progress) in [(&earlier, &later), (&later, &earlier)] {
+                    let mut app = App::new(cx, open());
+                    app.click("request-approve");
+                    if check {
+                        app.reply(Outcome::Unknown);
+                        app.click("request-check");
+                    }
+                    if ended {
+                        app.ends(APPROVED);
+                    }
+                    app.update(|card, window, cx| card.follow(progress.clone(), window, cx));
+                    app.reply(Outcome::Opening(reply.clone()));
+                    app.update(|card, window, cx| {
+                        assert!(matches!(&card.stage, Stage::Opening(now) if *now == later));
+                        card.follow(earlier.clone(), window, cx);
+                        assert!(matches!(&card.stage, Stage::Opening(now) if *now == later));
+                    });
+                }
+            }
+        }
+    }
+    // A different approval belongs to neither the answer nor its later steps.
+    let mut app = App::new(cx, open());
+    app.click("request-approve");
+    app.update(|card, window, cx| {
+        card.follow(
+            Opening {
+                approved: opening().approved + Duration::from_nanos(1),
+                access: Some(at(ASKED + 51)),
+                ..opening()
+            },
+            window,
+            cx,
+        );
+    });
+    app.reply(Outcome::Opening(opening()));
+    assert_eq!(app.buttons(), ["Cancel"]);
+}
+
+#[gpui_kit::test]
+fn an_unsent_answer_does_not_undo_a_negative_end(cx: &mut TestAppContext) {
+    for end in [NO_ACCESS, DENIED, End::Time] {
+        for action in ["request-approve", "request-deny"] {
+            for outcome in [
+                Outcome::NotConfirmed,
+                Outcome::NotSent,
+                Outcome::NotNormal,
+                Outcome::Changed(Box::new(open())),
+            ] {
+                let mut app = App::new(cx, open());
+                app.click(action);
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+                app.ends(end);
+                app.reply(outcome);
+                app.update(|card, window, cx| card.follow(opening(), window, cx));
+                assert_eq!(app.buttons(), ["Close"]);
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn pending_progress_cannot_override_a_negative_end_or_denial(cx: &mut TestAppContext) {
     for (action, end) in [
         ("request-approve", DENIED),

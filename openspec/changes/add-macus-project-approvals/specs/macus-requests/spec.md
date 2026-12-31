@@ -220,6 +220,13 @@ The new normal in the answer SHALL be the one that the second step shows, with t
 
 The app SHALL show what Macus reports after an answer, and MUST NOT call a container created or a project open before that. While a project is being opened it SHALL show each step, also after the card was closed and opened again. A step that fails SHALL be named, with **Try again** and **Cancel**. If the outcome of an answer is not known, the app SHALL say so and offer **Check again**, which SHALL send no answer.
 
+Progress SHALL match the request ID, agent and project, with approval at or after the request and before its deadline. The card SHALL combine steps only for the exact same approval time. An older step MUST NOT replace a later one. At the same step, a stopped opening SHALL stay stopped until **Try again** or a later step.
+
+#### Scenario: The initial reply arrives last
+
+- **WHEN** Macus reports a stopped step or an open project before the initial reply to that approval arrives
+- **THEN** the card keeps the stopped step or the open project
+
 #### Scenario: Container approved
 
 - **WHEN** Macus confirms the approval of a container
@@ -253,9 +260,21 @@ The app SHALL show what Macus reports after an answer, and MUST NOT call a conta
 
 ### Requirement: A request that ended
 
-When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**, except when it can show project progress as described below. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
 
-An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a result, the card SHALL show that. In every other case it SHALL show the end, and MUST NOT wait for an answer again. The first end counts. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
+An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. Otherwise it SHALL show the first end, subject to the project exception below. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
+
+Matching project progress SHALL be kept while the answer is sent or checked. If the answer was canceled, unsent or refused, the request changed, or an approval has an unknown result, the card SHALL show that progress even if the approval notice arrives first or last. A denial, expired request or loss of access reported while waiting MUST take precedence over that progress. A pending denial MUST be resolved before progress can be shown.
+
+#### Scenario: Approval found after an unknown result
+
+- **WHEN** an approval has an unknown result and Macus reports both approval and matching progress, in either order
+- **THEN** the card shows the project steps and never offers another answer
+
+#### Scenario: Approval elsewhere during confirmation
+
+- **WHEN** matching progress arrives while the owner confirms an answer and the owner then cancels
+- **THEN** the card shows the project steps even if no separate approval notice arrives
 
 #### Scenario: Time ran out
 

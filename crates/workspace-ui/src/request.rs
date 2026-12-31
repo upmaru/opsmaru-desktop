@@ -311,7 +311,7 @@ pub struct Opening {
     pub stopped: Option<SystemTime>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Making,
     Access,
@@ -319,6 +319,14 @@ enum Step {
 }
 
 impl Opening {
+    /// A reply can carry the initial snapshot long after a later step.
+    /// Only an explicit retry clears a stop at the same step.
+    fn advances(&self, now: &Self) -> bool {
+        self.approved == now.approved
+            && now.step() != Step::Ready
+            && (self.step(), self.stopped) > (now.step(), now.stopped)
+    }
+
     /// The first step that is not done.
     fn step(&self) -> Step {
         match (self.made, self.access) {
@@ -384,6 +392,9 @@ pub enum Left {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Over {
     Ended(End),
+    /// A notification of approval can still be followed by project progress.
+    /// A definite result from the answer itself stays final.
+    Approved,
     /// Nobody knows whether the answer arrived.
     Unknown {
         checking: bool,
@@ -452,7 +463,7 @@ pub struct Card {
     refused: Vec<Normal>,
     /// The end of the request, if it came before the result of an answer.
     ended: Option<End>,
-    /// Matching progress that arrived while an approval or its check was pending.
+    /// Matching progress that arrived while an answer or its check was pending.
     progress: Option<Opening>,
     news: Option<News>,
     /// A yes before this moment is one for what stood here before.
@@ -663,11 +674,7 @@ impl Card {
             return;
         }
         match &mut self.stage {
-            Stage::Opening(now)
-                if now.approved == opening.approved
-                    && now.step() != Step::Ready
-                    && *now != opening =>
-            {
+            Stage::Opening(now) if opening.advances(now) => {
                 // **Try again** goes, so the focus goes on.
                 let lost = opening.stopped.is_none() && self.main.is_focused(window);
                 *now = opening;
@@ -678,25 +685,23 @@ impl Card {
                 }
                 cx.notify();
             }
-            // The approval may be ours if the answer was lost. Matching progress
-            // confirms the opening, without ever offering a second answer.
-            Stage::Sending(_) | Stage::Over(Over::Unknown { checking: true })
+            Stage::Over(Over::Unknown { checking: false })
                 if matches!(self.given, Some((Answer::Approve, _))) =>
             {
+                self.open(opening, window, cx);
+            }
+            // Even a denial might never be sent. Another client can approve
+            // the same project while we wait to find out.
+            Stage::Sending(_) | Stage::Over(Over::Unknown { .. }) => {
                 if self
                     .progress
                     .as_ref()
-                    .is_none_or(|now| now.approved == opening.approved && now.step() != Step::Ready)
+                    .is_none_or(|now| opening.advances(now))
                 {
                     self.progress = Some(opening);
                 }
             }
-            Stage::Over(
-                Over::Unknown { checking: false } | Over::Ended(End::Answered { approved: true }),
-            ) if matches!(self.given, Some((Answer::Approve, _))) => {
-                self.open(opening, window, cx);
-            }
-            Stage::Waiting => self.open(opening, window, cx),
+            Stage::Waiting | Stage::Over(Over::Approved) => self.open(opening, window, cx),
             _ => {}
         }
     }
@@ -724,7 +729,7 @@ impl Card {
                 self.ended.get_or_insert(end);
             }
             Stage::Waiting | Stage::Over(Over::Unknown { .. }) => {
-                self.finish(Over::Ended(end), window, cx);
+                self.report_end(end, window, cx);
             }
             _ => {}
         }
@@ -758,10 +763,21 @@ impl Card {
         self.said = words::news(news).said();
     }
 
+    fn report_end(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) {
+        let why = match end {
+            End::Answered { approved: true } if !matches!(self.given, Some((Answer::Deny, _))) => {
+                Over::Approved
+            }
+            _ => Over::Ended(end),
+        };
+        self.finish(why, window, cx);
+    }
+
     fn finish(&mut self, why: Over, window: &mut Window, cx: &mut Context<Self>) {
         self.time = None;
-        if matches!(why, Over::Ended(_)) {
+        if matches!(why, Over::Ended(_) | Over::Approved) {
             self.newer = None;
+            self.progress = None;
             self.form = None;
         }
         self.stage = Stage::Over(why);
@@ -849,24 +865,32 @@ impl Card {
             self.given = None;
         }
         let ended = self.ended.take();
-        // A negative end or a definite answer beats provisional progress.
-        if let Some(progress) = self.progress.take()
-            && matches!(outcome, Outcome::Unknown)
-            && matches!(ended, None | Some(End::Answered { approved: true }))
-        {
-            return self.open(progress, window, cx);
-        }
         // Only what became of the answer itself says more than the end.
         let own = matches!(
             outcome,
             Outcome::Done | Outcome::Opening(_) | Outcome::Ended(_)
         );
-        if let Some(end) = ended.filter(|_| !own) {
-            return self.finish(Over::Ended(end), window, cx);
+        if !own {
+            if matches!(ended, None | Some(End::Answered { approved: true }))
+                && !matches!(self.given, Some((Answer::Deny, _)))
+                && let Some(progress) = self.progress.take()
+            {
+                return self.open(progress, window, cx);
+            }
+            if let Some(end) = ended {
+                return self.report_end(end, window, cx);
+            }
         }
         match outcome {
             Outcome::Done => self.leave(cx),
-            Outcome::Opening(opening) => self.open(opening, window, cx),
+            Outcome::Opening(opening) => {
+                let latest = self
+                    .progress
+                    .take()
+                    .filter(|p| p.advances(&opening))
+                    .unwrap_or(opening);
+                self.open(latest, window, cx);
+            }
             Outcome::Changed(request) => {
                 self.change(request.for_display(&self.refused), window, cx);
             }
@@ -1036,15 +1060,12 @@ impl Card {
 
     /// **Try again** after a step has failed.
     fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Stage::Opening(opening) = &self.stage
-            && opening.stopped.is_some()
+        if let Stage::Opening(opening) = &mut self.stage
+            && opening.stopped.take().is_some()
         {
             (self.host.again)(&self.request);
-            let going = Opening {
-                stopped: None,
-                ..opening.clone()
-            };
-            self.follow(going, window, cx);
+            self.say_course();
+            self.focus_first(window, cx);
         }
     }
 
