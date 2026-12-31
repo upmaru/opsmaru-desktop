@@ -546,6 +546,27 @@ fn totals_have_room_for_what_is_there() {
     assert_eq!(part.offered().totals, totals(3, 6, 7, 30));
 }
 
+#[test]
+fn typing_past_the_largest_suggested_total_is_an_error() {
+    let mut offered = normal(2);
+    offered.totals = totals(u64::MAX, u64::MAX, 6, 30);
+    let proposal = suggests(offered, container()).unwrap();
+    let above = (u128::from(u64::MAX) + 1).to_string();
+    for field in [Field::Containers, Field::Cpus] {
+        assert_eq!(proposal.read(field, &u64::MAX.to_string()), Ok(u64::MAX));
+        assert_eq!(proposal.read(field, &above), Err(Problem::Above(u64::MAX)));
+    }
+}
+
+#[test]
+fn a_project_that_cannot_fit_the_request_has_no_suggestion() {
+    let mut offered = normal(2);
+    offered.totals = totals(u64::MAX, u64::MAX, 6, 30);
+    for now in [totals(u64::MAX, 4, 3, 20), totals(2, u64::MAX - 1, 3, 20)] {
+        assert!(suggests(offered.clone(), Container { now, ..container() }).is_none());
+    }
+}
+
 /// Debian 12 from a day, with a fingerprint of its own.
 fn twin(days: u64, digest: &str) -> Image {
     Image {

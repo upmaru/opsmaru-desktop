@@ -175,7 +175,14 @@ impl Proposal {
                 return None;
             }
         }
-        let needed = now.with(wants);
+        // The first card can cap a count for display. An approval needs
+        // the exact minimum that fits the project and this container.
+        let needed = Totals {
+            containers: now.containers.checked_add(1)?,
+            cpus: now.cpus.checked_add(wants.cpus)?,
+            memory: now.memory.checked_add(wants.memory)?,
+            disk: now.disk.checked_add(wants.disk)?,
+        };
         let mut offered = suggested.clone();
         for field in Field::ALL {
             let total = suggested.totals.get(field);
@@ -203,11 +210,10 @@ impl Proposal {
         if !text.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(Problem::NotWhole);
         }
-        // Too long for a number is too much as well.
-        let value = text.parse().unwrap_or(u64::MAX);
         let least = field.shown(self.needed.get(field));
         // What the product suggests always fits.
         let most = MOST.max(field.shown(self.offered.totals.get(field)));
+        let value = text.parse::<u64>().map_err(|_| Problem::Above(most))?;
         match value {
             _ if value < least => Err(Problem::Below(least)),
             _ if value > most => Err(Problem::Above(most)),
