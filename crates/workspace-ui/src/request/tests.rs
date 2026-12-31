@@ -445,6 +445,37 @@ fn a_text_from_an_agent_stays_a_text() {
     assert!(question.contains(&format!("{}…", "a".repeat(200))));
     assert!(!question.contains(&"a".repeat(201)));
     assert_eq!(words::exact("a\u{200b}b"), "a\\u{200b}b");
+    // A code counts with all its characters, and is never cut.
+    let codes = words::brief(&"\u{202e}".repeat(200));
+    assert_eq!(codes, format!("{}…", "\\u{202e}".repeat(25)));
+}
+
+#[test]
+fn a_size_without_a_limit_is_no_amount() {
+    let about = |size| {
+        let container = Container { size, ..first() };
+        plain(&create(container)).points[0].text.clone()
+    };
+    let none = Size {
+        cpus: None,
+        memory: None,
+        disk: None,
+    };
+    let said = "no limit on CPUs, no limit on memory and no limit on disk.";
+    assert!(about(none).contains(said), "{}", about(none));
+    let memory = Size {
+        memory: None,
+        ..limits(2, 2, 10).into()
+    };
+    let said = "In billing, with 2 CPUs, no limit on memory and 10 GiB of disk.";
+    assert!(about(memory).starts_with(said), "{}", about(memory));
+    let container = Container {
+        size: memory,
+        why: vec![Why::LittleMemory],
+        ..container()
+    };
+    let said = plain(&create(container)).reason.unwrap().said();
+    assert!(said.contains("This container has no limit."), "{said}");
 }
 
 // The totals
@@ -1163,6 +1194,43 @@ fn only_the_middle_scrolls_in_a_small_window(cx: &mut TestAppContext) {
     }
     app.resize(1000., 900.);
     assert_eq!(app.bounds("request-card").unwrap(), whole);
+}
+
+/// The longest names that Incus allows, and the longest reason.
+#[gpui_kit::test]
+fn long_texts_hide_nothing_and_stay_inside(cx: &mut TestAppContext) {
+    let name = "a".repeat(63);
+    let long = create(Container {
+        project: name.clone(),
+        name: name.clone(),
+        purpose: "long ".repeat(60),
+        ..container()
+    });
+    let mut app = App::new(cx, long);
+    for (width, height) in [(1280., 820.), (960., 640.), (800., 540.), (420., 540.)] {
+        app.resize(width, height);
+        app.press("home");
+        let card = app.bounds("request-card").unwrap();
+        let middle = app.bounds("request-middle").unwrap();
+        assert!(middle.size.width <= card.size.width);
+        for name in ["request-third", "request-deny", "request-approve"] {
+            let part = app.bounds(name).expect(name);
+            assert!(part.is_contained_within(&card), "{name} at {width}");
+        }
+        // In lines of 20, so that the time at its end is there too.
+        let about = app.bounds("request-about").unwrap();
+        assert!(about.size.height >= px(80.), "{about:?} at {width}");
+        for part in ["request-question", "request-about", "request-reason"] {
+            let part = app.bounds(part).unwrap();
+            assert!(part.left() >= card.left() && part.right() <= card.right());
+        }
+        let reason = app.bounds("request-reason").unwrap();
+        assert!(about.bottom() <= reason.top(), "at {width}");
+    }
+    let tree = app.tree();
+    let about = labels(&tree, "Paragraph");
+    let end = "long… Asked at 10:47.";
+    assert!(about.iter().any(|text| text.ends_with(end)), "{about:?}");
 }
 
 /// The line and its space take room themselves. They must not keep the line

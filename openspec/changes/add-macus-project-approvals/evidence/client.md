@@ -4,6 +4,7 @@ With fixtures and sample data only. Nothing here was run against Macus or on har
 
 | Task | Date | Checked | Not checked |
 | --- | --- | --- | --- |
+| 2.1 | 30 December 2026 | On Apple Silicon macOS: the words of each kind and reason, and the layout, in `crates/workspace-ui/src/request/tests.rs`. Every state was compared with its screen in Light and Dark at the three sizes, drawn offscreen. All checks of `README.md` pass. Both Linux targets run in the pull request | VoiceOver, a window on a screen |
 | 4.1 | 31 December 2026 | On Apple Silicon macOS at `b09dcf6`, 42 History tests and two design review tests passed. All six offscreen renders matched the earlier local images byte for byte. Both Linux targets passed the test step in CI. | VoiceOver, a window on a screen, product integration, hardware qualification and release |
 
 ## 4.1 Actions in History
