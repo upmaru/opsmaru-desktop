@@ -1013,6 +1013,11 @@ fn what_was_sent_waits_below_the_question_to_quit(cx: &mut TestAppContext) {
         // Not even for a moment does the card take the focus.
         assert!(before.is_some() && before == page.w.update(|w, cx| w.focused(cx)));
         page.act(|v, _, _| assert_eq!(v.has_card(), back));
+        // End shell still quits, and does not open a project.
+        page.act(|v, _, cx| {
+            let question = v.projects.read(cx).shells.question.as_ref();
+            assert!(question.is_some_and(|question| question.to == Leave::Quit));
+        });
         page.click("shell-keep");
         assert_eq!(page.w.debug_bounds("project-card").is_some(), back);
         if back {
