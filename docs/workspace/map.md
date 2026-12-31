@@ -86,7 +86,11 @@ While the terminal has the focus, Command-K clears it, as in other terminals. Th
 
 ## History
 
-History shows the requests that the gateway recorded on this Mac, not what agents did. [The Mac app](../macus.md) explains where they come from and what each source above the list means. Omacus has the same view with the filter on the page, because it has no title bar.
+In the product, History shows gateway requests alone. The switch between lists appears only in the [offline review app](#actions-in-the-review-app), which uses invented data.
+
+### Gateway requests
+
+History lists the requests that the gateway recorded on this Mac. [The Mac app](../macus.md) explains where they come from and what each source above the list means. Omacus has the same view with the filter on the page, because it has no title bar.
 
 - **Order.** The newest request is first. At the top, new requests appear above the others. Further down they do not move what you read. A record that is full drops its oldest requests, which are at the bottom.
 - **Days.** Requests that follow each other on one day share a heading: Today, Yesterday or the date. Days and times are those of this computer. If a clock was set back, a day can come twice. A time that cannot be read is below "Unknown day".
@@ -104,6 +108,37 @@ History shows the requests that the gateway recorded on this Mac, not what agent
 | Escape | Close the details, then clear the filter, then go to Now |
 
 A screen reader hears each selection with its place, such as "Selected request 1 of 12". The first is the one at the top.
+
+### Actions in the review app
+
+In the [offline design review](../../README.md#offline-design-review), choose **Actions** in the toolbar. History opens with the focus in **Search history**. Switch between **Actions** and **Gateway requests** in the title bar. Each list keeps its own filter and selection. The focus stays on the button you chose. From **Gateway requests**, Tab goes to **Filter requests**.
+
+The newest action comes first. The day and time are local to this computer and refer to the end of the request. Some requests have no project name. Select a row to see when the agent asked and what happened next. **Copy record** copies the details and record ID as text.
+
+- **Denied** tells you whether you said no or your settings ruled out the request. **Expired** means time ran out.
+- **Refused** means there was no room. Nobody was asked. It never counts as waiting or opens a card. The details suggest stopping or deleting a container or giving Macus more memory.
+- **Approved** means you said yes and the result is still outstanding. **Done** means the request succeeded. **Failed** means the approved request did not succeed.
+
+Use **Next scenario** to cycle through the [five examples](../../crates/design-review/src/history.rs).
+
+| Example | What to try |
+| --- | --- |
+| **ActionsRefused** | Open the details of **Create load-test in shop**. Claude Code wanted 4 GiB of memory and 2 GiB were left. |
+| **ActionsWithoutAmounts** | Find the same refusal with the reason alone. History shows the amounts only when it has both readings. |
+| **ActionsMissing** | Select **Open ci** to see a gap before it. Search for `shop`. A warning stays visible even when the search hides the gap. Clear the search to see where it is. |
+| **ActionsNewer** | Choose **Read again** to add **Join ci** at the top. The focus returns to **Search history**. |
+| **ActionsMany** | Search 50,000 actions. A new search starts at the top and brings the selected action into view if it still matches. |
+
+Further down the list, **Read again** and a change of time zone keep the first visible action in place, even when you selected a different one. At the top you see the newest matching action. The list keeps up to 50,000 entries. Leaving or hiding History, switching to another installation or losing access cancels the search and clears the details.
+
+After you pause typing, a screen reader gets the result count, including zero, and a warning about any hidden gap. With the focus in the filter or list, moving the selection gives its position. Each step in the details has a label with the event and its local time.
+
+#### Differences from the approved picture
+
+- The subtitle and a note that stays below the list explain its scope. It covers requests for projects and containers only.
+- The sidebar, Find button, generic agent icon and status labels match the rest of the workspace. Below 960 px with details open, the time moves above the status and the agent icon gives way to text. The warning icon for a gap stays. Long lines end in an ellipsis and the panel keeps the details.
+- History leaves out the memory total and the settings button. The sample supplies no overall allowance and has no memory settings page. The app uses only the amounts it receives.
+- The **Done** line ends with “You approved.” to fit at 960 px with the details open. In **ActionsMissing**, the owner answers one minute before the one-day deadline. When the steps fall on different local dates, each date and time sits below its step to fit at 800 px. On the same day, times stay beside the steps.
 
 ## For developers
 
