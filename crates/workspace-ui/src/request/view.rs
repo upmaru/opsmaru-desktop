@@ -127,7 +127,7 @@ impl Card {
     ) -> Stateful<Div> {
         let c = Colors::new(p, cx);
         let parts = self.parts(c, window, cx);
-        self.reveal = None;
+        self.reveal = false;
         let scrolls = self.scrolls;
         let fixed = |part: Div| {
             part.flex_shrink_0().px(px(24.)).when(scrolls, |s| {
@@ -273,7 +273,7 @@ impl Card {
         }
         let form = self.form.as_ref().filter(|_| self.second);
         if let (Some(form), Some(container)) = (form, self.request.container()) {
-            let terms = words::terms(&self.request, container, &form.proposal, &at);
+            let terms = words::terms(&self.request, container, form.proposal.offered(), &at);
             return self.second_step(terms, form, c, cx);
         }
         let face = words::face(&self.request, self.place, self.news, &at);
@@ -439,9 +439,11 @@ impl Card {
             .border_color(rgb(p.divider))
             .px(px(14.))
             .children(terms.each.into_iter().enumerate().map(|(i, limit)| {
-                let (name, value, was) = limit;
-                let said = [Some(value.clone()), was.clone()];
-                let said = Vec::from_iter(said.into_iter().flatten()).join(". ");
+                let words::Limit { name, lines } = limit;
+                let said = lines
+                    .iter()
+                    .flat_map(|(value, was)| [Some(value), was.as_ref()]);
+                let said = Vec::from_iter(said.flatten().cloned()).join(". ");
                 div()
                     .id(("limit", i))
                     .debug_selector(move || format!("limit-{name}"))
@@ -458,16 +460,16 @@ impl Card {
                             .text_color(rgb(p.secondary))
                             .child(name),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_x(px(4.))
-                            .child(div().min_w_0().child(value))
-                            .children(was.map(|was| changed(was, c))),
-                    )
+                    .child(div().flex_1().min_w_0().children(lines.into_iter().map(
+                        |(value, was)| {
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_x(px(4.))
+                                .child(div().min_w_0().child(value))
+                                .children(was.map(|was| changed(was, c)))
+                        },
+                    )))
             }));
         let before = self.request.container().and_then(|c| c.normal());
         let fields = super::Field::ALL.into_iter().enumerate().map(|(i, field)| {
@@ -499,14 +501,12 @@ impl Card {
             div()
                 .debug_selector(move || format!("total-{name}"))
                 .track_focus(&form.parts[i])
-                .relative()
                 .flex_1()
                 .min_w_0()
                 .text_size(px(theme::SMALL))
                 .line_height(px(16.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(p.secondary))
-                .children((self.reveal == Some(i)).then(|| bring_into_view(&self.scroll)))
                 .child(name)
                 .child(
                     div()
@@ -525,6 +525,8 @@ impl Card {
             Err((field, why)) => (words::problem(*field, *why), true),
         };
         let all = div()
+            .relative()
+            .children((self.reveal).then(|| bring_into_view(&self.scroll)))
             .child(title("request-all", terms.all))
             .child(div().flex().gap(px(10.)).children(fields))
             .child(

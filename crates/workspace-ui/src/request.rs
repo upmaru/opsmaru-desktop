@@ -115,8 +115,8 @@ pub struct Container {
     pub opened: Option<(SystemTime, Source)>,
     /// All reasons. With none it is inside the normal.
     pub why: Vec<Why>,
-    /// What the product suggests as the normal. Without it there is no third
-    /// choice.
+    /// What the product suggests as the normal. Without it, or if it does not
+    /// belong to the rest of the request, there is no third choice.
     pub suggested: Option<Normal>,
 }
 
@@ -129,15 +129,24 @@ impl Container {
         })
     }
 
-    /// The third choice, if it is there: the limits of this container and the
-    /// normal that the product suggests. A normal never contains what is hidden,
-    /// restricted or not known.
-    fn offer(&self) -> Option<(Limits, &Normal)> {
+    /// What the third choice leads to, if it is there. A normal never contains
+    /// what is hidden, restricted or not known.
+    fn proposal(&self) -> Option<Proposal> {
         let never =
             |why: &Why| matches!(why, Why::Hidden(_) | Why::Restricted(_) | Why::Unknown(_));
-        let new = |why: &Why| matches!(why, Why::Above(_) | Why::NoNormal);
-        let fits = self.contained && self.why.iter().any(new) && !self.why.iter().any(never);
-        fits.then(|| Some((self.size.limits()?, self.suggested.as_ref()?)))?
+        let new = |why: &&Why| matches!(why, Why::Above(_) | Why::NoNormal);
+        // One of both, and one normal at most.
+        let one = self.why.iter().filter(new).count() == 1;
+        if !self.contained || !one || self.why.iter().any(never) {
+            return None;
+        }
+        Proposal::new(
+            self.suggested.as_ref()?,
+            self.normal(),
+            &self.image,
+            self.size.limits()?,
+            self.now,
+        )
     }
 }
 
@@ -198,6 +207,15 @@ impl Request {
             Wants::CreateContainer(container) => Some(container),
             _ => None,
         }
+    }
+
+    /// What the third choice leads to. Its second step names the agent and the
+    /// project, so nothing of both may be missing there.
+    fn proposal(&self) -> Option<Proposal> {
+        let container = self.container()?;
+        let named = [&self.agent, &container.project];
+        let named = named.into_iter().all(|name| words::shows_all(name));
+        named.then(|| container.proposal())?
     }
 }
 
@@ -409,8 +427,9 @@ pub struct Card {
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
-    /// The field that the keyboard has just reached.
-    reveal: Option<usize>,
+    /// The keyboard has just reached a field, or a number has changed. All
+    /// fields come into view, with the line that says what is wrong.
+    reveal: bool,
     said: String,
     /// Waits for the end of the request.
     time: Option<Task<()>>,
@@ -448,7 +467,7 @@ impl Card {
             panel: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             scrolls: false,
-            reveal: None,
+            reveal: false,
             said: String::new(),
             time: None,
         };
@@ -509,7 +528,7 @@ impl Card {
 
     fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll.set_offset(Default::default());
-        self.reveal = None;
+        self.reveal = false;
         let first = self.first().clone();
         window.focus(&first, cx);
         cx.notify();
@@ -752,14 +771,10 @@ impl Card {
         if self.place != Place::Window || !self.can_answer(window, cx) {
             return;
         }
-        let Some(container) = self.request.container() else {
-            return;
-        };
-        let Some((size, suggested)) = container.offer() else {
+        let Some(proposal) = self.request.proposal() else {
             return;
         };
         if self.form.is_none() {
-            let proposal = Proposal::new(suggested, container.now, size);
             self.form = Some(Self::form(proposal, window, cx));
         }
         self.second = true;
@@ -769,7 +784,7 @@ impl Card {
     }
 
     fn form(proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) -> Form {
-        let offered = proposal.offered();
+        let offered = proposal.offered().totals;
         let fields = Field::ALL.map(|field| {
             let value = field.shown(offered.get(field)).to_string();
             cx.new(|cx| InputState::new(window, cx).default_value(value))
@@ -785,7 +800,7 @@ impl Card {
             events.push(
                 cx.on_focus_in(&parts[index], window, move |card, window, cx| {
                     if window.last_input_was_keyboard() {
-                        card.reveal = Some(index);
+                        card.reveal = true;
                         cx.notify();
                     }
                 }),
@@ -806,6 +821,7 @@ impl Card {
                 Ok(totals) => words::room(&form.proposal, totals),
                 Err((field, why)) => words::problem(field, why),
             };
+            self.reveal = true;
         }
         cx.notify();
     }

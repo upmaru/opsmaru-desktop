@@ -184,6 +184,18 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 
 For a request above the normal or without one, the owner SHALL be able to approve it and make it the normal, if Macus offers a suggestion. This SHALL need a second step that shows the whole normal: the limits of each container and the totals of the project, with what changed. The owner SHALL be able to change the totals there. Both steps SHALL say that Macus still asks each time while that is so. A total that cannot hold SHALL be marked at its field and MUST NOT be sent.
 
+The new normal in the answer SHALL be the one that the second step shows, with the totals as entered. If the suggestion does not cover exactly the normal before and this request, apart from larger totals, or cannot be shown in full, the app SHALL NOT offer it, and MUST NOT correct it. **Approve once** and **Deny** SHALL stay.
+
+#### Scenario: Suggestion for another image
+
+- **WHEN** an agent asks for a container from image B and the suggestion has only image A
+- **THEN** the card offers only **Deny** and **Approve once**
+
+#### Scenario: One more image
+
+- **WHEN** image A is normal, an agent asks for image B, and the suggestion has both
+- **THEN** the second step shows both, says that B is new, and the answer has both
+
 #### Scenario: From the card to the second step
 
 - **WHEN** the owner chooses **Approve and make this the new normal…**

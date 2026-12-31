@@ -204,9 +204,10 @@ impl Moment {
     }
 }
 
+const MIB: u64 = 1 << 20;
+
 /// Exact, or rounded up to whole MiB.
 fn size(bytes: u64) -> String {
-    const MIB: u64 = 1 << 20;
     let tenths = u128::from(bytes) * 10;
     if bytes >= GIB && tenths.is_multiple_of(GIB.into()) {
         let tenths = tenths / u128::from(GIB);
@@ -216,6 +217,22 @@ fn size(bytes: u64) -> String {
         };
     }
     format!("{} MiB", bytes.div_ceil(MIB))
+}
+
+/// Always exact, for what the owner agrees to.
+fn exact_size(bytes: u64) -> String {
+    if bytes.is_multiple_of(MIB) {
+        return size(bytes);
+    }
+    let digits = bytes.to_string();
+    let mut text = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    format!("{text} bytes")
 }
 
 fn cpus(count: u64) -> String {
@@ -450,7 +467,7 @@ fn plain(request: &Request, place: Place, at: &Moment) -> Face {
             )
         }
         Wants::CreateContainer(container) => {
-            let third = container.offer().map(|_| {
+            let third = request.proposal().map(|_| {
                 let new = match container.normal() {
                     Some(_) => "new normal",
                     None => "normal",
@@ -630,7 +647,11 @@ fn beyond(container: &Container, normal: &Normal, at: &Moment) -> Vec<Row> {
         row("CPUs".into(), wants.cpus, each.cpus, count),
         row("Memory".into(), wants.memory, each.memory, size),
         row("Disk".into(), wants.disk, each.disk, size),
-        another(&container.image, &normal.image, at),
+        another(&container.image, &normal.images, at).map(|[wants, normal]| Row {
+            name: "Image".into(),
+            wants,
+            normal: format!("Normal: {normal}"),
+        }),
     ];
     let all = |what: &str| format!("{what} of all containers in {project}");
     let mut together = Vec::new();
@@ -657,20 +678,35 @@ fn beyond(container: &Container, normal: &Normal, at: &Moment) -> Vec<Row> {
     one.into_iter().chain(together).flatten().collect()
 }
 
-/// Says in few words how two images differ.
-fn another(image: &Image, normal: &Image, at: &Moment) -> Option<Row> {
-    let days = [image, normal].map(|image| at.day(image.made));
-    let [wants, normal] = match () {
-        _ if image.digest == normal.digest => return None,
-        _ if image.release != normal.release => [brief(&image.release), brief(&normal.release)],
-        _ if days[0] != days[1] => days,
-        _ => ["Another one".into(), days[1].clone()],
+/// Says in few words how an image differs from those that are normal.
+fn another(image: &Image, normal: &[Image], at: &Moment) -> Option<[String; 2]> {
+    if normal.contains(image) {
+        return None;
+    }
+    let normal = match normal {
+        [one] => one,
+        many => {
+            let release = many.iter().any(|normal| normal.release == image.release);
+            let wants = match release {
+                true => at.day(image.made),
+                false => brief(&image.release),
+            };
+            let normal = match many.len() {
+                0 => "none".into(),
+                count => format!("{count} others"),
+            };
+            return Some([wants, normal]);
+        }
     };
-    Some(Row {
-        name: "Image".into(),
-        wants,
-        normal: format!("Normal: {normal}"),
-    })
+    let days = [image, normal].map(|image| at.day(image.made));
+    match () {
+        _ if image.digest == normal.digest => None,
+        _ if image.release != normal.release => {
+            Some([brief(&image.release), brief(&normal.release)])
+        }
+        _ if days[0] != days[1] => Some(days),
+        _ => Some(["Another one".into(), days[1].clone()]),
+    }
 }
 
 fn about_container(container: &Container, at: &Moment) -> Vec<Point> {
@@ -745,8 +781,46 @@ fn about_container(container: &Container, at: &Moment) -> Vec<Point> {
 
 // The second step
 
-/// The limits of each container: a name, what it is up to, and what it was.
-pub(super) type Limit = (&'static str, String, Option<String>);
+/// A limit of each container: what it is up to, and what it was. The images
+/// have a line each.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Limit {
+    pub name: &'static str,
+    pub lines: Vec<(String, Option<String>)>,
+}
+
+/// The images that become normal, and which of them are new.
+fn images(new: &[Image], before: Option<&Normal>, at: &Moment) -> Limit {
+    let day = |image: &Image| format!("{} from {}", brief(&image.release), at.day(image.made));
+    let mut lines = Vec::from_iter(new.iter().enumerate().map(|(i, image)| {
+        let others = new.iter().enumerate().filter(|(other, _)| *other != i);
+        let others = others.map(|(_, other)| other);
+        let twins = others.filter(|other| day(other) == day(image));
+        // As much of the fingerprint as tells them apart.
+        let differs = twins.map(|twin| {
+            let both = image.fingerprint().chars().zip(twin.fingerprint().chars());
+            both.take_while(|(a, b)| a == b).count() + 1
+        });
+        let text = match differs.max() {
+            Some(differs) => {
+                let part = image.fingerprint().chars().take(differs.max(12));
+                format!("{}, {}", day(image), exact(&String::from_iter(part)))
+            }
+            None => day(image),
+        };
+        let is_new = before.is_some_and(|before| !before.images.contains(image));
+        (text, is_new.then(|| "New".into()))
+    }));
+    const NEXT: &str = "A newer one asks again.";
+    match &mut lines[..] {
+        [(only, None)] => *only = format!("{only}. {NEXT}"),
+        _ => lines.push((NEXT.into(), None)),
+    }
+    Limit {
+        name: if new.len() == 1 { "Image" } else { "Images" },
+        lines,
+    }
+}
 
 /// Everything in the second step but the fields.
 #[derive(Clone, PartialEq, Eq)]
@@ -761,26 +835,23 @@ pub(super) struct Terms {
     pub main: &'static str,
 }
 
-pub(super) fn terms(
-    request: &Request,
-    container: &Container,
-    proposal: &Proposal,
-    at: &Moment,
-) -> Terms {
+/// `new` is what the answer has too, apart from the totals in the fields.
+pub(super) fn terms(request: &Request, container: &Container, new: &Normal, at: &Moment) -> Terms {
     let agent = brief(&request.agent);
     let project = brief(&container.project);
     let before = container.normal();
-    let each = proposal.each();
-    let was = |now: u64, before: Option<u64>, words: fn(u64) -> String| {
-        let before = before.filter(|before| *before != now)?;
-        Some(format!("Was {}", words(before)))
+    let each = new.each;
+    let limit = |name, value: String, now: u64, was: Option<u64>, words: fn(u64) -> String| {
+        let was = was.filter(|was| *was != now);
+        let was = was.map(|was| format!("Was {}", words(was)));
+        Limit {
+            name,
+            lines: vec![(value, was)],
+        }
     };
     let count = |n: u64| n.to_string();
-    let image = format!(
-        "{} from {}. A newer one asks again.",
-        brief(&container.image.release),
-        at.day(container.image.made)
-    );
+    let was = before.map(|before| before.each);
+    let up_to = |bytes| format!("Up to {}", exact_size(bytes));
     let first = before.is_none();
     Terms {
         question: match first {
@@ -792,27 +863,32 @@ pub(super) fn terms(
             "Containers up to this size are then normal for {agent} in {project}, until {project} reaches one of its totals."
         ),
         each: vec![
-            (
+            limit(
                 "CPUs",
                 format!("Up to {}", each.cpus),
-                was(each.cpus, before.map(|b| b.each.cpus), count),
+                each.cpus,
+                was.map(|was| was.cpus),
+                count,
             ),
-            (
+            limit(
                 "Memory",
-                format!("Up to {}", size(each.memory)),
-                was(each.memory, before.map(|b| b.each.memory), size),
+                up_to(each.memory),
+                each.memory,
+                was.map(|was| was.memory),
+                exact_size,
             ),
-            (
+            limit(
                 "Disk",
-                format!("Up to {}, and no access to your files", size(each.disk)),
-                was(each.disk, before.map(|b| b.each.disk), size),
+                format!("{}, and no access to your files", up_to(each.disk)),
+                each.disk,
+                was.map(|was| was.disk),
+                exact_size,
             ),
-            ("Image", image, None),
-            (
-                "Network",
-                "The one all containers share, with internet".into(),
-                None,
-            ),
+            images(&new.images, before, at),
+            Limit {
+                name: "Network",
+                lines: vec![("The one all containers share, with internet".into(), None)],
+            },
         ],
         all: format!("All containers in {project} together"),
         reason: Reason::new(
@@ -886,7 +962,7 @@ pub(super) fn room(proposal: &Proposal, totals: Totals) -> String {
     let room = proposal.room(totals);
     let count = usize::try_from(room).ok().and_then(|room| WORDS.get(room));
     let count = count.map_or(room.to_string(), |word| (*word).into());
-    let unchanged = match totals == proposal.offered() {
+    let unchanged = match totals == proposal.offered().totals {
         true => ", if you change nothing",
         false => "",
     };
@@ -1126,6 +1202,11 @@ fn seen(c: char) -> String {
         true => c.escape_unicode().to_string(),
         false => c.into(),
     }
+}
+
+/// Whether the card shows this text to its end.
+pub(super) fn shows_all(text: &str) -> bool {
+    !text.trim().is_empty() && brief(text) == exact(text)
 }
 
 /// A text from an agent or from Macus, with a limit in length that counts the
