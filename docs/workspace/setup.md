@@ -112,11 +112,12 @@ The [Ready design](../../openspec/changes/add-macus-project-approvals/design.md#
 
 The tests use invented runs and the progress files that `macus-helper` keeps for its decoder: a full run, a cached download, a failure and an interruption. They cover a failure and an interruption in each of the eight steps, one announcement for each step, a bar that never moves back, and words and buttons in view at 1280 × 820, 960 × 640, 880 × 640 and 800 × 540. The contrast of text and status icons on the translucent page is the one of the sidebar, checked over black and white in [`theme_tests.rs`](../../crates/workspace-ui/src/theme_tests.rs).
 
-To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them. `Setup` stands for the pages up to Setting up, `Agents` for Connect and Ready:
+To see the pages, open **Setup** in the [offline design review](../../README.md#offline-design-review), or write pictures of them. `Setup` covers the pages up to Setting up and `Agents` covers Connect and Ready. The renderer creates each output directory. Choose a new directory name each time you repeat a command.
 
 ```sh
-cargo run --locked -p design-review --example overview -- target/overview Setup
-cargo run --locked -p design-review --example overview -- target/overview Agents
+mkdir -p target
+cargo run --locked -p design-review --example overview -- target/overview-setup Setup
+cargo run --locked -p design-review --example overview -- target/overview-agents Agents
 ```
 
 These pictures show the solid page. Not checked yet: a real setup from these pages, the packaged app, VoiceOver, and the translucent page on a real desktop.
