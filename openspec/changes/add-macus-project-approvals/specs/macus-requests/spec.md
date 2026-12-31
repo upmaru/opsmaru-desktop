@@ -170,6 +170,12 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 - **WHEN** the owner presses **Approve once** twice quickly
 - **THEN** one answer is sent
 
+#### Scenario: The first step returns after a refused normal or an unsent answer
+
+- **WHEN** Macus refuses the suggested normal or reports that the answer did not arrive
+- **THEN** neither a click nor a key SHALL send another answer for one second, even if a different choice is under the pointer
+- **AND** a fresh press after that can answer a request that is still waiting
+
 #### Scenario: Normal changed after the card opened
 
 - **WHEN** the normal changed in a terminal after the card opened, and the owner presses **Approve once**
@@ -289,7 +295,7 @@ When an open request ends without an answer in this app, the card SHALL say why 
 
 An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. A container decision found by **Check again** also counts as a definite result. Without a definite result the card SHALL show the first end, subject to the project exception below. After an uncertain project approval, a notice of approval alone MUST NOT override a denial, expiry or loss of access. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
 
-Matching project progress SHALL be kept while the answer is sent or checked. If the answer was canceled, unsent or refused, the request changed, or an approval has an unknown result, the card SHALL show that progress even if the approval notice arrives first or last. A denial, expired request or loss of access reported while waiting MUST take precedence over that progress. A pending denial MUST be resolved before progress can be shown.
+Matching project progress SHALL be kept while the answer is sent or checked. If the answer was canceled, unsent or refused without ending the request, the request changed, or an approval has an unknown result, the card SHALL show that progress even if the approval notice arrives first or last. A denial, expired request or loss of access reported while waiting MUST take precedence over that progress. A pending denial MUST be resolved before progress can be shown.
 
 #### Scenario: Container approval found after an unknown result
 
@@ -300,6 +306,11 @@ Matching project progress SHALL be kept while the answer is sent or checked. If 
 
 - **WHEN** a project approval has an unknown result and Macus reports approval and matching progress in either order, including approval found by **Check again**
 - **THEN** the card never offers another answer and shows the steps unless a denial, expiry or loss of access already ended the request
+
+#### Scenario: The answer lost to an earlier approval
+
+- **WHEN** Macus refuses the answer because someone else already approved the request
+- **THEN** the card SHALL report approval elsewhere and offer only **Close**, even if project progress arrives before or after that reply
 
 #### Scenario: Approval elsewhere during confirmation
 
