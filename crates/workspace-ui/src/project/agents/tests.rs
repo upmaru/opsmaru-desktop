@@ -990,6 +990,73 @@ fn reading_one_project_after_reconnecting_leaves_the_other_stale(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn a_delayed_first_catalog_can_finish_the_owner_visit(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "shop", &["web"]);
+    page.offer();
+    assert!(page.pressed().is_empty());
+    page.know(project("shop"));
+    assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    page.know(project("shop"));
+    assert!(page.pressed().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_later_catalog_does_not_start_a_read_for_an_ordinary_project(cx: &mut TestAppContext) {
+    let mut page = Page::new(cx, "shop", &["web"]);
+    page.offer();
+    for catalog in [vec![], vec![project("ci")]] {
+        page.change(|view, _, cx| view.receive_agent_projects(catalog, cx));
+        page.enter("shop");
+        let shown = page.know(project("shop"));
+        assert!(page.pressed().is_empty());
+        assert!(shown.contains(words::UNREAD[0]));
+        page.click("read-project");
+        assert_eq!(page.pressed(), [("shop".into(), Change::Read)]);
+    }
+}
+
+#[gpui_kit::test]
+fn a_mouse_press_cannot_follow_navigation_to_another_project(cx: &mut TestAppContext) {
+    let mut page = Page::offered(cx, shop(), &["web"]);
+    page.list(&[("site", &["web"]), ("shop", &["web"])]);
+    let site = || {
+        project("site")
+            .uses(2, Some(2 * GIB), Some(20 * GIB))
+            .agent(ClaudeCode, ASKS, Some(normal(1)))
+    };
+    for (id, keyboard) in [
+        ("add-agent", false),
+        ("remove-claude-code", true),
+        ("close-project", true),
+    ] {
+        page.open("shop");
+        page.change(|view, _, cx| view.receive_agent_projects(vec![shop(), site()], cx));
+        page.pressed();
+        let at = page.area(id).unwrap().center();
+        let none = Modifiers::default();
+        page.w.simulate_mouse_down(at, MouseButton::Left, none);
+        if keyboard {
+            page.tab_to("shop");
+            page.keys("down enter");
+        } else {
+            page.open("site");
+        }
+        assert_eq!(page.pressed(), [("site".into(), Change::Read)]);
+        if keyboard {
+            page.answer(page.reading(), site());
+        }
+        assert!(page.area(id).unwrap().contains(&at), "{id}");
+        page.w.simulate_mouse_up(at, MouseButton::Left, none);
+        page.tree();
+        assert!(page.pressed().is_empty(), "{id}");
+        page.click(id);
+        let pressed = page.pressed();
+        assert_eq!(pressed.len(), 1, "{id}");
+        assert_eq!(pressed[0].0, "site", "{id}");
+    }
+}
+
+#[gpui_kit::test]
 fn a_replacement_with_the_same_name_gets_nothing_of_the_old_one(cx: &mut TestAppContext) {
     let next = || {
         let source = Source::Repository("acme/other".into());

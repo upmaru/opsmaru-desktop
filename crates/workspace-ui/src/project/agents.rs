@@ -227,6 +227,8 @@ struct Client {
 /// The controls of the agents and of the project, and what they are about.
 pub(super) struct Board {
     projects: Vec<AgentProject>,
+    /// An empty reply is as complete as one that names projects.
+    has_catalog: bool,
     client: Option<Client>,
     pending: Option<Rc<()>>,
     visit: Visit,
@@ -268,6 +270,7 @@ impl Board {
     pub(super) fn new(cx: &mut Context<Projects>) -> Self {
         Self {
             projects: Vec::new(),
+            has_catalog: false,
             client: None,
             pending: None,
             visit: Visit::Opened,
@@ -283,6 +286,7 @@ impl Board {
     /// product that it came from.
     pub(super) fn clear(&mut self) {
         self.projects.clear();
+        self.has_catalog = false;
         self.client = None;
         self.pending = None;
         self.visit = Visit::Over;
@@ -299,11 +303,13 @@ impl Board {
     pub(super) fn forget(&mut self) {
         self.projects.iter_mut().for_each(AgentProject::strip);
         self.pending = None;
-        self.open();
+        self.visit = Visit::Opened;
     }
 
     /// The owner came to the page or chose it again.
     pub(super) fn open(&mut self) {
+        // Navigation can replace controls between mouse down and mouse up.
+        self.turn += 1;
         // Choosing this page again keeps the read the owner already requested.
         // Leaving it clears the request in forget().
         if self.pending.is_none() {
@@ -479,6 +485,11 @@ impl Projects {
             self.agents.visit = Visit::Over;
             return;
         }
+        // A later change in the catalog is not a press of the owner.
+        if self.agents.has_catalog && self.for_agents().is_none() {
+            self.agents.visit = Visit::Over;
+            return;
+        }
         // Nothing can be asked before the list and the project are here.
         let project = self.for_agents().filter(|_| self.list().is_some());
         let Some(project) = project.filter(|_| self.agents.client.is_some()) else {
@@ -506,6 +517,8 @@ impl Projects {
         self.agents.pending = None;
         let id = |this: &Self| this.for_agents().map(|project| project.id.clone());
         let old = id(self);
+        let had_catalog = self.agents.has_catalog;
+        self.agents.has_catalog = true;
         self.agents.projects = all;
         self.agents.follow(self.connection);
         let current = id(self);
@@ -535,7 +548,9 @@ impl Projects {
                 project.strip();
             }
         }
-        if shows && self.agents.visit == Visit::Asked {
+        // Two catalogs can arrive before the next drawing. Only the first
+        // can finish opening a page whose project was not yet known.
+        if shows && (self.agents.visit == Visit::Asked || (had_catalog && changed)) {
             self.agents.visit = Visit::Over;
         }
         self.after_update(cx);

@@ -98,6 +98,12 @@ On Apple Silicon macOS, 725 `workspace-ui` library tests and 37 `design-review` 
 
 Twelve focused headless tests passed offline on Apple Silicon macOS. Three new cases cover an omitted project while an instance is selected, a Stop confirmation has focus or a sample console has an open question. The ordinary instance row remains available, the old selection and console close, and even a late answer cannot restore confirmation. Only an explicit **Gone from Incus** report hides the row and shows a supplied recovery command. The behavior was already present at `b6086f9`.
 
+### A later catalog and changing pages during a press
+
+After integrating `develop` at `f4472a1`, the [project tests](../../../../crates/workspace-ui/src/project/agents/tests.rs) reproduced two problems. A later catalog started a reading for a project omitted from an earlier list. A mouse press on **Add an agent** could finish on a different project after direct navigation. The tests now check both fixes, a delayed first list, **Read again**, changing projects with the keyboard and a fresh press on the new project.
+
+On Apple Silicon macOS, 85 project and 30 waiting request tests passed offline. These are sample checks only. No new frames were drawn for the change to event handling.
+
 ### Differences from the screen
 
 | Difference | Reason |
