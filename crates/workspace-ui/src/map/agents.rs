@@ -100,7 +100,12 @@ impl Facts {
             && self.found == other.found
     }
 
+    #[cfg(test)]
     pub(super) fn graph(&self) -> Graph {
+        self.graph_for(&access::Route::Direct)
+    }
+
+    pub(super) fn graph_for(&self, route: &access::Route) -> Graph {
         let mut graph = Graph::default();
         let known = self
             .instances
@@ -137,7 +142,9 @@ impl Facts {
         let host = self.host(shown.as_ref().map(|_| (rows.len(), projects.len())));
         let host_name = host.name.clone();
         for (agent, standing) in &self.agents {
-            if let Some((item, link)) = self.agent(*agent, *standing, &host_name) {
+            if let Some((item, link)) =
+                self.agent(*agent, *standing, &host_name, route.words(*agent))
+            {
                 graph.items.push(item);
                 graph.links.push(link);
             }
@@ -215,10 +222,27 @@ impl Facts {
         }
     }
 
-    fn agent(&self, agent: pairing::Agent, standing: Standing, host: &str) -> Option<(Item, Link)> {
+    fn agent(
+        &self,
+        agent: pairing::Agent,
+        standing: Standing,
+        host: &str,
+        words: access::Words,
+    ) -> Option<(Item, Link)> {
         let name = access::agent_name(agent);
         let line = match standing {
             Standing::NoAccess | Standing::Ended => return None,
+            // The link goes to the host. A token that can ask for its first
+            // project works, without giving access to any instance.
+            Standing::HasAccess { access, .. }
+                if self.connection() == Connection::Live
+                    && words.projects.is_some_and(|p| {
+                        !matches!(p, access::Projects::Known(rows) if rows.is_empty() && access == Access::Changes)
+                            && p.confirmed().next().is_none()
+                    }) =>
+            {
+                Line::NotWorking
+            }
             Standing::HasAccess { .. } => match self.connection() {
                 Connection::Live => Line::Allowed,
                 _ => Line::LastKnown,
@@ -234,32 +258,44 @@ impl Facts {
                 ..
             }
         );
-        let word = match more {
-            true => "Earlier token works",
-            false => access::standing(standing),
+        // A wider earlier token says nothing about its project access.
+        // Keep the project status in the label and the warning in the detail.
+        let word = if more && words.projects.is_none() {
+            "Earlier token works"
+        } else {
+            words.standing(standing)
         };
         let mut detail = match standing {
             Standing::HasAccess {
                 access, expires, ..
             } => {
-                let may = match access {
-                    Access::LookOnly if more => {
-                        "Its current token can look at every instance and change nothing."
+                let may = match (words.projects, access) {
+                    (Some(_), _) => words.panel(standing).unwrap_or_default(),
+                    (None, Access::LookOnly) if more => {
+                        "Its current token can look at every instance and change nothing.".into()
                     }
-                    Access::LookOnly => "It can look at every instance and change nothing.",
-                    Access::Changes => {
+                    (None, Access::LookOnly) => {
+                        "It can look at every instance and change nothing.".into()
+                    }
+                    (None, Access::Changes) => {
                         "It can create, change and stop every instance and run commands in them."
+                            .into()
                     }
                 };
                 match access::day(expires, TimeZone::system()) {
+                    Some(day) if words.projects.is_some() => {
+                        format!("{may} The current token ends {day}.")
+                    }
                     Some(day) if more => format!("{may} That token ends {day}."),
                     Some(day) => format!("{may} Access ends {day}."),
-                    None => may.into(),
+                    None => may,
                 }
             }
             _ => "It cannot connect with the token it has.".into(),
         };
-        if let Some(earlier) = access::earlier(standing) {
+        if (words.projects.is_none() || matches!(standing, Standing::Elsewhere(_)))
+            && let Some(earlier) = words.earlier(standing)
+        {
             detail.push_str(&format!(" {earlier}"));
         }
         let works = line != Line::NotWorking;
@@ -271,6 +307,10 @@ impl Facts {
             _ => (Tone::Warn, icons::STALE),
         };
         let spoken = match line {
+            Line::LastKnown if words.projects.is_some() => {
+                format!("Last known for {name} on {host}. {word}. {detail}")
+            }
+            _ if words.projects.is_some() => format!("{name} on {host}. {word}. {detail}"),
             Line::Allowed => format!("{name} has access to the instances on {host}."),
             Line::NotWorking => format!("{name} cannot connect to {host}."),
             _ => format!("{name} was last known to have access to {host}."),
@@ -279,7 +319,11 @@ impl Facts {
         let item = Item {
             id: id.clone(),
             place: Place::Source,
-            kind: "agent with access",
+            kind: if words.projects.is_some() {
+                "agent"
+            } else {
+                "agent with access"
+            },
             of: format!("on {host}"),
             icon: if works && !old && !more {
                 icons::AGENT
@@ -290,7 +334,11 @@ impl Facts {
             dashed: !works,
             old,
             name: name.into(),
-            line: if old { "Last known access" } else { word }.into(),
+            line: if old && words.projects.is_none() {
+                "Last known access".into()
+            } else {
+                aged(word, !old)
+            },
             badge: badge(tone, icon, word),
             detail,
             action: Some("Manage access"),
@@ -609,4 +657,150 @@ fn coding_agent(
         spoken: format!("{inside} contains {name}."),
     };
     (item, link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::{ProjectAccess, Projects, Words};
+    use crate::sidebar::tests::snapshot;
+    use observation::{Event, Product, pairing::Agent};
+    use std::time::UNIX_EPOCH;
+
+    fn panel(stale: bool, projects: Option<&Projects>, earlier: Option<Access>) -> (Item, Link) {
+        panel_for(stale, projects, earlier, Access::LookOnly)
+    }
+
+    fn panel_for(
+        stale: bool,
+        projects: Option<&Projects>,
+        earlier: Option<Access>,
+        access: Access,
+    ) -> (Item, Link) {
+        let mut observation = Observation::new(Product::Macus, "Sample");
+        let generation = observation.begin();
+        assert!(observation.apply(&generation, Event::Authenticated(snapshot("Host"))));
+        if stale {
+            assert!(observation.apply(&generation, Event::Offline));
+        }
+        let facts = Facts {
+            observation,
+            agents: vec![],
+            instances: None,
+            settings: false,
+            found: vec![],
+        };
+        let standing = Standing::HasAccess {
+            access,
+            expires: UNIX_EPOCH,
+            earlier,
+        };
+        facts
+            .agent(Agent::Codex, standing, "Host", Words { projects })
+            .unwrap()
+    }
+
+    #[test]
+    fn can_ask_without_a_project_is_a_working_connection_only() {
+        for stale in [false, true] {
+            let (item, link) =
+                panel_for(stale, Some(&Projects::Known(vec![])), None, Access::Changes);
+            assert_eq!(
+                link.line,
+                if stale {
+                    Line::LastKnown
+                } else {
+                    Line::Allowed
+                }
+            );
+            assert_eq!(item.old, stale);
+            assert!(!item.dashed);
+            assert!(link.spoken.contains("Can ask. No projects yet."));
+            assert!(!link.spoken.contains("has access"));
+            assert!(!item.detail.contains("Can look"));
+        }
+        for projects in [
+            Projects::Unavailable,
+            Projects::Withdrawing,
+            Projects::AgreementNeeded,
+            Projects::Known(vec![ProjectAccess::Waiting("shop".into())]),
+        ] {
+            let (_, link) = panel_for(false, Some(&projects), None, Access::Changes);
+            assert_eq!(link.line, Line::NotWorking);
+        }
+    }
+
+    #[test]
+    fn a_missing_confirmation_never_becomes_last_known_access() {
+        for (projects, title, reason) in [
+            (
+                Projects::Unavailable,
+                "Access unknown",
+                "exOS didn’t answer.",
+            ),
+            (
+                Projects::Withdrawing,
+                "Ending access",
+                "hasn’t confirmed the end",
+            ),
+            (
+                Projects::AgreementNeeded,
+                "Agreement needed",
+                "until you allow changes again",
+            ),
+            (
+                Projects::Known(vec![]),
+                "No projects yet",
+                "No projects yet.",
+            ),
+            (
+                Projects::Known(vec![ProjectAccess::Waiting("shop".into())]),
+                "Not confirmed",
+                "Access isn’t confirmed for shop.",
+            ),
+        ] {
+            for stale in [false, true] {
+                let (item, link) = panel(stale, Some(&projects), None);
+                assert_eq!(item.old, stale);
+                let expected = if stale {
+                    Line::LastKnown
+                } else {
+                    Line::NotWorking
+                };
+                assert_eq!(link.line, expected);
+                assert!(item.line.contains(title), "{}", item.line);
+                assert!(link.spoken.contains(reason), "{}", link.spoken);
+                assert_eq!(link.spoken.contains("Last known"), stale);
+                assert!(!link.spoken.contains("have access"));
+                assert!(!link.spoken.contains("Access ends"));
+
+                let (both, _) = panel(stale, Some(&projects), Some(Access::Changes));
+                assert_eq!(both.line, item.line);
+                assert!(both.detail.contains("An earlier token still works."));
+            }
+        }
+        let (_, direct) = panel(true, None, None);
+        assert_eq!(
+            direct.spoken,
+            "Codex was last known to have access to Host."
+        );
+    }
+
+    #[test]
+    fn only_the_current_token_has_a_known_expiry() {
+        let projects = Projects::Known(vec![ProjectAccess::Look("shop".into())]);
+        for stale in [false, true] {
+            for earlier in [Access::Changes, Access::LookOnly] {
+                let (item, link) = panel(stale, Some(&projects), Some(earlier));
+                assert!(link.spoken.contains("Can look in shop."));
+                assert!(item.detail.contains("An earlier token still works."));
+                assert!(
+                    item.detail.contains("The current token ends "),
+                    "{}",
+                    item.detail
+                );
+                assert_eq!(link.spoken.contains("Last known"), stale);
+            }
+        }
+    }
 }

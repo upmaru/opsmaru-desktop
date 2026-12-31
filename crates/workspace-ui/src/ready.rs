@@ -11,6 +11,7 @@ use gpui_kit::{
 use observation::pairing::{Access, Agent, Grant, Grants, Standing};
 use std::{rc::Rc, time::SystemTime};
 
+pub use crate::access::{ProjectAccess, Projects};
 mod view;
 mod words;
 
@@ -89,8 +90,8 @@ struct Asked {
     press: Press,
     agent: Agent,
     sent: Sent,
-    /// The installation it was sent to.
-    installation: u64,
+    /// The installation or its route changed after this request was sent.
+    superseded: bool,
     task: Task<()>,
 }
 
@@ -129,7 +130,28 @@ enum News {
     Failed(Trouble),
 }
 
+impl crate::Workspace {
+    /// Review only. The optional callback stands in for choosing a project.
+    /// Without it the owner answers in a terminal. No program is run here.
+    pub fn rehearse_agent_projects(
+        &mut self,
+        projects: [Projects; 3],
+        open: Option<fn(Agent) -> Projects>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ready) = &self.ready {
+            ready.update(cx, |ready, cx| {
+                ready.replace_route(access::Route::Exos(Rc::new(projects)), open);
+                cx.notify();
+            });
+        }
+    }
+}
+
 pub(crate) struct Ready {
+    route: access::Route,
+    open_project: Option<fn(Agent) -> Projects>,
+    project: FocusHandle,
     host: Host,
     clock: fn() -> SystemTime,
     /// Whether this is the end of the first run.
@@ -145,6 +167,9 @@ pub(crate) struct Ready {
     asked: Option<Asked>,
     /// What this launch knows, also while the page is closed.
     latest: Known,
+    /// Last confirmed token scope for each agent on the project route.
+    /// Errors and leaving Ready do not tell us whether it changed.
+    had_changes: [bool; 3],
     /// Tells an answer about an earlier installation from one about this one.
     installation: u64,
     /// The access was read in this launch, or the owner opened the page.
@@ -180,6 +205,9 @@ impl Ready {
         let handle = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         Self {
             host,
+            route: Default::default(),
+            open_project: None,
+            project: handle(cx),
             clock,
             first: false,
             open: false,
@@ -190,6 +218,7 @@ impl Ready {
             choice: Default::default(),
             asked: None,
             latest: Known::default(),
+            had_changes: [false; 3],
             installation: 0,
             looked: false,
             look: None,
@@ -263,6 +292,9 @@ impl Ready {
         // This runs inside the task.
         look.task.detach();
         let answer = if look.installation == self.installation {
+            if let Ok(grants) = &answer {
+                self.reconcile_tokens(grants);
+            }
             self.latest = known(answer.clone());
             answer
         } else {
@@ -279,10 +311,54 @@ impl Ready {
         &self.latest
     }
 
+    pub(crate) fn route(&self) -> &access::Route {
+        &self.route
+    }
+
     /// Another installation has agents of its own.
     pub(crate) fn forget_latest(&mut self) {
+        self.replace_route(access::Route::Direct, None);
         self.latest = Known::default();
+        if self.open && self.location.stable() {
+            self.take_list(Err(Trouble::Unclear));
+        }
         self.installation += 1;
+    }
+
+    fn replace_route(&mut self, route: access::Route, open: Option<fn(Agent) -> Projects>) {
+        self.route = route;
+        self.open_project = open;
+        // The owner chose under the previous terms, even if the replacement
+        // shows the same words. This includes a choice before the first Copy.
+        self.choice = Default::default();
+        self.news = None;
+        self.said.clear();
+        if let Some(asked) = &mut self.asked
+            && !asked.superseded
+        {
+            asked.superseded = true;
+            // A pending change may have taken effect. Don't keep showing
+            // the old access while the next visit waits for a fresh list.
+            if matches!(asked.sent, Sent::Add(_) | Sent::Remove) {
+                self.latest = Known::Not(Trouble::Unclear);
+                self.known = Known::Reading;
+            }
+        }
+        self.had_changes = match (&self.route, &self.latest) {
+            (access::Route::Exos(_), Known::Grants(grants)) => {
+                let now = (self.clock)();
+                Agent::ALL.map(|agent| {
+                    matches!(
+                        grants.standing(agent, now),
+                        Standing::HasAccess {
+                            access: Access::Changes,
+                            ..
+                        }
+                    )
+                })
+            }
+            _ => [false; 3],
+        };
     }
 
     fn forget(&mut self) {
@@ -294,11 +370,46 @@ impl Ready {
         self.said.clear();
     }
 
-    fn standing(&self, agent: Agent) -> Option<Standing> {
-        match &self.known {
-            Known::Grants(grants) => Some(grants.standing(agent, (self.clock)())),
-            _ => None,
+    fn offer_project(&self) -> bool {
+        self.open_project.is_some()
+            && matches!(
+                self.standing(self.agent),
+                Some(Standing::HasAccess {
+                    access: Access::LookOnly,
+                    ..
+                })
+            )
+            && matches!(self.route.words(self.agent).projects, Some(Projects::Known(rows)) if rows.is_empty())
+    }
+
+    fn choose_project(&mut self, cx: &mut Context<Self>) {
+        if !self.offer_project() || self.asked.is_some() {
+            return;
         }
+        if let (Some(open), access::Route::Exos(all)) = (self.open_project, &mut self.route) {
+            let projects = open(self.agent);
+            self.said = projects.message(Access::LookOnly);
+            Rc::make_mut(all)[self.agent as usize] = projects;
+            cx.notify();
+        }
+    }
+
+    fn standing(&self, agent: Agent) -> Option<Standing> {
+        let Known::Grants(grants) = &self.known else {
+            return None;
+        };
+        let mut held = grants.standing(agent, (self.clock)());
+        // A token issued before the route changed cannot supply the owner's
+        // new agreement. Both the switch and Try Again use this lower scope.
+        if let Standing::HasAccess { access, .. } = &mut held
+            && matches!(
+                self.route.words(agent).projects,
+                Some(Projects::AgreementNeeded)
+            )
+        {
+            *access = Access::LookOnly;
+        }
+        Some(held)
     }
 
     /// What the switch shows: the access of the token in the agent's file, or
@@ -315,6 +426,10 @@ impl Ready {
     }
 
     pub(crate) fn select(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        if self.agent != agent && matches!(self.route, access::Route::Exos(_)) {
+            // Don't carry a project's announcement over to another agent.
+            self.said.clear();
+        }
         self.agent = agent;
         cx.notify();
     }
@@ -380,7 +495,7 @@ impl Ready {
             press,
             agent,
             sent,
-            installation: self.installation,
+            superseded: false,
             task,
         });
         cx.notify();
@@ -394,13 +509,16 @@ impl Ready {
         // This runs inside the task. Let it finish rather than cancel it.
         asked.task.detach();
         cx.notify();
-        if asked.installation == self.installation {
-            self.keep(agent, &answer);
+        if asked.superseded {
+            // Never continue a Copy or apply a change across routes. Read
+            // afresh only if the page is still open.
+            return self.press(Press::Read { again: false }, window, cx);
         }
+        self.keep(agent, press, sent, &answer);
         if visit != self.visit {
             // The owner has left since. If they are back, they see what holds.
             return match answer {
-                Answer::List(list) if asked.installation == self.installation => {
+                Answer::List(list) => {
                     if self.open {
                         self.take_list(list);
                     }
@@ -425,7 +543,12 @@ impl Ready {
                     (_, Press::Read { again: true }) => {
                         if let Some(standing) = self.standing(self.agent) {
                             let next = self.access(self.agent);
-                            self.said = words::status(self.agent, standing, next);
+                            self.said = words::status(
+                                self.agent,
+                                standing,
+                                next,
+                                self.route.words(self.agent),
+                            );
                         }
                     }
                     _ => {}
@@ -457,12 +580,73 @@ impl Ready {
         }
     }
 
+    /// A successful list covers all three agents, no matter which tab
+    /// asked for it. An earlier token is not the one in the agent's file.
+    fn reconcile_tokens(&mut self, grants: &Grants) {
+        if matches!(self.route, access::Route::Direct) {
+            return;
+        }
+        let now = (self.clock)();
+        for agent in Agent::ALL {
+            let current = match grants.standing(agent, now) {
+                Standing::HasAccess { access, .. } => Some(access),
+                _ => None,
+            };
+            self.reconcile_token(agent, current);
+        }
+    }
+
+    fn reconcile_token(&mut self, agent: Agent, current: Option<Access>) {
+        let access::Route::Exos(all) = &mut self.route else {
+            return;
+        };
+        let index = agent as usize;
+        let changes = current == Some(Access::Changes);
+        let previous = std::mem::replace(&mut self.had_changes[index], changes);
+        // Only a new project report can confirm that exOS ended the old
+        // grants. A delayed token list proves the same loss as an immediate one.
+        if (current.is_none() || previous && !changes)
+            && matches!(&all[index], Projects::Known(rows) if !rows.is_empty())
+        {
+            Rc::make_mut(all)[index] = Projects::Withdrawing;
+        }
+    }
+
     /// Keep what an answer says, also if the owner has left the page.
-    fn keep(&mut self, agent: Agent, answer: &Answer) {
+    fn keep(&mut self, agent: Agent, press: Press, sent: Sent, answer: &Answer) {
+        match answer {
+            Answer::List(Ok(grants)) => self.reconcile_tokens(grants),
+            Answer::Remove(Ok(())) => self.reconcile_token(agent, None),
+            Answer::Add(Ok(grant)) => {
+                let current = grant.in_file && grant.active && grant.expires > (self.clock)();
+                self.reconcile_token(agent, current.then_some(grant.access));
+            }
+            _ => {}
+        }
         match (answer, &mut self.latest) {
             (Answer::List(list), latest) => *latest = known(list.clone()),
-            (Answer::Add(Ok(grant)), Known::Grants(grants)) => grants.replace(agent, *grant),
-            (Answer::Remove(Ok(())), Known::Grants(grants)) => grants.remove(agent),
+            (Answer::Add(Ok(grant)), Known::Grants(grants)) => {
+                grants.replace(agent, *grant);
+                // Only a successful issue for the owner's explicit choice
+                // counts. A list refresh or a retry never supplies consent.
+                if let access::Route::Exos(all) = &mut self.route
+                    && matches!(all[agent as usize], Projects::AgreementNeeded)
+                    && matches!(press, Press::Change(Access::Changes) | Press::Copy)
+                    && sent == Sent::Add(Access::Changes)
+                    && matches!(
+                        grants.standing(agent, (self.clock)()),
+                        Standing::HasAccess {
+                            access: Access::Changes,
+                            ..
+                        }
+                    )
+                {
+                    Rc::make_mut(all)[agent as usize] = Projects::Known(Vec::new());
+                }
+            }
+            (Answer::Remove(Ok(())), Known::Grants(grants)) => {
+                grants.remove(agent);
+            }
             // It may have happened all the same.
             (Answer::Add(Err(why)) | Answer::Remove(Err(why)), latest) => {
                 *latest = Known::Not(*why)
@@ -525,7 +709,7 @@ impl Ready {
 
     fn tell(&mut self, agent: Agent, news: News) {
         self.news = Some((agent, news));
-        self.said = words::news(agent, news);
+        self.said = words::news(agent, news, self.route.words(agent));
         // The message moves what is below it. A press of the mouse gives a
         // button no focus, so name the control.
         self.reveal = Some(match news {
@@ -558,6 +742,7 @@ impl Ready {
             (&self.repeat, shown.repeat),
             (&self.remove, shown.remove),
             (&self.again, shown.again),
+            (&self.project, self.offer_project()),
         ]
         .into_iter()
         .any(|(handle, shown)| !shown && handle.is_focused(window));
