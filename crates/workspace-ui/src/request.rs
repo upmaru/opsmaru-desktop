@@ -276,7 +276,8 @@ pub enum Outcome {
     Opening(Opening),
     /// Nothing was approved, because this is the request now.
     Changed(Box<Request>),
-    /// Nothing was approved, because this cannot become the normal.
+    /// Nothing was approved. Suppress the source suggestion for this card,
+    /// even if the owner edited its totals before sending it.
     NotNormal,
     /// A direct answer lost to an earlier end. A check reports the end it read.
     Ended(End),
@@ -363,7 +364,12 @@ pub struct Host {
     /// Ask what became of a request whose answer was not confirmed. This sends
     /// no answer.
     pub check: Rc<Check>,
-    /// Go on with a project after a step has failed.
+    /// Retry the failed step once, without another approval. This callback
+    /// receives only the request and returns no result. Retain the matching
+    /// [`Opening`] and report the outcome through [`Card::follow`], including
+    /// failure to deliver the retry. A new failure at the same step needs a
+    /// strictly later `stopped` even if the clock went back. Keep the exact
+    /// approval time and advance `made` or `access` only on confirmed progress.
     pub again: Rc<dyn Fn(&Request)>,
     /// Stop opening a project.
     pub cancel: Rc<dyn Fn(&Request)>,
@@ -854,6 +860,12 @@ impl Card {
             .is_some_and(|until| cx.background_executor().now() < until)
     }
 
+    /// The main button can now lead to projects instead of sending an answer.
+    fn just_returned(&self, cx: &Context<Self>) -> bool {
+        self.answer_after
+            .is_some_and(|until| cx.background_executor().now() < until)
+    }
+
     fn send(
         &mut self,
         pressed: Pressed,
@@ -864,11 +876,7 @@ impl Card {
         if !self.can_answer(window, cx) {
             return;
         }
-        if self
-            .answer_after
-            .is_some_and(|until| cx.background_executor().now() < until)
-            || (answer != Answer::Deny && self.settling(cx))
-        {
+        if self.just_returned(cx) || (answer != Answer::Deny && self.settling(cx)) {
             return;
         }
         // The outcome decides whether to start waiting for the deadline again.
@@ -1045,7 +1053,7 @@ impl Card {
     /// The main button of the first step.
     fn approve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Wants::NoMoreProjects { .. } = self.request.wants {
-            if self.can_answer(window, cx) {
+            if self.can_answer(window, cx) && !self.just_returned(cx) {
                 cx.emit(Left::ForProjects);
             }
             return;

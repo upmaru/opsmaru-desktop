@@ -2503,6 +2503,8 @@ fn a_wrong_total_cannot_be_sent(cx: &mut TestAppContext) {
     assert_eq!(app.calls(), [Call::Answer(Answer::ApproveAsNormal(chosen))]);
 
     app.reply(Outcome::NotNormal);
+    // Even though we sent edited totals, a refresh of the source suggestion stays hidden.
+    app.update(|card, window, cx| card.receive(create(container()), window, cx));
     assert!(announced(&app.tree()).starts_with("This can’t become your normal."));
     assert!(app.bounds("request-third").is_none());
     assert_eq!(app.buttons(), ["Approve once", "Deny"]);
@@ -3210,6 +3212,35 @@ fn without_room_there_is_no_yes(cx: &mut TestAppContext) {
     app.click("request-approve");
     assert!(app.calls().is_empty());
     assert_eq!(*app.left.borrow(), [Left::ForProjects]);
+}
+
+#[gpui_kit::test]
+fn a_second_click_on_open_cannot_jump_to_projects(cx: &mut TestAppContext) {
+    // Keep both versions scrolling so the two main buttons overlap.
+    let mut request = open();
+    request.exact.as_mut().unwrap().values = (0..12)
+        .map(|i| (format!("field-{i}"), Some("an example value".into())))
+        .collect();
+    let mut app = App::new(cx, request.clone());
+    app.resize(800., 540.);
+    let here = app.bounds("request-approve").unwrap().center();
+    app.w.simulate_click(here, Modifiers::default());
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
+    app.reply(Outcome::Changed(Box::new(Request {
+        wants: Wants::NoMoreProjects {
+            claim: claim("billing"),
+            most: 64,
+        },
+        ..request
+    })));
+    assert_eq!(app.buttons(), ["Deny", "Show projects"]);
+    assert!(app.bounds("request-approve").unwrap().contains(&here));
+    app.w.simulate_click(here, Modifiers::default());
+    assert!(app.left.borrow().is_empty());
+    app.pass(1);
+    app.click("request-approve");
+    assert_eq!(*app.left.borrow(), [Left::ForProjects]);
+    assert_eq!(app.calls(), [Call::Answer(Answer::Approve)]);
 }
 
 #[gpui_kit::test]
