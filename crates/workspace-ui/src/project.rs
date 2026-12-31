@@ -1,5 +1,6 @@
-//! The pages of projects, in one view: the instances of one, an open instance
-//! with its shell, the form for a new one, and the actions. The frame passes on
+//! The pages of projects, in one view: the instances of one, the agents that
+//! have it, an open instance with its shell, the form for a new one, and the
+//! actions. The frame passes on
 //! what the product says and shows what this draws. This never reaches into the
 //! frame. It asks with [`page::Ask`], as every page, and with [`Ask`].
 use super::*;
@@ -12,6 +13,7 @@ use observation::{
 use std::rc::Rc;
 use titlebar::{Control, Group, TitleBar};
 
+mod agents;
 pub(super) mod beside;
 mod platform;
 pub(super) mod tiles;
@@ -35,6 +37,8 @@ pub(super) fn is_back(key: &Keystroke) -> bool {
 
 pub(super) struct Projects {
     facts: Rc<Facts>,
+    /// What Macus says about the projects of agents.
+    agents: agents::Board,
     /// To the selected installation, as the frame observes it.
     pub(super) connection: Connection,
     /// The entries of the projects in the sidebar.
@@ -61,6 +65,7 @@ impl Projects {
             entry: facts.entry.clone(),
             scroll: facts.scroll.clone(),
             facts,
+            agents: agents::Board::new(cx),
             instances: instances::List::new(cx),
             board: actions::Board::new(cx),
             creation: creation::Board::new(cx),
@@ -96,6 +101,23 @@ impl Projects {
         }
     }
 
+    /// The connection to the selected installation is this one from now on.
+    pub(super) fn connected(&mut self, connection: Connection) {
+        self.connection = connection;
+        self.agents.follow(connection);
+    }
+
+    /// The owner may no longer see any of it, or it is of another installation.
+    pub(super) fn clear(&mut self) {
+        self.instances.clear();
+        self.agents.clear();
+    }
+
+    /// The page is below another one, so it does not show.
+    pub(super) fn covered(&mut self) {
+        self.agents.forget();
+    }
+
     pub(super) fn update(
         &mut self,
         listed: Option<Instances>,
@@ -103,6 +125,12 @@ impl Projects {
         cx: &mut Context<Self>,
     ) {
         let state = listed.as_ref().map(|data| data.state);
+        // The app has no access to workloads any more.
+        if let Some(InstanceState::NotConnected | InstanceState::Removed) = state
+            && (self.is_connected() || self.agents.has_any())
+        {
+            self.agents.clear();
+        }
         let listed = listed.and_then(|data| known(self.connection, data));
         self.instances.update(listed);
         self.instances.follow(state, opened, cx);
@@ -197,6 +225,7 @@ impl Projects {
     pub(super) fn leave(&mut self) {
         self.creation.drop_form();
         self.instances.leave();
+        self.agents.forget();
         self.withdraw_action();
     }
 
@@ -206,6 +235,9 @@ impl Projects {
             return handles;
         }
         let mut handles = self.instances.focus_handles(cx);
+        if !self.has_open() {
+            handles.extend(self.agent_handles());
+        }
         handles.extend(self.panel_handles());
         handles.extend(self.action_handles(false));
         if !self.has_open() && self.instances.project() == CREATION_PROJECT {
@@ -242,6 +274,12 @@ impl PageView for Projects {
         let mac = sidebar::this_mac();
         let count = self.count();
         let bar = match count {
+            // No number, because the project is not there at all.
+            _ if self.is_gone() => TitleBar::new(project).subtitle("Gone from Incus"),
+            // The rest of a partial list can include this agent project.
+            Some(0) if self.for_agents().is_some() && self.list().is_some_and(|list| list.more) => {
+                TitleBar::new(project)
+            }
             None => TitleBar::new(project),
             Some(1) => TitleBar::new(project).subtitle(format!("1 instance on {mac}")),
             Some(n) => TitleBar::new(project).subtitle(format!("{n} instances on {mac}")),
@@ -261,7 +299,21 @@ impl PageView for Projects {
     fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Drawn {
         self.narrow = instance::is_narrow(window);
         let facts = self.facts.clone();
-        let (page, shown) = self.instances_panel(&facts, window, cx);
+        let (page, shown) = match self.is_inside() {
+            true => {
+                // The page of the project does not show.
+                self.agents.forget();
+                self.instances_panel(&facts, window, cx)
+            }
+            false => {
+                self.ask_for_details();
+                match self.is_gone() {
+                    true => self.gone_page(&facts, window, cx),
+                    false => self.instances_panel(&facts, window, cx),
+                }
+            }
+        };
+        self.note_agent_focus(window);
         let (said, news) = self.announce(&shown, palette(cx));
         // Settings says when the connection is lost, but not that a shell
         // ended, and nothing about an open instance.
@@ -284,8 +336,13 @@ impl PageView for Projects {
             .or_else(|| self.instances.fallback(cx))
     }
 
+    fn opened(&mut self, _: &mut Context<Self>) {
+        self.agents.open();
+    }
+
     fn hidden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.instances.hide();
+        self.agents.hide();
         self.cancel_action(window, cx);
     }
 

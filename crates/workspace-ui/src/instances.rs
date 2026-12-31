@@ -770,8 +770,8 @@ impl Projects {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let beside = self.instances.beside.is_some();
-        let rows = Rows::of(data, columns(beside.then(|| tiles::room(window, true))));
+        let room = self.has_details().then(|| tiles::room(window, true));
+        let rows = Rows::of(data, columns(room));
         let cursor = &self.instances.cursor;
         let (at, selected) = (cursor.at(), cursor.selected());
         let (table, _) = self.instances.table.get_or_insert_with(|| {

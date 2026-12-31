@@ -555,7 +555,7 @@ impl Workspace {
         self.observation = observation;
         let connection = self.observation.connection();
         self.projects
-            .update(cx, |projects, _| projects.connection = connection);
+            .update(cx, |projects, _| projects.connected(connection));
         self.detail.clear();
         self.restricted = false;
         if changed {
@@ -571,8 +571,7 @@ impl Workspace {
         {
             self.first.update(cx, |now, _| now.forget_requests());
             self.history.update(cx, |history, _| history.clear());
-            self.projects
-                .update(cx, |projects, _| projects.instances.clear());
+            self.projects.update(cx, |projects, _| projects.clear());
             self.removed = None;
         }
         if changed {
@@ -654,6 +653,15 @@ impl Workspace {
             return;
         }
         let projects = self.projects.read(cx);
+        // A link from Find or Map can still name an older instance.
+        let place = match place {
+            Place::Instance(row) | Place::Details(row)
+                if projects.gone_from_incus(&row.project) =>
+            {
+                Place::Project(row.project.clone())
+            }
+            other => other,
+        };
         let inside = projects.is_inside();
         let shown = match &place {
             Place::Instance(instance) => projects.shows(instance),
@@ -956,6 +964,9 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        if self.setup.is_some() || self.cover.is_some() {
+            self.projects.update(cx, |projects, _| projects.covered());
+        }
         if let Some(setup) = &self.setup {
             return div()
                 .size_full()

@@ -211,16 +211,24 @@ impl Workspace {
         }
     }
 
-    /// The names of the projects. The open one stays while it is open, also
-    /// when its last instance is gone.
+    /// The names of the projects, also of those of agents without an instance.
+    /// The open one stays while it is open, also when its last instance is gone.
     fn project_names(&self, cx: &App) -> Vec<String> {
         if !self.offers_instances {
             return Vec::new();
         }
-        let list = &self.projects.read(cx).instances;
+        let projects = self.projects.read(cx);
+        let list = &projects.instances;
         let mut names = list.names().to_vec();
-        if self.page == Page::Instances && !names.iter().any(|name| name == list.project()) {
-            names.push(list.project().to_owned());
+        let open = (self.page == Page::Instances).then(|| list.project());
+        let mut added = false;
+        for name in projects.agent_names().chain(open) {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+                added = true;
+            }
+        }
+        if added {
             instances::sort_projects(&mut names);
         }
         names
