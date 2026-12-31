@@ -550,6 +550,8 @@ pub struct Card {
     close: FocusHandle,
     cancel: FocusHandle,
     again: FocusHandle,
+    /// Had the focus before the card, and gets it back.
+    before: Option<FocusHandle>,
     scroll: ScrollHandle,
     /// The middle is higher than its room.
     scrolls: bool,
@@ -565,6 +567,7 @@ impl EventEmitter<Left> for Card {}
 
 impl Card {
     /// A new request starts on **Deny**, or **Close** if it cannot be answered.
+    /// The focus returns to where it was once the owner is done with the card.
     pub fn new(
         request: Request,
         host: Host,
@@ -650,6 +653,7 @@ impl Card {
             reveal: false,
             said: String::new(),
             time: None,
+            before: window.focused(cx),
         };
         if matches!(card.stage, Stage::Opening(_)) {
             card.settled = Some(cx.background_executor().now() + SETTLE);
@@ -1063,7 +1067,7 @@ impl Card {
             self.answer_after = Some(cx.background_executor().now() + SETTLE);
         }
         match outcome {
-            Outcome::Done => self.close(cx),
+            Outcome::Done => self.close(window, cx),
             Outcome::Opening(opening) => {
                 let latest = self
                     .progress
@@ -1136,7 +1140,7 @@ impl Card {
     fn approve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Wants::NoMoreProjects { .. } = self.request.wants {
             if self.can_answer(window, cx) && !self.just_returned(cx) {
-                cx.emit(Left::ForProjects);
+                self.leave(Left::ForProjects, window, cx);
             }
             return;
         }
@@ -1159,7 +1163,7 @@ impl Card {
         match self.place {
             Place::MenuBar => {
                 if self.can_answer(window, cx) && self.request.proposal().is_some() {
-                    cx.emit(Left::ForWindow);
+                    self.leave(Left::ForWindow, window, cx);
                 }
             }
             Place::Window => self.show_normal(window, cx),
@@ -1257,18 +1261,18 @@ impl Card {
         }
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.settling(cx)
             && let Stage::Opening(opening) = &self.stage
             && opening.step() != Step::Ready
         {
             (self.host.cancel)(&self.request);
-            self.close(cx);
+            self.close(window, cx);
         }
     }
 
     /// Stop updating the view. A detached answer still runs to completion.
-    fn close(&mut self, cx: &mut Context<Self>) {
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.stage, Stage::Closed) {
             self.time = None;
             self.stage = Stage::Closed;
@@ -1284,9 +1288,21 @@ impl Card {
             self.given = None;
             self.form = None;
             self.said.clear();
-            cx.emit(Left::Closed);
+            self.leave(Left::Closed, window, cx);
             cx.notify();
         }
+    }
+
+    /// The focus returns, unless it is already elsewhere. A host that keeps the
+    /// place itself hears of this after it, and can still choose another.
+    fn leave(&mut self, left: Left, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel.contains_focused(window, cx) {
+            match self.before.take() {
+                Some(before) => window.focus(&before, cx),
+                None => window.blur(cx),
+            }
+        }
+        cx.emit(left);
     }
 }
 

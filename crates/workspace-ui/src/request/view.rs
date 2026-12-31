@@ -25,6 +25,12 @@ use words::{Course, Ending, Face, LineState, Reason, Terms, Tone};
 
 const WIDTH: f32 = 540.;
 const PANEL: f32 = 420.;
+/// Beside what the card shows. The approved picture has the line around the
+/// panel outside its 420, so the lines of its texts are 2 longer.
+const SIDE: f32 = 24.;
+const PANEL_SIDE: f32 = 23.;
+/// Between the picture and the question.
+const BESIDE: f32 = 16.;
 const RADIUS: f32 = 24.;
 /// Around the card in the window.
 const AROUND: f32 = 20.;
@@ -82,16 +88,23 @@ struct Colors {
     code: Code,
     /// With more contrast, a fill alone does not mark a box.
     edges: bool,
+    /// The room for an amount and its normal together. The rest is for the
+    /// name before them.
+    amounts: f32,
 }
 
 impl Colors {
-    fn new(p: Palette, cx: &App) -> Self {
+    fn new(p: Palette, place: Place, cx: &App) -> Self {
         let dark = usize::from(Theme::global(cx).mode.is_dark());
         Self {
             p,
             ask: ASK[dark],
             code: CODE[dark],
             edges: theme::material(cx) == Material::Contrast,
+            amounts: match place {
+                Place::Window => 300.,
+                Place::MenuBar => 210.,
+            },
         }
     }
 
@@ -106,6 +119,13 @@ impl Colors {
             },
         }
     }
+}
+
+/// The colors of every box.
+#[cfg(test)]
+pub(super) fn tones(p: Palette, cx: &App) -> [Pair; 4] {
+    let c = Colors::new(p, Place::Window, cx);
+    [Tone::Ask, Tone::Fine, Tone::Warning, Tone::Plain].map(|tone| c.tone(tone))
 }
 
 /// The parts of the card, from top to bottom.
@@ -125,20 +145,21 @@ impl Card {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let c = Colors::new(p, cx);
+        let c = Colors::new(p, self.place, cx);
         let parts = self.parts(c, window, cx);
         self.reveal = false;
         let scrolls = self.scrolls;
+        let wide = self.place == Place::Window;
+        let side = if wide { SIDE } else { PANEL_SIDE };
         let fixed = |part: Div| {
-            part.flex_shrink_0().px(px(24.)).when(scrolls, |s| {
+            part.flex_shrink_0().px(px(side)).when(scrolls, |s| {
                 s.pt(px(ABOVE)).border_t_1().border_color(rgb(p.divider))
             })
         };
-        let wide = self.place == Place::Window;
         let (above, below) = match parts.third {
             Some(third) => (
                 Some(fixed(div().pb(px(16.))).child(third)),
-                div().flex_shrink_0().px(px(24.)),
+                div().flex_shrink_0().px(px(side)),
             ),
             None => (None, fixed(div())),
         };
@@ -180,16 +201,16 @@ impl Card {
                 }),
             )
             // A field takes the key as an action.
-            .capture_action(cx.listener(|card, _: &Escape, _, cx| {
+            .capture_action(cx.listener(|card, _: &Escape, window, cx| {
                 cx.stop_propagation();
-                card.close(cx);
+                card.close(window, cx);
             }))
             .on_key_down(
                 cx.listener(|card, event: &gpui_kit::KeyDownEvent, window, cx| {
                     let key = &event.keystroke;
                     if key.key == "escape" && !key.modifiers.modified() {
                         cx.stop_propagation();
-                        card.close(cx);
+                        card.close(window, cx);
                     } else if !card.is_typing(window, cx) && scroll_by_key(&card.scroll, event) {
                         cx.stop_propagation();
                         cx.notify();
@@ -211,7 +232,7 @@ impl Card {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .px(px(24.))
+                    .px(px(side))
                     .pt(px(30.))
                     .pb(px(16.))
                     .gap(px(14.))
@@ -335,10 +356,59 @@ impl Card {
         Parts {
             name: format!("{} {}", face.question, face.about),
             middle: middle.collect(),
-            head: head(face.picture, face.question, face.about, c),
+            head: self.head(face.picture, face.question, face.about, c),
             third,
             foot: foot(face.note, [deny, main], c.p),
         }
+    }
+
+    /// The picture, the question and one line about it.
+    fn head(
+        &self,
+        picture: words::Picture,
+        question: String,
+        about: String,
+        c: Colors,
+    ) -> AnyElement {
+        let drawn = words::with_names(&question, &self.request);
+        // The panel is too narrow for most questions.
+        let room = PANEL - 2. * (PANEL_SIDE + 1.) - picture::SIZE - BESIDE;
+        let room = (self.place == Place::MenuBar).then_some(room);
+        let said = about.clone();
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(BESIDE))
+            .child(picture::draw(picture, c.ask, c.p))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id("request-question")
+                            .debug_selector(|| "request-question".into())
+                            .role(Role::Heading)
+                            .aria_level(2)
+                            .aria_label(question)
+                            .text_size(px(theme::TITLE))
+                            .line_height(px(25.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            // The exact request has all of a long name.
+                            .line_clamp(3)
+                            .text_ellipsis()
+                            .child(Question(drawn, room)),
+                    )
+                    .child(
+                        // Its end says when the agent asked, so a long reason
+                        // goes on in the next line.
+                        paragraph("request-about", words::with_time(about))
+                            .aria_label(said)
+                            .text_color(rgb(c.p.secondary)),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The mark of Touch ID, only if macOS asks for it.
@@ -416,7 +486,7 @@ impl Card {
         cx: &mut Context<Self>,
     ) -> Parts {
         let close = Action::new("request-close", words::CLOSE, &self.close)
-            .on_press(cx.listener(|card, _, _, cx| card.close(cx)));
+            .on_press(cx.listener(|card, _, window, cx| card.close(window, cx)));
         let check = checking.map(|checking| {
             Action::new("request-check", words::CHECK, &self.main)
                 .primary()
@@ -436,7 +506,7 @@ impl Card {
         } = ending;
         Parts {
             name: format!("{question} {}", why.said()),
-            head: head(picture, question, about, c),
+            head: self.head(picture, question, about, c),
             middle: vec![reason("request-over", why, c)],
             third: None,
             foot: foot(String::new(), std::iter::once(close).chain(check), c.p),
@@ -561,7 +631,7 @@ impl Card {
             .on_press(cx.listener(|card, _, window, cx| card.go_back(window, cx)));
         Parts {
             name: format!("{} {}", terms.question, terms.about),
-            head: head(
+            head: self.head(
                 words::Picture::Waiting,
                 terms.question.into(),
                 terms.about,
@@ -649,10 +719,10 @@ impl Card {
             .children(steps);
         let close = if opening.step() == Step::Ready {
             Action::new("request-close", words::CLOSE, &self.close)
-                .on_press(cx.listener(|card, _, _, cx| card.close(cx)))
+                .on_press(cx.listener(|card, _, window, cx| card.close(window, cx)))
         } else {
             Action::new("request-cancel", words::CANCEL, &self.cancel)
-                .on_press(cx.listener(|card, _, _, cx| card.cancel(cx)))
+                .on_press(cx.listener(|card, _, window, cx| card.cancel(window, cx)))
         };
         let again = opening.stopped.map(|when| {
             let stop = (opening.step(), when);
@@ -663,7 +733,7 @@ impl Card {
         });
         Parts {
             name: format!("{}. {}", course.title, course.about),
-            head: head(words::Picture::Place, course.title, course.about, c),
+            head: self.head(words::Picture::Place, course.title, course.about, c),
             middle: vec![steps.into_any_element()],
             third: None,
             foot: foot(course.note.into(), std::iter::once(close).chain(again), p),
@@ -725,42 +795,6 @@ fn title(id: &'static str, text: String) -> impl IntoElement {
         .child(text)
 }
 
-/// The picture, the question and one line about it.
-fn head(picture: words::Picture, question: String, about: String, c: Colors) -> AnyElement {
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(16.))
-        .child(picture::draw(picture, c.ask, c.p))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .id("request-question")
-                        .debug_selector(|| "request-question".into())
-                        .role(Role::Heading)
-                        .aria_level(2)
-                        .aria_label(question.clone())
-                        .text_size(px(theme::TITLE))
-                        .line_height(px(25.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        // The exact request has all of a long name.
-                        .line_clamp(3)
-                        .text_ellipsis()
-                        .child(question),
-                )
-                .child(
-                    // Its end says when the agent asked, so a long reason goes
-                    // on in the next line.
-                    paragraph("request-about", about).text_color(rgb(c.p.secondary)),
-                ),
-        )
-        .into_any_element()
-}
-
 fn reason(id: &'static str, why: Reason, c: Colors) -> AnyElement {
     let (tone, p) = (c.tone(why.tone), c.p);
     let said = why.said();
@@ -778,7 +812,9 @@ fn reason(id: &'static str, why: Reason, c: Colors) -> AnyElement {
             .when(!item.text.is_empty(), |s| {
                 s.child(div().mt(px(2.)).pl(px(24.)).child(item.text))
             })
-            .when(!item.rows.is_empty(), |s| s.child(Comparison(item.rows, p)))
+            .when(!item.rows.is_empty(), |s| {
+                s.child(Comparison(item.rows, c.amounts, p))
+            })
     });
     div()
         .id(id)
@@ -798,46 +834,80 @@ fn reason(id: &'static str, why: Reason, c: Colors) -> AnyElement {
         .into_any_element()
 }
 
-/// Three columns: what it is about, what it wants, and what is normal. A long
-/// name goes on in the next line, and the amounts stay below each other.
+/// How wide a text is in one line.
+fn measured(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
+    let style = TextStyle {
+        font_weight: weight,
+        ..window.text_style()
+    };
+    let runs = [style.to_run(text.len())];
+    let line = text.to_owned().into();
+    let system = window.text_system();
+    f32::from(system.shape_line(line, px(size), &runs, None).width)
+}
+
+/// A question, in this room if the card is narrow.
 #[derive(IntoElement)]
-struct Comparison(Vec<words::Row>, Palette);
+struct Question(String, Option<f32>);
+
+impl RenderOnce for Question {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let Self(text, room) = self;
+        let width = |text: &str| measured(text, theme::TITLE, FontWeight::SEMIBOLD, window);
+        div().child(match room {
+            Some(room) => even(text, room, width),
+            None => text,
+        })
+    }
+}
+
+/// If a text needs two lines, they are about as long as each other, as in the
+/// approved picture. A text that needs more goes on where it has no room.
+pub(super) fn even(mut text: String, room: f32, width: impl Fn(&str) -> f32) -> String {
+    if width(&text) <= room {
+        return text;
+    }
+    let longer = |at: usize| width(&text[..at]).max(width(&text[at + 1..]));
+    let spaces = text.match_indices(' ').map(|(at, _)| (at, longer(at)));
+    let best = spaces.min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((at, _)) = best.filter(|(_, longer)| *longer <= room) {
+        text.replace_range(at..=at, "\n");
+    }
+    text
+}
+
+/// Three columns: what it is about, what it wants, and what is normal. A long
+/// text goes on in the next line, so nothing is cut, and the amounts stay below
+/// each other.
+#[derive(IntoElement)]
+struct Comparison(Vec<words::Row>, f32, Palette);
 
 impl RenderOnce for Comparison {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        let Self(rows, p) = self;
-        // As wide as the longest text of a column, but never so wide that the
-        // names have no room.
-        const MOST: f32 = 150.;
-        let style = window.text_style();
+        let Self(rows, room, p) = self;
+        // As wide as the longest text of a column. If both have no room, each
+        // gets at least half of it.
         let width = |texts: &mut dyn Iterator<Item = &String>, weight| {
-            let widest = texts.map(|text| {
-                let run = TextStyle {
-                    font_weight: weight,
-                    ..style.clone()
-                };
-                let runs = [run.to_run(text.len())];
-                let text = text.clone().into();
-                let system = window.text_system();
-                f32::from(
-                    system
-                        .shape_line(text, px(theme::CONTROL), &runs, None)
-                        .width,
-                )
-            });
-            px(widest.fold(0., f32::max).ceil().min(MOST))
+            let widest = texts.map(|text| measured(text, theme::CONTROL, weight, window));
+            widest.fold(0., f32::max).ceil()
         };
         let wants = width(&mut rows.iter().map(|row| &row.wants), FontWeight::SEMIBOLD);
         let normals = width(&mut rows.iter().map(|row| &row.normal), FontWeight::NORMAL);
-        let amount = |width, text| div().flex_shrink_0().w(width).truncate().child(text);
+        let half = room / 2.;
+        let [wants, normals] = [
+            wants.min(room - normals.min(half)),
+            normals.min(room - wants.min(half)),
+        ];
+        let amount = |width, text| div().flex_shrink_0().w(px(width)).child(text);
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
             .mt(px(8.))
             .pl(px(24.))
-            .children(rows.into_iter().map(move |row| {
+            .children(rows.into_iter().enumerate().map(move |(i, row)| {
                 div()
+                    .debug_selector(move || format!("request-row-{i}"))
                     .flex()
                     .gap(px(16.))
                     .child(div().flex_1().min_w_0().child(row.name))
