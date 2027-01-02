@@ -20,6 +20,11 @@ For a project that Macus opened for agents, the page SHALL show each agent that 
 - **WHEN** Macus reports that the project changed while its page is open
 - **THEN** the agents are current, the limits are marked as possibly old with **Read again**, and the app runs nothing until the owner presses it
 
+#### Scenario: Closed while the page is open
+
+- **WHEN** Macus reports the project as closed, or a later whole list does not have it
+- **THEN** the page says that it was closed, and offers no change of it
+
 #### Scenario: Select an instance
 
 - **WHEN** the owner selects an instance and then presses Escape
@@ -42,7 +47,7 @@ For a project that Macus opened for agents, the page SHALL show each agent that 
 
 #### Scenario: Gone from Incus
 
-- **WHEN** Macus reports that a project of an agent is not in Incus any more
+- **WHEN** the details of a project say that it is not in Incus any more
 - **THEN** the page says so, does not show it as empty, and has the command that makes it again
 - **AND** opening its repository with the + leads to this page and does not say that the project is ready
 
@@ -50,6 +55,46 @@ For a project that Macus opened for agents, the page SHALL show each agent that 
 
 - **WHEN** a project was opened and has no container yet
 - **THEN** it is in the sidebar, and its page says that it is empty and which agents have it
+
+### Requirement: The project that the owner saw
+
+The app SHALL tell projects apart by the ID of the installation and the number of the project, and never by the name. It SHALL show details only if both are those that the live topic has for the open page. If only the revision of the details is older, it SHALL mark them as old and offer **Read again**.
+
+Adding or removing an agent, changing the repository, closing, and cancelling an opening SHALL name the selected installation, by its state directory, and the number and revision that the owner saw. If the topic has another number or revision before the app sends, it SHALL send nothing and show the present project. If Macus answers that the project changed, the app SHALL do the same and wait for a new press. The revision of a project and that of a request MUST NOT be compared with each other.
+
+#### Scenario: Details arrive after a replacement
+
+- **WHEN** the owner opens the page of `shop`, and `shop` is closed and named again before its details arrive
+- **THEN** the details are dropped, and the page does not show them for the new `shop`
+
+#### Scenario: Closed and opened again
+
+- **WHEN** the card to close `shop` is open, and `shop` is closed and opened again in a terminal, so it has the same number and a higher revision
+- **THEN** a press on **Close project** closes nothing, and the card shows the present project
+
+#### Scenario: Another project with the name
+
+- **WHEN** a card is open for `shop`, and `shop` now has another number
+- **THEN** the card says that another project has the name, and offers only **Close**
+
+#### Scenario: Another store
+
+- **WHEN** the topic reports another ID of the installation for the same state directory
+- **THEN** the app drops all projects, details and cards of the earlier one, also if the numbers are the same
+
+### Requirement: Changes that need a confirmation
+
+For opening a project, adding an agent and changing the repository Macus has macOS ask, and “The owner confirms to Macus” of `macus-requests` SHALL hold, with "changed" in place of "approved". Removing an agent, closing a project and cancelling an opening SHALL need no confirmation and SHALL have no fingerprint on their button.
+
+#### Scenario: Not set up
+
+- **WHEN** the owner adds Codex to `shop`, and Macus reports `not_set_up`
+- **THEN** Codex is not added, the card shows the command for a terminal, and the app does not run it
+
+#### Scenario: Close without a key
+
+- **WHEN** the confirmation is not set up and the owner closes `shop`
+- **THEN** it is closed without a question of macOS
 
 ### Requirement: Open a project by hand
 
@@ -111,7 +156,7 @@ The owner SHALL be able to give a project another repository. The card SHALL say
 #### Scenario: Renamed repository
 
 - **WHEN** the owner changes `acme/shop` to `acme/webshop`
-- **THEN** the project is still called `shop`, and the page shows the new repository after Macus confirmed it
+- **THEN** the project is still called `shop`, and the page shows the new repository after Macus reported it
 
 ### Requirement: Close a project
 
@@ -129,9 +174,9 @@ Closing SHALL need a confirmation that names the project and says that its conta
 
 ### Requirement: Projects without a source
 
-If Macus does not report projects of agents, the page of every project SHALL be as before, without the +, agents, limits or buttons for them. If it stops answering, the last values SHALL stay, marked as last known, and nothing can be changed.
+If Macus does not report projects of agents, the page of every project SHALL be as before, without the +, agents, limits or buttons for them. If it stops answering, the name, state and agents SHALL stay, marked as last known, the repository, limits, normals and use SHALL be dropped, and nothing can be changed.
 
 #### Scenario: Macus stops answering
 
 - **WHEN** the connection is lost while the page of `shop` is open
-- **THEN** its agents and limits are marked as last known, and every button that changes them is off
+- **THEN** its agents are marked as last known, its limits and repository are gone, and every button that changes something is off

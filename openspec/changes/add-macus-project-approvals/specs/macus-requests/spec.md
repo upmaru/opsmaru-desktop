@@ -22,7 +22,11 @@ The app SHALL show requests, their number, a card, the panel in the menu bar and
 
 ### Requirement: Notice a request
 
-While the app is connected it SHALL learn of a waiting request without asking again and again. The notice SHALL contain no preview, no repository and no text from an agent. Now SHALL say in its heading which agent asks, in its sentence for what and until when, and SHALL offer **Review request**. It SHALL list every waiting request, the one that ends first on top. The sidebar SHALL show their number beside Now. A new request SHALL be announced once. It MUST NOT open a card, move the focus or bring the app to the front.
+While the app is connected it SHALL learn of a waiting request without asking again and again. The notice SHALL contain no preview, no repository and no text as an agent sent it. The one exception is the name of the project, which Macus makes from the repository or folder. What Macus does not say, such as the name of a project or the agent, SHALL be left out and never guessed. Now SHALL say in its heading which agent asks, in its sentence for what and until when, and SHALL offer **Review request**. It SHALL list every waiting request, the one that ends first on top. The sidebar SHALL show their number beside Now. A new request SHALL be announced once. It MUST NOT open a card, move the focus or bring the app to the front.
+
+Each state that Macus reports SHALL replace the one before. If Macus says that it does not know whether an agent waits for a container, the app SHALL say so while agents work through exOS, SHALL treat earlier requests for containers as last known, and SHALL go on with projects and the requests for them. If Macus knows of more requests than it can show, Now SHALL say how many, and they SHALL count in the number beside Now and not for the dot.
+
+After its end a request SHALL leave Now, the number and the dot, also if Macus still lists it.
 
 #### Scenario: Request while the owner works in a terminal
 
@@ -38,6 +42,36 @@ While the app is connected it SHALL learn of a waiting request without asking ag
 
 - **WHEN** a request for a project and one for a container wait
 - **THEN** Now shows the container request first, because it ends first, and the sidebar shows 2
+
+#### Scenario: Project without a name
+
+- **WHEN** Claude Code asks for a project while Macus cannot ask Incus whether the name is free
+- **THEN** Now says that it wants to open a project, without a name, and the request can be opened
+
+#### Scenario: Agent not known
+
+- **WHEN** a container waits and Macus does not say for which agent or project
+- **THEN** Now says that an agent waits for a container, and names neither
+
+#### Scenario: exOS does not answer
+
+- **WHEN** a request for a project and one for a container wait, and Macus reports that containers are unavailable
+- **THEN** the container is marked as last known without a control to answer it, the project can be answered, and Now says that Macus can't say whether an agent waits for a container
+
+#### Scenario: Agents work directly
+
+- **WHEN** agents work directly and Macus reports that containers are unavailable
+- **THEN** the app says nothing about containers that wait
+
+#### Scenario: More than Macus can show
+
+- **WHEN** Macus shows one request and reports that two others wait
+- **THEN** Now lists the one and says that two more wait that can't be shown here, and the sidebar shows 3
+
+#### Scenario: Still listed after its end
+
+- **WHEN** the time of a container is over and Macus lists it a moment longer
+- **THEN** it is not on Now any more, and nobody can answer it
 
 #### Scenario: Macus stops answering
 
@@ -59,6 +93,11 @@ The card SHALL lie over the page of the window and be solid. If it does not fit,
 
 - **WHEN** Claude Code asks for the project of its folder `notes`
 - **THEN** the card says that Claude Code says it works in this folder, and shows neither a repository nor a path
+
+#### Scenario: Project that has no name yet
+
+- **WHEN** the owner opens a request for a project, and the details have no name for it either
+- **THEN** the card says that Macus gives it a name as soon as it can ask Incus, the yes is off, and **Deny** works
 
 #### Scenario: Join another agent's project
 
@@ -148,7 +187,7 @@ If the app refuses the answer of Macus about a waiting request, it SHALL say in 
 
 **Deny** SHALL have the focus when a card opens. The key press that opened the card MUST NOT answer it. No shortcut SHALL give a yes. Escape SHALL close the card and leave the request waiting. An answer SHALL name the request and the content that was shown, SHALL be sent once, and MUST NOT be sent again by the app. If an answer or **Check again** brings back changed content, neither approval nor denial SHALL count for one second. An approval without a new normal SHALL be valid only for the container that the card showed, and a new normal SHALL name the version of the normal that the card showed. Another request MUST NOT take the place of an open card.
 
-A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the password of the Mac. A denial SHALL need no confirmation. The fingerprint SHALL be shown only on a button that asks for this, and no text SHALL promise that it stops other programs.
+A yes SHALL count only after Macus had macOS ask the owner for Touch ID or the password, as “The owner confirms to Macus” says. A denial SHALL need no confirmation. The fingerprint SHALL be shown only on a button that always leads to this question.
 
 #### Scenario: Return on a new card
 
@@ -163,7 +202,7 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 #### Scenario: Touch ID cancelled
 
 - **WHEN** the owner presses **Approve once** and cancels the question of macOS
-- **THEN** nothing is sent, and the card stays with its choices
+- **THEN** nothing is approved, and the card stays with its choices
 
 #### Scenario: Pressed twice
 
@@ -180,6 +219,11 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 
 - **WHEN** the normal changed in a terminal after the card opened, and the owner presses **Approve once**
 - **THEN** only the container on the card is approved, and the changed normal stays as it is
+
+#### Scenario: Changed, but it looks the same
+
+- **WHEN** Macus answers a yes for a container with "changed", and its plan and normal are those that the card showed
+- **THEN** nothing was approved, and the card says that Macus doesn't take a yes for this request any more and offers only **Deny**
 
 #### Scenario: Content changes under the pointer
 
@@ -207,6 +251,43 @@ A yes SHALL be sent only after macOS confirmed the owner with Touch ID or the pa
 
 - **WHEN** an update changes a waiting request while the owner is reading it
 - **THEN** the owner can still click **Deny** immediately, and approval waits one second
+
+### Requirement: The owner confirms to Macus
+
+For each yes the app SHALL run its bundled `macus` once, and that has macOS ask. The app MUST NOT ask for Touch ID or the password itself, MUST NOT count its own button as a confirmation, and MUST NOT offer another way to confirm. While the owner can still be asked, it SHALL wait for the answer of `macus` and SHALL NOT stop it.
+
+If Macus answers `not_confirmed`, the app SHALL say that nothing was approved, except when the owner cancelled the question, and the request SHALL go on waiting. It SHALL NOT try again by itself. For `not_set_up` it SHALL show the command that sets up the confirmation, to copy into a terminal, and MUST NOT run that command or the one that reads its state. A reason that the app does not know SHALL count as not confirmed.
+
+#### Scenario: One question
+
+- **WHEN** the owner presses **Approve once**
+- **THEN** the app runs `macus` once and asks nothing itself, and only the question of macOS appears
+
+#### Scenario: Nobody answers the question
+
+- **WHEN** Macus reports that nobody confirmed in time, and the request still waits
+- **THEN** the card says that nothing was approved and has its choices again
+
+#### Scenario: macOS cannot ask
+
+- **WHEN** Macus reports that macOS could not show the question
+- **THEN** the card says that nothing was approved and that the owner has to try at the unlocked screen of this Mac
+
+#### Scenario: Not set up
+
+- **WHEN** the owner approves a request and Macus reports `not_set_up`
+- **THEN** the card says that Macus can't ask yet, and shows the command for a terminal with **Copy**
+- **AND** the app does not run it, the request goes on waiting, and **Deny** and a fresh yes stay possible
+
+#### Scenario: Not set up, in the menu bar
+
+- **WHEN** the same happens in the panel
+- **THEN** the panel shows the same command and choices, and the main window stays closed
+
+#### Scenario: Request ends while macOS asks
+
+- **WHEN** Macus reports the end of the request while the question of macOS is open, and then that nobody confirmed
+- **THEN** the card shows that end and offers only **Close**
 
 ### Requirement: Make a request the normal
 
@@ -246,71 +327,65 @@ The new normal in the answer SHALL be the one that the second step shows, with t
 
 ### Requirement: What becomes of an answer
 
-The app SHALL show what Macus reports after an answer, and MUST NOT call a container created or a project open before that. While a project is being opened it SHALL show each step, also after the card was closed and opened again. A step that fails SHALL be named, with **Try again** and **Cancel**. If the outcome of an answer is not known, the app SHALL say so and offer **Check again**, which SHALL send no answer.
+The app SHALL show what Macus reports after an answer, and MUST NOT call a container created or a project open before that. While a project is being opened it SHALL show each step that Macus reports with its time, also after the card was closed and opened again. Macus reports no failed step and tries again by itself. So a step that is not done SHALL stay under way, the card SHALL say after one minute that it takes longer than usual and that Macus goes on by itself, and it SHALL offer **Cancel** and no other try. It MUST NOT guess what the step waits for. For a request to join, the app SHALL show only whether Macus reports the access of the agent as confirmed. If the outcome of an answer is not known, the app SHALL say so and offer **Check again**, which SHALL send no answer.
 
-Progress SHALL match the request ID, agent and project, with approval at or after the request and before its deadline. The card SHALL combine steps only for the exact same approval time. An older step MUST NOT replace a later one. At the same step, a stopped opening SHALL stay stopped until **Try again** or a later step.
+Progress SHALL match the agent and the project of the request, in the same installation. Its first step SHALL NOT be before the request and SHALL NOT be after its end. These times have whole seconds. Once it is matched, the card SHALL follow the number of that project and only steps of the same opening. An older step MUST NOT replace a later one. If the project is reported as closed, the card SHALL say that it was not opened and offer only **Close**.
 
 #### Scenario: The initial reply arrives last
 
-- **WHEN** Macus reports a stopped step or an open project before the initial reply to that approval arrives
-- **THEN** the card keeps the stopped step or the open project
-
-#### Scenario: A stop arrives again after a retry
-
-- **WHEN** the owner presses **Try again** and Macus repeats the same or an older stop for that step
-- **THEN** the card ignores it and shows a failure only for a newer stop on that step or a stop on a later step
-
-#### Scenario: Reopen during a retry
-
-- **WHEN** the owner presses **Try again**, closes the card, and reopens it before that retry finishes
-- **THEN** the host and card SHALL still ignore the same or an older stop on that step
-- **AND** a report for another request or approval MUST NOT replace that progress
-
-#### Scenario: A different failure arrives during a retry press
-
-- **WHEN** the owner holds **Try again** and the same step stops at a later time or another step fails
-- **THEN** releasing the button MUST NOT retry the new failure, even after one second
-- **AND** a fresh press can retry the failure now shown
+- **WHEN** Macus reports a later step or an open project before the initial reply to that approval arrives
+- **THEN** the card keeps the later step or the open project
 
 #### Scenario: Progress arrives during a press
 
 - **WHEN** the owner presses **Close** or **Check again** just as progress replaces those buttons
-- **THEN** the press MUST NOT cancel the project or retry a step, and Escape SHALL still dismiss the card without stopping the work
+- **THEN** the press MUST NOT cancel the project, and Escape SHALL still dismiss the card without stopping the work
 
 #### Scenario: A second Return after a change of focus
 
-- **WHEN** a reply, a retry or **Back** moves focus to **Cancel** or back to **Deny**
+- **WHEN** a reply or **Back** moves focus to **Cancel** or back to **Deny**
 - **THEN** a second Return within one second MUST NOT cancel the opening or send a denial
 
 #### Scenario: Saved progress does not match the request
 
-- **WHEN** the host tries to restore steps that do not match the request, agent, project or approval window
+- **WHEN** the host tries to restore steps that do not match the agent, the project or the time of the request
 - **THEN** no card SHALL open and focus SHALL stay where it was
 
-#### Scenario: Progress reopens or the retry button appears or disappears
+#### Scenario: Progress opens again
 
-- **WHEN** the owner reopens the steps, or **Try again** appears or disappears next to **Cancel**
-- **THEN** the card SHALL ignore cancellation or retry presses for one second, even when the retry button did not have focus
+- **WHEN** the owner reopens the steps
+- **THEN** the card SHALL ignore **Cancel** for one second
 
 #### Scenario: Container approved
 
 - **WHEN** Macus accepts the owner's answer approving a container
-- **THEN** the card closes, and Now says that it is starting until Macus reports how it ended
+- **THEN** the card closes, and Now says that it was approved and not that it was created or runs
 
 #### Scenario: Project denied
 
 - **WHEN** the owner denies the project of a repository
 - **THEN** the app says that the agent can't ask for it again for a day, and that the owner can open it by hand
 
-#### Scenario: Opening stops at a step
+#### Scenario: Opening takes long
 
-- **WHEN** exOS does not answer while a project is opened
-- **THEN** the card names the step, says that the approval is kept, and offers **Try again** and **Cancel**
+- **WHEN** no new step of an opening arrives for one minute
+- **THEN** the card shows which step is not done, says that Macus goes on by itself, and offers **Cancel**
+- **AND** it does not say that the step failed or why
+
+#### Scenario: Opening cancelled elsewhere
+
+- **WHEN** the owner cancels the opening in a terminal, or Macus ends it, while the card shows its steps
+- **THEN** the card says that the project was not opened, and offers only **Close**
+
+#### Scenario: Agent let in
+
+- **WHEN** the owner lets Codex into `shop`, and exOS has not confirmed it yet
+- **THEN** the app says that Codex is in the project and that its access is not confirmed yet, and shows no steps of an opening
 
 #### Scenario: Reopen after the deadline
 
 - **WHEN** a project is still opening after the deadline and the owner opens its card again
-- **THEN** the card starts with progress and offers no answer, provided the saved approval matches the request ID, agent and project and was given at or after the request and before its deadline
+- **THEN** the card starts with progress and offers no answer, provided the saved steps match the agent and the project, and the first one is not before the request and not after its deadline
 - **AND** a mismatch cannot show the saved progress or turn an ended request back into a waiting one
 
 #### Scenario: Answer lost
@@ -320,12 +395,12 @@ Progress SHALL match the request ID, agent and project, with approval at or afte
 
 #### Scenario: Room gone after the approval
 
-- **WHEN** the owner approves a container and Macus reports that there is no room for it any more
-- **THEN** the app says that it was approved and not created, with this reason
+- **WHEN** the owner approves a container, and Macus reports `not_submitted` because there is no room for it any more
+- **THEN** the app says that it was not created, and gives the reason only if Macus reported it
 
 ### Requirement: A request that ended
 
-When an open request ends without an answer in this app, the card SHALL say why and offer only **Close**, except when it can show project progress as described below. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. A request without an open card SHALL only leave the lists.
+When an open request ends without an answer in this app, the card SHALL say how, as Macus reports it, and offer only **Close**, except when it can show project progress as described below. It SHALL tell apart approved, denied, expired, withdrawn, ended by a restart of exOS, not submitted, and not known. An end that the app does not know SHALL count as not known. In this requirement *loss of access* stands for withdrawn, and for a container also for not submitted and a restart of exOS. The app MUST NOT say that an agent lost its access, or when, unless Macus reports it. A request MUST NOT be answerable after its end, also if the clock of the app is wrong. If its time is over before Macus reports an end, the card SHALL say that the time ran out. An approval or a denial that Macus reports after that SHALL take its place. A request without an open card SHALL only leave the lists.
 
 An end that arrives while an answer is confirmed, sent or checked SHALL NOT be lost. If the answer itself then has a definite result, the card SHALL show that. A container decision found by **Check again** also counts as a definite result. Without a definite result the card SHALL show the first end, subject to the project exception below. After an uncertain project approval, a notice of approval alone MUST NOT override a denial, expiry or loss of access. It MUST NOT offer another answer. An end or a result of another request, or of an earlier attempt, MUST NOT change the card. If nobody knows whether the owner's own answer arrived, the card MUST NOT say that the request was answered in another place.
 
@@ -363,10 +438,25 @@ Matching project progress SHALL be kept while the answer is sent or checked. If 
 - **WHEN** the five minutes end while the card is open
 - **THEN** it says that nothing was created and that the agent can ask again
 
-#### Scenario: Agent lost its access
+#### Scenario: Withdrawn
 
-- **WHEN** the access of the agent ends while the card is open
-- **THEN** it says so, and that the request ended with it
+- **WHEN** Macus reports a request for a project as withdrawn while the card is open
+- **THEN** it says that the agent already has the project or can't ask for changes any more, without claiming which or when
+
+#### Scenario: exOS started again
+
+- **WHEN** exOS starts again while a container waits
+- **THEN** the card says so, that nothing was created, and that the agent can ask again
+
+#### Scenario: End not known
+
+- **WHEN** Macus reports that it is not known how a request ended
+- **THEN** the card says that, and does not say that nothing was created
+
+#### Scenario: Denied at the last moment
+
+- **WHEN** the card says that the time ran out, and Macus then reports that the request was denied in a terminal
+- **THEN** the card says that it was denied
 
 #### Scenario: Answered in a terminal
 
@@ -375,8 +465,8 @@ Matching project progress SHALL be kept while the answer is sent or checked. If 
 
 #### Scenario: Ended during the confirmation
 
-- **WHEN** the agent loses its access while macOS asks for Touch ID, and the owner then cancels
-- **THEN** the card says that the request ended with the access, and offers only **Close**
+- **WHEN** Macus reports the request as withdrawn while macOS asks for Touch ID, and the owner then cancels
+- **THEN** the card says that it was withdrawn, and offers only **Close**
 
 #### Scenario: Ended while the app checks
 
@@ -404,7 +494,7 @@ While a request waits, the item in the menu bar SHALL have a dot and a name that
 
 ### Requirement: Private content of a request
 
-The preview, the reason and the repository SHALL be only in memory, and only while a card or page shows them. They MUST NOT be in a log, an error, a file, the clipboard, the title of a window or the menu bar. Closing the card, hiding the window, lost access or another installation SHALL drop them.
+The preview, the reason and the repository SHALL be only in memory, and only while a card or page shows them. They MUST NOT be in a log, an error, a file, the clipboard, the title of a window or the menu bar. Closing the card, hiding the window, a lost connection, lost access or another installation SHALL drop them. Another ID of the installation on the live topic SHALL count as another installation.
 
 #### Scenario: Window hidden
 
