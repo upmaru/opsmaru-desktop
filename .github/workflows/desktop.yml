@@ -42,6 +42,19 @@ jobs:
           rustup show active-toolchain
           rustc -vV | grep -Fx "host: ${{ matrix.host }}"
           cargo fmt --all --check
+      - name: Keep the three downloads of the terminal engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Only the downloads. The next step checks their digests, wherever they
+          # came from, and every run builds the library itself.
+          path: .engine/downloads
+          key: terminal-engine-${{ matrix.host }}-${{ hashFiles('scripts/ghostty-vt.py') }}
+      - name: Build the terminal engine
+        run: |
+          python3 -B scripts/test_ghostty_vt.py
+          python3 -B scripts/ghostty-vt.py fetch
+          # Zig has every package in the checked files. It fetches nothing.
+          python3 -B scripts/ghostty-vt.py build
       - name: Build from a clean checkout
         run: |
           cargo clean
@@ -54,6 +67,13 @@ jobs:
           cargo test --locked --workspace
           cargo clippy --locked --workspace --all-targets -- -D warnings
           git diff --exit-code -- Cargo.lock
+      - name: Show the size and system libraries of the terminal engine
+        run: |
+          ls -l ".engine/${{ matrix.host }}/libghostty-vt.a"
+          # Nothing but the engine and Rust's own library is in this test.
+          cargo test --locked --offline -p ghostty-vt --test speed --no-run 2> "$RUNNER_TEMP/executable.txt"
+          test="$(sed -n 's/.*Executable.*(\(.*\))$/\1/p' "$RUNNER_TEMP/executable.txt")"
+          if [ "$RUNNER_OS" = macOS ]; then otool -L "$test"; else readelf -d "$test" | grep NEEDED; fi
       - name: Build and verify native desktop candidate
         run: |
           python3 -B scripts/test_candidate.py
