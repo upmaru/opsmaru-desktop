@@ -59,6 +59,30 @@ If the answer has no field for it, the first SHALL hold, because such a Macus ha
 
 ## ADDED Requirements
 
+### Requirement: Allowing changes can need a confirmation
+
+Giving an agent a token with changes allowed can need the confirmation of the owner, which Macus has macOS ask for. The app MUST NOT ask for Touch ID or the password itself. If Macus answers `not_confirmed`, Ready SHALL say that nothing was changed, except when the owner cancelled the question, SHALL show the access that Macus reports, and SHALL leave the clipboard as it was. For `not_set_up` it SHALL show the command that sets up the confirmation, for a terminal, and MUST NOT run it. Look-only access and removing access SHALL work without a confirmation.
+
+#### Scenario: Confirmed
+
+- **WHEN** the owner turns on **Allow changes** and confirms the question of macOS
+- **THEN** the switch is on after Macus reported the new access
+
+#### Scenario: Cancelled
+
+- **WHEN** the owner turns on **Allow changes** and cancels the question
+- **THEN** the switch is off, and the token from before still works
+
+#### Scenario: Not confirmed on Copy
+
+- **WHEN** the owner presses **Copy** for an agent with **Allow changes** on, and nobody confirms in time
+- **THEN** no token is issued, and nothing is copied
+
+#### Scenario: Not set up
+
+- **WHEN** Macus reports `not_set_up`
+- **THEN** Ready shows the command for a terminal with its own **Copy**, and the access stays as it was
+
 ### Requirement: First request on Ready
 
 Ready SHALL name a first request that gives the agent a useful answer. If agents work directly, it SHALL be "List my Macus instances". If they work through exOS, it SHALL be "Ask Macus for a project for this repository", to say in the repository, for an agent with changes allowed. For an agent that can only look, Ready SHALL then say that it sees nothing until the owner gives it a project, and SHALL offer to open one.

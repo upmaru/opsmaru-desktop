@@ -8,7 +8,7 @@ Show what agents asked for and how it ended.
 
 ### Requirement: Actions in History
 
-If Macus reports what agents asked for, History SHALL offer **Actions** beside **Gateway requests**. Each line SHALL have the time, the agent, what it asked for, how it ended and one state with a word and an icon. Without that report History SHALL be as before, without a switch. An approval SHALL be called the owner's only if the owner gave it. The page SHALL say that it holds requests of agents and not everything that happens on the Mac.
+If Macus reports what agents asked for, History SHALL offer **Actions** beside **Gateway requests**. Each line SHALL have the time, the agent, what it asked for, how it ended and one state with a word and an icon. Without that report History SHALL be as before, without a switch. An end that is not known SHALL be called that. An approval SHALL be called the owner's only if the owner gave it. The page SHALL say that it holds requests of agents and not everything that happens on the Mac.
 
 #### Scenario: Denied and refused
 
