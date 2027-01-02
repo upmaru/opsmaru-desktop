@@ -36,23 +36,30 @@ Terminal text is 13 px JetBrains Mono, which the app already has. At 960 × 640 
 
 GPUI Kit 1.0.0, which this repository pins, has no terminal. Neither has 1.1.0, the latest. A terminal needs an engine, which turns a stream of bytes into a grid of cells, and a view that draws the grid.
 
-| Option, as of 2026-12-25 | License | Upkeep and size | Fit |
+| Option, as of 2026-12-26 | License | Upkeep and size | Fit |
 | --- | --- | --- | --- |
-| **`alacritty_terminal` 0.26.0** | Apache-2.0 | The engine of the Alacritty app. 44 releases since 2020, the latest in April 2026. A 0.4 MB package. Needs Rust 1.85. Adds six packages and 0.7 MB to the macOS app. | **Recommended.** It has scrollback, selection, rewrapping on resize, alternate screen and a switch that turns clipboard access off. It takes bytes from anywhere. Its code for local shells is linked but not used. |
-| `vt100` 0.18.1 | MIT | Active. Very small. Needs Rust 1.85. | The second choice. It has a screen and scrollback. We found no selection and no rewrapping on resize, so we would write both. |
+| `alacritty_terminal` 0.26.0 | Apache-2.0 | The engine of the Alacritty app. 44 releases since 2020, the latest in April 2026. A 0.4 MB package. Needs Rust 1.85. Adds six packages and 0.7 MB to the macOS app. | The engine of the merged component, until the switch. It has scrollback, selection, rewrapping on resize, alternate screen and a switch that turns clipboard access off. It takes bytes from anywhere. Its code for local shells is linked but not used. |
+| `vt100` 0.18.1 | MIT | Active. Very small. Needs Rust 1.85. | It has a screen and scrollback. We found no selection and no rewrapping on resize, so we would write both. |
 | `avt` 0.21.0 | Apache-2.0 | Active. Small. Needs Rust 1.86. | Made for recordings. It leaves input out on purpose. |
-| `libghostty-vt` 0.2.2 | MIT or Apache-2.0 | Five releases since March 2026 | Needs the Zig compiler and a source download, or a library installed beforehand. Both work against our locked builds. |
+| **`libghostty-vt` 1.1.0**, the C library | MIT | The engine of the Ghostty app, released by that project. Its interface is stable since 1.0.0 in November 2026. Its size in our app is not known yet. | **Chosen.** It has all of the above, limits the characters in a cell and the bytes of the scrollback, and is tested with random input by its project. It needs the Zig compiler and our own small binding. |
+| `libghostty-vt` 0.2.2, a Rust crate by others | MIT or Apache-2.0 | Contains the engine of July 2026. Its interface still changes. | Its build script clones a repository, and its types cannot move to the thread that reads. |
 | Ready-made GPUI terminals: `gpui-terminal`, `gpui_xterm`, `ely-terminal`, `boltz-terminal`, `bezel-terminal`, `gpui-libghostty` | MIT or Apache-2.0 | One has 72 releases in four months, two have one | The first five are built on another GPUI or GPUI Kit than ours, so their views do not fit into our window. The last one brings the native Ghostty library. |
 | Zed's own terminal | GPL-3.0 | Active | Its license would apply to our app. |
 | A web terminal such as xterm.js | MIT | Active | Adds a browser engine to draw untrusted output. |
 
-So use `alacritty_terminal` as the engine and write the view here. The versions, licenses and dependencies come from crates.io and the projects' own files. Task 1.1 is a prototype with this engine, and [its results](../../../docs/macus.md#terminal-prototype) keep the choice. `vt100`, the fallback, was not built. Six checks still need a person at the Mac. On 25 December 2026 the owner decided not to wait for them, so the component is built at the same time and a fault they find is fixed there.
+**The owner chose `libghostty-vt` on 26 December 2026, in place of `alacritty_terminal`.** The view stays ours. The versions and licenses come from crates.io and the projects' own files.
 
-**A guard stands in front of the engine.** In 0.26.0 the engine keeps some of what a program prints without a limit. No release fixes this yet.
+**Use the C library 1.1.0 through our own small binding, built from its released source.** One step downloads three files: the source, its dependencies and Zig 0.17.1. Their sizes and digests are fixed in this repository. Everything after that works offline, on Apple Silicon, x86-64 Linux and ARM64 Linux. [The engine document](engine.md) compares this with the crate and with a prebuilt library, lists every download, and goes through the present code and its tests point by point.
 
-- One cell takes any number of zero-width characters. The guard passes on 8. The fix is [in the project's notes](https://github.com/alacritty/alacritty/blob/master/alacritty_terminal/CHANGELOG.md) for the next version.
-- The parser keeps the text of an unfinished command, such as a title, however long it gets. The guard cuts it at 4 KiB.
-- Links are stored with each cell, and up to 4,096 titles are kept, each of any length. The guard drops both, because the app uses neither.
+The component was built and merged with `alacritty_terminal`, and [the prototype](../../../docs/macus.md#terminal-prototype) was measured with it. Those results are true for that engine only. [The list](engine.md#shown-again) says which ones have to be shown again before the switch is merged. Until then the present engine stays, so the other parts of this change can go on. The six checks that need a person at the Mac concern the view, which does not change.
+
+**A guard stands in front of the engine and decides what reaches it.** As soon as this engine may answer a program, it also answers questions that we do not allow, and a minor release added more of them. So the guard reads the bytes first.
+
+- It passes on text and complete sequences from a fixed list, and drops the rest. Titles, links, the clipboard, notifications and images are not on the list. A new version of the engine therefore adds nothing by itself.
+- It keeps at most 4 KiB of an unfinished sequence, so the engine never sees one.
+- It answers questions about the kind of terminal, the size and the colors itself. The engine answers only for the cursor's position and the listed modes.
+
+The engine is built without images, saved sessions, search and input encoding, and with its safety checks on. A fault in it then ends the app instead of writing to memory it does not own. If that build misses the speed limits, the owner decides.
 
 The view is a GPUI element that draws only the visible rows. It draws each cell at its own place, so text cannot change the order of what is shown. The prototype showed two things that it must do itself:
 
@@ -64,6 +71,7 @@ The view is a GPUI element that draws only the visible rows. It draws each cell 
 | Crate | Gets | In the Linux app |
 | --- | --- | --- |
 | `crates/terminal`, new | The engine, view, keyboard, selection and paste. It knows nothing about Macus and opens no connection. | No |
+| `crates/ghostty-vt`, new | The declarations of the C library, a safe type around them and all of the `unsafe` code. Only `crates/terminal` uses it. | No |
 | `crates/observation` | States and reasons in plain types. No terminal content. | Yes, unused |
 | `crates/workspace-ui` | The tabs, the user field, the states and the question before leaving. The host hands it the terminal view, as it hands over the list today. | Yes. Without a terminal from the host there are no tabs. |
 | `crates/macus` | The connection | No, macOS only as today |
@@ -187,7 +195,7 @@ Any program in the instance, or a file shown with `cat`, can print control seque
 | Make a link (OSC 8) | Shows the text only. Nothing in the terminal can be clicked, and no address is opened. |
 | Set the title, notify or ring | Ignores titles and notifications. The bell briefly marks the state line, at most once a second, without sound. |
 | Get an answer typed into the shell | Answers only fixed questions: the kind of terminal, cursor position, modes, size and theme colors. No answer contains text the program chose. Each has a fixed form in which only numbers vary: the cursor's position, the size, and the number and state of a mode. The number of a mode is the one the program asked about. A question about a color gets the theme's color, even after the program changed it. |
-| Use up memory | Scrollback holds 5,000 lines. The guard in decision 2 limits characters per cell and the length of a sequence, and drops links and titles. |
+| Use up memory | Scrollback holds about 5,000 lines and at most 64 MB. The engine limits the characters in a cell, and the view draws the first 8 extra ones. The guard in decision 2 limits the length of a sequence, and drops links and titles. |
 | Hide or reorder text | Cells are drawn in place, so text direction marks have no effect |
 
 **Paste.** Remove control characters except tab and line break, including the sequence that would end a bracketed paste. Limit a paste to 1 MiB and refuse more. If it has a line break, ask first: "Paste 3 lines?" with the first lines, because each line can run at once. Do not ask when the program in the shell has said that it takes pasted text as one block, as most current shells do.
@@ -198,7 +206,7 @@ Any program in the instance, or a file shown with `cat`, can print control seque
 | --- | --- |
 | Memory | The engine keeps the screen and scrollback while the page is open. Drop them when the page closes, access ends or a new shell opens. |
 | Clipboard | Only when the owner copies |
-| Logs and errors | Input, output, secrets and answers from Incus are held in types whose debug output says only that a value exists. Errors are our own words, never text from the server. The engine's own events can print their content, so they are never printed. Production installs no logger, and the isolation check keeps it so. |
+| Logs and errors | Input, output, secrets and answers from Incus are held in types whose debug output says only that a value exists. Errors are our own words, never text from the server. The engine's log stays off, and nothing from the engine is ever printed. Production installs no logger, and the isolation check keeps it so. |
 | Announcements | States only, never terminal text |
 | Files | Nothing, including no history and no crash text |
 | Fixtures and review | Written by hand, with invented names |
@@ -256,15 +264,18 @@ Useful but not needed: the open issue [opsmaru-incus#112](https://github.com/upm
 
 - **It is a root shell.** The certificate already allows this, but now it is one click away. The app opens it only on that click and says what it can do.
 - **A shell in a hidden window can be forgotten.** The menu says that one is open, and the gateway's lifetime ends it.
-- **The engine is a large dependency that reads untrusted bytes.** It is widely used, is pinned to an exact version and is tested here with random input. A security fix in it needs a new desktop build.
+- **The engine is a large dependency that reads untrusted bytes, and it is not written in Rust.** It is pinned to an exact version, built with its safety checks on and tested here with random input. A fault that those checks find ends the whole app, and with it the shell. A security fix needs a new desktop build.
+- **The guard is security code of our own.** A mistake in it can let a sequence through. The engine therefore gets no function for the clipboard, titles or notifications, and a test compares every answer with the fixed list.
+- **The binding is written by hand.** A wrong size or offset would damage memory. A test compares it with the library's own list of types.
+- **Building needs a second compiler.** Zig is not at 1.0, so an update of the engine can need another Zig version. Each update is a reviewed change of the digests.
 - **The drawing and accessibility parts are ours to maintain.** That is the cost of not finding a component that fits.
 - **The question can appear when nothing is running.** The app cannot know better.
 - **A crash of the app** closes its connections. The gateway should then end the shell, as the source reads. Task 8.4 checks it.
 
 ## Migration Plan
 
-1. The prototype decides the engine. It is not merged. Its checks by a person can finish while the next steps go on.
-2. Merge `crates/terminal` with design review, then the connection, then the tab. The tab appears in the app only with the last part.
-3. Change Macus before it pins that desktop build. The bundle must then also carry the Apache 2.0 text for the engine.
+1. The prototype showed that the approach works. It is not merged. Its checks by a person can finish while the next steps go on.
+2. Merge `crates/terminal` with design review, then the connection, then the tab. The tab appears in the app only with the last part. The engine is switched in between, [in steps of its own](engine.md#landing-without-stopping-other-work), and before the measurements in sections 6 to 8 of the tasks.
+3. Change Macus before it pins that desktop build. The bundle must then also carry the license texts of the engine and of what is linked into it.
 
 Going back to the previous pin leaves nothing behind. Archive `add-macus-instance-detail` first, then `add-macus-instance-actions`, then this change. The first adds the requirement that the second renames and this one modifies.
